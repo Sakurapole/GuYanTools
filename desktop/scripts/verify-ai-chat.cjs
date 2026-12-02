@@ -70,7 +70,7 @@ for (const [relativePath, needles] of checks) {
 }
 
 const packageJson = JSON.parse(fs.readFileSync(path.join(root, 'desktop/package.json'), 'utf8'));
-for (const dependency of ['ai', '@ai-sdk/openai', '@ai-sdk/anthropic', '@ai-sdk/google', '@ai-sdk/openai-compatible', '@ai-sdk/vue', 'zod']) {
+for (const dependency of ['ai', '@ai-sdk/openai', '@ai-sdk/anthropic', '@ai-sdk/google', '@ai-sdk/openai-compatible', '@ai-sdk/vue', 'eventsource-parser', 'zod']) {
   if (!packageJson.dependencies?.[dependency]) {
     console.error(`[ai-chat] missing dependency: ${dependency}`);
     failed = true;
