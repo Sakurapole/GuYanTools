@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import IconRenderer from '@/windows/main/components/ui/IconRenderer.vue';
 
 const props = withDefaults(
   defineProps<{
