@@ -13,6 +13,7 @@ import { useRoute } from 'vue-router';
 import { storeToRefs } from 'pinia';
 import Spacer from '../Spacer.vue';
 import TaskManagerPanel from '../TaskManagerPanel.vue';
+import TaskSwitcher from '../taskswitcher/TaskSwitcher.vue';
 import UiButton from '../ui/UiButton.vue';
 import UiIconButton from '../ui/UiIconButton.vue';
 import UiInput from '../ui/UiInput.vue';
@@ -512,6 +513,7 @@ watch(
     <div class="drag-area"></div>
     <div class="window-btn-group">
       <PluginAppMenu />
+      <TaskSwitcher />
       <UiIconButton
         v-if="showPluginDevTools"
         variant="ghost"
@@ -521,7 +523,7 @@ watch(
         aria-label="打开当前插件 DevTools"
         @click="openPluginDevTools"
       >
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
           <path
             d="m8 7-5 5 5 5m8-10 5 5-5 5m-3-12-2 14"
             stroke="currentColor"
@@ -540,7 +542,7 @@ watch(
         :title="detachButtonTitle"
         @click="emit('detachCurrentPage')"
       >
-        <svg width="22" height="22" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+        <svg width="20" height="20" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
           <path
             d="M5.25 2.75H3.75C3.2 2.75 2.75 3.2 2.75 3.75V12.25C2.75 12.8 3.2 13.25 3.75 13.25H12.25C12.8 13.25 13.25 12.8 13.25 12.25V10.75M8.25 2.75H13.25V7.75M7.75 8.25L13 3"
             fill="none"
@@ -560,8 +562,8 @@ watch(
         @click="toggleTheme"
       >
         <SvgIcon
-          width="24"
-          height="24"
+          width="20"
+          height="20"
           color="var(--primary-color)"
           v-if="theme === 'light'"
           viewBox="0 0 1024 1024"
@@ -571,7 +573,7 @@ watch(
             p-id="7165"
           ></path>
         </SvgIcon>
-        <SvgIcon width="24" height="24" color="var(--primary-color)" v-else viewBox="0 0 1024 1024">
+        <SvgIcon width="20" height="20" color="var(--primary-color)" v-else viewBox="0 0 1024 1024">
           <path
             d="M444.224 177.408A341.44 341.44 0 0 0 512 853.376a341.248 341.248 0 0 0 295.68-170.688 384 384 0 0 1-380.992-384c0-41.792 5.568-82.624 17.536-121.28zM85.312 512A426.688 426.688 0 0 1 512 85.312h73.984l-37.056 64.064C524.224 192.064 512 242.688 512 298.688a298.688 298.688 0 0 0 356.16 293.12l71.808-13.952-23.168 69.376A426.688 426.688 0 0 1 85.376 512z"
             p-id="8138"
@@ -587,57 +589,16 @@ watch(
         title="任务管理器"
         @click="toggleTaskManagerPanel"
       >
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <rect
-            x="3"
-            y="3"
-            width="7"
-            height="7"
-            rx="1.2"
-            stroke="currentColor"
-            stroke-width="1.6"
-          />
-          <rect
-            x="14"
-            y="3"
-            width="7"
-            height="7"
-            rx="1.2"
-            stroke="currentColor"
-            stroke-width="1.6"
-          />
-          <rect
-            x="3"
-            y="14"
-            width="7"
-            height="7"
-            rx="1.2"
-            stroke="currentColor"
-            stroke-width="1.6"
-          />
-          <rect
-            x="14"
-            y="14"
-            width="7"
-            height="7"
-            rx="1.2"
-            stroke="currentColor"
-            stroke-width="1.6"
-          />
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <circle cx="5" cy="6" r="1.2" fill="currentColor" />
+          <circle cx="5" cy="12" r="1.2" fill="currentColor" />
+          <circle cx="5" cy="18" r="1.2" fill="currentColor" />
           <path
-            d="M6.5 5v3M5 6.5h3"
+            d="M9 6h11M9 12h11M9 18h11"
             stroke="currentColor"
-            stroke-width="1.2"
+            stroke-width="1.6"
             stroke-linecap="round"
           />
-          <circle cx="17.5" cy="6.5" r="1.4" fill="currentColor" />
-          <path
-            d="M6.5 16v3M5 17.5h3"
-            stroke="currentColor"
-            stroke-width="1.2"
-            stroke-linecap="round"
-          />
-          <circle cx="17.5" cy="17.5" r="1.4" fill="currentColor" />
         </svg>
       </UiIconButton>
       <UiIconButton
@@ -648,7 +609,7 @@ watch(
         title="最小化"
         @click="ipcRenderer.send('main-renderer-minimize')"
       >
-        <SvgIcon width="28" height="28" color="var(--primary-color)" viewBox="0 0 640 640">
+        <SvgIcon width="20" height="20" color="var(--primary-color)" viewBox="0 0 640 640">
           <path
             d="M96 320C96 302.3 110.3 288 128 288L512 288C529.7 288 544 302.3 544 320C544 337.7 529.7 352 512 352L128 352C110.3 352 96 337.7 96 320z"
           />
@@ -662,7 +623,7 @@ watch(
         title="最大化"
         @click="ipcRenderer.send('main-renderer-maximize')"
       >
-        <SvgIcon width="26" height="26" color="var(--primary-color)" viewBox="0 0 640 640">
+        <SvgIcon width="20" height="20" color="var(--primary-color)" viewBox="0 0 640 640">
           <path
             d="M128 96C110.3 96 96 110.3 96 128L96 224C96 241.7 110.3 256 128 256C145.7 256 160 241.7 160 224L160 160L224 160C241.7 160 256 145.7 256 128C256 110.3 241.7 96 224 96L128 96zM160 416C160 398.3 145.7 384 128 384C110.3 384 96 398.3 96 416L96 512C96 529.7 110.3 544 128 544L224 544C241.7 544 256 529.7 256 512C256 494.3 241.7 480 224 480L160 480L160 416zM416 96C398.3 96 384 110.3 384 128C384 145.7 398.3 160 416 160L480 160L480 224C480 241.7 494.3 256 512 256C529.7 256 544 241.7 544 224L544 128C544 110.3 529.7 96 512 96L416 96zM544 416C544 398.3 529.7 384 512 384C494.3 384 480 398.3 480 416L480 480L416 480C398.3 480 384 494.3 384 512C384 529.7 398.3 544 416 544L512 544C529.7 544 544 529.7 544 512L544 416z"
           />
@@ -676,7 +637,7 @@ watch(
         title="关闭"
         @click="ipcRenderer.send('main-renderer-close')"
       >
-        <SvgIcon width="28" height="28" color="var(--primary-color)" viewBox="0 0 640 640">
+        <SvgIcon width="20" height="20" color="var(--primary-color)" viewBox="0 0 640 640">
           <path
             d="M183.1 137.4C170.6 124.9 150.3 124.9 137.8 137.4C125.3 149.9 125.3 170.2 137.8 182.7L275.2 320L137.9 457.4C125.4 469.9 125.4 490.2 137.9 502.7C150.4 515.2 170.7 515.2 183.2 502.7L320.5 365.3L457.9 502.6C470.4 515.1 490.7 515.1 503.2 502.6C515.7 490.1 515.7 469.8 503.2 457.3L365.8 320L503.1 182.6C515.6 170.1 515.6 149.8 503.1 137.3C490.6 124.8 470.3 124.8 457.8 137.3L320.5 274.7L183.1 137.4z"
           />

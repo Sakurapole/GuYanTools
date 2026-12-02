@@ -310,7 +310,7 @@
   transform: translateY(-6px);
 }
 
-.home-profile-row__main.ui-button {
+:is(gt-button).home-profile-row__main {
   appearance: none;
   display: flex;
   align-items: center;
@@ -329,14 +329,14 @@
   white-space: normal;
   box-shadow: none;
 
-  &:hover:not(:disabled),
-  &:active:not(:disabled) {
+  &:hover:not([disabled]),
+  &:active:not([disabled]) {
     background: transparent;
     transform: none;
   }
 }
 
-.home-profile-row__main .ui-button__label {
+:is(.home-profile-row__main, .home-profile-row__main gt-button)::part(label) {
   display: flex;
   align-items: center;
   justify-content: flex-start;
@@ -400,20 +400,20 @@
   flex: 0 0 auto;
   color: var(--ui-text-muted);
 
-  &:hover:not(:disabled),
-  &:active:not(:disabled) {
+  &:hover:not([disabled]),
+  &:active:not([disabled]) {
     transform: none;
   }
 
-  &:hover:not(:disabled) {
+  &:hover:not([disabled]) {
     color: var(--ui-text-primary);
   }
 
-  &.danger:hover:not(:disabled) {
+  &.danger:hover:not([disabled]) {
     color: var(--ui-button-danger-text);
   }
 
-  &:disabled {
+  &[disabled] {
     cursor: not-allowed;
     opacity: 0.45;
   }
@@ -458,12 +458,14 @@
 
   & gt-icon-button.theme-btn,
   & gt-icon-button.workspace-detach-topbar-btn,
+  & gt-icon-button.task-switcher__trigger,
   & gt-icon-button.task-manager-btn,
   & gt-icon-button.mini-btn,
   & gt-icon-button.max-btn,
   & gt-icon-button.close-btn,
   & .theme-btn,
   & .workspace-detach-topbar-btn,
+  & .task-switcher__trigger,
   & .task-manager-btn,
   & .mini-btn,
   & .max-btn,

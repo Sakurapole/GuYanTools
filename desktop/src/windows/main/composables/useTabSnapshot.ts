@@ -1,28 +1,37 @@
 import { reactive } from 'vue';
 
-/**
- * 全局页面快照缓存
- * 路由切换后通过 Electron capturePage 生成缩略图，供 TabPreview 读取。
- * 不可用 html2canvas：它会在 renderer 主线程遍历整页 DOM，首页含背景
- * 视频/base64 图/多 widget 时会长时间阻塞交互（点击无响应）。
- */
+// Electron captures the composited window without walking the renderer DOM.
 const snapshots = reactive<Record<string, string>>({});
 const capturedAt = new Map<string, number>();
-let isCapturing = false;
+let inFlight: { key: string; promise: Promise<boolean> } | undefined;
 let scheduledSnapshotTimer: number | undefined;
-let scheduledSnapshotRoutePath = '';
-let scheduledSnapshotForce = false;
+let scheduledSnapshot: object | undefined;
 let interactionUntil = 0;
 let interactionListenersInstalled = false;
 
 const SNAPSHOT_TTL_MS = 30_000;
 const MAX_SNAPSHOT_ENTRIES = 8;
+const RETRY_DELAY_MS = 1000;
+const MAX_CAPTURE_ATTEMPTS = 3;
+const FOREGROUND_WAIT_MS = 180;
+
+type IsCurrentPage = () => boolean;
+
+function snapshotKey(route: string): string {
+  const [path, query] = route.split('#')[0].split('?');
+  const webviewUrl = path === '/webview' && new URLSearchParams(query).get('url');
+  return webviewUrl ? `/webview?url=${encodeURIComponent(webviewUrl)}` : path;
+}
 
 function isRenderBusy() {
   const root = document.documentElement;
   return (
     root.classList.contains('theme-transitioning') || root.classList.contains('app-rendering-busy')
   );
+}
+
+function isSwitcherMounted() {
+  return document.querySelector('[data-tab-snapshot-overlay]') !== null;
 }
 
 function installInteractionPause() {
@@ -36,107 +45,115 @@ function installInteractionPause() {
   window.addEventListener('wheel', pause, { passive: true });
 }
 
-function requestIdleTask(callback: () => void) {
-  const requestIdleCallback =
-    window.requestIdleCallback ??
-    ((handler: IdleRequestCallback) => {
-      const startedAt = window.performance.now();
-      return window.setTimeout(() => {
-        handler({
-          didTimeout: false,
-          timeRemaining: () => Math.max(0, 16 - (window.performance.now() - startedAt)),
-        });
-      }, 1);
-    });
-
-  requestIdleCallback(
-    (deadline) => {
-      if (interactionUntil > Date.now() || deadline.timeRemaining() < 8) {
-        schedulePageSnapshot(scheduledSnapshotRoutePath, 1200, scheduledSnapshotForce);
-        return;
-      }
-      callback();
-    },
-    { timeout: 3000 }
-  );
+function requestIdleTask(callback: (hasTime: boolean) => void) {
+  if (window.requestIdleCallback) {
+    window.requestIdleCallback(
+      (deadline) => callback(deadline.didTimeout || deadline.timeRemaining() >= 8),
+      { timeout: 3000 }
+    );
+  } else {
+    window.setTimeout(() => callback(true), 1);
+  }
 }
 
 function pruneSnapshots() {
   const keys = Object.keys(snapshots);
   if (keys.length <= MAX_SNAPSHOT_ENTRIES) return;
 
-  const sorted = keys
-    .map((key) => ({ key, at: capturedAt.get(key) ?? 0 }))
-    .sort((a, b) => a.at - b.at);
-  const dropCount = keys.length - MAX_SNAPSHOT_ENTRIES;
-  for (let i = 0; i < dropCount; i += 1) {
-    const key = sorted[i]?.key;
-    if (!key) continue;
+  const sorted = keys.sort((a, b) => (capturedAt.get(a) ?? 0) - (capturedAt.get(b) ?? 0));
+  for (const key of sorted.slice(0, keys.length - MAX_SNAPSHOT_ENTRIES)) {
     delete snapshots[key];
     capturedAt.delete(key);
   }
 }
 
-/**
- * 对当前窗口截图，并缓存到指定路由路径下
- */
-export async function capturePageSnapshot(
-  routePath: string,
-  options: { force?: boolean } = {}
-): Promise<void> {
-  if (!routePath || routePath === '/') return;
-  if (isCapturing) return;
-  if (isRenderBusy()) return;
-  if (interactionUntil > Date.now()) return;
+function capturePageSnapshot(key: string, isCurrent: IsCurrentPage): Promise<boolean> | undefined {
+  if (!isCurrent() || isSwitcherMounted() || !window.tabPreviewApi) return;
+  if (inFlight) return inFlight.key === key ? inFlight.promise : undefined;
 
-  const lastCapturedAt = capturedAt.get(routePath) ?? 0;
-  if (!options.force && snapshots[routePath] && Date.now() - lastCapturedAt < SNAPSHOT_TTL_MS) {
-    return;
-  }
-
-  isCapturing = true;
-  try {
-    const dataUrl = await window.tabPreviewApi?.captureWindow();
-    if (dataUrl) {
-      snapshots[routePath] = dataUrl;
-      capturedAt.set(routePath, Date.now());
+  const promise = window.tabPreviewApi
+    .captureWindow()
+    .then((dataUrl) => {
+      if (!dataUrl || !isCurrent() || isSwitcherMounted()) return false;
+      snapshots[key] = dataUrl;
+      capturedAt.set(key, Date.now());
       pruneSnapshots();
-    }
-  } catch (err) {
-    console.warn('[useTabSnapshot] 截图失败:', err);
+      return true;
+    })
+    .catch((error: unknown) => {
+      console.warn('[useTabSnapshot] 截图失败:', error);
+      return false;
+    })
+    .finally(() => {
+      inFlight = undefined;
+    });
+  inFlight = { key, promise };
+  return promise;
+}
+
+/** 在遮罩显示或路由离开前补齐缺失的预览，并限制交互等待时间。 */
+export async function captureMissingPageSnapshot(route: string, isCurrent: IsCurrentPage) {
+  const key = snapshotKey(route);
+  if (!key || key === '/' || snapshots[key]) return;
+
+  const capture = capturePageSnapshot(key, isCurrent);
+  if (!capture) return;
+  let timeout: number | undefined;
+  try {
+    await Promise.race([
+      capture,
+      new Promise<void>((resolve) => {
+        timeout = window.setTimeout(resolve, FOREGROUND_WAIT_MS);
+      }),
+    ]);
   } finally {
-    isCapturing = false;
+    window.clearTimeout(timeout);
   }
 }
 
-export function schedulePageSnapshot(routePath: string, delay = 650, force = false): void {
-  if (!routePath || routePath === '/') return;
+export function cancelScheduledPageSnapshot() {
+  window.clearTimeout(scheduledSnapshotTimer);
+  scheduledSnapshot = undefined;
+}
+
+export function schedulePageSnapshot(route: string, delay: number, isCurrent: IsCurrentPage) {
+  cancelScheduledPageSnapshot();
+  const key = snapshotKey(route);
+  if (!key || key === '/' || !window.tabPreviewApi) return;
   installInteractionPause();
 
-  scheduledSnapshotRoutePath = routePath;
-  scheduledSnapshotForce = force;
-  window.clearTimeout(scheduledSnapshotTimer);
-  scheduledSnapshotTimer = window.setTimeout(() => {
-    requestIdleTask(() => {
-      const targetRoute = scheduledSnapshotRoutePath;
-      const shouldForce = scheduledSnapshotForce;
-      scheduledSnapshotRoutePath = '';
-      scheduledSnapshotForce = false;
-      void capturePageSnapshot(targetRoute, { force: shouldForce });
+  const request = {};
+  scheduledSnapshot = request;
+  let failedAttempts = 0;
+  const isPending = () => scheduledSnapshot === request && isCurrent();
+
+  function queue(wait: number) {
+    scheduledSnapshotTimer = window.setTimeout(() => requestIdleTask(run), wait);
+  }
+
+  function run(hasTime: boolean) {
+    if (!isPending()) return;
+    const lastCapture = capturedAt.get(key);
+    if (lastCapture !== undefined && Date.now() - lastCapture < SNAPSHOT_TTL_MS) return;
+    if (!hasTime || isRenderBusy() || interactionUntil > Date.now()) {
+      queue(RETRY_DELAY_MS);
+      return;
+    }
+    const capture = capturePageSnapshot(key, isPending);
+    if (!capture) {
+      queue(RETRY_DELAY_MS);
+      return;
+    }
+    void capture.then((success) => {
+      if (!success && isPending() && ++failedAttempts < MAX_CAPTURE_ATTEMPTS) {
+        queue(RETRY_DELAY_MS);
+      }
     });
-  }, delay);
+  }
+
+  queue(delay);
 }
 
-/**
- * 获取指定路由路径的快照 URL
- */
-export function getSnapshot(routePath: string): string | null {
-  return snapshots[routePath] ?? null;
-}
-
-/**
- * 判断是否正在截图中
- */
-export function isSnapshotCapturing(): boolean {
-  return isCapturing;
+export function getSnapshot(route: string): string | null {
+  return snapshots[snapshotKey(route)] ?? null;
 }
