@@ -648,71 +648,77 @@ onBeforeUnmount(() => {
           :always-visible="false"
           :aria-label="showStageManagerEntries ? '固定入口' : '已打开的页面'"
         >
-          <template v-if="showStageManagerEntries">
-            <button
-              v-for="(entry, index) in entryPages"
-              :key="entry.id"
-              class="task-switcher__rail-entry"
-              :class="{ 'is-active': entry.active }"
-              :style="entryCardStyle(index)"
-              type="button"
-              :aria-current="entry.active ? 'page' : undefined"
-              @click="activateEntry(entry)"
-            >
-              <IconRenderer :icon="entry.icon || 'iconify:lucide:circle'" :size="18" />
-              <span class="task-switcher__entry-label">{{ entry.name }}</span>
-            </button>
-            <div v-if="entryPages.length === 0" class="task-switcher__empty">暂无固定入口</div>
-          </template>
-          <template v-else>
-            <div
-              v-for="(tab, index) in taskTabs"
-              :key="tab.id"
-              :data-task-tab-id="tab.id"
-              class="task-switcher__card"
-              :class="{ 'is-active': tab.active }"
-              :style="taskCardStyle(index)"
-              role="button"
-              tabindex="0"
-              :aria-current="tab.active ? 'page' : undefined"
-              @click="activateTab(tab)"
-              @keydown="activateWithKeyboard(tab, $event)"
-            >
-              <span class="task-switcher__preview">
-                <img
-                  v-if="snapshotFor(tab)"
-                  class="task-switcher__snapshot"
-                  :src="snapshotFor(tab) ?? undefined"
-                  alt=""
-                />
-                <span v-else class="task-switcher__placeholder">
-                  <IconRenderer :icon="tab.icon || 'iconify:lucide:panels-top-left'" :size="30" />
-                </span>
-                <span class="task-switcher__card-icon">
-                  <IconRenderer :icon="tab.icon || 'iconify:lucide:panels-top-left'" :size="18" />
-                </span>
-              </span>
-              <span class="task-switcher__card-footer">
-                <span class="task-switcher__card-title">{{ tab.name }}</span>
-                <button
-                  v-if="tab.id !== 'home'"
-                  class="task-switcher__close"
-                  type="button"
-                  :aria-label="`关闭${tab.name}`"
-                  @click="closeTab(tab, $event)"
-                >
-                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                    <path
-                      d="m4 4 8 8m0-8-8 8"
-                      stroke="currentColor"
-                      stroke-width="1.5"
-                      stroke-linecap="round"
-                    />
-                  </svg>
-                </button>
-              </span>
+          <Transition
+            name="task-switcher__rail-switch"
+            mode="out-in"
+            @after-enter="scheduleStageManagerActiveScroll"
+          >
+            <div v-if="showStageManagerEntries" key="entries" class="task-switcher__rail-page">
+              <button
+                v-for="(entry, index) in entryPages"
+                :key="entry.id"
+                class="task-switcher__rail-entry"
+                :class="{ 'is-active': entry.active }"
+                :style="entryCardStyle(index)"
+                type="button"
+                :aria-current="entry.active ? 'page' : undefined"
+                @click="activateEntry(entry)"
+              >
+                <IconRenderer :icon="entry.icon || 'iconify:lucide:circle'" :size="18" />
+                <span class="task-switcher__entry-label">{{ entry.name }}</span>
+              </button>
+              <div v-if="entryPages.length === 0" class="task-switcher__empty">暂无固定入口</div>
             </div>
-          </template>
+            <div v-else key="tasks" class="task-switcher__rail-page">
+              <div
+                v-for="(tab, index) in taskTabs"
+                :key="tab.id"
+                :data-task-tab-id="tab.id"
+                class="task-switcher__card"
+                :class="{ 'is-active': tab.active }"
+                :style="taskCardStyle(index)"
+                role="button"
+                tabindex="0"
+                :aria-current="tab.active ? 'page' : undefined"
+                @click="activateTab(tab)"
+                @keydown="activateWithKeyboard(tab, $event)"
+              >
+                <span class="task-switcher__preview">
+                  <img
+                    v-if="snapshotFor(tab)"
+                    class="task-switcher__snapshot"
+                    :src="snapshotFor(tab) ?? undefined"
+                    alt=""
+                  />
+                  <span v-else class="task-switcher__placeholder">
+                    <IconRenderer :icon="tab.icon || 'iconify:lucide:panels-top-left'" :size="30" />
+                  </span>
+                  <span class="task-switcher__card-icon">
+                    <IconRenderer :icon="tab.icon || 'iconify:lucide:panels-top-left'" :size="18" />
+                  </span>
+                </span>
+                <span class="task-switcher__card-footer">
+                  <span class="task-switcher__card-title">{{ tab.name }}</span>
+                  <button
+                    v-if="tab.id !== 'home'"
+                    class="task-switcher__close"
+                    type="button"
+                    :aria-label="`关闭${tab.name}`"
+                    @click="closeTab(tab, $event)"
+                  >
+                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                      <path
+                        d="m4 4 8 8m0-8-8 8"
+                        stroke="currentColor"
+                        stroke-width="1.5"
+                        stroke-linecap="round"
+                      />
+                    </svg>
+                  </button>
+                </span>
+              </div>
+            </div>
+          </Transition>
         </UiScrollbar>
       </aside>
     </Teleport>
