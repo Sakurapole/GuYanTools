@@ -162,3 +162,4 @@ examples/*/dist/
 desktop/resources/model-plugins/*/dist/
 desktop/src/windows/main/pages/Knowledge/tldraw/_patch_probe.txt
 docs/test-apply-patch.txt
+/.claude/settings.local.json
