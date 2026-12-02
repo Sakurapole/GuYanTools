@@ -59,6 +59,8 @@ const config: ForgeConfig = {
       path.resolve(__dirname, 'src', 'assets', 'icons'),
       path.resolve(__dirname, 'src', 'main', 'android-tools', 'resources'),
       path.resolve(__dirname, 'resources', 'model-plugins'),
+      path.resolve(__dirname, 'resources', 'knowledge-plugins'),
+      ...(process.platform === 'win32' ? [path.resolve(__dirname, 'resources', 'guyantools-terminal-broker.exe')] : []),
     ],
     afterCopy: [copyNativeCorePackage],
   },

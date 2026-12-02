@@ -57,6 +57,7 @@ coverage/
 # Vite / Electron / Electron Forge
 desktop/.vite/
 desktop/dist/
+desktop/resources/guyantools-terminal-broker.exe
 desktop/resources/model-plugins/real-cugan/dist/
 desktop/out/
 desktop/out-*/
@@ -67,6 +68,7 @@ desktop/output/
 desktop/**/*.asar
 desktop/**/*.asar.unpacked/
 packages/*/dist/
+packages/ui-storybook/storybook-static/
 packages/ui-core/loader/
 desktop/src/main/plugin-host/fixtures/*/dist/
 
@@ -140,3 +142,7 @@ pids/
 # Accidental Windows path-expansion junk
 desktop/%SystemDrive%/
 %SystemDrive%/
+
+.playwright-cli/
+desktop/tmp/
+desktop/resources/knowledge-plugins/

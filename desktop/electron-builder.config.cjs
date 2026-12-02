@@ -28,6 +28,10 @@ module.exports = {
       from: path.resolve(__dirname, 'resources', 'model-plugins'),
       to: 'model-plugins',
     },
+    {
+      from: path.resolve(__dirname, 'resources', 'knowledge-plugins'),
+      to: 'knowledge-plugins',
+    },
   ],
   asar: true,
   asarUnpack: [
