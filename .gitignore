@@ -53,6 +53,15 @@ coverage/
 .cache/
 .parcel-cache/
 *.tsbuildinfo
+**/.vite/
+**/__pycache__/
+
+# Local agent and browser test output
+.claude/
+.codex/config.toml
+.playwright-cli/
+desktop/tmp/
+/output/
 
 # Vite / Electron / Electron Forge
 desktop/.vite/
@@ -77,6 +86,19 @@ desktop/src/main/android-tools/resources/**/*
 !desktop/src/main/android-tools/resources/
 !desktop/src/main/android-tools/resources/**/
 !desktop/src/main/android-tools/resources/**/.gitkeep
+
+# Locally built plugin and package bundles
+desktop/resources/guyantools-terminal-broker.exe
+desktop/resources/knowledge-plugins/*/dist/
+desktop/resources/model-plugins/*/dist/
+desktop/resources/model-plugins/*/python/__pycache__/
+desktop/src/main/plugin-host/fixtures/*/dist/
+/examples/*/dist/
+/examples/hello-plugin/*.zip
+/packages/*/dist/
+/packages/ui-core/.stencil/
+/packages/ui-core/loader/
+/packages/ui-storybook/storybook-static/
 
 # Native Node / Rust artifacts
 target/
