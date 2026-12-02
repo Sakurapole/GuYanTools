@@ -1,6 +1,6 @@
 # Desktop Stencil UI Migration Implementation Plan
 
-> **当前状态：暂停。** 桌面端已恢复迁移前的 Vue `Ui*.vue`、legacy `.ui-*` 选择器和原有样式；Stencil 组件库继续用于插件开发和独立消费。本文保留为未来分批迁移的历史计划，不能据此判断桌面迁移已完成。
+> **历史计划，2026-11-13 已续迁。** 当前 40 个通用 `Ui*.vue` 已由 Stencil 实现，剩余 `UiPersonalizationConfig` 是明确登记的宿主业务组合；旧内部选择器已清理。本文中批次与历史勾选不再作为现状依据，执行与验证记录见 `2026-11-13-web-components-completion.md`，公开边界见 `docs/desktop/UI_COMPONENT_LIBRARY.md`。
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use `superpowers:subagent-driven-development` (recommended) or `superpowers:executing-plans` to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 

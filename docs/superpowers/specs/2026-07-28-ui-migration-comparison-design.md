@@ -1,5 +1,7 @@
 # UI Migration Comparison Page Design
 
+> **2026-11-13 修订：** 通用控件迁移后，页面比较 Vue 兼容适配器与原生 Custom Element 的公开 API、状态和样式；已不保留旧 Vue 实现快照。当前目录覆盖全部 40 个 core 元素和一个明确标注的宿主业务组合。原始需求与历史验收保留如下，现状以 `docs/desktop/UI_COMPONENT_LIBRARY.md` 为准。
+
 ## Goal
 
 在开发模式中提供 `#/devtools/ui-migration` 页面，让组件迁移工作可以在同一主题、同一 props 和同一页面上下文中并排比较 Vue legacy 与 Stencil 版本。

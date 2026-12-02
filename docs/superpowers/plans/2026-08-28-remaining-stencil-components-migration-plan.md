@@ -1,5 +1,7 @@
 # Remaining Stencil Components Migration Implementation Plan
 
+> **2026-11-13 续迁记录：** 本历史计划的通用控件范围已实现为 40 个 Stencil 元素，字体选择器也纳入共享库。SliderField/Scrollbar 的旧勾选和下方 Baseline 是当时快照，不代表当前状态。验收记录统一维护于 `2026-11-13-web-components-completion.md`；宿主业务组合的保留原因见 `docs/desktop/UI_COMPONENT_LIBRARY.md` 和受检查的 `migration-status.json`。历史“Legacy/Stencil”对比现改为“Vue 适配器/Custom Element”，避免把相同底层实现误称旧版快照。
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use `superpowers:executing-plans` to implement this plan task-by-task. Steps use checkbox syntax for tracking. Complete and check each component task only after its tests and build gates pass.
 
 **Goal:** 将首期之外仍由桌面 Legacy Vue 实现的通用控件，按组件逐项迁移到 Stencil，并保持现有 Vue API、主题、尺寸、浮层行为和个性化背景不变。
