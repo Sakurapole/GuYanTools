@@ -146,3 +146,19 @@ desktop/%SystemDrive%/
 .playwright-cli/
 desktop/tmp/
 desktop/resources/knowledge-plugins/
+
+# Local build, test, and patch artifacts
+/.codex/
+/.vite/
+/output/
+/package-lock.json
+/KnowledgeEditorHostApi
+/PluginRuntimePage
+/__settings_replace.vue
+/knowledge
+/sandboxed
+/versioned
+examples/*/dist/
+desktop/resources/model-plugins/*/dist/
+desktop/src/windows/main/pages/Knowledge/tldraw/_patch_probe.txt
+docs/test-apply-patch.txt
