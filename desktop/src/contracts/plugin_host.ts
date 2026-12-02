@@ -105,6 +105,26 @@ export interface PluginBackgroundTaskContribution {
   event?: string;
 }
 
+export type PluginKnowledgeEditorCapability = 'open' | 'edit' | 'save' | 'export' | 'derive';
+
+export interface PluginKnowledgeEditorFormatContribution {
+  id: string;
+  displayName: string;
+  extensions: string[];
+  mimeTypes?: string[];
+  signatures?: string[];
+}
+
+export interface PluginKnowledgeEditorContribution {
+  id: string;
+  title: string;
+  description?: string;
+  pageId: string;
+  workerRequired: boolean;
+  formats: PluginKnowledgeEditorFormatContribution[];
+  capabilities: PluginKnowledgeEditorCapability[];
+}
+
 export interface PluginContributes {
   pages?: PluginPageContribution[];
   widgets?: PluginWidgetContribution[];
@@ -112,6 +132,7 @@ export interface PluginContributes {
   menus?: PluginMenuContribution[];
   shortcuts?: PluginShortcutContribution[];
   backgroundTasks?: PluginBackgroundTaskContribution[];
+  knowledgeEditors?: PluginKnowledgeEditorContribution[];
 }
 
 export interface PluginSettingSchema {
@@ -329,6 +350,14 @@ export interface PluginPageDescriptor {
   showDevToolsButton?: boolean;
 }
 
+export interface PluginKnowledgeEditorDescriptor {
+  pluginId: string;
+  editorId: string;
+  pageId: string;
+  title: string;
+  contribution: PluginKnowledgeEditorContribution;
+}
+
 export function getPluginPageRoutePath(pluginId: string, pageId: string): string {
   return `/plugins/runtime/${encodeURIComponent(pluginId)}/${encodeURIComponent(pageId)}`;
 }
@@ -361,6 +390,7 @@ export interface PluginContributionsSummary {
   menus: Array<{ pluginId: string; contribution: PluginMenuContribution }>;
   shortcuts: Array<{ pluginId: string; contribution: PluginShortcutContribution }>;
   backgroundTasks: Array<{ pluginId: string; contribution: PluginBackgroundTaskContribution }>;
+  knowledgeEditors?: PluginKnowledgeEditorDescriptor[];
 }
 
 export interface PluginAuditEvent {
@@ -414,7 +444,22 @@ export interface PluginHostApi {
   ) => Promise<InstalledPluginRecord>;
   enablePlugin: (pluginId: string) => Promise<InstalledPluginRecord>;
   disablePlugin: (pluginId: string) => Promise<InstalledPluginRecord>;
-  mountPage: (pluginId: string, pageId: string, bounds: PluginViewportBounds) => Promise<void>;
+  mountPage: (pluginId: string, pageId: string, bounds: PluginViewportBounds, knowledgeEditor?: {
+    pageId: string;
+    assetId: string;
+    editorId: string;
+    formatId: string;
+  }) => Promise<void>;
+  mountKnowledgeEditor: (input: PluginKnowledgeEditorViewInput) => Promise<{ mountId: string }>;
+  updateKnowledgeEditorView: (
+    mountId: string,
+    bounds: PluginViewportBounds,
+    visible: boolean
+  ) => Promise<void>;
+  unmountKnowledgeEditor: (mountId: string) => Promise<void>;
+  getKnowledgeEditorDirty: (mountId: string) => Promise<boolean>;
+  onKnowledgeEditorDirty: (listener: (mountId: string, dirty: boolean) => void) => () => void;
+  onContributionsChanged: (listener: () => void) => () => void;
   updateMountedPageBounds: (bounds: PluginViewportBounds) => Promise<void>;
   unmountPage: (pluginId?: string, pageId?: string) => Promise<void>;
   openDevTools: (pluginId: string, pageId: string) => Promise<void>;
@@ -448,6 +493,16 @@ export interface PluginHostApi {
   connectDevSession: (session: PluginDevSession) => Promise<PluginDevSession>;
   connectDevSessionFromFile: (rootPath: string) => Promise<PluginDevSession>;
   disconnectDevSession: (pluginId: string) => Promise<void>;
+}
+
+export interface PluginKnowledgeEditorViewInput {
+  pluginId: string;
+  pageId: string;
+  editorId: string;
+  formatId: string;
+  knowledgePageId: string;
+  assetId: string;
+  bounds: PluginViewportBounds;
 }
 
 export interface PluginRuntimeStorageApi {

@@ -3,6 +3,7 @@ import { pathToFileURL } from 'node:url';
 import { BrowserWindow, WebContentsView, webContents } from 'electron';
 import type {
   InstalledPluginRecord,
+  PluginKnowledgeEditorViewInput,
   PluginRuntimeContext,
   PluginViewportBounds,
   PluginDevSession,
@@ -18,6 +19,12 @@ import {
 import { PluginDevSessionManager } from './dev_session';
 import { UtilityWorkerHost } from './utility_worker_host';
 import { PluginApiError, normalizePluginError } from './plugin_api_error';
+import {
+  knowledgeEditorSessions,
+  type KnowledgeEditorSessionContext,
+  type KnowledgeEditorSessionHandlers,
+} from './knowledge_editor_sessions';
+import { createKnowledgeEditorSession } from '../knowledge/editor_host';
 
 type MountedPluginView = {
   mainWindow: BrowserWindow;
@@ -25,6 +32,11 @@ type MountedPluginView = {
   pluginId: string;
   pageId: string;
   lastActivityAt: number;
+};
+
+type MountedKnowledgeEditorView = MountedPluginView & {
+  mountId: string;
+  assetId: string;
 };
 
 type WorkerPluginView = {
@@ -59,6 +71,8 @@ export function resolveWorkerRuntimeKind(record: InstalledPluginRecord): PluginW
 export class PluginRuntimeRouter {
   private readonly runtimeContextByWebContentsId = new Map<number, PluginRuntimeContext>();
   private mountedByWindowId = new Map<number, MountedPluginView>();
+  private knowledgeMountedByWindowId = new Map<number, Map<string, MountedKnowledgeEditorView>>();
+  private activeKnowledgeMountByWindowId = new Map<number, string>();
   private workerViewsByPluginId = new Map<string, WorkerPluginView>();
   private readonly pendingWorkerReady = new Map<number, PendingWorkerReady>();
   private readonly registeredCommandsByRuntimeId = new Map<number, Set<string>>();
@@ -107,7 +121,8 @@ export class PluginRuntimeRouter {
     mainWindow: BrowserWindow,
     record: InstalledPluginRecord,
     pageId: string,
-    bounds: PluginViewportBounds
+    bounds: PluginViewportBounds,
+    knowledgeEditor?: { pageId: string; assetId: string; editorId: string; formatId: string }
   ) {
     if (!['ui', 'hybrid'].includes(record.manifest.runtime)) {
       throw new Error(`Plugin ${record.manifest.id} does not support UI runtime`);
@@ -140,7 +155,21 @@ export class PluginRuntimeRouter {
     this.registeredCommandsByRuntimeId.set(pluginView.webContents.id, new Set());
     this.registeredCapabilitiesByRuntimeId.set(pluginView.webContents.id, new Set());
 
+    if (knowledgeEditor) {
+      const session = await createKnowledgeEditorSession({
+        pluginId: record.manifest.id,
+        editorId: knowledgeEditor.editorId,
+        formatId: knowledgeEditor.formatId,
+        pageId: knowledgeEditor.pageId,
+        assetId: knowledgeEditor.assetId,
+        readOnly: !record.manifest.contributes.knowledgeEditors?.find((item) => item.id === knowledgeEditor.editorId)?.capabilities.includes('save'),
+        capabilities: record.manifest.contributes.knowledgeEditors?.find((item) => item.id === knowledgeEditor.editorId)?.capabilities,
+      });
+      knowledgeEditorSessions.bind(pluginView.webContents.id, session.context, session.handlers);
+    }
+
     pluginView.webContents.on('destroyed', () => {
+      knowledgeEditorSessions.revoke(pluginView.webContents.id);
       this.runtimeContextByWebContentsId.delete(pluginView.webContents.id);
       this.registeredCommandsByRuntimeId.delete(pluginView.webContents.id);
       this.registeredCapabilitiesByRuntimeId.delete(pluginView.webContents.id);
@@ -287,6 +316,11 @@ export class PluginRuntimeRouter {
 
   async stopAll() {
     clearInterval(this.idleCheckTimer);
+    await Promise.all(
+      [...this.knowledgeMountedByWindowId.values()].flatMap((views) =>
+        [...views.keys()].map((mountId) => this.unmountKnowledgeEditorById(mountId))
+      )
+    );
     await Promise.all([
       ...[...this.workerViewsByPluginId.keys()].map((pluginId) => this.stopWorker(pluginId)),
       this.utilityWorkers.stopAll(),
@@ -297,6 +331,189 @@ export class PluginRuntimeRouter {
       pending.reject(new PluginApiError('TOOL_UNAVAILABLE', 'PLUGIN_RUNTIME_UNAVAILABLE'));
       this.pendingCommands.delete(requestId);
     }
+  }
+
+  async mountKnowledgeEditor(
+    mainWindow: BrowserWindow,
+    record: InstalledPluginRecord,
+    input: PluginKnowledgeEditorViewInput,
+    session: { context: KnowledgeEditorSessionContext; handlers: KnowledgeEditorSessionHandlers }
+  ) {
+    const entryPath = resolvePluginEntryPath(record, 'ui');
+    const mountId = crypto.randomUUID();
+    const pluginView = new WebContentsView({
+      webPreferences: getSandboxedPluginWebPreferences(
+        this.preloadPath,
+        record.manifest.id,
+        input.pageId
+      ),
+    });
+    securePluginWebContents(
+      pluginView.webContents,
+      getPluginResourceRoot(record, 'ui'),
+      this.devSessions.get(record.manifest.id),
+      {
+        allowExcalidrawLibraryBrowser:
+          record.manifest.id === 'guyantools.knowledge-excalidraw' && input.pageId === 'editor',
+        excalidrawLibraryEntryPath: entryPath,
+        allowDrawioEmbedEditor:
+          record.manifest.id === 'guyantools.knowledge-drawio' && input.pageId === 'viewer',
+      }
+    );
+    const context: PluginRuntimeContext = {
+      pluginId: record.manifest.id,
+      pageId: input.pageId,
+      trustLevel: record.manifest.trustLevel,
+      runtime: record.manifest.runtime,
+      permissions: record.approvedPermissions,
+    };
+    this.runtimeContextByWebContentsId.set(pluginView.webContents.id, context);
+    this.registeredCommandsByRuntimeId.set(pluginView.webContents.id, new Set());
+    this.registeredCapabilitiesByRuntimeId.set(pluginView.webContents.id, new Set());
+    knowledgeEditorSessions.bind(
+      pluginView.webContents.id,
+      session.context,
+      session.handlers,
+      (dirty) => {
+        if (!mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('plugin-host:knowledge-editor-dirty', { mountId, dirty });
+        }
+      }
+    );
+
+    const mounted: MountedKnowledgeEditorView = {
+      mainWindow,
+      view: pluginView,
+      pluginId: record.manifest.id,
+      pageId: input.pageId,
+      mountId,
+      assetId: input.assetId,
+      lastActivityAt: Date.now(),
+    };
+    let views = this.knowledgeMountedByWindowId.get(mainWindow.id);
+    if (!views) {
+      views = new Map();
+      this.knowledgeMountedByWindowId.set(mainWindow.id, views);
+    }
+    views.set(mountId, mounted);
+    pluginView.webContents.on('destroyed', () => {
+      knowledgeEditorSessions.revoke(pluginView.webContents.id);
+      this.runtimeContextByWebContentsId.delete(pluginView.webContents.id);
+      this.registeredCommandsByRuntimeId.delete(pluginView.webContents.id);
+      this.registeredCapabilitiesByRuntimeId.delete(pluginView.webContents.id);
+      views?.delete(mountId);
+      if (views?.size === 0) this.knowledgeMountedByWindowId.delete(mainWindow.id);
+      this.rejectPendingCommandsForRuntime(pluginView.webContents.id);
+    });
+    try {
+      await pluginView.webContents.loadURL(
+        resolvePluginRuntimeUrl(record, this.devSessions.get(record.manifest.id), 'ui', entryPath)
+      );
+      pluginView.setBounds(input.bounds);
+      pluginView.setVisible(false);
+      mainWindow.contentView.addChildView(pluginView);
+      return { mountId };
+    } catch (error) {
+      views.delete(mountId);
+      this.runtimeContextByWebContentsId.delete(pluginView.webContents.id);
+      this.registeredCommandsByRuntimeId.delete(pluginView.webContents.id);
+      this.registeredCapabilitiesByRuntimeId.delete(pluginView.webContents.id);
+      knowledgeEditorSessions.revoke(pluginView.webContents.id);
+      if (!pluginView.webContents.isDestroyed()) pluginView.webContents.close();
+      throw error;
+    }
+  }
+
+  async updateKnowledgeEditorView(
+    mainWindow: BrowserWindow,
+    mountId: string,
+    bounds: PluginViewportBounds,
+    visible: boolean
+  ) {
+    const mounted = this.knowledgeMountedByWindowId.get(mainWindow.id)?.get(mountId);
+    if (!mounted || mounted.view.webContents.isDestroyed()) {
+      throw new PluginApiError('TOOL_UNAVAILABLE', 'KNOWLEDGE_EDITOR_VIEW_NOT_MOUNTED');
+    }
+    if (
+      !Number.isFinite(bounds.x) ||
+      !Number.isFinite(bounds.y) ||
+      !Number.isFinite(bounds.width) ||
+      !Number.isFinite(bounds.height) ||
+      bounds.width <= 0 ||
+      bounds.height <= 0
+    ) {
+      throw new PluginApiError('INVALID_INPUT', 'KNOWLEDGE_EDITOR_BOUNDS_INVALID');
+    }
+    if (visible) {
+      const views = this.knowledgeMountedByWindowId.get(mainWindow.id);
+      this.activeKnowledgeMountByWindowId.set(mainWindow.id, mountId);
+      for (const sibling of views?.values() ?? []) {
+        if (sibling.mountId !== mountId) sibling.view.setVisible(false);
+      }
+      mainWindow.contentView.removeChildView(mounted.view);
+      mainWindow.contentView.addChildView(mounted.view);
+    } else if (this.activeKnowledgeMountByWindowId.get(mainWindow.id) === mountId) {
+      this.activeKnowledgeMountByWindowId.delete(mainWindow.id);
+    }
+    mounted.view.setBounds(bounds);
+    mounted.view.setVisible(visible);
+    mounted.lastActivityAt = Date.now();
+  }
+
+  async unmountKnowledgeEditor(mainWindow: BrowserWindow, mountId: string) {
+    const mounted = this.knowledgeMountedByWindowId.get(mainWindow.id)?.get(mountId);
+    if (!mounted) return;
+    await this.disposeKnowledgeView(mounted);
+  }
+
+  getKnowledgeEditorDirty(mainWindow: BrowserWindow, mountId: string) {
+    const mounted = this.knowledgeMountedByWindowId.get(mainWindow.id)?.get(mountId);
+    if (!mounted || mounted.view.webContents.isDestroyed()) {
+      throw new PluginApiError('TOOL_UNAVAILABLE', 'KNOWLEDGE_EDITOR_VIEW_NOT_MOUNTED');
+    }
+    return knowledgeEditorSessions.isDirty(mounted.view.webContents.id);
+  }
+
+  private async unmountKnowledgeEditorById(mountId: string) {
+    for (const views of this.knowledgeMountedByWindowId.values()) {
+      const mounted = views.get(mountId);
+      if (mounted) {
+        await this.disposeKnowledgeView(mounted);
+        return;
+      }
+    }
+  }
+
+  private async disposeKnowledgeView(mounted: MountedKnowledgeEditorView) {
+    const views = this.knowledgeMountedByWindowId.get(mounted.mainWindow.id);
+    views?.delete(mounted.mountId);
+    if (this.activeKnowledgeMountByWindowId?.get(mounted.mainWindow.id) === mounted.mountId) {
+      this.activeKnowledgeMountByWindowId?.delete(mounted.mainWindow.id);
+    }
+    if (views?.size === 0) this.knowledgeMountedByWindowId.delete(mounted.mainWindow.id);
+    knowledgeEditorSessions.revoke(mounted.view.webContents.id);
+    if (!mounted.view.webContents.isDestroyed()) {
+      if (!mounted.mainWindow.isDestroyed()) {
+        mounted.mainWindow.contentView.removeChildView(mounted.view);
+      }
+      mounted.view.webContents.close();
+    }
+  }
+
+  async unmountKnowledgeEditorsForPlugin(mainWindow: BrowserWindow, pluginId: string) {
+    const views = this.knowledgeMountedByWindowId.get(mainWindow.id);
+    if (!views) return;
+    await Promise.all(
+      [...views.values()]
+        .filter((mounted) => mounted.pluginId === pluginId)
+        .map((mounted) => this.disposeKnowledgeView(mounted))
+    );
+  }
+
+  async unmountKnowledgeEditorsForWindow(mainWindow: BrowserWindow) {
+    const views = this.knowledgeMountedByWindowId.get(mainWindow.id);
+    if (!views) return;
+    await Promise.all([...views.values()].map((mounted) => this.disposeKnowledgeView(mounted)));
   }
 
   connectDevSession(session: PluginDevSession) {
@@ -482,6 +699,7 @@ export class PluginRuntimeRouter {
     }
 
     mainWindow.contentView.removeChildView(mounted.view);
+    knowledgeEditorSessions.revoke(mounted.view.webContents.id);
     mounted.view.webContents.close();
     this.mountedByWindowId.delete(mainWindow.id);
   }
@@ -518,11 +736,19 @@ export class PluginRuntimeRouter {
 export function resolvePluginRuntimeUrl(
   record: InstalledPluginRecord,
   session: PluginDevSession | null,
+  kind: 'ui' | 'worker',
+  resolvedEntryPath = resolvePluginEntryPath(record, kind)
+): string {
+  const devUrl = kind === 'ui' ? session?.uiUrl : session?.workerUrl;
+  if (devUrl && isAllowedPluginDevUrl(devUrl, session)) return devUrl;
+  return pathToFileURL(resolvedEntryPath).toString();
+}
+
+export function resolvePluginEntryPath(
+  record: InstalledPluginRecord,
   kind: 'ui' | 'worker'
 ): string {
   const filePath = kind === 'ui' ? record.resolvedEntryPaths.ui : record.resolvedEntryPaths.worker;
   if (!filePath) throw new Error(`Plugin ${record.manifest.id} does not declare a ${kind} entry`);
-  const devUrl = kind === 'ui' ? session?.uiUrl : session?.workerUrl;
-  if (devUrl && isAllowedPluginDevUrl(devUrl, session)) return devUrl;
-  return pathToFileURL(filePath).toString();
+  return filePath;
 }

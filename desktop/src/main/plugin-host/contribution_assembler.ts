@@ -6,6 +6,7 @@ import type {
   PluginPageDescriptor,
   PluginShortcutContribution,
   PluginWidgetContribution,
+  PluginKnowledgeEditorDescriptor,
 } from '../../contracts/plugin_host';
 import { getPluginPageRoutePath } from '../../contracts/plugin_host';
 
@@ -73,6 +74,25 @@ export class PluginContributionAssembler {
     return this.collect(records, (record) => record.manifest.contributes.backgroundTasks ?? []);
   }
 
+  listKnowledgeEditors(records: InstalledPluginRecord[]): PluginKnowledgeEditorDescriptor[] {
+    const result: PluginKnowledgeEditorDescriptor[] = [];
+    for (const record of records) {
+      if (!this.isEnabled(record)) continue;
+      for (const contribution of record.manifest.contributes.knowledgeEditors ?? []) {
+        const page = record.manifest.contributes.pages?.find((item) => item.id === contribution.pageId);
+        if (!page) continue;
+        result.push({
+          pluginId: record.manifest.id,
+          editorId: contribution.id,
+          pageId: contribution.pageId,
+          title: contribution.title,
+          contribution,
+        });
+      }
+    }
+    return result.sort((a, b) => a.title.localeCompare(b.title));
+  }
+
   listAll(records: InstalledPluginRecord[]) {
     return {
       pages: this.listPages(records),
@@ -81,6 +101,7 @@ export class PluginContributionAssembler {
       menus: this.listMenus(records),
       shortcuts: this.listShortcuts(records),
       backgroundTasks: this.listBackgroundTasks(records),
+      knowledgeEditors: this.listKnowledgeEditors(records),
     };
   }
 

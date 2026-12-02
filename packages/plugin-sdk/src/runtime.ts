@@ -66,6 +66,32 @@ export function createPluginApi(
   return {
     getContext: () => call('plugin-runtime:get-context'),
     lifecycle: { ready: () => call('plugin-runtime:worker:ready') },
+    knowledgeEditor: {
+      getDocumentContext: () => call('plugin-runtime:knowledge-editor:get-context'),
+      readWorkingAsset: () => call('plugin-runtime:knowledge-editor:read-working-asset'),
+      saveWorkingAsset: (input) => call('plugin-runtime:knowledge-editor:save-working-asset', input),
+      saveDerivedContent: (input) => call('plugin-runtime:knowledge-editor:save-derived-content', input),
+      exportFile: (input) => call('plugin-runtime:knowledge-editor:export-file', input),
+      setDirty: (dirty) => call('plugin-runtime:knowledge-editor:set-dirty', dirty),
+      setReady: (input) => call('plugin-runtime:knowledge-editor:set-ready', input),
+      onLibraryImport: (listener) =>
+        subscribe?.('plugin-runtime:knowledge-editor:library-import', (payload) => {
+          const value = payload as { libraryUrl?: unknown };
+          if (typeof value?.libraryUrl !== 'string') return;
+          try {
+            const url = new URL(value.libraryUrl);
+            if (
+              url.protocol === 'https:' &&
+              url.hostname === 'libraries.excalidraw.com' &&
+              url.pathname.startsWith('/libraries/') &&
+              !url.username &&
+              !url.password
+            ) listener(url.toString());
+          } catch {
+            return;
+          }
+        }) ?? (() => undefined),
+    },
     models: {
       listPython: () => call('plugin-runtime:models:list-python'),
       installMiniforge: () => call('plugin-runtime:models:install-miniforge'),

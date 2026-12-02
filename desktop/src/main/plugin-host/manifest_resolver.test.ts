@@ -32,6 +32,52 @@ function manifest(overrides: ManifestInput = {}): ManifestInput {
 }
 
 describe('plugin manifest validation', () => {
+  it('validates knowledge editor contributions against pages, entries and permissions', async () => {
+    const { validatePluginManifest } = await import('./manifest_resolver');
+    const editor = {
+      id: 'excalidraw',
+      title: 'Excalidraw',
+      pageId: 'knowledge-editor',
+      workerRequired: true,
+      formats: [{
+        id: 'excalidraw-json',
+        displayName: 'Excalidraw JSON',
+        extensions: ['.excalidraw', '.excalidraw.json'],
+        mimeTypes: ['application/vnd.excalidraw+json'],
+      }],
+      capabilities: ['open', 'edit', 'save', 'export', 'derive'],
+    };
+    const base = {
+      permissions: ['files.read', 'files.write'],
+      entry: { ui: 'dist/index.html', worker: 'dist/worker.html' },
+      contributes: {
+        pages: [{ id: 'knowledge-editor', title: 'Editor', routePath: '/editor' }],
+        knowledgeEditors: [editor],
+      },
+    };
+
+    expect(() => validatePluginManifest(manifest(base))).not.toThrow();
+    expect(() => validatePluginManifest(manifest({
+      ...base,
+      contributes: { ...base.contributes, knowledgeEditors: [{ ...editor, pageId: 'missing' }] },
+    }))).toThrow('PLUGIN_KNOWLEDGE_EDITOR_INVALID');
+    expect(() => validatePluginManifest(manifest({
+      ...base,
+      entry: { ui: 'dist/index.html' },
+    }))).toThrow('PLUGIN_KNOWLEDGE_EDITOR_INVALID');
+    expect(() => validatePluginManifest(manifest({
+      ...base,
+      permissions: ['files.read'],
+    }))).toThrow('PLUGIN_KNOWLEDGE_EDITOR_INVALID');
+    expect(() => validatePluginManifest(manifest({
+      ...base,
+      contributes: { ...base.contributes, knowledgeEditors: [{
+        ...editor,
+        formats: [{ ...editor.formats[0], extensions: ['excalidraw'] }],
+      }] },
+    }))).toThrow('PLUGIN_KNOWLEDGE_EDITOR_INVALID');
+  });
+
   it('accepts an optional boolean DevTools button declaration', async () => {
     const { validatePluginManifest } = await import('./manifest_resolver');
     const ui = { theme: 'guyantools', components: '@guyantools/plugin-ui' };

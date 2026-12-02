@@ -11,6 +11,7 @@ import type {
   PluginPermission,
   PluginPageDescriptor,
   PluginViewportBounds,
+  PluginKnowledgeEditorViewInput,
   PluginContributionsSummary,
   PluginAuditEvent,
   PluginPermissionCopy,
@@ -23,6 +24,7 @@ import { PluginManifestResolver } from './manifest_resolver';
 import { PluginPermissionManager } from './permission_manager';
 import { PluginRegistry } from './plugin_registry';
 import { PluginRuntimeRouter } from './runtime_router';
+import { createKnowledgeEditorSession } from '../knowledge/editor_host';
 import { UtilityWorkerHost } from './utility_worker_host';
 import { MarketplaceResolver } from './marketplace_resolver';
 import { dbManager } from '../../core/database';
@@ -179,6 +181,7 @@ export class PluginHost {
 
     await this.registry.initialize();
     await this.registerBuiltinModelPlugin();
+    await this.registerBuiltinKnowledgePlugins();
     this.jobService = this.getJobService();
     for (const record of this.registry.list()) {
       await this.jobService.recoverRunning(record.manifest.id);
@@ -245,6 +248,32 @@ export class PluginHost {
     }
   }
 
+  private async registerBuiltinKnowledgePlugins() {
+    const names = ['knowledge-excalidraw', 'knowledge-drawio', 'knowledge-text'];
+    for (const name of names) {
+      const root = app.isPackaged
+        ? path.join(process.resourcesPath, 'knowledge-plugins', name)
+        : path.join(app.getAppPath(), 'resources', 'knowledge-plugins', name);
+      if (!(await fs.pathExists(path.join(root, 'guyantools.plugin.json')))) continue;
+      const resolved = await this.manifestResolver.resolveFromDirectory(root);
+      const manifest = resolved.manifest;
+      const previous = this.registry.get(manifest.id);
+      if (previous && previous.installSource.type !== 'builtin')
+        throw new Error('BUILTIN_PLUGIN_ID_CONFLICT: ' + manifest.id);
+      const now = new Date().toISOString();
+      await this.registry.upsert({
+        manifest,
+        resolvedEntryPaths: resolved.resolvedEntryPaths,
+        installSource: { type: 'builtin', value: root },
+        enabled: previous?.enabled ?? true,
+        status: previous?.enabled ? 'enabled' : (previous ? previous.status : 'enabled'),
+        approvedPermissions: manifest.permissions,
+        installedAt: previous?.installedAt ?? now,
+        updatedAt: now,
+      });
+    }
+  }
+
   private getBuiltinModelRoot() {
     return app.isPackaged
       ? path.join(process.resourcesPath, 'model-plugins', 'image-enhancement')
@@ -276,6 +305,7 @@ export class PluginHost {
     await this.runtimeRouter.stopWorker(pluginId).catch((): void => undefined);
     if (this.mainWindow) {
       await this.runtimeRouter.unmountUiPage(this.mainWindow, pluginId);
+      await this.runtimeRouter.unmountKnowledgeEditorsForPlugin(this.mainWindow, pluginId);
     }
     this.resetPluginRuntimeRegistrations(pluginId);
     this.jobService?.offPlugin(pluginId);
@@ -459,7 +489,10 @@ export class PluginHost {
     this.mainWindow = mainWindow;
     this.hostServices.bindMainWindow(mainWindow);
     if (typeof (mainWindow as unknown as { once?: unknown }).once === 'function') {
-      mainWindow.once('closed', () => void this.devChannel.stop());
+      mainWindow.once('closed', () => {
+        void this.runtimeRouter.unmountKnowledgeEditorsForWindow(mainWindow);
+        void this.devChannel.stop();
+      });
     }
   }
 
@@ -787,7 +820,12 @@ export class PluginHost {
     this.runtimeRouter.broadcastJobEvent(pluginId, job);
   }
 
-  async mountPage(pluginId: string, pageId: string, bounds: PluginViewportBounds) {
+  async mountPage(pluginId: string, pageId: string, bounds: PluginViewportBounds, knowledgeEditor?: {
+    pageId: string;
+    assetId: string;
+    editorId: string;
+    formatId: string;
+  }) {
     if (!this.mainWindow) {
       throw new Error('Main window is not bound to plugin host');
     }
@@ -799,8 +837,18 @@ export class PluginHost {
     if (record.status === 'errored' && (record.consecutiveStartFailures ?? 0) >= 3) {
       throw new Error(`PLUGIN_AUTO_DISABLED: ${record.error ?? 'too many start failures'}`);
     }
+    if (knowledgeEditor) {
+      const contribution = record.manifest.contributes.knowledgeEditors?.find((item) => item.id === knowledgeEditor.editorId);
+      if (!contribution || contribution.pageId !== pageId || !contribution.capabilities.includes('open'))
+        throw new Error('KNOWLEDGE_EDITOR_CONTRIBUTION_INVALID');
+      if (!contribution.formats.some((format) => format.id === knowledgeEditor.formatId))
+        throw new Error('KNOWLEDGE_EDITOR_FORMAT_INVALID');
+      if (contribution.capabilities.includes('save') &&
+        (!record.approvedPermissions.includes('files.read') || !record.approvedPermissions.includes('files.write')))
+        throw new Error('KNOWLEDGE_EDITOR_PERMISSION_REQUIRED');
+    }
 
-    await this.runtimeRouter.mountUiPage(this.mainWindow, record, pageId, bounds);
+    await this.runtimeRouter.mountUiPage(this.mainWindow, record, pageId, bounds, knowledgeEditor);
   }
 
   async updateMountedPageBounds(bounds: PluginViewportBounds) {
@@ -809,6 +857,57 @@ export class PluginHost {
     }
 
     await this.runtimeRouter.updateMountedBounds(this.mainWindow, bounds);
+  }
+  async mountKnowledgeEditor(input: PluginKnowledgeEditorViewInput) {
+    if (!this.mainWindow) throw new Error('Main window is not bound to plugin host');
+    const record = this.registry.get(input.pluginId);
+    if (!record || !record.enabled || record.status !== 'enabled') {
+      throw new Error('PLUGIN_NOT_ENABLED');
+    }
+    const contribution = record.manifest.contributes.knowledgeEditors?.find(
+      (item) => item.id === input.editorId
+    );
+    if (
+      !contribution ||
+      contribution.pageId !== input.pageId ||
+      !contribution.capabilities.includes('open') ||
+      !contribution.formats.some((format) => format.id === input.formatId)
+    ) {
+      throw new Error('KNOWLEDGE_EDITOR_CONTRIBUTION_INVALID');
+    }
+    if (
+      contribution.capabilities.includes('save') &&
+      (!record.approvedPermissions.includes('files.read') ||
+        !record.approvedPermissions.includes('files.write'))
+    ) {
+      throw new Error('KNOWLEDGE_EDITOR_PERMISSION_REQUIRED');
+    }
+    const session = await createKnowledgeEditorSession({
+      pluginId: input.pluginId,
+      editorId: input.editorId,
+      formatId: input.formatId,
+      pageId: input.knowledgePageId,
+      assetId: input.assetId,
+      readOnly: !contribution.capabilities.includes('save'),
+      capabilities: contribution.capabilities,
+    });
+    return this.runtimeRouter.mountKnowledgeEditor(this.mainWindow, record, input, session);
+  }
+  async updateKnowledgeEditorView(
+    mountId: string,
+    bounds: PluginViewportBounds,
+    visible: boolean
+  ) {
+    if (!this.mainWindow) throw new Error('Main window is not bound to plugin host');
+    return this.runtimeRouter.updateKnowledgeEditorView(this.mainWindow, mountId, bounds, visible);
+  }
+  async unmountKnowledgeEditor(mountId: string) {
+    if (!this.mainWindow) return;
+    return this.runtimeRouter.unmountKnowledgeEditor(this.mainWindow, mountId);
+  }
+  getKnowledgeEditorDirty(mountId: string) {
+    if (!this.mainWindow) return false;
+    return this.runtimeRouter.getKnowledgeEditorDirty(this.mainWindow, mountId);
   }
   openDevTools(pluginId: string, pageId: string) {
     const record = this.registry.get(pluginId);

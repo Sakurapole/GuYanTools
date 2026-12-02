@@ -45,7 +45,15 @@ async function syncPageMount() {
   }
 
   try {
-    await window.pluginHostApi.mountPage(pluginId, pageId, bounds);
+    const query = route.query as Record<string, unknown>;
+    const knowledgeEditor =
+      typeof query.knowledgePageId === 'string' &&
+      typeof query.assetId === 'string' &&
+      typeof query.editorId === 'string' &&
+      typeof query.formatId === 'string'
+        ? { pageId: query.knowledgePageId, assetId: query.assetId, editorId: query.editorId, formatId: query.formatId }
+        : undefined;
+    await window.pluginHostApi.mountPage(pluginId, pageId, bounds, knowledgeEditor);
     errorMessage.value = '';
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '插件页面挂载失败';

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import { resolvePluginRuntimeUrl, PluginRuntimeRouter } from './runtime_router';
-import type { InstalledPluginRecord } from '@/contracts/plugin_host';
+import { resolvePluginEntryPath, resolvePluginRuntimeUrl, PluginRuntimeRouter } from './runtime_router';
+import type { InstalledPluginRecord, PluginViewportBounds } from '@/contracts/plugin_host';
+import { knowledgeEditorSessions } from './knowledge_editor_sessions';
 
 const record = {
   manifest: { id: 'example.plugin' },
@@ -51,5 +52,129 @@ describe('plugin runtime URL routing', () => {
       'file:///C:/plugins/example/index.html'
     );
     expect(resolvePluginRuntimeUrl(record, session, 'worker')).toBe(session.workerUrl);
+  });
+
+  it('rejects a plugin without a UI entry before mounting an editor view', () => {
+    expect(() => resolvePluginEntryPath({
+      ...record,
+      resolvedEntryPaths: { ...record.resolvedEntryPaths, ui: undefined },
+    } as InstalledPluginRecord, 'ui')).toThrow('Plugin example.plugin does not declare a ui entry');
+  });
+
+  it('shows only the active embedded editor and moves it above its sibling', async () => {
+    const contentView = { removeChildView: vi.fn(), addChildView: vi.fn() };
+    const mainWindow = { id: 22, isDestroyed: () => false, contentView } as any;
+    const firstView = {
+      setBounds: vi.fn(), setVisible: vi.fn(),
+      webContents: { id: 701, isDestroyed: () => false, close: vi.fn() },
+    };
+    const secondView = {
+      setBounds: vi.fn(), setVisible: vi.fn(),
+      webContents: { id: 702, isDestroyed: () => false, close: vi.fn() },
+    };
+    const first = { mainWindow, view: firstView, pluginId: 'example.plugin', pageId: 'editor', mountId: 'mount-a', assetId: 'asset-a', lastActivityAt: 0 };
+    const second = { ...first, view: secondView, mountId: 'mount-b', assetId: 'asset-b' };
+    const views = new Map([['mount-a', first], ['mount-b', second]]);
+    const router = Object.assign(Object.create(PluginRuntimeRouter.prototype), {
+      knowledgeMountedByWindowId: new Map([[mainWindow.id, views]]),
+      activeKnowledgeMountByWindowId: new Map(),
+    }) as PluginRuntimeRouter;
+    const context = {
+      pageHandle: 'page-a', assetHandle: 'asset-a', pluginId: 'example.plugin', editorId: 'e',
+      pageId: 'editor', formatId: 'format', fileName: 'a', mimeType: 'application/json',
+      readOnly: false, currentVersion: 1, capabilities: ['open', 'save'],
+    };
+    const handlers = {
+      readWorkingAsset: vi.fn(), saveWorkingAsset: vi.fn(), saveDerivedContent: vi.fn(),
+      exportFile: vi.fn(), setDirty: vi.fn(), setReady: vi.fn(),
+    };
+    knowledgeEditorSessions.bind(firstView.webContents.id, context, handlers);
+    knowledgeEditorSessions.bind(secondView.webContents.id, { ...context, pageHandle: 'page-b', assetHandle: 'asset-b' }, handlers);
+
+    const bounds: PluginViewportBounds = { x: 12, y: 42, width: 800, height: 600 };
+    await router.updateKnowledgeEditorView(mainWindow, 'mount-a', bounds, true);
+    await router.updateKnowledgeEditorView(mainWindow, 'mount-b', bounds, true);
+    expect(firstView.setBounds).toHaveBeenCalledWith(bounds);
+    expect(firstView.setVisible).toHaveBeenCalledWith(true);
+    expect(firstView.setVisible).toHaveBeenLastCalledWith(false);
+    expect(secondView.setVisible).toHaveBeenNthCalledWith(1, false);
+    expect(secondView.setVisible).toHaveBeenLastCalledWith(true);
+    expect(contentView.removeChildView).toHaveBeenCalledWith(secondView);
+    expect(contentView.addChildView).toHaveBeenCalledWith(secondView);
+    await router.updateKnowledgeEditorView(mainWindow, 'mount-b', bounds, false);
+    expect(secondView.setVisible).toHaveBeenLastCalledWith(false);
+
+    await router.unmountKnowledgeEditor(mainWindow, 'mount-a');
+    expect(contentView.removeChildView).toHaveBeenCalledWith(firstView);
+    expect(firstView.webContents.close).toHaveBeenCalledOnce();
+    expect(views.has('mount-a')).toBe(false);
+    expect(views.get('mount-b')).toBe(second);
+    expect(() => knowledgeEditorSessions.isDirty(firstView.webContents.id)).toThrow('KNOWLEDGE_EDITOR_SESSION_REQUIRED');
+    expect(knowledgeEditorSessions.getContext(secondView.webContents.id).assetHandle).toBe('asset-b');
+    knowledgeEditorSessions.revoke(secondView.webContents.id);
+  });
+
+  it('returns dirty state only from the host-bound view mount id', () => {
+    const mainWindow = { id: 23 } as any;
+    const view = { webContents: { id: 703, isDestroyed: () => false } };
+    const mounted = { mainWindow, view, pluginId: 'example.plugin', pageId: 'editor', mountId: 'mount-dirty', assetId: 'asset', lastActivityAt: 0 };
+    const router = Object.assign(Object.create(PluginRuntimeRouter.prototype), {
+      knowledgeMountedByWindowId: new Map([[mainWindow.id, new Map([['mount-dirty', mounted]])]]),
+    }) as PluginRuntimeRouter;
+    knowledgeEditorSessions.bind(703, {
+      pageHandle: 'page', assetHandle: 'asset', pluginId: 'example.plugin', editorId: 'e',
+      pageId: 'editor', formatId: 'format', fileName: 'a', mimeType: 'application/json',
+      readOnly: false, currentVersion: 1, capabilities: ['open', 'save'],
+    }, {
+      readWorkingAsset: vi.fn(), saveWorkingAsset: vi.fn(), saveDerivedContent: vi.fn(),
+      exportFile: vi.fn(), setDirty: vi.fn(), setReady: vi.fn(),
+    });
+    void knowledgeEditorSessions.setDirty(703, true);
+
+    expect(router.getKnowledgeEditorDirty(mainWindow, 'mount-dirty')).toBe(true);
+    expect(() => router.getKnowledgeEditorDirty(mainWindow, 'other-mount')).toThrow('KNOWLEDGE_EDITOR_VIEW_NOT_MOUNTED');
+    knowledgeEditorSessions.revoke(703);
+  });
+
+  it('cleans every embedded view owned by a disabled plugin but keeps other plugin views', async () => {
+    const mainWindow = { id: 24, isDestroyed: () => false, contentView: { removeChildView: vi.fn() } } as any;
+    const createView = (id: number) => ({
+      setBounds: vi.fn(), setVisible: vi.fn(),
+      webContents: { id, isDestroyed: () => false, close: vi.fn() },
+    });
+    const a = createView(704);
+    const b = createView(705);
+    const c = createView(706);
+    const mounted = (view: ReturnType<typeof createView>, pluginId: string, mountId: string) => ({
+      mainWindow, view, pluginId, pageId: 'editor', mountId, assetId: mountId, lastActivityAt: 0,
+    });
+    const views = new Map([
+      ['a', mounted(a, 'plugin-a', 'a')],
+      ['b', mounted(b, 'plugin-a', 'b')],
+      ['c', mounted(c, 'plugin-b', 'c')],
+    ]);
+    const router = Object.assign(Object.create(PluginRuntimeRouter.prototype), {
+      knowledgeMountedByWindowId: new Map([[mainWindow.id, views]]),
+    }) as PluginRuntimeRouter;
+    for (const [id, pluginId] of [[704, 'plugin-a'], [705, 'plugin-a'], [706, 'plugin-b']] as const) {
+      knowledgeEditorSessions.bind(id, {
+        pageHandle: String(id), assetHandle: String(id), pluginId, editorId: 'e',
+        pageId: 'editor', formatId: 'format', fileName: 'a', mimeType: 'application/json',
+        readOnly: true, currentVersion: 1, capabilities: ['open'],
+      }, {
+        readWorkingAsset: vi.fn(), saveWorkingAsset: vi.fn(), saveDerivedContent: vi.fn(),
+        exportFile: vi.fn(), setDirty: vi.fn(), setReady: vi.fn(),
+      });
+    }
+
+    await router.unmountKnowledgeEditorsForPlugin(mainWindow, 'plugin-a');
+
+    expect([...views.keys()]).toEqual(['c']);
+    expect(a.webContents.close).toHaveBeenCalledOnce();
+    expect(b.webContents.close).toHaveBeenCalledOnce();
+    expect(c.webContents.close).not.toHaveBeenCalled();
+    expect(() => knowledgeEditorSessions.getContext(704)).toThrow('KNOWLEDGE_EDITOR_SESSION_REQUIRED');
+    expect(knowledgeEditorSessions.getContext(706).assetHandle).toBe('706');
+    for (const id of [705, 706]) knowledgeEditorSessions.revoke(id);
   });
 });

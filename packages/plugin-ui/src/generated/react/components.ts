@@ -11,11 +11,12 @@ import type { EventName, StencilReactComponent } from '@stencil/react-output-tar
 import { createComponent } from '@stencil/react-output-target/runtime';
 import React from 'react';
 
-import { type Event, type GtButtonClickDetail, type GtButtonCustomEvent, type GtCheckboxCustomEvent, type GtCheckedChangeDetail, type GtDateChangeDetail, type GtDatePickerCustomEvent, type GtDateTimeChangeDetail, type GtDateTimePickerCustomEvent, type GtDialogCustomEvent, type GtDisclosureChangeDetail, type GtDisclosureCustomEvent, type GtDrawerCustomEvent, type GtIconButtonClickDetail, type GtIconButtonCustomEvent, type GtInputCustomEvent, type GtMenuCloseDetail, type GtMenuCustomEvent, type GtMenuItemClickDetail, type GtMenuItemCustomEvent, type GtOpenChangeDetail, type GtPopupOpenChangeDetail, type GtPopupSurfaceCustomEvent, type GtRadioChangeDetail, type GtRadioCustomEvent, type GtRangeCustomEvent, type GtScrollbarCustomEvent, type GtSelectChangeDetail, type GtSelectCustomEvent, type GtSliderFieldChangeDetail, type GtSliderFieldCustomEvent, type GtSwitchChangeDetail, type GtSwitchCustomEvent, type GtTabChangeDetail, type GtTabsCustomEvent, type GtTextareaCustomEvent, type GtTimeChangeDetail, type GtTimePickerCustomEvent, type GtValueChangeDetail } from "@guyantools/ui-core";
+import { type Event, type GtButtonClickDetail, type GtButtonCustomEvent, type GtCheckboxCustomEvent, type GtCheckedChangeDetail, type GtColorChangeDetail, type GtColorPickerCustomEvent, type GtDateChangeDetail, type GtDatePickerCustomEvent, type GtDateTimeChangeDetail, type GtDateTimePickerCustomEvent, type GtDialogCustomEvent, type GtDisclosureChangeDetail, type GtDisclosureCustomEvent, type GtDrawerCustomEvent, type GtFileChangeDetail, type GtFileInputCustomEvent, type GtFontChangeDetail, type GtFontPickerCustomEvent, type GtIconButtonClickDetail, type GtIconButtonCustomEvent, type GtInputCustomEvent, type GtMenuCloseDetail, type GtMenuCustomEvent, type GtMenuItemClickDetail, type GtMenuItemCustomEvent, type GtOpenChangeDetail, type GtPopupOpenChangeDetail, type GtPopupSurfaceCustomEvent, type GtRadioChangeDetail, type GtRadioCustomEvent, type GtRangeCustomEvent, type GtScrollbarCustomEvent, type GtSelectChangeDetail, type GtSelectCustomEvent, type GtSliderFieldChangeDetail, type GtSliderFieldCustomEvent, type GtSuggestInputCustomEvent, type GtSuggestValueDetail, type GtSwitchChangeDetail, type GtSwitchCustomEvent, type GtTabChangeDetail, type GtTabsCustomEvent, type GtTagChipCustomEvent, type GtTextareaCustomEvent, type GtTimeChangeDetail, type GtTimePickerCustomEvent, type GtTransferBoxCustomEvent, type GtTreeCustomEvent, type GtTreeDropDetail, type GtTreeEventDetail, type GtTreeNodeDetail, type GtTreeNodeDropDetail, type GtTreeNodeItemCustomEvent, type GtValueChangeDetail } from "@guyantools/ui-core";
 import type { Components } from "@guyantools/ui-core/dist/custom-elements";
 import { GtButton as GtButtonElement, defineCustomElement as defineGtButton } from "@guyantools/ui-core/dist/custom-elements/gt-button.js";
 import { GtCard as GtCardElement, defineCustomElement as defineGtCard } from "@guyantools/ui-core/dist/custom-elements/gt-card.js";
 import { GtCheckbox as GtCheckboxElement, defineCustomElement as defineGtCheckbox } from "@guyantools/ui-core/dist/custom-elements/gt-checkbox.js";
+import { GtColorPicker as GtColorPickerElement, defineCustomElement as defineGtColorPicker } from "@guyantools/ui-core/dist/custom-elements/gt-color-picker.js";
 import { GtDatePicker as GtDatePickerElement, defineCustomElement as defineGtDatePicker } from "@guyantools/ui-core/dist/custom-elements/gt-date-picker.js";
 import { GtDateTimePicker as GtDateTimePickerElement, defineCustomElement as defineGtDateTimePicker } from "@guyantools/ui-core/dist/custom-elements/gt-date-time-picker.js";
 import { GtDialog as GtDialogElement, defineCustomElement as defineGtDialog } from "@guyantools/ui-core/dist/custom-elements/gt-dialog.js";
@@ -23,23 +24,35 @@ import { GtDisclosure as GtDisclosureElement, defineCustomElement as defineGtDis
 import { GtDrawer as GtDrawerElement, defineCustomElement as defineGtDrawer } from "@guyantools/ui-core/dist/custom-elements/gt-drawer.js";
 import { GtEmptyState as GtEmptyStateElement, defineCustomElement as defineGtEmptyState } from "@guyantools/ui-core/dist/custom-elements/gt-empty-state.js";
 import { GtField as GtFieldElement, defineCustomElement as defineGtField } from "@guyantools/ui-core/dist/custom-elements/gt-field.js";
+import { GtFileIcon as GtFileIconElement, defineCustomElement as defineGtFileIcon } from "@guyantools/ui-core/dist/custom-elements/gt-file-icon.js";
+import { GtFileInput as GtFileInputElement, defineCustomElement as defineGtFileInput } from "@guyantools/ui-core/dist/custom-elements/gt-file-input.js";
+import { GtFontPicker as GtFontPickerElement, defineCustomElement as defineGtFontPicker } from "@guyantools/ui-core/dist/custom-elements/gt-font-picker.js";
 import { GtIconButton as GtIconButtonElement, defineCustomElement as defineGtIconButton } from "@guyantools/ui-core/dist/custom-elements/gt-icon-button.js";
 import { GtInput as GtInputElement, defineCustomElement as defineGtInput } from "@guyantools/ui-core/dist/custom-elements/gt-input.js";
+import { GtLink as GtLinkElement, defineCustomElement as defineGtLink } from "@guyantools/ui-core/dist/custom-elements/gt-link.js";
 import { GtMenuDivider as GtMenuDividerElement, defineCustomElement as defineGtMenuDivider } from "@guyantools/ui-core/dist/custom-elements/gt-menu-divider.js";
 import { GtMenuItem as GtMenuItemElement, defineCustomElement as defineGtMenuItem } from "@guyantools/ui-core/dist/custom-elements/gt-menu-item.js";
 import { GtMenu as GtMenuElement, defineCustomElement as defineGtMenu } from "@guyantools/ui-core/dist/custom-elements/gt-menu.js";
+import { GtPanelHeader as GtPanelHeaderElement, defineCustomElement as defineGtPanelHeader } from "@guyantools/ui-core/dist/custom-elements/gt-panel-header.js";
 import { GtPopupSurface as GtPopupSurfaceElement, defineCustomElement as defineGtPopupSurface } from "@guyantools/ui-core/dist/custom-elements/gt-popup-surface.js";
 import { GtRadio as GtRadioElement, defineCustomElement as defineGtRadio } from "@guyantools/ui-core/dist/custom-elements/gt-radio.js";
 import { GtRange as GtRangeElement, defineCustomElement as defineGtRange } from "@guyantools/ui-core/dist/custom-elements/gt-range.js";
 import { GtScrollbar as GtScrollbarElement, defineCustomElement as defineGtScrollbar } from "@guyantools/ui-core/dist/custom-elements/gt-scrollbar.js";
 import { GtSelect as GtSelectElement, defineCustomElement as defineGtSelect } from "@guyantools/ui-core/dist/custom-elements/gt-select.js";
+import { GtSettingRow as GtSettingRowElement, defineCustomElement as defineGtSettingRow } from "@guyantools/ui-core/dist/custom-elements/gt-setting-row.js";
 import { GtSliderField as GtSliderFieldElement, defineCustomElement as defineGtSliderField } from "@guyantools/ui-core/dist/custom-elements/gt-slider-field.js";
 import { GtStateCard as GtStateCardElement, defineCustomElement as defineGtStateCard } from "@guyantools/ui-core/dist/custom-elements/gt-state-card.js";
+import { GtSuggestInput as GtSuggestInputElement, defineCustomElement as defineGtSuggestInput } from "@guyantools/ui-core/dist/custom-elements/gt-suggest-input.js";
 import { GtSwitch as GtSwitchElement, defineCustomElement as defineGtSwitch } from "@guyantools/ui-core/dist/custom-elements/gt-switch.js";
 import { GtTabs as GtTabsElement, defineCustomElement as defineGtTabs } from "@guyantools/ui-core/dist/custom-elements/gt-tabs.js";
+import { GtTagChip as GtTagChipElement, defineCustomElement as defineGtTagChip } from "@guyantools/ui-core/dist/custom-elements/gt-tag-chip.js";
 import { GtTextarea as GtTextareaElement, defineCustomElement as defineGtTextarea } from "@guyantools/ui-core/dist/custom-elements/gt-textarea.js";
 import { GtTimePicker as GtTimePickerElement, defineCustomElement as defineGtTimePicker } from "@guyantools/ui-core/dist/custom-elements/gt-time-picker.js";
+import { GtToolbar as GtToolbarElement, defineCustomElement as defineGtToolbar } from "@guyantools/ui-core/dist/custom-elements/gt-toolbar.js";
 import { GtTooltip as GtTooltipElement, defineCustomElement as defineGtTooltip } from "@guyantools/ui-core/dist/custom-elements/gt-tooltip.js";
+import { GtTransferBox as GtTransferBoxElement, defineCustomElement as defineGtTransferBox } from "@guyantools/ui-core/dist/custom-elements/gt-transfer-box.js";
+import { GtTreeNodeItem as GtTreeNodeItemElement, defineCustomElement as defineGtTreeNodeItem } from "@guyantools/ui-core/dist/custom-elements/gt-tree-node-item.js";
+import { GtTree as GtTreeElement, defineCustomElement as defineGtTree } from "@guyantools/ui-core/dist/custom-elements/gt-tree.js";
 
 export type GtButtonEvents = { onGtClick: EventName<GtButtonCustomEvent<GtButtonClickDetail>> };
 
@@ -72,6 +85,17 @@ export const GtCheckbox: StencilReactComponent<GtCheckboxElement, GtCheckboxEven
     react: React,
     events: { onGtChange: 'gt-change' } as GtCheckboxEvents,
     defineCustomElement: defineGtCheckbox
+});
+
+export type GtColorPickerEvents = { onGtChange: EventName<GtColorPickerCustomEvent<GtColorChangeDetail>> };
+
+export const GtColorPicker: StencilReactComponent<GtColorPickerElement, GtColorPickerEvents, Components.GtColorPicker> = /*@__PURE__*/ createComponent<GtColorPickerElement, GtColorPickerEvents, Components.GtColorPicker>({
+    tagName: 'gt-color-picker',
+    elementClass: GtColorPickerElement,
+    // @ts-ignore - ignore potential React type mismatches between the Stencil Output Target and your project.
+    react: React,
+    events: { onGtChange: 'gt-change' } as GtColorPickerEvents,
+    defineCustomElement: defineGtColorPicker
 });
 
 export type GtDatePickerEvents = {
@@ -163,6 +187,39 @@ export const GtField: StencilReactComponent<GtFieldElement, GtFieldEvents, Compo
     defineCustomElement: defineGtField
 });
 
+export type GtFileIconEvents = NonNullable<unknown>;
+
+export const GtFileIcon: StencilReactComponent<GtFileIconElement, GtFileIconEvents, Components.GtFileIcon> = /*@__PURE__*/ createComponent<GtFileIconElement, GtFileIconEvents, Components.GtFileIcon>({
+    tagName: 'gt-file-icon',
+    elementClass: GtFileIconElement,
+    // @ts-ignore - ignore potential React type mismatches between the Stencil Output Target and your project.
+    react: React,
+    events: {} as GtFileIconEvents,
+    defineCustomElement: defineGtFileIcon
+});
+
+export type GtFileInputEvents = { onGtChange: EventName<GtFileInputCustomEvent<GtFileChangeDetail>> };
+
+export const GtFileInput: StencilReactComponent<GtFileInputElement, GtFileInputEvents, Components.GtFileInput> = /*@__PURE__*/ createComponent<GtFileInputElement, GtFileInputEvents, Components.GtFileInput>({
+    tagName: 'gt-file-input',
+    elementClass: GtFileInputElement,
+    // @ts-ignore - ignore potential React type mismatches between the Stencil Output Target and your project.
+    react: React,
+    events: { onGtChange: 'gt-change' } as GtFileInputEvents,
+    defineCustomElement: defineGtFileInput
+});
+
+export type GtFontPickerEvents = { onGtChange: EventName<GtFontPickerCustomEvent<GtFontChangeDetail>> };
+
+export const GtFontPicker: StencilReactComponent<GtFontPickerElement, GtFontPickerEvents, Components.GtFontPicker> = /*@__PURE__*/ createComponent<GtFontPickerElement, GtFontPickerEvents, Components.GtFontPicker>({
+    tagName: 'gt-font-picker',
+    elementClass: GtFontPickerElement,
+    // @ts-ignore - ignore potential React type mismatches between the Stencil Output Target and your project.
+    react: React,
+    events: { onGtChange: 'gt-change' } as GtFontPickerEvents,
+    defineCustomElement: defineGtFontPicker
+});
+
 export type GtIconButtonEvents = { onGtClick: EventName<GtIconButtonCustomEvent<GtIconButtonClickDetail>> };
 
 export const GtIconButton: StencilReactComponent<GtIconButtonElement, GtIconButtonEvents, Components.GtIconButton> = /*@__PURE__*/ createComponent<GtIconButtonElement, GtIconButtonEvents, Components.GtIconButton>({
@@ -189,6 +246,17 @@ export const GtInput: StencilReactComponent<GtInputElement, GtInputEvents, Compo
         onGtChange: 'gt-change'
     } as GtInputEvents,
     defineCustomElement: defineGtInput
+});
+
+export type GtLinkEvents = NonNullable<unknown>;
+
+export const GtLink: StencilReactComponent<GtLinkElement, GtLinkEvents, Components.GtLink> = /*@__PURE__*/ createComponent<GtLinkElement, GtLinkEvents, Components.GtLink>({
+    tagName: 'gt-link',
+    elementClass: GtLinkElement,
+    // @ts-ignore - ignore potential React type mismatches between the Stencil Output Target and your project.
+    react: React,
+    events: {} as GtLinkEvents,
+    defineCustomElement: defineGtLink
 });
 
 export type GtMenuEvents = { onGtClose: EventName<GtMenuCustomEvent<GtMenuCloseDetail>> };
@@ -222,6 +290,17 @@ export const GtMenuItem: StencilReactComponent<GtMenuItemElement, GtMenuItemEven
     react: React,
     events: { onGtClick: 'gt-click' } as GtMenuItemEvents,
     defineCustomElement: defineGtMenuItem
+});
+
+export type GtPanelHeaderEvents = NonNullable<unknown>;
+
+export const GtPanelHeader: StencilReactComponent<GtPanelHeaderElement, GtPanelHeaderEvents, Components.GtPanelHeader> = /*@__PURE__*/ createComponent<GtPanelHeaderElement, GtPanelHeaderEvents, Components.GtPanelHeader>({
+    tagName: 'gt-panel-header',
+    elementClass: GtPanelHeaderElement,
+    // @ts-ignore - ignore potential React type mismatches between the Stencil Output Target and your project.
+    react: React,
+    events: {} as GtPanelHeaderEvents,
+    defineCustomElement: defineGtPanelHeader
 });
 
 export type GtPopupSurfaceEvents = {
@@ -299,6 +378,17 @@ export const GtSelect: StencilReactComponent<GtSelectElement, GtSelectEvents, Co
     defineCustomElement: defineGtSelect
 });
 
+export type GtSettingRowEvents = NonNullable<unknown>;
+
+export const GtSettingRow: StencilReactComponent<GtSettingRowElement, GtSettingRowEvents, Components.GtSettingRow> = /*@__PURE__*/ createComponent<GtSettingRowElement, GtSettingRowEvents, Components.GtSettingRow>({
+    tagName: 'gt-setting-row',
+    elementClass: GtSettingRowElement,
+    // @ts-ignore - ignore potential React type mismatches between the Stencil Output Target and your project.
+    react: React,
+    events: {} as GtSettingRowEvents,
+    defineCustomElement: defineGtSettingRow
+});
+
 export type GtSliderFieldEvents = { onGtChange: EventName<GtSliderFieldCustomEvent<GtSliderFieldChangeDetail>> };
 
 export const GtSliderField: StencilReactComponent<GtSliderFieldElement, GtSliderFieldEvents, Components.GtSliderField> = /*@__PURE__*/ createComponent<GtSliderFieldElement, GtSliderFieldEvents, Components.GtSliderField>({
@@ -321,6 +411,29 @@ export const GtStateCard: StencilReactComponent<GtStateCardElement, GtStateCardE
     defineCustomElement: defineGtStateCard
 });
 
+export type GtSuggestInputEvents = {
+    onGtInput: EventName<GtSuggestInputCustomEvent<GtSuggestValueDetail>>,
+    onGtSelect: EventName<GtSuggestInputCustomEvent<GtSuggestValueDetail>>,
+    onGtEnter: EventName<GtSuggestInputCustomEvent<GtSuggestValueDetail>>,
+    onGtFocus: EventName<GtSuggestInputCustomEvent<void>>,
+    onGtBlur: EventName<GtSuggestInputCustomEvent<void>>
+};
+
+export const GtSuggestInput: StencilReactComponent<GtSuggestInputElement, GtSuggestInputEvents, Components.GtSuggestInput> = /*@__PURE__*/ createComponent<GtSuggestInputElement, GtSuggestInputEvents, Components.GtSuggestInput>({
+    tagName: 'gt-suggest-input',
+    elementClass: GtSuggestInputElement,
+    // @ts-ignore - ignore potential React type mismatches between the Stencil Output Target and your project.
+    react: React,
+    events: {
+        onGtInput: 'gt-input',
+        onGtSelect: 'gt-select',
+        onGtEnter: 'gt-enter',
+        onGtFocus: 'gt-focus',
+        onGtBlur: 'gt-blur'
+    } as GtSuggestInputEvents,
+    defineCustomElement: defineGtSuggestInput
+});
+
 export type GtSwitchEvents = { onGtChange: EventName<GtSwitchCustomEvent<GtSwitchChangeDetail>> };
 
 export const GtSwitch: StencilReactComponent<GtSwitchElement, GtSwitchEvents, Components.GtSwitch> = /*@__PURE__*/ createComponent<GtSwitchElement, GtSwitchEvents, Components.GtSwitch>({
@@ -341,6 +454,17 @@ export const GtTabs: StencilReactComponent<GtTabsElement, GtTabsEvents, Componen
     react: React,
     events: { onGtChange: 'gt-change' } as GtTabsEvents,
     defineCustomElement: defineGtTabs
+});
+
+export type GtTagChipEvents = { onGtRemove: EventName<GtTagChipCustomEvent<void>> };
+
+export const GtTagChip: StencilReactComponent<GtTagChipElement, GtTagChipEvents, Components.GtTagChip> = /*@__PURE__*/ createComponent<GtTagChipElement, GtTagChipEvents, Components.GtTagChip>({
+    tagName: 'gt-tag-chip',
+    elementClass: GtTagChipElement,
+    // @ts-ignore - ignore potential React type mismatches between the Stencil Output Target and your project.
+    react: React,
+    events: { onGtRemove: 'gt-remove' } as GtTagChipEvents,
+    defineCustomElement: defineGtTagChip
 });
 
 export type GtTextareaEvents = {
@@ -371,6 +495,17 @@ export const GtTimePicker: StencilReactComponent<GtTimePickerElement, GtTimePick
     defineCustomElement: defineGtTimePicker
 });
 
+export type GtToolbarEvents = NonNullable<unknown>;
+
+export const GtToolbar: StencilReactComponent<GtToolbarElement, GtToolbarEvents, Components.GtToolbar> = /*@__PURE__*/ createComponent<GtToolbarElement, GtToolbarEvents, Components.GtToolbar>({
+    tagName: 'gt-toolbar',
+    elementClass: GtToolbarElement,
+    // @ts-ignore - ignore potential React type mismatches between the Stencil Output Target and your project.
+    react: React,
+    events: {} as GtToolbarEvents,
+    defineCustomElement: defineGtToolbar
+});
+
 export type GtTooltipEvents = NonNullable<unknown>;
 
 export const GtTooltip: StencilReactComponent<GtTooltipElement, GtTooltipEvents, Components.GtTooltip> = /*@__PURE__*/ createComponent<GtTooltipElement, GtTooltipEvents, Components.GtTooltip>({
@@ -380,4 +515,65 @@ export const GtTooltip: StencilReactComponent<GtTooltipElement, GtTooltipEvents,
     react: React,
     events: {} as GtTooltipEvents,
     defineCustomElement: defineGtTooltip
+});
+
+export type GtTransferBoxEvents = { onGtChange: EventName<GtTransferBoxCustomEvent<{ value: string[]; }>> };
+
+export const GtTransferBox: StencilReactComponent<GtTransferBoxElement, GtTransferBoxEvents, Components.GtTransferBox> = /*@__PURE__*/ createComponent<GtTransferBoxElement, GtTransferBoxEvents, Components.GtTransferBox>({
+    tagName: 'gt-transfer-box',
+    elementClass: GtTransferBoxElement,
+    // @ts-ignore - ignore potential React type mismatches between the Stencil Output Target and your project.
+    react: React,
+    events: { onGtChange: 'gt-change' } as GtTransferBoxEvents,
+    defineCustomElement: defineGtTransferBox
+});
+
+export type GtTreeEvents = {
+    onGtExpandedChange: EventName<GtTreeCustomEvent<{ value: string[] }>>,
+    onGtDrop: EventName<GtTreeCustomEvent<GtTreeDropDetail>>,
+    onGtSelect: EventName<GtTreeCustomEvent<GtTreeNodeDetail>>,
+    onGtActivate: EventName<GtTreeCustomEvent<GtTreeNodeDetail>>,
+    onGtContextmenu: EventName<GtTreeCustomEvent<GtTreeEventDetail>>
+};
+
+export const GtTree: StencilReactComponent<GtTreeElement, GtTreeEvents, Components.GtTree> = /*@__PURE__*/ createComponent<GtTreeElement, GtTreeEvents, Components.GtTree>({
+    tagName: 'gt-tree',
+    elementClass: GtTreeElement,
+    // @ts-ignore - ignore potential React type mismatches between the Stencil Output Target and your project.
+    react: React,
+    events: {
+        onGtExpandedChange: 'gt-expanded-change',
+        onGtDrop: 'gt-drop',
+        onGtSelect: 'gt-select',
+        onGtActivate: 'gt-activate',
+        onGtContextmenu: 'gt-contextmenu'
+    } as GtTreeEvents,
+    defineCustomElement: defineGtTree
+});
+
+export type GtTreeNodeItemEvents = {
+    onGtToggle: EventName<GtTreeNodeItemCustomEvent<GtTreeNodeDetail>>,
+    onGtSelect: EventName<GtTreeNodeItemCustomEvent<GtTreeNodeDetail>>,
+    onGtActivate: EventName<GtTreeNodeItemCustomEvent<GtTreeNodeDetail>>,
+    onGtContextmenu: EventName<GtTreeNodeItemCustomEvent<GtTreeEventDetail>>,
+    onGtDragstart: EventName<GtTreeNodeItemCustomEvent<GtTreeNodeDetail>>,
+    onGtDragend: EventName<GtTreeNodeItemCustomEvent<void>>,
+    onGtNodeDrop: EventName<GtTreeNodeItemCustomEvent<GtTreeNodeDropDetail>>
+};
+
+export const GtTreeNodeItem: StencilReactComponent<GtTreeNodeItemElement, GtTreeNodeItemEvents, Components.GtTreeNodeItem, 'node'> = /*@__PURE__*/ createComponent<GtTreeNodeItemElement, GtTreeNodeItemEvents, Components.GtTreeNodeItem, 'node'>({
+    tagName: 'gt-tree-node-item',
+    elementClass: GtTreeNodeItemElement,
+    // @ts-ignore - ignore potential React type mismatches between the Stencil Output Target and your project.
+    react: React,
+    events: {
+        onGtToggle: 'gt-toggle',
+        onGtSelect: 'gt-select',
+        onGtActivate: 'gt-activate',
+        onGtContextmenu: 'gt-contextmenu',
+        onGtDragstart: 'gt-dragstart',
+        onGtDragend: 'gt-dragend',
+        onGtNodeDrop: 'gt-node-drop'
+    } as GtTreeNodeItemEvents,
+    defineCustomElement: defineGtTreeNodeItem
 });

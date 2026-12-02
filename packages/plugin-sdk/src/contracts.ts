@@ -24,6 +24,43 @@ export interface PluginRuntimeContext {
   runtime: PluginRuntimeKind;
   permissions: PluginPermission[];
 }
+
+export interface KnowledgeEditorDocumentContext {
+  pageHandle: string;
+  assetHandle: string;
+  formatId: string;
+  fileName: string;
+  mimeType: string;
+  readOnly: boolean;
+  currentVersion: number;
+}
+
+export interface KnowledgeEditorAsset {
+  bytesBase64: string;
+  fileName: string;
+  mimeType: string;
+  version: number;
+}
+
+export interface KnowledgeEditorHostApi {
+  getDocumentContext: () => Promise<KnowledgeEditorDocumentContext>;
+  readWorkingAsset: () => Promise<KnowledgeEditorAsset>;
+  saveWorkingAsset: (input: {
+    bytesBase64: string;
+    fileName?: string;
+    mimeType?: string;
+    expectedVersion: number;
+  }) => Promise<{ assetHandle: string; version: number; hash: string }>;
+  saveDerivedContent: (input: {
+    contentText: string;
+    contentMarkdown?: string;
+    pluginSchemaVersion?: string;
+  }) => Promise<void>;
+  exportFile: (input: { bytesBase64: string; fileName: string; mimeType: string }) => Promise<string>;
+  setDirty: (dirty: boolean) => Promise<void>;
+  setReady: (input: { canEdit: boolean; canSave: boolean }) => Promise<void>;
+  onLibraryImport: (listener: (libraryUrl: string) => void) => () => void;
+}
 export type PluginCommandHandler = (payload?: unknown) => unknown | Promise<unknown>;
 export interface PluginCapabilitySummary {
   [key: string]: string[];
@@ -243,6 +280,7 @@ export interface AndroidSessionEvent {
 export interface PluginRuntimeApi {
   getContext: () => Promise<PluginRuntimeContext>;
   lifecycle: { ready: () => Promise<void> };
+  knowledgeEditor?: KnowledgeEditorHostApi;
   models: {
     listPython: () => Promise<ModelPythonEnvironment[]>;
     installMiniforge: () => Promise<ModelPythonEnvironment[]>;

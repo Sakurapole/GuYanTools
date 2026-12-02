@@ -14,6 +14,7 @@ import type {
   ModelPackageManager,
 } from '@/contracts/plugin_model';
 import { toPluginApiErrorPayload, PluginApiError } from './plugin_api_error';
+import { knowledgeEditorSessions } from './knowledge_editor_sessions';
 
 let registered = false;
 const guard = new PluginContextGuard();
@@ -204,6 +205,27 @@ const runtimeRoutes: Record<
   },
   'plugin-runtime:get-context': {
     handler: (event) => getSenderPluginContext(event.sender.id),
+  },
+  'plugin-runtime:knowledge-editor:get-context': {
+    handler: (event) => knowledgeEditorSessions.getContext(event.sender.id),
+  },
+  'plugin-runtime:knowledge-editor:read-working-asset': {
+    handler: (event) => knowledgeEditorSessions.readWorkingAsset(event.sender.id),
+  },
+  'plugin-runtime:knowledge-editor:save-working-asset': {
+    handler: (event, input) => knowledgeEditorSessions.saveWorkingAsset(event.sender.id, input),
+  },
+  'plugin-runtime:knowledge-editor:save-derived-content': {
+    handler: (event, input) => knowledgeEditorSessions.saveDerivedContent(event.sender.id, input),
+  },
+  'plugin-runtime:knowledge-editor:export-file': {
+    handler: (event, input) => knowledgeEditorSessions.exportFile(event.sender.id, input),
+  },
+  'plugin-runtime:knowledge-editor:set-dirty': {
+    handler: (event, dirty) => knowledgeEditorSessions.setDirty(event.sender.id, dirty),
+  },
+  'plugin-runtime:knowledge-editor:set-ready': {
+    handler: (event, input) => knowledgeEditorSessions.setReady(event.sender.id, input),
   },
   'plugin-runtime:worker:ready': {
     handler: (event) => pluginHost.markPluginWorkerReady(event.sender.id),
@@ -647,9 +669,36 @@ export function registerPluginHostIpcHandlers(getMainWindow: () => BrowserWindow
   );
   ipcMain.handle(
     'plugin-host:mount-page',
-    async (_event, pluginId: string, pageId: string, bounds) =>
-      pluginHost.mountPage(pluginId, pageId, bounds)
+    async (_event, pluginId: string, pageId: string, bounds, knowledgeEditor) =>
+      pluginHost.mountPage(pluginId, pageId, bounds, knowledgeEditor)
   );
+  ipcMain.handle('plugin-host:mount-knowledge-editor', async (event, input) => {
+    const mainWindow = getMainWindow();
+    if (!mainWindow || event.sender.id !== mainWindow.webContents.id)
+      throw new PluginApiError('PERMISSION_DENIED', 'KNOWLEDGE_EDITOR_HOST_ONLY');
+    return pluginHost.mountKnowledgeEditor(input);
+  });
+  ipcMain.handle(
+    'plugin-host:update-knowledge-editor-view',
+    async (event, mountId: string, bounds, visible: boolean) => {
+      const mainWindow = getMainWindow();
+      if (!mainWindow || event.sender.id !== mainWindow.webContents.id)
+        throw new PluginApiError('PERMISSION_DENIED', 'KNOWLEDGE_EDITOR_HOST_ONLY');
+      return pluginHost.updateKnowledgeEditorView(mountId, bounds, visible);
+    }
+  );
+  ipcMain.handle('plugin-host:unmount-knowledge-editor', async (event, mountId: string) => {
+    const mainWindow = getMainWindow();
+    if (!mainWindow || event.sender.id !== mainWindow.webContents.id)
+      throw new PluginApiError('PERMISSION_DENIED', 'KNOWLEDGE_EDITOR_HOST_ONLY');
+    return pluginHost.unmountKnowledgeEditor(mountId);
+  });
+  ipcMain.handle('plugin-host:get-knowledge-editor-dirty', async (event, mountId: string) => {
+    const mainWindow = getMainWindow();
+    if (!mainWindow || event.sender.id !== mainWindow.webContents.id)
+      throw new PluginApiError('PERMISSION_DENIED', 'KNOWLEDGE_EDITOR_HOST_ONLY');
+    return pluginHost.getKnowledgeEditorDirty(mountId);
+  });
   ipcMain.handle('plugin-host:update-page-bounds', async (_event, bounds) =>
     pluginHost.updateMountedPageBounds(bounds)
   );

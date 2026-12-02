@@ -14,7 +14,7 @@ export function validateProductionManifest(
   if (value.trustLevel !== undefined && value.trustLevel !== 'sandboxed')
     throw new Error('PLUGIN_TRUST_UNSUPPORTED: third-party plugins must be sandboxed');
   const allowedContributions = new Set([
-    'pages', 'widgets', 'commands', 'menus', 'shortcuts', 'backgroundTasks',
+    'pages', 'widgets', 'commands', 'menus', 'shortcuts', 'backgroundTasks', 'knowledgeEditors',
   ]);
   if (value.contributes !== undefined) {
     if (!value.contributes || typeof value.contributes !== 'object' || Array.isArray(value.contributes))
@@ -47,6 +47,38 @@ export function validateProductionManifest(
     if ((value.contributes.backgroundTasks?.length ?? 0) > 0 &&
       (!value.permissions?.includes('background.run') || !value.permissions?.includes('commands.execute')))
       throw new Error('PLUGIN_PERMISSION_INVALID: backgroundTasks require background.run and commands.execute');
+    const editors = value.contributes.knowledgeEditors ?? [];
+    if (!Array.isArray(editors))
+      throw new Error('PLUGIN_KNOWLEDGE_EDITOR_INVALID: knowledgeEditors must be an array');
+    const pages = new Set((value.contributes.pages ?? []).map((page: any) => page?.id));
+    const editorIds = new Set<string>();
+    const capabilities = new Set(['open', 'edit', 'save', 'export', 'derive']);
+    for (const editor of editors) {
+      if (!editor || typeof editor.id !== 'string' || !/^[a-z0-9][a-z0-9.-]*$/.test(editor.id) ||
+        editorIds.has(editor.id) || typeof editor.title !== 'string' || typeof editor.pageId !== 'string' ||
+        !pages.has(editor.pageId) || typeof editor.workerRequired !== 'boolean' ||
+        !Array.isArray(editor.formats) || !Array.isArray(editor.capabilities) || !editor.capabilities.includes('open'))
+        throw new Error('PLUGIN_KNOWLEDGE_EDITOR_INVALID: invalid editor declaration');
+      editorIds.add(editor.id);
+      if (editor.workerRequired && !value.entry?.worker)
+        throw new Error('PLUGIN_KNOWLEDGE_EDITOR_INVALID: workerRequired editors require entry.worker');
+      if (editor.capabilities.some((item: unknown) => !capabilities.has(String(item))))
+        throw new Error('PLUGIN_KNOWLEDGE_EDITOR_INVALID: unsupported editor capability');
+      if ((editor.capabilities.includes('edit') || editor.capabilities.includes('save')) &&
+        (!value.permissions?.includes('files.read') || !value.permissions?.includes('files.write')))
+        throw new Error('PLUGIN_KNOWLEDGE_EDITOR_INVALID: editing requires files.read and files.write');
+      const formatIds = new Set<string>();
+      for (const format of editor.formats) {
+        if (!format || typeof format.id !== 'string' || !/^[a-z0-9][a-z0-9.-]*$/.test(format.id) ||
+          formatIds.has(format.id) || typeof format.displayName !== 'string' || !Array.isArray(format.extensions) ||
+          format.extensions.length === 0 || format.extensions.some((extension: unknown) =>
+            typeof extension !== 'string' || !/^[.][a-z0-9][a-z0-9.-]*$/.test(extension) || extension !== extension.toLowerCase()
+          ) || (format.mimeTypes !== undefined && (!Array.isArray(format.mimeTypes) ||
+            format.mimeTypes.some((mime: unknown) => typeof mime !== 'string' || mime.trim().length === 0))))
+          throw new Error('PLUGIN_KNOWLEDGE_EDITOR_INVALID: invalid format declaration');
+        formatIds.add(format.id);
+      }
+    }
   }
   for (const field of DEV_FIELDS)
     if (field in value)

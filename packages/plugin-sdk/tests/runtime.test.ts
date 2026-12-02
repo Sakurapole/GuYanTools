@@ -2,6 +2,49 @@ import { describe, expect, it, vi } from 'vitest';
 import { createPluginApi } from '../src/runtime';
 
 describe('plugin runtime SDK', () => {
+  it('routes knowledge editor operations through scoped channels', async () => {
+    const calls: Array<[string, ...unknown[]]> = [];
+    const api = createPluginApi((channel, ...args) => {
+      calls.push([channel, ...args]);
+      return Promise.resolve({});
+    });
+    expect(api.knowledgeEditor).toBeDefined();
+    await api.knowledgeEditor?.getDocumentContext();
+    await api.knowledgeEditor?.readWorkingAsset();
+    await api.knowledgeEditor?.saveWorkingAsset({ bytesBase64: 'eA==', expectedVersion: 1 });
+    await api.knowledgeEditor?.saveDerivedContent({ contentText: 'text' });
+    await api.knowledgeEditor?.exportFile({ bytesBase64: 'eA==', fileName: 'a.svg', mimeType: 'image/svg+xml' });
+    await api.knowledgeEditor?.setDirty(true);
+    await api.knowledgeEditor?.setReady({ canEdit: true, canSave: true });
+    expect(calls.map(([channel]) => channel)).toEqual([
+      'plugin-runtime:knowledge-editor:get-context',
+      'plugin-runtime:knowledge-editor:read-working-asset',
+      'plugin-runtime:knowledge-editor:save-working-asset',
+      'plugin-runtime:knowledge-editor:save-derived-content',
+      'plugin-runtime:knowledge-editor:export-file',
+      'plugin-runtime:knowledge-editor:set-dirty',
+      'plugin-runtime:knowledge-editor:set-ready',
+    ]);
+  });
+
+  it('subscribes to the host-validated Excalidraw library return event', () => {
+    const listeners = new Map<string, (payload: unknown) => void>();
+    const subscribe = (channel: string, listener: (payload: unknown) => void) => {
+      listeners.set(channel, listener);
+      return () => listeners.delete(channel);
+    };
+    const api = createPluginApi(() => Promise.resolve(), subscribe);
+    const imported = vi.fn();
+    const cleanup = api.knowledgeEditor?.onLibraryImport(imported);
+    const listener = listeners.get('plugin-runtime:knowledge-editor:library-import');
+    listener?.({ libraryUrl: 'https://libraries.excalidraw.com/libraries/shape.excalidrawlib' });
+    listener?.({ libraryUrl: 'file:///private.html' });
+    expect(imported).toHaveBeenCalledOnce();
+    expect(imported).toHaveBeenCalledWith('https://libraries.excalidraw.com/libraries/shape.excalidrawlib');
+    cleanup?.();
+    expect(listeners.has('plugin-runtime:knowledge-editor:library-import')).toBe(false);
+  });
+
   it('routes environment, package and CUDA controls without accepting shell commands', async () => {
     const calls: Array<[string, ...unknown[]]> = [];
     const api = createPluginApi((channel, ...args) => {

@@ -3,6 +3,8 @@ import path from 'path';
 import type {
   PluginManifest,
   PluginBackgroundTaskContribution,
+  PluginKnowledgeEditorCapability,
+  PluginKnowledgeEditorContribution,
   PluginPermission,
   PluginRuntimeKind,
   PluginTrustLevel,
@@ -68,9 +70,56 @@ const VALID_CAPABILITY_KINDS = new Set([
   'transformer',
   'importer',
 ]);
+const VALID_KNOWLEDGE_EDITOR_CAPABILITIES = new Set<PluginKnowledgeEditorCapability>([
+  'open',
+  'edit',
+  'save',
+  'export',
+  'derive',
+]);
 
 function fail(code: string, message: string): never {
   throw new Error(`${code}: ${message}`);
+}
+
+function validateKnowledgeEditors(
+  contributions: NonNullable<PluginManifest['contributes']>,
+  manifest: Partial<PluginManifest>
+) {
+  const editors = contributions.knowledgeEditors ?? [];
+  if (!Array.isArray(editors)) fail('PLUGIN_KNOWLEDGE_EDITOR_INVALID', 'knowledgeEditors must be an array');
+  const pages = new Set((contributions.pages ?? []).map((page) => page?.id));
+  const editorIds = new Set<string>();
+  for (const editor of editors as PluginKnowledgeEditorContribution[]) {
+    if (!editor || typeof editor !== 'object' || typeof editor.id !== 'string' ||
+      !/^[a-z0-9][a-z0-9.-]*$/.test(editor.id) || editorIds.has(editor.id) ||
+      typeof editor.title !== 'string' || typeof editor.pageId !== 'string' ||
+      !pages.has(editor.pageId) || typeof editor.workerRequired !== 'boolean' ||
+      !Array.isArray(editor.formats) || !Array.isArray(editor.capabilities) ||
+      !editor.capabilities.includes('open'))
+      fail('PLUGIN_KNOWLEDGE_EDITOR_INVALID', 'invalid editor declaration');
+    editorIds.add(editor.id);
+    if (editor.workerRequired && !manifest.entry?.worker)
+      fail('PLUGIN_KNOWLEDGE_EDITOR_INVALID', 'workerRequired editors require entry.worker');
+    const capabilities = new Set(editor.capabilities);
+    if ([...capabilities].some((capability) => !VALID_KNOWLEDGE_EDITOR_CAPABILITIES.has(capability)))
+      fail('PLUGIN_KNOWLEDGE_EDITOR_INVALID', 'unsupported editor capability');
+    if ((capabilities.has('edit') || capabilities.has('save')) &&
+      (!manifest.permissions?.includes('files.read') || !manifest.permissions?.includes('files.write')))
+      fail('PLUGIN_KNOWLEDGE_EDITOR_INVALID', 'editing requires files.read and files.write');
+    const formatIds = new Set<string>();
+    for (const format of editor.formats) {
+      if (!format || typeof format !== 'object' || typeof format.id !== 'string' ||
+        !/^[a-z0-9][a-z0-9.-]*$/.test(format.id) || formatIds.has(format.id) ||
+        typeof format.displayName !== 'string' || !Array.isArray(format.extensions) ||
+        format.extensions.length === 0 || format.extensions.some((extension) =>
+          typeof extension !== 'string' || !/^[.][a-z0-9][a-z0-9.-]*$/.test(extension) || extension !== extension.toLowerCase()
+        ) || (format.mimeTypes !== undefined && (!Array.isArray(format.mimeTypes) ||
+          format.mimeTypes.some((mime) => typeof mime !== 'string' || mime.trim().length === 0))))
+        fail('PLUGIN_KNOWLEDGE_EDITOR_INVALID', 'invalid format declaration');
+      formatIds.add(format.id);
+    }
+  }
 }
 
 export function validatePluginManifest(input: unknown): asserts input is PluginManifest {
@@ -91,6 +140,7 @@ export function validatePluginManifest(input: unknown): asserts input is PluginM
       'menus',
       'shortcuts',
       'backgroundTasks',
+      'knowledgeEditors',
     ]);
     for (const key of Object.keys(contributions)) {
       if (!allowed.has(key))
@@ -153,6 +203,7 @@ export function validatePluginManifest(input: unknown): asserts input is PluginM
         'backgroundTasks require background.run and commands.execute'
       );
     }
+    validateKnowledgeEditors(contributions, manifest);
   }
   if (typeof manifest.id !== 'string' || !/^[a-z0-9][a-z0-9.-]*$/.test(manifest.id)) {
     fail('PLUGIN_MANIFEST_INVALID', 'id must contain lowercase letters, numbers, dots, or hyphens');

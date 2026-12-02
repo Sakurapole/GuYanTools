@@ -27,7 +27,6 @@ import {
   resolveSelection,
   canRunModel,
   createCuganOptions,
-  taskLabel,
   type ModelConfiguration,
   type ModelConfigurations,
 } from './model_catalog';
@@ -75,11 +74,7 @@ const backendOptions = [
   { value: 'webgpu', label: 'WebGPU', detail: '浏览器 GPU', available: false },
 ] as const;
 const modelOptions = MODEL_CATALOG;
-const deviceOptions = [
-    { label: 'CPU · 通用模式', value: 'cpu' },
-    { label: 'NVIDIA CUDA 12.1', value: 'cuda' },
-  ],
-  scaleOptions = [
+const scaleOptions = [
     { label: '2× · 细节优先', value: '2' },
     { label: '3× · 平衡', value: '3' },
     { label: '4× · 放大优先', value: '4' },

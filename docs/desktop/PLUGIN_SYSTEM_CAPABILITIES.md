@@ -108,7 +108,7 @@ import { registerGuYanElements } from '@guyantools/plugin-ui';
 registerGuYanElements();
 ```
 
-Vue 插件可从 `@guyantools/plugin-ui/vue` 导入 `UiButton`、`UiInput` 等兼容组件并调用 `registerGuYanVueElements()`；React 插件从 `@guyantools/plugin-ui/react` 导入生成的 `GtButton`、`GtInput` 等 React proxy 并调用 `registerGuYanReactElements()`。这两个注册函数都委托给同一个幂等 Stencil loader。当前公开元素为：
+Vue 插件从 `@guyantools/plugin-ui/vue` 导入生成的 `GtButton`、`GtInput` 等绑定并调用 `registerGuYanVueElements()`；React 插件从 `@guyantools/plugin-ui/react` 导入生成的 `GtButton`、`GtInput` 等 React proxy 并调用 `registerGuYanReactElements()`。桌面旧 `Ui*` 兼容 API 位于独立 `@guyantools/ui-vue`。注册函数都委托同一个幂等 Stencil loader。完整 40 元素 API 见 [UI_COMPONENT_API.md](UI_COMPONENT_API.md)。当前公开元素包括：
 
 | 元素                                                                                           | 用途                                                                                  |
 | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
@@ -121,7 +121,9 @@ Vue 插件可从 `@guyantools/plugin-ui/vue` 导入 `UiButton`、`UiInput` 等�
 | `gt-select`、`gt-menu`、`gt-menu-item`、`gt-menu-divider`、`gt-disclosure`、`gt-popup-surface` | 下拉选择、菜单项、分组分隔、折叠和通用浮层；面板通过共享 overlay layer 渲染到 body    |
 | `gt-date-picker`、`gt-time-picker`、`gt-date-time-picker`                                      | 日期、时间和组合选择；支持清除、分钟步长、SQL/时间戳格式与 body-level 日历/时间面板   |
 
-使用 `--gt-*` token 而不是复制宿主 SCSS。Token 同时包含浅色和深色主题，组件在 Shadow DOM 中继承这些变量。元素实现、键盘无障碍、焦点管理和浮层清理由 Stencil core 负责；Vue wrappers 仅保留 `v-model`、slots、Teleport 与 `focus/select` 等 Vue 调用契约。
+其余共享元素包括 Range/SliderField、Scrollbar、PanelHeader/Toolbar/SettingRow、TagChip/Link、FileIcon/FileInput、ColorPicker、SuggestInput/FontPicker、Tree/TreeNodeItem 和 TransferBox。
+
+使用 `--gt-*` token 而不是复制宿主 SCSS。Token 同时包含浅色和深色主题，组件在 Shadow DOM 中继承这些变量。元素实现、键盘无障碍、焦点管理和浮层清理由 Stencil core 负责；桌面 Vue wrappers 只映射 `v-model`、slots、事件与 `focus/select` 等 API，不接管视觉与浮层。
 
 ## 5. Runtime SDK
 

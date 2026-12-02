@@ -3,7 +3,7 @@ import type { ModelDefinition, ModelConfiguration } from '../../model_catalog';
 import type { Environment } from '../../types/image-workbench';
 
 type BackendOption = { value: string; label: string; detail: string; available: boolean };
-const props = defineProps<{
+defineProps<{
   selectedModel: ModelDefinition;
   configuration: ModelConfiguration;
   selectedBackend: BackendOption;
