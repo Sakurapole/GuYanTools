@@ -14,7 +14,6 @@ import { registerHomeLayoutIpcHandlers } from './home-layout/ipc';
 import { registerHomeProfileIpcHandlers } from './home-profile/ipc';
 import { registerHomeWorkspaceIpcHandlers } from './home-workspace/ipc';
 import { registerKnowledgeIpcHandlers } from './knowledge/ipc';
-import { cheatSheetWindow, registerCheatSheetIpcHandlers } from './cheat-sheet/ipc';
 import {
   captureClipboardToQuickNoteWindow,
   registerQuickNoteWindowHandlers,
@@ -82,6 +81,7 @@ const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 const MULTI_DEVICE_CLIPBOARD_ASSET_HOST = 'multi-device-clipboard-assets';
 const KNOWLEDGE_ASSET_HOST = 'knowledge-assets';
 const HOME_LAYOUT_ASSET_HOST = 'home-layout-assets';
+const TERMINAL_PROFILE_ASSET_HOST = 'terminal-profile-assets';
 
 type KnowledgeAssetProtocolRecord = {
   storagePath: string;
@@ -137,7 +137,6 @@ class App {
     registerHomeLayoutIpcHandlers();
     registerHomeWorkspaceIpcHandlers();
     registerKnowledgeIpcHandlers();
-    registerCheatSheetIpcHandlers();
     registerQuickNoteWindowHandlers();
     registerMediaIpcHandlers();
     registerMultiDeviceClipboardIpcHandlers();
@@ -312,16 +311,6 @@ class App {
             void workspaceWindowManager.openDetached(key).catch((error) => {
               console.error(`[workspace-window] Failed to open detached ${key} window:`, error);
             });
-          },
-          () => {
-            const existing = cheatSheetWindow.getWindow();
-            if (existing && !existing.isDestroyed()) {
-              void cheatSheetWindow.execute('toggle');
-              return;
-            }
-            void cheatSheetWindow.open().catch((error) => {
-              console.warn('[cheat-sheet] Failed to toggle window:', error);
-            });
           }
         );
         pluginHost.onContributionsChanged(() => {
@@ -448,7 +437,6 @@ class App {
       void (async () => {
         await Promise.allSettled([
           pluginHost.dispose(),
-          cheatSheetWindow.close(),
           multiDeviceClipboardService.dispose(),
           disposeAndroidTools(),
           disposeAndroidInput(),
@@ -481,6 +469,12 @@ class App {
         return serveLocalAsset(request, requestedPath, assetRoot);
       }
 
+      if (url.hostname === TERMINAL_PROFILE_ASSET_HOST) {
+        const requestedPath = decodeURIComponent(url.pathname.slice(1));
+        const assetRoot = path.resolve(app.getPath('userData'), 'terminal-profile-assets');
+        return serveLocalAsset(request, requestedPath, assetRoot);
+      }
+
       if (url.hostname === 'plugin-media-preview') {
         return pluginHost.getHostServices().media.handlePreviewRequest(request);
       }
@@ -495,10 +489,25 @@ class App {
       .filter(Boolean)
       .map((part) => decodeURIComponent(part));
     const mode = parts[0];
-    const assetRoot = path.resolve(app.getPath('userData'), 'knowledge-assets');
+    const config = await appConfigManager.getConfig();
+    const defaultRoot = path.resolve(app.getPath('userData'), 'knowledge-assets');
+    const customRoot =
+      config.features.knowledge.assetStorageMode === 'custom' &&
+      config.features.knowledge.customAssetDirectory
+        ? path.resolve(config.features.knowledge.customAssetDirectory)
+        : undefined;
+    const assetRoots = [
+      ...new Set([defaultRoot, customRoot].filter((root): root is string => Boolean(root))),
+    ];
 
     if (mode === 'path' && parts[1]) {
-      return serveLocalAsset(request, parts[1], assetRoot);
+      for (const root of assetRoots) {
+        if (isPathInsideRoot(path.resolve(root, parts[1]), root)) {
+          const response = await serveLocalAsset(request, parts[1], root);
+          if (response.status !== 404) return response;
+        }
+      }
+      return new Response('Not found', { status: 404 });
     }
 
     if (mode !== 'id' || !parts[1]) {
@@ -514,6 +523,8 @@ class App {
         getKnowledgeAsset: (assetId: string) => Promise<KnowledgeAssetProtocolRecord>;
       };
       const asset = await database.getKnowledgeAsset(parts[1]);
+      const assetRoot = assetRoots.find((root) => isPathInsideRoot(asset.storagePath, root));
+      if (!assetRoot) return new Response('Forbidden', { status: 403 });
       return serveLocalAsset(request, asset.storagePath, assetRoot, asset.mimeType);
     } catch {
       return new Response('Not found', { status: 404 });

@@ -48,6 +48,7 @@ import type {
   DetachedTerminalSessionKind,
   ResizeTerminalSessionPayload,
   TerminalEventEnvelope,
+  TerminalProfileImageResult,
 } from '@/contracts/terminal';
 import type {
   AndroidToolsApi,
@@ -158,12 +159,33 @@ const pluginHostApi: PluginHostApi = {
   ) => ipcRenderer.invoke('plugin-host:approve-permissions', pluginId, approvedPermissions),
   enablePlugin: (pluginId: string) => ipcRenderer.invoke('plugin-host:enable', pluginId),
   disablePlugin: (pluginId: string) => ipcRenderer.invoke('plugin-host:disable', pluginId),
-  mountPage: (pluginId, pageId, bounds) =>
-    ipcRenderer.invoke('plugin-host:mount-page', pluginId, pageId, bounds),
+  mountPage: (pluginId, pageId, bounds, knowledgeEditor) =>
+    ipcRenderer.invoke('plugin-host:mount-page', pluginId, pageId, bounds, knowledgeEditor),
+  mountKnowledgeEditor: (input) => ipcRenderer.invoke('plugin-host:mount-knowledge-editor', input),
+  updateKnowledgeEditorView: (mountId, bounds, visible) =>
+    ipcRenderer.invoke('plugin-host:update-knowledge-editor-view', mountId, bounds, visible),
+  unmountKnowledgeEditor: (mountId) =>
+    ipcRenderer.invoke('plugin-host:unmount-knowledge-editor', mountId),
+  getKnowledgeEditorDirty: (mountId) =>
+    ipcRenderer.invoke('plugin-host:get-knowledge-editor-dirty', mountId),
+  onKnowledgeEditorDirty: (listener) => {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      payload: { mountId: string; dirty: boolean }
+    ) => listener(payload.mountId, payload.dirty);
+    ipcRenderer.on('plugin-host:knowledge-editor-dirty', handler);
+    return () => ipcRenderer.removeListener('plugin-host:knowledge-editor-dirty', handler);
+  },
+  onContributionsChanged: (listener) => {
+    const handler = () => listener();
+    ipcRenderer.on('plugin-host:contributions-changed', handler);
+    return () => ipcRenderer.removeListener('plugin-host:contributions-changed', handler);
+  },
   updateMountedPageBounds: (bounds) => ipcRenderer.invoke('plugin-host:update-page-bounds', bounds),
   unmountPage: (pluginId?: string, pageId?: string) =>
     ipcRenderer.invoke('plugin-host:unmount-page', pluginId, pageId),
-  openDevTools: (pluginId, pageId) => ipcRenderer.invoke('plugin-host:open-devtools', pluginId, pageId),
+  openDevTools: (pluginId, pageId) =>
+    ipcRenderer.invoke('plugin-host:open-devtools', pluginId, pageId),
   listMarketplaces: () => ipcRenderer.invoke('plugin-host:marketplaces:list'),
   refreshMarketplace: (input) => ipcRenderer.invoke('plugin-host:marketplaces:refresh', input),
   searchMarketplace: (query) => ipcRenderer.invoke('plugin-host:marketplaces:search', query),
@@ -466,6 +488,8 @@ contextBridge.exposeInMainWorld('updateApi', updateApi);
 
 const shellApi: ShellApi = {
   openPath: (targetPath: string) => ipcRenderer.invoke('shell:open-path', targetPath),
+  showItemInFolder: (targetPath: string) =>
+    ipcRenderer.invoke('shell:show-item-in-folder', targetPath),
   openExternal: (url: string) => ipcRenderer.invoke('shell:open-external', url),
   listLocalRoots: () => ipcRenderer.invoke('shell:list-local-roots'),
   selectFile: (options?: SelectFileOptions) => ipcRenderer.invoke('shell:select-file', options),
@@ -564,13 +588,11 @@ const knowledgeApi: KnowledgeApi = {
     ipcRenderer.invoke('knowledge:link-quick-note-todo', noteId, todoId),
   saveAsset: (input) => ipcRenderer.invoke('knowledge:save-asset', input),
   getAsset: (assetId: string) => ipcRenderer.invoke('knowledge:get-asset', assetId),
+  previewAsset: (assetId: string) => ipcRenderer.invoke('knowledge:preview-asset', assetId),
   openAsset: (assetId: string) => ipcRenderer.invoke('knowledge:open-asset', assetId),
   showAssetInFolder: (assetId: string) =>
     ipcRenderer.invoke('knowledge:show-asset-in-folder', assetId),
   importFiles: (input) => ipcRenderer.invoke('knowledge:import-files', input),
-  listIndexJobs: (input) => ipcRenderer.invoke('knowledge:list-index-jobs', input),
-  retryIndexJob: (jobId: string) => ipcRenderer.invoke('knowledge:retry-index-job', jobId),
-  cancelIndexJob: (jobId: string) => ipcRenderer.invoke('knowledge:cancel-index-job', jobId),
   clearPreviewCache: () => ipcRenderer.invoke('knowledge:clear-preview-cache'),
   search: (input) => ipcRenderer.invoke('knowledge:search', input),
   listTags: (input) => ipcRenderer.invoke('knowledge:list-tags', input),
@@ -624,24 +646,6 @@ contextBridge.exposeInMainWorld('quickNoteWindowApi', {
     return () => ipcRenderer.removeListener('quick-note:collapsed-state', wrappedListener);
   },
 } satisfies import('@/contracts/knowledge').QuickNoteWindowApi);
-
-const cheatSheetApi: import('@/contracts/cheat_sheet').CheatSheetApi = {
-  open: () => ipcRenderer.invoke('cheat-sheet:open'),
-  getState: () => ipcRenderer.invoke('cheat-sheet:get-state'),
-  getQuestion: (id) => ipcRenderer.invoke('cheat-sheet:get-question', id),
-  saveQuestion: (input) => ipcRenderer.invoke('cheat-sheet:save-question', { ...input }),
-  deleteQuestion: (id) => ipcRenderer.invoke('cheat-sheet:delete-question', id),
-  importMarkdown: () => ipcRenderer.invoke('cheat-sheet:import-markdown'),
-  exportMarkdown: (id) => ipcRenderer.invoke('cheat-sheet:export-markdown', id),
-  updateSettings: (patch) => ipcRenderer.invoke('cheat-sheet:update-settings', patch),
-  command: (command) => ipcRenderer.invoke('cheat-sheet:command', command),
-  setDirty: (dirty) => ipcRenderer.invoke('cheat-sheet:set-dirty', dirty),
-  retryShortcuts: async () => [],
-  ready: () => ipcRenderer.invoke('cheat-sheet:ready'),
-  onCommand: (listener) => { const wrapped = (_event: Electron.IpcRendererEvent, command: import('@/contracts/cheat_sheet').CheatSheetCommand) => listener(command); ipcRenderer.on('cheat-sheet:command', wrapped); return () => ipcRenderer.removeListener('cheat-sheet:command', wrapped); },
-  onStateChanged: (listener) => { const wrapped = () => listener(); ipcRenderer.on('cheat-sheet:state-changed', wrapped); return () => ipcRenderer.removeListener('cheat-sheet:state-changed', wrapped); },
-};
-contextBridge.exposeInMainWorld('cheatSheetApi', cheatSheetApi);
 
 const homeWorkspaceApi: HomeWorkspaceApi = {
   getBackground: () => ipcRenderer.invoke('home-workspace:get-background'),
@@ -738,6 +742,8 @@ const terminalApi: TerminalApi = {
     ipcRenderer.invoke('terminal:return-detached-to-main', sessionId, target, kind ?? 'local'),
   readClipboardText: () => ipcRenderer.invoke('terminal:clipboard-read'),
   writeClipboardText: (text: string) => ipcRenderer.invoke('terminal:clipboard-write', text),
+  selectProfileImage: (): Promise<TerminalProfileImageResult | null> =>
+    ipcRenderer.invoke('terminal:select-profile-image'),
   onEvent: (listener: (event: TerminalEventEnvelope) => void) => {
     const wrappedListener = (_event: Electron.IpcRendererEvent, payload: TerminalEventEnvelope) =>
       listener(payload);
