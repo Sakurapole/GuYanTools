@@ -1,10 +1,12 @@
 <script lang="ts" setup>
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type { FtpProfile, FtpSessionFolder } from '@/contracts/ftp';
 import type { FtpProfileGroupWidgetConfig, GridItem } from '../../../types/grid';
 import { useFtpStore } from '../../../stores/ftp_store';
 import { normalizeWidgetConfig } from '../registry';
 import { openFtpProfileFromHome } from '../ftpWidgetNavigation';
+import UiIconButton from '../../../components/ui/UiIconButton.vue';
+import IconRenderer from '../../../components/ui/IconRenderer.vue';
 
 const props = withDefaults(
   defineProps<{
@@ -36,11 +38,12 @@ const groupTabs = computed(() =>
 );
 const activeFolderId = ref('');
 watch(
-  () => groupTabs.value.map((folder) => folder.id).join('\0'),
+  () => groupTabs.value.map((folder) => `${folder.id}\0${folder.label}`).join('\u0001'),
   () => {
     if (!groupTabs.value.some((folder) => folder.id === activeFolderId.value)) {
       activeFolderId.value = groupTabs.value[0]?.id ?? '';
     }
+    void nextTick(updateTabScrollState);
   },
   { immediate: true }
 );
@@ -56,6 +59,37 @@ const profiles = computed(() => {
   );
 });
 const isCompact = computed(() => props.item.rowSpan <= 2);
+
+const tabsRef = ref<HTMLElement | null>(null);
+const hasTabOverflow = ref(false);
+const canScrollLeft = ref(false);
+const canScrollRight = ref(false);
+let tabsResizeObserver: ResizeObserver | null = null;
+
+function updateTabScrollState() {
+  const tabs = tabsRef.value;
+  if (!tabs) {
+    hasTabOverflow.value = false;
+    canScrollLeft.value = false;
+    canScrollRight.value = false;
+    return;
+  }
+
+  const maxScrollLeft = Math.max(0, tabs.scrollWidth - tabs.clientWidth);
+  hasTabOverflow.value = maxScrollLeft > 1;
+  canScrollLeft.value = tabs.scrollLeft > 1;
+  canScrollRight.value = tabs.scrollLeft < maxScrollLeft - 1;
+}
+
+function scrollTabs(direction: -1 | 1) {
+  const tabs = tabsRef.value;
+  if (!tabs) return;
+
+  tabs.scrollBy({
+    left: direction * Math.max(tabs.clientWidth * 0.75, 80),
+    behavior: 'smooth',
+  });
+}
 
 function isProfileInsideFolder(profile: FtpProfile, folderId: string) {
   let currentId = profile.folderId || '';
@@ -93,6 +127,19 @@ async function openProfile(profile: FtpProfile) {
 
 onMounted(() => {
   void loadProfiles();
+  void nextTick(() => {
+    updateTabScrollState();
+    const tabs = tabsRef.value;
+    if (!tabs || typeof ResizeObserver === 'undefined') return;
+
+    tabsResizeObserver = new ResizeObserver(updateTabScrollState);
+    tabsResizeObserver.observe(tabs);
+  });
+});
+
+onBeforeUnmount(() => {
+  tabsResizeObserver?.disconnect();
+  tabsResizeObserver = null;
 });
 </script>
 
@@ -101,24 +148,55 @@ onMounted(() => {
     <header class="ftp-group-widget__header">
       <div class="ftp-group-widget__header-main">
         <div class="ftp-group-widget__eyebrow">FTP 分组</div>
-        <div
-          v-if="groupTabs.length"
-          class="ftp-group-widget__tabs"
-          role="tablist"
-          aria-label="FTP 分组"
-        >
-          <button
-            v-for="folder in groupTabs"
-            :key="folder.id || 'ungrouped'"
+        <div v-if="groupTabs.length" class="ftp-group-widget__tab-strip">
+          <UiIconButton
+            v-if="hasTabOverflow"
+            class="ftp-group-widget__tab-scroll-button"
             type="button"
-            class="ftp-group-widget__tab"
-            role="tab"
-            :aria-selected="folder.id === activeFolderId"
-            :title="folder.label"
-            @click="activeFolderId = folder.id"
+            size="sm"
+            variant="ghost"
+            title="向左滚动分组"
+            aria-label="向左滚动分组"
+            :disabled="!canScrollLeft"
+            @click="scrollTabs(-1)"
           >
-            {{ folder.label }}
-          </button>
+            <IconRenderer icon="iconify:lucide:chevron-left" :size="14" />
+          </UiIconButton>
+
+          <div
+            ref="tabsRef"
+            class="ftp-group-widget__tabs"
+            role="tablist"
+            aria-label="FTP 分组"
+            @scroll="updateTabScrollState"
+          >
+            <button
+              v-for="folder in groupTabs"
+              :key="folder.id || 'ungrouped'"
+              type="button"
+              class="ftp-group-widget__tab"
+              role="tab"
+              :aria-selected="folder.id === activeFolderId"
+              :title="folder.label"
+              @click="activeFolderId = folder.id"
+            >
+              {{ folder.label }}
+            </button>
+          </div>
+
+          <UiIconButton
+            v-if="hasTabOverflow"
+            class="ftp-group-widget__tab-scroll-button"
+            type="button"
+            size="sm"
+            variant="ghost"
+            title="向右滚动分组"
+            aria-label="向右滚动分组"
+            :disabled="!canScrollRight"
+            @click="scrollTabs(1)"
+          >
+            <IconRenderer icon="iconify:lucide:chevron-right" :size="14" />
+          </UiIconButton>
         </div>
       </div>
       <span class="ftp-group-widget__count">{{ profiles.length }}</span>
@@ -181,19 +259,44 @@ onMounted(() => {
 
 .ftp-group-widget__header-main {
   flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ftp-group-widget__tab-strip {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+  min-width: 0;
+  margin-top: 5px;
 }
 
 .ftp-group-widget__tabs {
   display: flex;
   gap: 4px;
+  flex: 1 1 auto;
   max-width: 100%;
-  margin-top: 5px;
+  min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
 }
 
 .ftp-group-widget__tabs::-webkit-scrollbar {
   display: none;
+}
+
+:is(gt-icon-button).ftp-group-widget__tab-scroll-button {
+  flex: 0 0 auto;
+  width: 22px;
+  min-width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 5px;
+  color: var(--widget-text-primary, rgba(255, 255, 255, 0.88));
+}
+
+:is(gt-icon-button).ftp-group-widget__tab-scroll-button:hover:not([disabled]) {
+  background: color-mix(in srgb, var(--widget-text-primary, white) 15%, transparent);
 }
 
 .ftp-group-widget__tab {
