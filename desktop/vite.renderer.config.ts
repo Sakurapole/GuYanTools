@@ -1,4 +1,5 @@
 import vue from '@vitejs/plugin-vue';
+import react from '@vitejs/plugin-react';
 import path from 'path';
 import { defineConfig } from 'vite';
 import vueDevTools from 'vite-plugin-vue-devtools';
@@ -12,12 +13,18 @@ export default defineConfig({
   optimizeDeps: {
     include: [
       'pinia',
-      "@codemirror/state",
-      "@codemirror/view",
-      "@codemirror/language"
-    ]
+      'react',
+      'react-dom',
+      'react/jsx-runtime',
+      'react/jsx-dev-runtime',
+      'tldraw',
+      '@codemirror/state',
+      '@codemirror/view',
+      '@codemirror/language',
+    ],
   },
   plugins: [
+    react(),
     vue({
       template: {
         compilerOptions: {
@@ -31,20 +38,32 @@ export default defineConfig({
     preprocessorOptions: {
       scss: {
         importers: [],
-      }
-    }
+      },
+    },
   },
   resolve: {
     alias: {
-      '@': path.resolve(__dirname, 'src')
+      '@': path.resolve(__dirname, 'src'),
+      react: path.resolve(__dirname, '../node_modules/react'),
+      'react-dom': path.resolve(__dirname, '../node_modules/react-dom'),
+      '@radix-ui/react-slot': path.resolve(
+        __dirname,
+        '../node_modules/@radix-ui/react-slot/dist/index.mjs'
+      ),
+      '@radix-ui/react-compose-refs': path.resolve(
+        __dirname,
+        '../node_modules/@radix-ui/react-compose-refs/dist/index.mjs'
+      ),
     },
     dedupe: [
-      "@codemirror/state",
-      "@codemirror/view",
-      "@codemirror/language",
-      "@codemirror/autocomplete"
+      '@codemirror/state',
+      '@codemirror/view',
+      '@codemirror/language',
+      '@codemirror/autocomplete',
+      'react',
+      'react-dom',
     ],
-    preserveSymlinks: false
+    preserveSymlinks: false,
   },
   server: {
     host: 'localhost',
@@ -52,10 +71,12 @@ export default defineConfig({
     strictPort: true,
   },
   build: {
-    ...(isBuilderElectron ? {
-      outDir: path.resolve(__dirname, '.vite/renderer/main_window'),
-      emptyOutDir: true,
-    } : {}),
+    ...(isBuilderElectron
+      ? {
+          outDir: path.resolve(__dirname, '.vite/renderer/main_window'),
+          emptyOutDir: true,
+        }
+      : {}),
     rollupOptions: {
       input: {
         main: path.resolve(__dirname, 'index.html'),
@@ -66,15 +87,14 @@ export default defineConfig({
         clipboard: path.resolve(__dirname, 'clipboard.html'),
         clipboard_text_preview: path.resolve(__dirname, 'clipboard_text_preview.html'),
         quick_note: path.resolve(__dirname, 'quick_note.html'),
-        cheat_sheet: path.resolve(__dirname, 'cheat_sheet.html'),
         quick_launcher: path.resolve(__dirname, 'quick_launcher.html'),
         screenshot: path.resolve(__dirname, 'screenshot.html'),
         pin_image: path.resolve(__dirname, 'pin_image.html'),
         workspace_window: path.resolve(__dirname, 'workspace_window.html'),
         ai_canvas_preview: path.resolve(__dirname, 'ai_canvas_preview.html'),
         tray_menu: path.resolve(__dirname, 'tray_menu.html'),
-      }
-    }
+      },
+    },
   },
   test: {
     environment: 'jsdom',

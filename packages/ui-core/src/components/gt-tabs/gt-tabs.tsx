@@ -36,6 +36,7 @@ export class GtTabs {
   }
 
   private connectIndicator(): void {
+    this.host.shadowRoot?.addEventListener('keydown', this.handleKeyDown);
     this.updateIndicator();
     if (!this.resizeObserver && typeof ResizeObserver !== 'undefined') {
       this.resizeObserver = new ResizeObserver(this.updateIndicator);
@@ -45,10 +46,12 @@ export class GtTabs {
   }
 
   componentDidRender(): void {
+    this.host.shadowRoot?.addEventListener('keydown', this.handleKeyDown);
     this.updateIndicator();
   }
 
   disconnectedCallback(): void {
+    this.host.shadowRoot?.removeEventListener('keydown', this.handleKeyDown);
     this.resizeObserver?.disconnect();
     this.resizeObserver = undefined;
     window.removeEventListener('resize', this.updateIndicator);
@@ -74,16 +77,47 @@ export class GtTabs {
     this.change.emit({ value: item.value });
   }
 
+  private handleKeyDown = (event: Event): void => {
+    const keyboard = event as KeyboardEvent;
+    const button = (event.target as Element | null)?.closest<HTMLButtonElement>('[role="tab"]');
+    const item = this.items.find((tab) => tab.value === button?.dataset.value);
+    const enabled = this.items.filter((tab) => !tab.disabled);
+    if (
+      !item ||
+      item.disabled ||
+      !enabled.length ||
+      !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(keyboard.key)
+    )
+      return;
+    event.preventDefault();
+    const current = enabled.indexOf(item);
+    const index =
+      keyboard.key === 'Home'
+        ? 0
+        : keyboard.key === 'End'
+          ? enabled.length - 1
+          : (current + (keyboard.key === 'ArrowRight' ? 1 : -1) + enabled.length) % enabled.length;
+    const next = enabled[index];
+    this.select(next);
+    this.host.shadowRoot
+      ?.querySelectorAll<HTMLButtonElement>('[role="tab"]')
+      [this.items.indexOf(next)]?.focus();
+  };
+
   render() {
+    const tabStop =
+      this.items.find((item) => item.value === this.value && !item.disabled) ??
+      this.items.find((item) => !item.disabled);
     return (
       <Host>
         <div part="base" role="tablist">
           {this.items.map((item) => (
             <button
-              part="tab"
+              part={item.value === this.value ? 'tab selected-tab' : 'tab'}
               aria-selected={String(item.value === this.value)}
               data-value={item.value}
               disabled={item.disabled}
+              tabIndex={item === tabStop ? 0 : -1}
               role="tab"
               type="button"
               onClick={() => this.select(item)}

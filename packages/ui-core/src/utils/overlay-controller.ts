@@ -1,6 +1,44 @@
 export type OverlayPlacement = 'top' | 'right' | 'bottom' | 'left';
 export type OverlayType = 'dialog' | 'drawer' | 'tooltip' | 'select' | 'popup';
 
+const overlayVariableDefaults: Partial<Record<OverlayType, Record<string, string>>> = {
+  dialog: {
+    '--gt-dialog-width': '560px',
+    '--gt-dialog-border-color': 'var(--ui-card-border, var(--gt-color-border))',
+    '--gt-dialog-background': 'var(--ui-surface-dialog, var(--gt-color-surface))',
+    '--gt-dialog-shadow': 'var(--ui-card-shadow, var(--gt-shadow-lg))',
+    '--gt-dialog-radius': '8px',
+    '--gt-dialog-header-background': 'transparent',
+    '--gt-dialog-footer-background': 'transparent',
+    '--gt-dialog-header-border': 'var(--ui-dialog-header-border, var(--gt-color-border))',
+    '--gt-dialog-footer-border': 'var(--ui-dialog-footer-border, var(--gt-color-border))',
+    '--gt-dialog-overlay': 'var(--ui-dialog-overlay, var(--gt-color-overlay))',
+    '--gt-dialog-backdrop-filter': 'var(--ui-backdrop-blur-sm, none)',
+    '--gt-overlay-z-index': 'var(--gt-z-overlay)',
+  },
+  drawer: {
+    '--gt-dialog-border-color': 'var(--ui-card-border, var(--gt-color-border))',
+    '--gt-dialog-background': 'var(--ui-surface-dialog, var(--gt-color-surface))',
+    '--gt-dialog-shadow': 'var(--ui-card-shadow, var(--gt-shadow-lg))',
+    '--gt-dialog-radius': 'var(--ui-radius-lg, var(--gt-radius-md))',
+    '--gt-dialog-header-background': 'transparent',
+    '--gt-dialog-footer-background': 'transparent',
+    '--gt-dialog-header-border': 'var(--ui-dialog-header-border, var(--gt-color-border))',
+    '--gt-dialog-footer-border': 'var(--ui-dialog-footer-border, var(--gt-color-border))',
+    '--gt-dialog-overlay': 'var(--ui-dialog-overlay, var(--gt-color-overlay))',
+    '--gt-dialog-backdrop-filter': 'var(--ui-backdrop-blur-sm, none)',
+    '--gt-drawer-width': '400px',
+    '--gt-overlay-z-index': 'var(--gt-z-overlay)',
+  },
+  tooltip: {
+    '--gt-tooltip-background': 'var(--ui-tooltip-bg, rgba(22, 34, 45, 0.92))',
+    '--gt-tooltip-color': 'var(--ui-text-inverse, #fff)',
+    '--gt-tooltip-z-index': 'var(--gt-z-tooltip)',
+  },
+  select: {
+    '--gt-select-z-index': 'var(--gt-z-overlay)',
+  },
+};
 export interface OverlayPortalOptions {
   target?: HTMLElement;
   overlay?: boolean;
@@ -16,6 +54,80 @@ export interface OverlayRect {
 export interface OverlaySize {
   height: number;
   width: number;
+}
+
+export interface MenuPosition {
+  x: number;
+  y: number;
+  horizontal: 'left' | 'right';
+  vertical: 'top' | 'bottom';
+}
+
+export function computeMenuPosition(
+  anchor: OverlayRect,
+  menu: OverlaySize,
+  viewport: OverlaySize,
+  options: {
+    horizontal?: 'left' | 'right';
+    vertical?: 'top' | 'bottom';
+    gap?: number;
+    margin?: number;
+  } = {}
+): MenuPosition {
+  const gap = options.gap ?? 0;
+  const margin = options.margin ?? 10;
+  const preferredHorizontal = options.horizontal ?? 'right';
+  const preferredVertical = options.vertical ?? 'bottom';
+  const horizontalPositions = {
+    right: anchor.right + gap,
+    left: anchor.left - menu.width - gap,
+  };
+  const verticalPositions = {
+    bottom: anchor.bottom + gap,
+    top: anchor.top - menu.height - gap,
+  };
+  const fitsX = (x: number) => x >= margin && x + menu.width <= viewport.width - margin;
+  const fitsY = (y: number) => y >= margin && y + menu.height <= viewport.height - margin;
+  const otherHorizontal = preferredHorizontal === 'right' ? 'left' : 'right';
+  const otherVertical = preferredVertical === 'bottom' ? 'top' : 'bottom';
+
+  let horizontal = preferredHorizontal;
+  if (!fitsX(horizontalPositions[horizontal])) {
+    if (fitsX(horizontalPositions[otherHorizontal])) horizontal = otherHorizontal;
+    else {
+      const available = {
+        right: viewport.width - anchor.right - gap - margin,
+        left: anchor.left - gap - margin,
+      };
+      horizontal =
+        available[otherHorizontal] > available[preferredHorizontal]
+          ? otherHorizontal
+          : preferredHorizontal;
+    }
+  }
+
+  let vertical = preferredVertical;
+  if (!fitsY(verticalPositions[vertical])) {
+    if (fitsY(verticalPositions[otherVertical])) vertical = otherVertical;
+    else {
+      const available = {
+        bottom: viewport.height - anchor.bottom - gap - margin,
+        top: anchor.top - gap - margin,
+      };
+      vertical =
+        available[otherVertical] > available[preferredVertical] ? otherVertical : preferredVertical;
+    }
+  }
+
+  const maxX = Math.max(margin, viewport.width - menu.width - margin);
+  const maxY = Math.max(margin, viewport.height - menu.height - margin);
+
+  return {
+    x: Math.min(Math.max(horizontalPositions[horizontal], margin), maxX),
+    y: Math.min(Math.max(verticalPositions[vertical], margin), maxY),
+    horizontal,
+    vertical,
+  };
 }
 
 export function computeOverlayPlacement(
@@ -145,6 +257,8 @@ export class OverlayPortal {
 
     for (const name of ['--ui-font-family', '--app-font-family', '--gt-font-family'])
       names.add(name);
+    const defaults = overlayVariableDefaults[this.element.dataset.gtOverlay as OverlayType] ?? {};
+    for (const name of Object.keys(defaults)) names.add(name);
     for (let index = 0; index < styles.length; index += 1) {
       const name = styles.item(index);
       if (name.startsWith('--gt-') || name.startsWith('--ui-') || name.startsWith('--app-'))
@@ -152,10 +266,9 @@ export class OverlayPortal {
     }
     const inlineStyle = this.source.getAttribute('style') ?? '';
     for (const match of inlineStyle.matchAll(/(--(?:gt|ui|app)-[\w-]+)\s*:/g)) names.add(match[1]);
-    for (const name of names)
-      this.element.style.setProperty(
-        name,
-        styles.getPropertyValue(name) || this.source.style.getPropertyValue(name)
-      );
+    for (const name of names) {
+      const value = styles.getPropertyValue(name) || this.source.style.getPropertyValue(name);
+      this.element.style.setProperty(name, value || defaults[name] || '');
+    }
   }
 }

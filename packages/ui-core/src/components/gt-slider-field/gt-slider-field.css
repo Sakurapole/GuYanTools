@@ -41,3 +41,7 @@ label {
 :host([disabled]) {
   opacity: 0.62;
 }
+
+[hidden] {
+  display: none;
+}

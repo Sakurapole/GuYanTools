@@ -1,4 +1,4 @@
-import { Component, Element, Event, h, Host, Prop, type EventEmitter } from '@stencil/core';
+import { Component, Element, Event, h, Host, Prop, State, type EventEmitter } from '@stencil/core';
 import '../gt-range/gt-range';
 
 export interface GtSliderFieldChangeDetail {
@@ -21,19 +21,37 @@ export class GtSliderField {
   @Event({ eventName: 'gt-change', bubbles: true, composed: true })
   change!: EventEmitter<GtSliderFieldChangeDetail>;
 
+  @State() private hasLabelSlot = false;
+  private boundRange?: HTMLElement;
+  connectedCallback(): void {
+    this.bindRange();
+  }
   componentDidLoad(): void {
-    this.host.shadowRoot
-      ?.querySelector('gt-range')
-      ?.addEventListener('gt-change', this.handleChange as EventListener);
+    this.syncLabelSlot();
+    this.bindRange();
   }
-
+  componentDidRender(): void {
+    this.bindRange();
+  }
+  private bindRange(): void {
+    const range = this.host.shadowRoot?.querySelector<HTMLElement>('gt-range');
+    if (range === this.boundRange) return;
+    this.boundRange?.removeEventListener('gt-change', this.handleChange);
+    range?.addEventListener('gt-change', this.handleChange);
+    this.boundRange = range ?? undefined;
+  }
   disconnectedCallback(): void {
-    this.host.shadowRoot
-      ?.querySelector('gt-range')
-      ?.removeEventListener('gt-change', this.handleChange as EventListener);
+    this.boundRange?.removeEventListener('gt-change', this.handleChange);
+    this.boundRange = undefined;
   }
+  private syncLabelSlot = (): void => {
+    this.hasLabelSlot = Array.from(this.host.children).some(
+      (child) => child.getAttribute('slot') === 'label'
+    );
+  };
 
   private handleChange = (event: Event): void => {
+    event.stopPropagation();
     const detail = (event as CustomEvent<GtSliderFieldChangeDetail>).detail;
     const value = Number(detail.value);
     this.value = value;
@@ -45,11 +63,14 @@ export class GtSliderField {
     return (
       <Host>
         <label part="base">
-          <span part="label" hidden={!this.label}>
-            {this.label}
+          <span part="label" hidden={!this.label && !this.hasLabelSlot}>
+            <slot name="label" onSlotchange={this.syncLabelSlot}>
+              {this.label}
+            </slot>
           </span>
           <span part="control">
             <gt-range
+              exportparts="track, fill, input, thumb"
               value={this.value}
               min={this.min}
               max={this.max}
@@ -57,7 +78,9 @@ export class GtSliderField {
               disabled={this.disabled}
               aria-label={this.ariaLabel || this.label || undefined}
             />
-            <span part="value">{displayValue}</span>
+            <span part="value">
+              <slot name="value">{displayValue}</slot>
+            </span>
           </span>
         </label>
       </Host>

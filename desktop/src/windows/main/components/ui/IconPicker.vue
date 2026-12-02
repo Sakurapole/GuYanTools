@@ -5,6 +5,7 @@ import UiButton from './UiButton.vue';
 import UiDialog from './UiDialog.vue';
 import UiIconButton from './UiIconButton.vue';
 import UiInput from './UiInput.vue';
+import UiFileInput from './UiFileInput.vue';
 import UiTabs from './UiTabs.vue';
 import IconRenderer from './IconRenderer.vue';
 import {
@@ -148,7 +149,7 @@ function selectIconifyIcon(iconName: string) {
 }
 
 // ─── 上传 SVG Tab ───
-const svgInput = ref<HTMLInputElement | null>(null);
+const svgInput = ref<InstanceType<typeof UiFileInput> | null>(null);
 const svgPreview = ref('');
 const svgFileName = ref('');
 
@@ -174,12 +175,12 @@ function handleSvgChange(event: Event) {
 function clearSvg() {
   svgPreview.value = '';
   svgFileName.value = '';
-  if (svgInput.value) svgInput.value.value = '';
+  svgInput.value?.clear();
   selectedIcon.value = '';
 }
 
 // ─── 上传图片 Tab ───
-const imageInput = ref<HTMLInputElement | null>(null);
+const imageInput = ref<InstanceType<typeof UiFileInput> | null>(null);
 const imagePreview = ref('');
 const imageFileName = ref('');
 
@@ -205,7 +206,7 @@ function handleImageChange(event: Event) {
 function clearImage() {
   imagePreview.value = '';
   imageFileName.value = '';
-  if (imageInput.value) imageInput.value.value = '';
+  imageInput.value?.clear();
   selectedIcon.value = '';
 }
 
@@ -344,9 +345,9 @@ watch(
 
         <!-- ═══ 上传 SVG ═══ -->
         <div v-else-if="activeTab === 'svg'" class="icon-picker__upload-section">
-          <input
+          <UiFileInput
             ref="svgInput"
-            type="file"
+
             accept=".svg"
             style="display: none"
             @change="handleSvgChange"
@@ -372,9 +373,9 @@ watch(
 
         <!-- ═══ 上传图片 ═══ -->
         <div v-else class="icon-picker__upload-section">
-          <input
+          <UiFileInput
             ref="imageInput"
-            type="file"
+
             accept="image/*"
             style="display: none"
             @change="handleImageChange"

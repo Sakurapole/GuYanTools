@@ -1,4 +1,14 @@
-import { Component, Element, Event, h, Host, Prop, State, type EventEmitter } from '@stencil/core';
+import {
+  Component,
+  Element,
+  Event,
+  h,
+  Host,
+  Prop,
+  State,
+  Watch,
+  type EventEmitter,
+} from '@stencil/core';
 
 import '../gt-date-picker/gt-date-picker';
 import '../gt-time-picker/gt-time-picker';
@@ -39,6 +49,11 @@ export class GtDateTimePicker {
     this.syncParts();
   }
 
+  connectedCallback(): void {
+    this.host.addEventListener('gt-change', this.handleBubbledChange as EventListener);
+    this.bindChildren();
+  }
+
   componentDidLoad(): void {
     this.bindChildren();
     this.host.addEventListener('gt-change', this.handleBubbledChange as EventListener);
@@ -52,6 +67,8 @@ export class GtDateTimePicker {
     this.host.removeEventListener('gt-change', this.handleBubbledChange as EventListener);
     this.dateElement?.removeEventListener('gt-change', this.handleDateChange as EventListener);
     this.timeElement?.removeEventListener('gt-change', this.handleTimeChange as EventListener);
+    this.dateElement = undefined;
+    this.timeElement = undefined;
   }
 
   private bindChildren(): void {
@@ -96,10 +113,11 @@ export class GtDateTimePicker {
     return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}T${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
   }
 
-  private syncParts(): void {
+  @Watch('value')
+  syncParts(): void {
     const parsed = this.parseValue(this.value);
     this.datePart = parsed.date;
-    if (parsed.time) this.timePart = parsed.time;
+    this.timePart = parsed.time || '00:00';
   }
 
   private resolvedFormat(): GtDateTimeValueFormat {

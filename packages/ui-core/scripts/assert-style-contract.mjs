@@ -1,13 +1,11 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-const components = process.argv.slice(2);
+const requested = process.argv.slice(2);
+const components = requested.length ? requested : readdirSync(resolve('src/components'), { withFileTypes: true })
+  .filter((entry) => entry.isDirectory() && entry.name.startsWith('gt-')).map((entry) => entry.name).sort();
 
-if (components.length === 0) {
-  throw new Error('Pass at least one migrated gt-* component name.');
-}
-
-const forbidden = /<style|innerHTML|`[^`]*(?:\\:host|background\\s*:|box-shadow\\s*:)[^`]*`/;
+const forbidden = /<style\b|innerHTML\s*=|`[^`]*:host\s*\{/;
 
 for (const component of components) {
   const directory = resolve('src/components', component);
@@ -20,8 +18,12 @@ for (const component of components) {
   }
 
   const source = readFileSync(sourcePath, 'utf8');
-  if (!source.includes(`styleUrl: '${component}.css'`) || forbidden.test(source)) {
+  if (!source.includes(`styleUrl: '${component}.css'`) || !source.includes('shadow: true') || forbidden.test(source)) {
     throw new Error(`Inline style contract violation: ${component}`);
+  }
+  const contract = readFileSync(contractPath, 'utf8');
+  if (!contract.includes(`tag: '${component}'`) || !/parts:\s*\[[\s\S]*?\S[\s\S]*?\]/.test(contract) || !/variables:\s*\[/.test(contract)) {
+    throw new Error(`Incomplete public style contract: ${component}`);
   }
 }
 
@@ -29,3 +31,4 @@ const overlaySource = readFileSync(resolve('src/utils/overlay-controller.ts'), '
 if (/innerHTML|<style/.test(overlaySource)) {
   throw new Error('Overlay controller injects CSS.');
 }
+console.log(`Verified Shadow DOM and public style contracts for ${components.length} components.`);

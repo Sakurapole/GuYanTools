@@ -44,3 +44,5 @@ appendFileSync(
 
 const vueProxies = resolve('../ui-vue/src/generated/stencil-proxies.ts');
 writeFileSync(vueProxies, `${readFileSync(vueProxies, 'utf8').trimEnd()}\n`);
+const pluginVueProxies = resolve('../plugin-ui/src/generated/vue.ts');
+writeFileSync(pluginVueProxies, `${readFileSync(pluginVueProxies, 'utf8').trimEnd()}\n`);

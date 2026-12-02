@@ -100,6 +100,11 @@ input:read-only {
   padding-left: var(--gt-space-sm);
   padding-right: var(--gt-control-padding-x-md);
 }
+::slotted([slot='prefix']),
+::slotted([slot='suffix']) {
+  display: inline-flex;
+  align-items: center;
+}
 .stepper {
   display: flex;
   flex-direction: column;

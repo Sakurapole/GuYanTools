@@ -207,8 +207,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown));
 </template>
 
 <style scoped>
-.image-preview-dialog :deep(.ui-dialog) {
-  background: var(--ui-surface-dialog, var(--ui-surface-panel));
+.image-preview-dialog {
+  --gt-dialog-background: var(--ui-surface-dialog, var(--ui-surface-panel));
 }
 
 .image-preview__header {

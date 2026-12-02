@@ -4,6 +4,7 @@ import type { ContextMenuItem } from '../../composables/useContextMenu';
 import UiMenuDivider from './UiMenuDivider.vue';
 import UiMenuItem from './UiMenuItem.vue';
 import UiPopupSurface from './UiPopupSurface.vue';
+import { computeContextMenuPosition } from './context_menu_position';
 
 defineOptions({ name: 'ContextMenuBranch' });
 
@@ -60,14 +61,23 @@ function handleItemEnter(event: MouseEvent, item: ContextMenuItem) {
   const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
   const estimatedWidth = 220;
   const estimatedHeight = estimateSubmenuHeight(item);
-  const openToLeft = window.innerWidth - rect.right < estimatedWidth + 12;
-  const left = openToLeft ? rect.left - estimatedWidth - 6 : rect.right + 6;
-  const top = Math.min(Math.max(10, rect.top - 6), window.innerHeight - estimatedHeight - 10);
+  const anchor = {
+    left: rect.right + 6,
+    right: rect.right + 6,
+    top: rect.top - 6,
+    bottom: rect.top - 6,
+  };
+  const position = computeContextMenuPosition(
+    anchor,
+    { width: estimatedWidth, height: estimatedHeight },
+    { width: window.innerWidth, height: window.innerHeight },
+    { horizontal: 'right', vertical: 'bottom', margin: 10 }
+  );
 
-  submenuDirection.value[item.id] = openToLeft ? 'left' : 'right';
+  submenuDirection.value[item.id] = position.horizontal;
   submenuStyle.value[item.id] = {
-    left: `${Math.max(10, left)}px`,
-    top: `${Math.max(10, top)}px`,
+    left: `${position.x}px`,
+    top: `${position.y}px`,
   };
 }
 

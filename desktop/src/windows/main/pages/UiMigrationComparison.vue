@@ -23,6 +23,7 @@ import UiPersonalizationConfig from '../components/ui/UiPersonalizationConfig.vu
 import UiColorPicker from '../components/ui/UiColorPicker.vue';
 import UiFileIcon from '../components/ui/UiFileIcon.vue';
 import UiFileInput from '../components/ui/UiFileInput.vue';
+import UiFontPicker from '../components/ui/UiFontPicker.vue';
 import UiLink from '../components/ui/UiLink.vue';
 import UiPanelHeader from '../components/ui/UiPanelHeader.vue';
 import UiRadio from '../components/ui/UiRadio.vue';
@@ -42,7 +43,7 @@ import UiTransferBox from '../components/ui/UiTransferBox.vue';
 import UiTree from '../components/ui/UiTree.vue';
 import UiSuggestInput from '../components/ui/UiSuggestInput.vue';
 
-type ComponentStatus = 'aligned' | 'legacy' | 'review';
+type ComponentStatus = 'migrated' | 'composition';
 
 type ComparisonComponent = {
   id: string;
@@ -57,281 +58,288 @@ const componentCatalog: ComparisonComponent[] = [
     id: 'button',
     label: 'Button',
     group: '基础',
-    status: 'aligned',
+    status: 'migrated',
     description: '主要操作、次要操作和禁用状态。',
   },
   {
     id: 'icon-button',
     label: 'IconButton',
     group: '基础',
-    status: 'aligned',
+    status: 'migrated',
     description: '紧凑图标入口与可访问标签。',
   },
   {
     id: 'card',
     label: 'Card',
     group: '基础',
-    status: 'aligned',
+    status: 'migrated',
     description: '标题、内容与页脚分区。',
   },
   {
     id: 'field',
     label: 'Field',
     group: '表单',
-    status: 'aligned',
+    status: 'migrated',
     description: '标签、必填标记、提示与错误信息。',
   },
   {
     id: 'input',
     label: 'Input',
     group: '表单',
-    status: 'aligned',
+    status: 'migrated',
     description: '文本输入、前后缀和数字步进器。',
   },
   {
     id: 'textarea',
     label: 'Textarea',
     group: '表单',
-    status: 'aligned',
+    status: 'migrated',
     description: '多行输入、焦点态和调整尺寸。',
   },
   {
     id: 'checkbox',
     label: 'Checkbox',
     group: '表单',
-    status: 'aligned',
+    status: 'migrated',
     description: '复选、半选、禁用状态与说明文本。',
   },
   {
     id: 'radio',
     label: 'Radio',
     group: '表单',
-    status: 'aligned',
+    status: 'migrated',
     description: '单选组的选中状态。',
   },
   {
     id: 'select',
     label: 'Select',
     group: '表单',
-    status: 'aligned',
+    status: 'migrated',
     description: '下拉选项、禁用项、键盘导航与 body 浮层。',
   },
   {
     id: 'date-picker',
     label: 'DatePicker',
     group: '表单',
-    status: 'aligned',
+    status: 'migrated',
     description: '日期触发器、日历浮层、边缘翻转与清除。',
   },
   {
     id: 'time-picker',
     label: 'TimePicker',
     group: '表单',
-    status: 'aligned',
+    status: 'migrated',
     description: '小时分钟选择、步长、快捷现在与浮层定位。',
   },
   {
     id: 'date-time-picker',
     label: 'DateTimePicker',
     group: '表单',
-    status: 'aligned',
+    status: 'migrated',
     description: '日期时间组合、SQL/时间戳格式与双控件同步。',
   },
   {
     id: 'switch',
     label: 'Switch',
     group: '表单',
-    status: 'aligned',
+    status: 'migrated',
     description: '二元开关和尺寸。',
   },
   {
     id: 'tabs',
     label: 'Tabs',
     group: '基础',
-    status: 'aligned',
+    status: 'migrated',
     description: '标签项、激活指示器与切换行为。',
   },
   {
     id: 'empty-state',
     label: 'EmptyState',
     group: '反馈',
-    status: 'aligned',
+    status: 'migrated',
     description: '空内容提示与操作入口。',
   },
   {
     id: 'state-card',
     label: 'StateCard',
     group: '反馈',
-    status: 'aligned',
+    status: 'migrated',
     description: '首页加载、空态和错误态的共同样式契约。',
   },
   {
     id: 'dialog',
     label: 'Dialog',
     group: '基础',
-    status: 'aligned',
+    status: 'migrated',
     description: '遮罩、标题区、内容区、底部操作与关闭行为。',
   },
   {
     id: 'drawer',
     label: 'Drawer',
     group: '基础',
-    status: 'aligned',
+    status: 'migrated',
     description: '侧滑面板、遮罩与关闭行为。',
   },
   {
     id: 'tooltip',
     label: 'Tooltip',
     group: '反馈',
-    status: 'review',
+    status: 'migrated',
     description: '触发器提示、定位与可访问描述。',
   },
   {
     id: 'menu',
     label: 'Menu',
     group: '基础',
-    status: 'aligned',
+    status: 'migrated',
     description: '菜单项、键盘导航与外部关闭。',
   },
   {
     id: 'menu-item',
     label: 'MenuItem',
     group: '基础',
-    status: 'aligned',
+    status: 'migrated',
     description: '菜单项状态、快捷键和子菜单入口。',
   },
   {
     id: 'menu-divider',
     label: 'MenuDivider',
     group: '基础',
-    status: 'aligned',
+    status: 'migrated',
     description: '菜单分隔线。',
   },
   {
     id: 'disclosure',
     label: 'Disclosure',
     group: '基础',
-    status: 'aligned',
+    status: 'migrated',
     description: '可展开内容与键盘切换。',
   },
   {
     id: 'popup-surface',
     label: 'PopupSurface',
     group: '基础',
-    status: 'aligned',
+    status: 'migrated',
     description: '统一浮层表面和 body portal。',
   },
   {
     id: 'range',
     label: 'Range',
     group: '表单',
-    status: 'aligned',
+    status: 'migrated',
     description: '范围滑块、步长、键盘与禁用态。',
   },
   {
     id: 'slider-field',
     label: 'SliderField',
     group: '表单',
-    status: 'aligned',
+    status: 'migrated',
     description: '带标签和值显示的范围控件。',
   },
   {
     id: 'scrollbar',
     label: 'Scrollbar',
     group: '布局',
-    status: 'aligned',
+    status: 'migrated',
     description: '自定义滚动区域和滚动条。',
   },
   {
     id: 'panel-header',
     label: 'PanelHeader',
     group: '布局',
-    status: 'legacy',
+    status: 'migrated',
     description: '面板标题、副标题与操作区。',
   },
   {
     id: 'toolbar',
     label: 'Toolbar',
     group: '布局',
-    status: 'legacy',
+    status: 'migrated',
     description: '工具栏分组与响应式排列。',
   },
   {
     id: 'setting-row',
     label: 'SettingRow',
     group: '布局',
-    status: 'legacy',
+    status: 'migrated',
     description: '设置项标签、提示和值控件。',
   },
   {
     id: 'tag-chip',
     label: 'TagChip',
     group: '反馈',
-    status: 'legacy',
+    status: 'migrated',
     description: '标签颜色、删除操作与紧凑尺寸。',
   },
   {
     id: 'link',
     label: 'Link',
     group: '基础',
-    status: 'legacy',
+    status: 'migrated',
     description: '链接状态、外部目标与键盘焦点。',
   },
   {
     id: 'transfer-box',
     label: 'TransferBox',
     group: '高级',
-    status: 'legacy',
+    status: 'migrated',
     description: '双栏批量选择和拖放移动。',
   },
   {
     id: 'tree',
     label: 'Tree',
     group: '高级',
-    status: 'legacy',
+    status: 'migrated',
     description: '树节点展开、选择与无障碍语义。',
   },
   {
     id: 'tree-node-item',
     label: 'TreeNodeItem',
     group: '高级',
-    status: 'review',
+    status: 'migrated',
     description: '树节点行、层级缩进与拖放。',
   },
   {
     id: 'file-icon',
     label: 'FileIcon',
     group: '高级',
-    status: 'legacy',
+    status: 'migrated',
     description: '文件类型图标映射。',
   },
   {
     id: 'file-input',
     label: 'FileInput',
     group: '表单',
-    status: 'legacy',
+    status: 'migrated',
     description: '文件选择、取消与文件名展示。',
   },
   {
     id: 'suggest-input',
     label: 'SuggestInput',
     group: '表单',
-    status: 'legacy',
+    status: 'migrated',
     description: '建议过滤、键盘选择与浮层。',
   },
   {
     id: 'color-picker',
     label: 'ColorPicker',
     group: '表单',
-    status: 'legacy',
+    status: 'migrated',
     description: '颜色格式、透明度和色板。',
+  },
+  {
+    id: 'font-picker',
+    label: 'FontPicker',
+    group: '表单',
+    status: 'migrated',
+    description: '字体选项过滤、键盘选择与当前值展示。',
   },
   {
     id: 'personalization-config',
     label: 'PersonalizationConfig',
     group: '高级',
-    status: 'review',
-    description: '个性化背景、主题和预览配置。',
+    status: 'composition',
+    description: '宿主业务组合：个性化背景、主题和预览配置。',
   },
 ];
 
@@ -347,41 +355,74 @@ const groupedComponents = computed(() =>
   }))
 );
 
-const legacyInput = ref('对齐输入值');
+const adapterInput = ref('对齐输入值');
 const stencilInput = ref('对齐输入值');
-const legacyTextarea = ref('对齐多行输入。');
+const adapterTextarea = ref('对齐多行输入。');
 const stencilTextarea = ref('对齐多行输入。');
-const legacyChecked = ref(true);
+const adapterChecked = ref(true);
 const stencilChecked = ref(true);
-const legacyRadio = ref('standard');
+const adapterRadio = ref('standard');
 const stencilRadio = ref('standard');
-const legacySelect = ref<string | number>('standard');
+const adapterSelect = ref<string | number>('standard');
 const stencilSelect = ref<string | number>('standard');
-const legacyDate = ref('2026-08-15');
+const adapterDate = ref('2026-08-15');
 const stencilDate = ref('2026-08-15');
-const legacyTime = ref('09:30');
+const adapterTime = ref('09:30');
 const stencilTime = ref('09:30');
-const legacyDateTime = ref<string | number>('2026-08-15T09:30');
+const adapterDateTime = ref<string | number>('2026-08-15T09:30');
 const stencilDateTime = ref<string | number>('2026-08-15T09:30');
-const legacySwitch = ref(true);
+const adapterSwitch = ref(true);
 const stencilSwitch = ref(true);
-const legacyRange = ref(42);
+const adapterRange = ref(42);
 const stencilRange = ref(42);
-const legacySlider = ref(42);
-const legacyColor = ref('#38bdf8');
-const legacySuggest = ref('');
-const legacyTransfer = ref<string[]>(['two']);
-const legacyTreeExpanded = ref<string[]>(['root']);
-const legacyMenuVisible = ref(true);
-const legacyDisclosureOpen = ref(true);
-const legacyPopupOpen = ref(true);
-const legacyPersonalizationVisible = ref(true);
-const legacyTab = ref('overview');
+const adapterSlider = ref(42);
+const adapterColor = ref('#38bdf8');
+const adapterSuggest = ref('');
+const adapterTransfer = ref<string[]>(['two']);
+const adapterTreeExpanded = ref<string[]>(['root']);
+const adapterMenuVisible = ref(true);
+const adapterDisclosureOpen = ref(true);
+const adapterPopupOpen = ref(true);
+const adapterPersonalizationVisible = ref(true);
+const stencilSlider = ref(42);
+const stencilColor = ref('#38bdf8');
+const stencilSuggest = ref('');
+const stencilTransfer = ref<string[]>(['two']);
+const stencilTreeExpanded = ref<string[]>(['root']);
+const adapterSelectedTreeId = ref('');
+const stencilSelectedTreeId = ref('');
+const adapterFont = ref('monospace');
+const stencilFont = ref('monospace');
+const adapterFileInput = ref<{ click: () => void } | null>(null);
+const stencilFileInput = ref<(HTMLElement & { open: () => Promise<void> }) | null>(null);
+const adapterFileName = ref('尚未选择文件');
+const stencilFileName = ref('尚未选择文件');
+const transferItems = [
+  { key: 'one', label: '项目一' },
+  { key: 'two', label: '项目二' },
+];
+const treeNodes = [{ id: 'root', label: '工作区', children: [{ id: 'child', label: '配置文件' }] }];
+const fontOptions = [
+  { label: '浏览器等宽字体', value: 'monospace' },
+  { label: '浏览器无衬线字体', value: 'sans-serif' },
+];
+
+function selectedFileName(event: Event): string {
+  return (event.target as HTMLInputElement | null)?.files?.[0]?.name ?? '尚未选择文件';
+}
+function toggleTreeNode(side: 'adapter' | 'stencil', node: { id: string }): void {
+  const expanded = side === 'adapter' ? adapterTreeExpanded : stencilTreeExpanded;
+  expanded.value = expanded.value.includes(node.id)
+    ? expanded.value.filter((id) => id !== node.id)
+    : [...expanded.value, node.id];
+}
+
+const adapterTab = ref('overview');
 const stencilTab = ref('overview');
 const stateCardState = ref<'loading' | 'empty' | 'error'>('loading');
-const legacyDialogOpen = ref(false);
+const adapterDialogOpen = ref(false);
 const stencilDialogOpen = ref(false);
-const legacyDrawerOpen = ref(false);
+const adapterDrawerOpen = ref(false);
 const stencilDrawerOpen = ref(false);
 
 const tabs: UiTabItem[] = [
@@ -433,8 +474,8 @@ function updateStencilTab(event: Event) {
   stencilTab.value = (event as CustomEvent<{ value: string }>).detail.value;
 }
 
-function openComparisonDialog(version: 'legacy' | 'stencil') {
-  legacyDialogOpen.value = version === 'legacy';
+function openComparisonDialog(version: 'adapter' | 'stencil') {
+  adapterDialogOpen.value = version === 'adapter';
   stencilDialogOpen.value = version === 'stencil';
 }
 
@@ -453,7 +494,7 @@ onMounted(() => {
       <div class="ui-migration-page__sidebar-head">
         <span class="ui-migration-page__eyebrow">DEV ONLY</span>
         <h1>组件迁移对比</h1>
-        <p>同一组 props 与内容，核对 Vue legacy 和 Stencil 的真实渲染差异。</p>
+        <p>同一组内容，核对 Vue 适配器与 Custom Element 的属性、插槽和事件。两侧复用同一套组件。</p>
       </div>
 
       <nav class="ui-migration-page__catalog">
@@ -477,13 +518,7 @@ onMounted(() => {
             <small
               :class="`ui-migration-page__status ui-migration-page__status--${component.status}`"
             >
-              {{
-                component.status === 'aligned'
-                  ? '已对齐'
-                  : component.status === 'legacy'
-                    ? 'Legacy 保留'
-                    : '待核对'
-              }}
+              {{ component.status === 'migrated' ? '已迁移' : '宿主组合' }}
             </small>
           </button>
         </section>
@@ -500,13 +535,7 @@ onMounted(() => {
         <span
           :class="`ui-migration-page__status ui-migration-page__status--${selectedComponent.status}`"
         >
-          {{
-            selectedComponent.status === 'aligned'
-              ? '样式已对齐'
-              : selectedComponent.status === 'legacy'
-                ? 'Legacy 保留，等待迁移'
-                : '等待视觉核对'
-          }}
+          {{ selectedComponent.status === 'migrated' ? '共享 Custom Element' : '宿主业务组合' }}
         </span>
       </header>
 
@@ -529,7 +558,7 @@ onMounted(() => {
 
       <div class="ui-migration-page__comparison-grid">
         <article class="ui-migration-page__comparison">
-          <header><span>Vue Legacy</span><code>desktop/Ui*.vue</code></header>
+          <header><span>Vue 适配器</span><code>packages/ui-vue/Ui*.vue</code></header>
           <div class="ui-migration-page__stage">
             <template v-if="selectedComponent.id === 'button'">
               <UiButton variant="primary"><template #prefix>+</template>保存更改</UiButton>
@@ -550,47 +579,47 @@ onMounted(() => {
               /></UiField>
             </template>
             <template v-else-if="selectedComponent.id === 'input'">
-              <UiInput v-model="legacyInput" placeholder="输入内容" />
+              <UiInput v-model="adapterInput" placeholder="输入内容" />
             </template>
             <template v-else-if="selectedComponent.id === 'textarea'">
-              <UiTextarea v-model="legacyTextarea" :rows="4" placeholder="输入说明" />
+              <UiTextarea v-model="adapterTextarea" :rows="4" placeholder="输入说明" />
             </template>
             <template v-else-if="selectedComponent.id === 'checkbox'">
-              <UiCheckbox v-model="legacyChecked">启用桌面通知</UiCheckbox>
+              <UiCheckbox v-model="adapterChecked">启用桌面通知</UiCheckbox>
             </template>
             <template v-else-if="selectedComponent.id === 'radio'">
               <div class="ui-migration-page__choice-row">
-                <UiRadio v-model="legacyRadio" value="standard" name="legacy-radio">标准</UiRadio
-                ><UiRadio v-model="legacyRadio" value="compact" name="legacy-radio">紧凑</UiRadio>
+                <UiRadio v-model="adapterRadio" value="standard" name="adapter-radio">标准</UiRadio
+                ><UiRadio v-model="adapterRadio" value="compact" name="adapter-radio">紧凑</UiRadio>
               </div>
             </template>
             <template v-else-if="selectedComponent.id === 'select'">
-              <UiSelect v-model="legacySelect" :options="selectOptions" placeholder="请选择模式" />
+              <UiSelect v-model="adapterSelect" :options="selectOptions" placeholder="请选择模式" />
             </template>
             <template v-else-if="selectedComponent.id === 'date-picker'">
-              <UiDatePicker v-model="legacyDate" />
+              <UiDatePicker v-model="adapterDate" />
             </template>
             <template v-else-if="selectedComponent.id === 'time-picker'">
-              <UiTimePicker v-model="legacyTime" :minute-step="5" />
+              <UiTimePicker v-model="adapterTime" :minute-step="5" />
             </template>
             <template v-else-if="selectedComponent.id === 'date-time-picker'">
-              <UiDateTimePicker v-model="legacyDateTime" value-format="datetime-local" />
+              <UiDateTimePicker v-model="adapterDateTime" value-format="datetime-local" />
             </template>
             <template v-else-if="selectedComponent.id === 'switch'">
-              <UiSwitch v-model="legacySwitch" aria-label="启用自动同步" />
+              <UiSwitch v-model="adapterSwitch" aria-label="启用自动同步" />
             </template>
             <template v-else-if="selectedComponent.id === 'range'">
               <UiRange
-                v-model="legacyRange"
+                v-model="adapterRange"
                 :min="0"
                 :max="100"
                 :step="5"
-                aria-label="Legacy 范围"
+                aria-label="Vue 适配器 范围"
               />
             </template>
             <template v-else-if="selectedComponent.id === 'slider-field'">
               <UiSliderField
-                v-model="legacySlider"
+                v-model="adapterSlider"
                 :min="0"
                 :max="100"
                 :step="5"
@@ -612,7 +641,7 @@ onMounted(() => {
             >
             <template v-else-if="selectedComponent.id === 'setting-row'"
               ><UiSettingRow label="自动同步" hint="同步最近配置" value="已开启"
-                ><UiSwitch v-model="legacySwitch" /></UiSettingRow
+                ><UiSwitch v-model="adapterSwitch" /></UiSettingRow
             ></template>
             <template v-else-if="selectedComponent.id === 'tag-chip'"
               ><UiTagChip label="已连接" color="#10b981" removable
@@ -621,17 +650,24 @@ onMounted(() => {
               ><UiFileIcon name="settings.json"
             /></template>
             <template v-else-if="selectedComponent.id === 'file-input'"
-              ><UiFileInput accept=".json"
-            /></template>
+              ><div class="ui-migration-page__file-example">
+                <UiButton @click="adapterFileInput?.click()">选择 JSON 文件</UiButton
+                ><span>{{ adapterFileName }}</span
+                ><UiFileInput
+                  ref="adapterFileInput"
+                  accept=".json"
+                  @change="adapterFileName = selectedFileName($event)"
+                /></div
+            ></template>
             <template v-else-if="selectedComponent.id === 'suggest-input'"
               ><UiSuggestInput
-                v-model="legacySuggest"
+                v-model="adapterSuggest"
                 :suggestions="['首页', '设置', '插件']"
                 placeholder="搜索页面"
             /></template>
             <template v-else-if="selectedComponent.id === 'color-picker'"
               ><UiColorPicker
-                v-model="legacyColor"
+                v-model="adapterColor"
                 label="主题色"
                 :swatches="['#38bdf8', '#10b981', '#f59e0b']"
             /></template>
@@ -641,31 +677,25 @@ onMounted(() => {
               ></template
             >
             <template v-else-if="selectedComponent.id === 'transfer-box'"
-              ><UiTransferBox
-                v-model="legacyTransfer"
-                :items="[
-                  { id: 'one', label: '项目一' },
-                  { id: 'two', label: '项目二' },
-                ]"
+              ><UiTransferBox v-model="adapterTransfer" :items="transferItems"
             /></template>
             <template v-else-if="selectedComponent.id === 'tree'"
               ><UiTree
-                :nodes="[
-                  { id: 'root', label: '工作区', children: [{ id: 'child', label: '配置文件' }] },
-                ]"
-                v-model:expanded-ids="legacyTreeExpanded"
+                :nodes="treeNodes"
+                v-model:expanded-ids="adapterTreeExpanded"
+                :selected-id="adapterSelectedTreeId"
+                @select="adapterSelectedTreeId = $event.id"
             /></template>
             <template v-else-if="selectedComponent.id === 'tree-node-item'"
               ><UiTreeNodeItem
-                :node="{
-                  id: 'root',
-                  label: '工作区',
-                  children: [{ id: 'child', label: '配置文件' }],
-                }"
-                :expanded-ids="legacyTreeExpanded"
+                :node="treeNodes[0]"
+                :expanded-ids="adapterTreeExpanded"
+                :selected-id="adapterSelectedTreeId"
+                @toggle="toggleTreeNode('adapter', $event)"
+                @select="adapterSelectedTreeId = $event.id"
             /></template>
             <template v-else-if="selectedComponent.id === 'menu'"
-              ><UiMenu :visible="legacyMenuVisible" :x="20" :y="20"
+              ><UiMenu :visible="adapterMenuVisible" :x="20" :y="20"
                 ><UiMenuItem>打开</UiMenuItem><UiMenuDivider /><UiMenuItem disabled
                   >删除</UiMenuItem
                 ></UiMenu
@@ -678,12 +708,12 @@ onMounted(() => {
               ><UiMenuDivider
             /></template>
             <template v-else-if="selectedComponent.id === 'disclosure'"
-              ><UiDisclosure v-model:open="legacyDisclosureOpen" title="高级选项"
+              ><UiDisclosure v-model:open="adapterDisclosureOpen" title="高级选项"
                 >展开内容</UiDisclosure
               ></template
             >
             <template v-else-if="selectedComponent.id === 'popup-surface'"
-              ><UiPopupSurface v-model="legacyPopupOpen" variant="floating" :teleported="false"
+              ><UiPopupSurface v-model="adapterPopupOpen" variant="floating" :teleported="false"
                 >浮层内容</UiPopupSurface
               ></template
             >
@@ -692,11 +722,14 @@ onMounted(() => {
                 ><UiButton size="sm">悬停查看</UiButton></UiTooltip
               ></template
             >
+            <template v-else-if="selectedComponent.id === 'font-picker'"
+              ><UiFontPicker v-model="adapterFont" :options="fontOptions"
+            /></template>
             <template v-else-if="selectedComponent.id === 'personalization-config'"
-              ><UiPersonalizationConfig :visible="legacyPersonalizationVisible" title="个性化配置"
+              ><UiPersonalizationConfig :visible="adapterPersonalizationVisible" title="个性化配置"
             /></template>
             <template v-else-if="selectedComponent.id === 'tabs'">
-              <UiTabs v-model="legacyTab" :items="tabs" />
+              <UiTabs v-model="adapterTab" :items="tabs" />
             </template>
             <template v-else-if="selectedComponent.id === 'empty-state'">
               <UiEmptyState title="暂无组件" description="从左侧选择一个组件开始对比。"
@@ -705,22 +738,16 @@ onMounted(() => {
             </template>
             <template v-else-if="selectedComponent.id === 'dialog'">
               <div class="ui-migration-page__dialog-trigger">
-                <span>Legacy 弹窗</span>
-                <UiButton variant="secondary" @click="openComparisonDialog('legacy')"
+                <span>Vue 适配器 弹窗</span>
+                <UiButton variant="secondary" @click="openComparisonDialog('adapter')"
                   >打开弹窗</UiButton
                 >
               </div>
             </template>
             <template v-else-if="selectedComponent.id === 'drawer'">
               <div class="ui-migration-page__dialog-trigger">
-                <span>Legacy 抽屉</span
-                ><UiButton variant="secondary" @click="legacyDrawerOpen = true">打开抽屉</UiButton>
-              </div>
-            </template>
-            <template v-else-if="selectedComponent.status === 'legacy'">
-              <div class="ui-migration-page__legacy-placeholder">
-                <strong>Legacy 保留</strong>
-                <span>当前仍使用桌面 Vue 实现，完成迁移后此处替换为 Stencil 示例。</span>
+                <span>Vue 适配器 抽屉</span
+                ><UiButton variant="secondary" @click="adapterDrawerOpen = true">打开抽屉</UiButton>
               </div>
             </template>
             <template v-else-if="selectedComponent.id === 'state-card'">
@@ -734,14 +761,14 @@ onMounted(() => {
             <template v-else>
               <div class="ui-migration-page__sample-pending">
                 <strong>{{ selectedComponent.label }}</strong>
-                <span>Legacy 示例待补充</span>
+                <span>未配置适配器示例</span>
               </div>
             </template>
           </div>
         </article>
 
         <article class="ui-migration-page__comparison">
-          <header><span>Stencil</span><code>packages/ui-core/gt-*</code></header>
+          <header><span>Custom Element</span><code>packages/ui-core/gt-*</code></header>
           <div class="ui-migration-page__stage">
             <template v-if="selectedComponent.id === 'button'">
               <gt-button variant="primary"><span slot="prefix">+</span>保存更改</gt-button>
@@ -851,7 +878,7 @@ onMounted(() => {
             </template>
             <template v-else-if="selectedComponent.id === 'dialog'">
               <div class="ui-migration-page__dialog-trigger">
-                <span>Stencil 弹窗</span>
+                <span>Custom Element 弹窗</span>
                 <gt-button variant="secondary" @gt-click="openComparisonDialog('stencil')"
                   >打开弹窗</gt-button
                 >
@@ -859,7 +886,7 @@ onMounted(() => {
             </template>
             <template v-else-if="selectedComponent.id === 'drawer'">
               <div class="ui-migration-page__dialog-trigger">
-                <span>Stencil 抽屉</span
+                <span>Custom Element 抽屉</span
                 ><gt-button variant="secondary" @gt-click="stencilDrawerOpen = true"
                   >打开抽屉</gt-button
                 >
@@ -887,34 +914,112 @@ onMounted(() => {
               ></template
             >
             <template v-else-if="selectedComponent.id === 'tooltip'"
-              ><gt-tooltip content="提示内容" open
+              ><gt-tooltip content="提示内容"
                 ><gt-button size="sm">悬停查看</gt-button></gt-tooltip
               ></template
             >
             <template v-else-if="selectedComponent.id === 'slider-field'"
-              ><gt-slider-field value="42" min="0" max="100" step="5" label="音量" unit="%"
+              ><gt-slider-field
+                :value="stencilSlider"
+                @gt-change="stencilSlider = $event.detail.value"
+                min="0"
+                max="100"
+                step="5"
+                label="音量"
+                unit="%"
             /></template>
             <template v-else-if="selectedComponent.id === 'scrollbar'"
               ><gt-scrollbar x="false" y style="height: 120px"
                 ><div style="height: 260px; padding: 8px">滚动区域内容</div></gt-scrollbar
               ></template
             >
-            <template v-else-if="selectedComponent.id === 'tree-node-item'"
-              ><div class="ui-migration-page__sample-pending">
-                <strong>gt-tree-node-item</strong><span>Stencil 示例待迁移</span>
-              </div></template
+            <template v-else-if="selectedComponent.id === 'panel-header'"
+              ><gt-panel-header heading="面板标题" subtitle="副标题"
+            /></template>
+            <template v-else-if="selectedComponent.id === 'toolbar'"
+              ><gt-toolbar
+                ><span slot="leading"><gt-button size="sm">新增</gt-button></span
+                ><gt-button size="sm">刷新</gt-button></gt-toolbar
+              ></template
             >
+            <template v-else-if="selectedComponent.id === 'setting-row'"
+              ><gt-setting-row label="自动同步" hint="同步最近配置" value="已开启"
+                ><gt-switch
+                  :checked="stencilSwitch"
+                  @gt-change="updateStencilChecked('switch', $event)" /></gt-setting-row
+            ></template>
+            <template v-else-if="selectedComponent.id === 'tag-chip'"
+              ><gt-tag-chip label="已连接" color="#10b981" removable
+            /></template>
+            <template v-else-if="selectedComponent.id === 'link'"
+              ><gt-link href="#">打开设置</gt-link></template
+            >
+            <template v-else-if="selectedComponent.id === 'transfer-box'"
+              ><gt-transfer-box
+                :items.prop="transferItems"
+                :modelValue.prop="stencilTransfer"
+                @gt-change="stencilTransfer = $event.detail.value"
+            /></template>
+            <template v-else-if="selectedComponent.id === 'tree'"
+              ><gt-tree
+                :nodes.prop="treeNodes"
+                :expandedIds.prop="stencilTreeExpanded"
+                :selected-id="stencilSelectedTreeId"
+                @gt-expanded-change="stencilTreeExpanded = $event.detail.value"
+                @gt-select="stencilSelectedTreeId = $event.detail.node.id"
+            /></template>
+            <template v-else-if="selectedComponent.id === 'file-icon'"
+              ><gt-file-icon name="settings.json"
+            /></template>
+            <template v-else-if="selectedComponent.id === 'file-input'"
+              ><div class="ui-migration-page__file-example">
+                <gt-button @gt-click="stencilFileInput?.open()">选择 JSON 文件</gt-button
+                ><span>{{ stencilFileName }}</span
+                ><gt-file-input
+                  ref="stencilFileInput"
+                  accept=".json"
+                  @gt-change="stencilFileName = selectedFileName($event.detail.event)"
+                /></div
+            ></template>
+            <template v-else-if="selectedComponent.id === 'suggest-input'"
+              ><gt-suggest-input
+                :value="stencilSuggest"
+                :suggestions.prop="['首页', '设置', '插件']"
+                placeholder="搜索页面"
+                @gt-input="stencilSuggest = $event.detail.value"
+                @gt-select="stencilSuggest = $event.detail.value"
+            /></template>
+            <template v-else-if="selectedComponent.id === 'color-picker'"
+              ><gt-color-picker
+                :value="stencilColor"
+                label="主题色"
+                :swatches.prop="['#38bdf8', '#10b981', '#f59e0b']"
+                @gt-change="stencilColor = $event.detail.value"
+            /></template>
+            <template v-else-if="selectedComponent.id === 'tree-node-item'"
+              ><gt-tree-node-item
+                :node.prop="treeNodes[0]"
+                :expandedIds.prop="stencilTreeExpanded"
+                :selected-id="stencilSelectedTreeId"
+                @gt-toggle="toggleTreeNode('stencil', $event.detail.node)"
+                @gt-select="stencilSelectedTreeId = $event.detail.node.id"
+            /></template>
+            <template v-else-if="selectedComponent.id === 'font-picker'"
+              ><gt-font-picker
+                :value="stencilFont"
+                :options.prop="fontOptions"
+                @gt-change="stencilFont = $event.detail.value"
+            /></template>
             <template v-else-if="selectedComponent.id === 'personalization-config'"
               ><div class="ui-migration-page__sample-pending">
-                <strong>Stencil PersonalizationConfig</strong><span>业务组件不在通用迁移范围</span>
+                <strong>宿主业务组合</strong
+                ><span
+                  >PersonalizationConfig
+                  组合文件选择、字体、颜色和布局设置，由宿主保留；没有对应的通用
+                  gt-personalization-config。</span
+                >
               </div></template
             >
-            <template v-else-if="selectedComponent.status === 'legacy'">
-              <div class="ui-migration-page__legacy-placeholder">
-                <strong>等待 Stencil 迁移</strong>
-                <span>该组件已列入迁移计划，当前没有对应的 gt-* Custom Element。</span>
-              </div>
-            </template>
             <template v-else-if="selectedComponent.id === 'state-card'">
               <gt-state-card
                 class="ui-migration-page__state-card"
@@ -926,7 +1031,7 @@ onMounted(() => {
             <template v-else>
               <div class="ui-migration-page__sample-pending">
                 <strong>{{ selectedComponent.label }}</strong>
-                <span>Stencil 示例待补充</span>
+                <span>未配置 Custom Element 示例</span>
               </div>
             </template>
           </div>
@@ -934,36 +1039,36 @@ onMounted(() => {
       </div>
     </section>
 
-    <UiDrawer v-model="legacyDrawerOpen" width="360px" aria-label="Legacy Drawer 对比">
-      <template #header><strong>Legacy Drawer</strong></template>
-      <p>这是原有 Vue Drawer 的真实渲染。</p>
+    <UiDrawer v-model="adapterDrawerOpen" width="360px" aria-label="Vue 适配器 Drawer 对比">
+      <template #header><strong>Vue 适配器 Drawer</strong></template>
+      <p>这是 Vue 适配器调用共享 Drawer 的示例。</p>
     </UiDrawer>
 
     <UiDialog
-      v-model="legacyDialogOpen"
+      v-model="adapterDialogOpen"
       class="ui-migration-dialog"
       width="420px"
       max-width="420px"
-      aria-label="Legacy Dialog 对比"
+      aria-label="Vue 适配器 Dialog 对比"
     >
       <template #header>
         <div class="ui-migration-dialog__header">
           <h3>Dialog 对比</h3>
-          <UiIconButton title="关闭" size="md" variant="ghost" @click="legacyDialogOpen = false"
+          <UiIconButton title="关闭" size="md" variant="ghost" @click="adapterDialogOpen = false"
             >✕</UiIconButton
           >
         </div>
       </template>
       <div class="ui-migration-dialog__body">
-        <UiField label="弹窗内容" for="legacy-dialog-input">
-          <UiInput id="legacy-dialog-input" model-value="Legacy Dialog" />
+        <UiField label="弹窗内容" for="adapter-dialog-input">
+          <UiInput id="adapter-dialog-input" model-value="Vue 适配器 Dialog" />
         </UiField>
         <p>检查标题、内容区间距、遮罩和关闭行为。</p>
       </div>
       <template #footer>
         <div class="ui-migration-dialog__footer">
-          <UiButton variant="secondary" @click="legacyDialogOpen = false">取消</UiButton>
-          <UiButton variant="primary" @click="legacyDialogOpen = false">确认</UiButton>
+          <UiButton variant="secondary" @click="adapterDialogOpen = false">取消</UiButton>
+          <UiButton variant="primary" @click="adapterDialogOpen = false">确认</UiButton>
         </div>
       </template>
     </UiDialog>
@@ -999,7 +1104,7 @@ onMounted(() => {
       @gt-open-change="stencilDrawerOpen = $event.detail.open"
     >
       <div slot="header"><strong>Stencil Drawer</strong></div>
-      <p>这是 Stencil Drawer 的真实渲染。</p>
+      <p>这是直接调用 Custom Element Drawer 的示例。</p>
     </gt-drawer>
   </main>
 </template>
@@ -1095,17 +1200,13 @@ onMounted(() => {
   font-weight: 700;
   white-space: nowrap;
 }
-.ui-migration-page__status--aligned {
+.ui-migration-page__status--migrated {
   background: rgba(16, 185, 129, 0.14);
   color: #047857;
 }
-.ui-migration-page__status--legacy {
+.ui-migration-page__status--composition {
   background: rgba(245, 158, 11, 0.14);
   color: #b45309;
-}
-.ui-migration-page__status--review {
-  background: color-mix(in srgb, var(--gt-color-primary) 13%, transparent);
-  color: var(--ui-text-muted);
 }
 .ui-migration-page__workspace {
   min-width: 0;
@@ -1183,20 +1284,26 @@ onMounted(() => {
   padding: 28px;
   box-sizing: border-box;
 }
-.ui-migration-page__stage > :deep(.ui-input),
+.ui-migration-page__stage > :is(gt-input),
 .ui-migration-page__stage > gt-input,
-.ui-migration-page__stage > :deep(.ui-textarea),
+.ui-migration-page__stage > :is(gt-textarea),
 .ui-migration-page__stage > gt-textarea,
-.ui-migration-page__stage > :deep(.ui-tabs),
+.ui-migration-page__stage > :is(gt-tabs),
 .ui-migration-page__stage > gt-tabs,
 .ui-migration-page__sample-card {
   width: min(100%, 380px);
 }
-.ui-migration-page__stage > :deep(.ui-field),
+.ui-migration-page__stage > :is(gt-field),
 .ui-migration-page__stage > gt-field,
-.ui-migration-page__stage > :deep(.ui-select-wrap),
+.ui-migration-page__stage > :is(gt-select),
 .ui-migration-page__stage > gt-select {
   width: min(100%, 380px);
+}
+.ui-migration-page__file-example {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
 }
 .ui-migration-page__choice-row {
   display: flex;
@@ -1218,11 +1325,11 @@ onMounted(() => {
   color: var(--ui-text-muted);
   font-size: 0.82rem;
 }
-.ui-migration-page__dialog-trigger > .ui-button,
+.ui-migration-page__dialog-trigger > :is(gt-button),
 .ui-migration-page__dialog-trigger > gt-button {
   width: 100%;
 }
-.ui-migration-page__legacy-placeholder {
+.ui-migration-page__composition {
   display: flex;
   width: min(100%, 320px);
   flex-direction: column;
@@ -1233,11 +1340,11 @@ onMounted(() => {
   color: var(--ui-text-muted);
   text-align: center;
 }
-.ui-migration-page__legacy-placeholder strong {
+.ui-migration-page__composition strong {
   color: var(--ui-text-primary);
   font-size: 0.86rem;
 }
-.ui-migration-page__legacy-placeholder span {
+.ui-migration-page__composition span {
   font-size: 0.76rem;
   line-height: 1.5;
 }
@@ -1294,7 +1401,7 @@ onMounted(() => {
   padding: 16px 24px;
   border-top: var(--ui-border-width-thin) solid var(--ui-dialog-footer-border);
 }
-.ui-migration-dialog__footer > .ui-button,
+.ui-migration-dialog__footer > :is(gt-button),
 .ui-migration-dialog__footer > gt-button {
   min-width: 96px;
 }

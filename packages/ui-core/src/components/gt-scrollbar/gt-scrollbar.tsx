@@ -1,5 +1,12 @@
 import { Component, Element, Event, h, Host, Method, Prop, type EventEmitter } from '@stencil/core';
 
+interface ThumbDragState {
+  axis: 'x' | 'y';
+  pointerId: number;
+  startPointer: number;
+  startScroll: number;
+}
+
 @Component({ tag: 'gt-scrollbar', shadow: true, styleUrl: 'gt-scrollbar.css' })
 export class GtScrollbar {
   @Element() host!: HTMLElement;
@@ -17,6 +24,8 @@ export class GtScrollbar {
   private hideTimer?: number;
   private wheelFrame?: number;
   private wheelTarget = 0;
+  private thumbDrag?: ThumbDragState;
+  private thumbListenerCleanup: Array<() => void> = [];
 
   connectedCallback(): void {
     this.observeSize();
@@ -27,17 +36,25 @@ export class GtScrollbar {
 
   componentDidLoad(): void {
     this.observeSize();
+    this.bindThumbListeners();
     this.updateRails();
   }
 
   disconnectedCallback(): void {
     this.resizeObserver?.disconnect();
     this.resizeObserver = undefined;
-    if (this.hideTimer !== undefined) window.clearTimeout(this.hideTimer);
+    if (this.hideTimer !== undefined) {
+      window.clearTimeout(this.hideTimer);
+      this.hideTimer = undefined;
+    }
+    this.host.classList.remove('is-scrolling');
     if (this.wheelFrame !== undefined) {
       cancelAnimationFrame(this.wheelFrame);
       this.wheelFrame = undefined;
     }
+    this.thumbDrag = undefined;
+    this.thumbListenerCleanup.forEach((cleanup) => cleanup());
+    this.thumbListenerCleanup = [];
   }
 
   private observeSize(): void {
@@ -65,6 +82,30 @@ export class GtScrollbar {
 
   private viewport(): HTMLElement | undefined {
     return this.host.shadowRoot?.querySelector('[part="viewport"]') as HTMLElement | undefined;
+  }
+
+  private bindThumbListeners(): void {
+    const thumbs = this.host.shadowRoot?.querySelectorAll<HTMLElement>('[part^="thumb-"]');
+    if (!thumbs) return;
+
+    thumbs.forEach((thumb) => {
+      const axis = thumb.getAttribute('part') === 'thumb-x' ? 'x' : 'y';
+      const onDown = (event: Event): void =>
+        this.handleThumbPointerDown(axis, event as PointerEvent);
+      const onMove = (event: Event): void =>
+        this.handleThumbPointerMove(axis, event as PointerEvent);
+      const onUp = (event: Event): void => this.handleThumbPointerUp(axis, event as PointerEvent);
+      thumb.addEventListener('pointerdown', onDown);
+      thumb.addEventListener('pointermove', onMove);
+      thumb.addEventListener('pointerup', onUp);
+      thumb.addEventListener('pointercancel', onUp);
+      this.thumbListenerCleanup.push(() => {
+        thumb.removeEventListener('pointerdown', onDown);
+        thumb.removeEventListener('pointermove', onMove);
+        thumb.removeEventListener('pointerup', onUp);
+        thumb.removeEventListener('pointercancel', onUp);
+      });
+    });
   }
   private updateRails(): void {
     const viewport = this.viewport();
@@ -162,6 +203,65 @@ export class GtScrollbar {
       else this.wheelFrame = undefined;
     };
     this.wheelFrame = requestAnimationFrame(step);
+  };
+
+  private handleThumbPointerDown = (axis: 'x' | 'y', event: PointerEvent): void => {
+    if (event.button !== 0) return;
+    const viewport = this.viewport();
+    const thumb = event.currentTarget as HTMLElement | null;
+    if (!viewport || !thumb) return;
+
+    this.thumbDrag = {
+      axis,
+      pointerId: event.pointerId,
+      startPointer: axis === 'x' ? event.clientX : event.clientY,
+      startScroll: axis === 'x' ? viewport.scrollLeft : viewport.scrollTop,
+    };
+    thumb.setPointerCapture(event.pointerId);
+    event.preventDefault();
+  };
+
+  private handleThumbPointerMove = (axis: 'x' | 'y', event: PointerEvent): void => {
+    const drag = this.thumbDrag;
+    if (!drag || drag.axis !== axis || drag.pointerId !== event.pointerId) return;
+    const viewport = this.viewport();
+    const thumb = event.currentTarget as HTMLElement | null;
+    const rail = thumb?.parentElement;
+    if (!viewport || !thumb || !rail) return;
+
+    const pointer = axis === 'x' ? event.clientX : event.clientY;
+    const railSize = axis === 'x' ? rail.clientWidth : rail.clientHeight;
+    const thumbSize = axis === 'x' ? thumb.offsetWidth : thumb.offsetHeight;
+    const travel = Math.max(0, railSize - thumbSize);
+    const scrollRange =
+      axis === 'x'
+        ? Math.max(0, viewport.scrollWidth - viewport.clientWidth)
+        : Math.max(0, viewport.scrollHeight - viewport.clientHeight);
+    if (travel === 0 || scrollRange === 0) return;
+
+    const nextScroll = Math.max(
+      0,
+      Math.min(
+        scrollRange,
+        drag.startScroll + ((pointer - drag.startPointer) / travel) * scrollRange
+      )
+    );
+    if (axis === 'x') viewport.scrollLeft = nextScroll;
+    else viewport.scrollTop = nextScroll;
+    event.preventDefault();
+  };
+
+  private handleThumbPointerUp = (axis: 'x' | 'y', event: PointerEvent): void => {
+    const drag = this.thumbDrag;
+    if (!drag || drag.axis !== axis || drag.pointerId !== event.pointerId) return;
+    const thumb = event.currentTarget as HTMLElement | null;
+    if (
+      typeof thumb?.releasePointerCapture === 'function' &&
+      (typeof thumb.hasPointerCapture !== 'function' || thumb.hasPointerCapture(event.pointerId))
+    ) {
+      thumb.releasePointerCapture(event.pointerId);
+    }
+    this.thumbDrag = undefined;
   };
 
   render() {

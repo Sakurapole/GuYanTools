@@ -1,0 +1,90 @@
+:host {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  font-family: var(--ui-font-family, var(--gt-font-family));
+}
+.ui-tag-chip {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  min-height: 22px;
+  gap: 6px;
+  padding: 0 8px;
+  border: 1px solid
+    color-mix(in srgb, var(--tag-chip-color) 38%, var(--ui-border-subtle, var(--gt-color-border)));
+  border-radius: 999px;
+  background: color-mix(
+    in srgb,
+    var(--tag-chip-color) 14%,
+    var(--ui-surface-panel, var(--gt-color-surface))
+  );
+  color: color-mix(
+    in srgb,
+    var(--ui-text-primary, var(--gt-color-text)) 88%,
+    var(--tag-chip-color)
+  );
+  font-size: var(--ui-font-size-xs, 0.75rem);
+  font-weight: 650;
+  line-height: 1;
+  box-sizing: border-box;
+}
+
+.ui-tag-chip--removable {
+  padding-right: 4px;
+}
+
+.ui-tag-chip--subtle {
+  border-color: color-mix(in srgb, var(--tag-chip-color) 24%, transparent);
+  background: color-mix(in srgb, var(--tag-chip-color) 10%, transparent);
+}
+
+.ui-tag-chip__dot {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--tag-chip-color);
+}
+
+.ui-tag-chip__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ui-tag-chip__remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  margin-left: -2px;
+  border: 0;
+  border-radius: 50%;
+  color: color-mix(in srgb, var(--ui-text-primary, var(--gt-color-text)) 64%, transparent);
+  background: transparent;
+  opacity: 0;
+  cursor: pointer;
+  transition:
+    opacity 0.16s ease,
+    background 0.16s ease,
+    color 0.16s ease;
+}
+
+.ui-tag-chip:hover .ui-tag-chip__remove,
+.ui-tag-chip__remove:focus-visible {
+  opacity: 1;
+}
+
+.ui-tag-chip__remove:hover {
+  color: var(--ui-text-primary, var(--gt-color-text));
+  background: color-mix(in srgb, var(--tag-chip-color) 18%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-tag-chip__remove {
+    transition: none;
+  }
+}

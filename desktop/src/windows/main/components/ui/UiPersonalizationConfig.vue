@@ -5,6 +5,9 @@ import type { CompressQuality } from '@/contracts/media';
 import { useAppConfigStore } from '../../stores/app_config_store';
 import UiButton from './UiButton.vue';
 import UiColorPicker from './UiColorPicker.vue';
+import UiFileInput from './UiFileInput.vue';
+import UiRange from './UiRange.vue';
+import UiInput from './UiInput.vue';
 import UiDialog from './UiDialog.vue';
 import UiIconButton from './UiIconButton.vue';
 import UiSelect from './UiSelect.vue';
@@ -39,6 +42,8 @@ const props = withDefaults(
     showPreview?: boolean;
     /** 是否让配置面板尽量占满当前窗口高度 */
     fillViewport?: boolean;
+    /** 覆盖对话框层级，供蒙层内打开的配置面板使用 */
+    dialogZIndex?: number | string;
   }>(),
   {
     title: '个性化配置',
@@ -53,6 +58,7 @@ const props = withDefaults(
     previewHeight: 200,
     showPreview: true,
     fillViewport: false,
+    dialogZIndex: undefined,
   }
 );
 
@@ -74,8 +80,8 @@ const selectedColor = ref(
 );
 const selectedImage = ref(props.currentBackgroundImage || '');
 const selectedVideo = ref(props.currentBackgroundVideo || '');
-const imageInput = ref<HTMLInputElement | null>(null);
-const videoInput = ref<HTMLInputElement | null>(null);
+const imageInput = ref<InstanceType<typeof UiFileInput> | null>(null);
+const videoInput = ref<InstanceType<typeof UiFileInput> | null>(null);
 
 // 图片裁剪
 const showCropper = ref(false);
@@ -436,8 +442,8 @@ function updateHueFromEvent(e: MouseEvent) {
 }
 
 // ── 透明度滑杆事件 ──
-function handleAlphaInput(e: Event) {
-  customAlpha.value = Number((e.target as HTMLInputElement).value) / 100;
+function handleAlphaInput(value: number) {
+  customAlpha.value = value / 100;
   syncInputsFromHSV();
   selectedColor.value = getCustomColorCss();
 }
@@ -676,7 +682,7 @@ function handleImageChange(event: Event) {
         (await saveHomeLayoutMediaDataUrl(originalImage.value, file.name))?.url ||
         originalImage.value;
       originalImage.value = '';
-      if (imageInput.value) imageInput.value.value = '';
+      imageInput.value?.clear();
     }
   };
   reader.readAsDataURL(file);
@@ -685,7 +691,7 @@ function handleImageChange(event: Event) {
 function handleCropperClose() {
   showCropper.value = false;
   originalImage.value = '';
-  if (imageInput.value) imageInput.value.value = '';
+  imageInput.value?.clear();
 }
 
 async function handleCropperConfirm(croppedImage: string) {
@@ -697,7 +703,7 @@ async function handleCropperConfirm(croppedImage: string) {
 
 function handleClearImage() {
   selectedImage.value = '';
-  if (imageInput.value) imageInput.value.value = '';
+  imageInput.value?.clear();
 }
 
 function handleVideoSelect() {
@@ -719,7 +725,7 @@ async function handleVideoChange(event: Event) {
       return;
     }
     selectedVideo.value = (await saveHomeLayoutMediaFile(file))?.url || '';
-    if (videoInput.value) videoInput.value.value = '';
+    videoInput.value?.clear();
     return;
   }
 
@@ -737,7 +743,7 @@ function handleVideoCropperClose() {
     originalVideoUrl.value = '';
   }
   originalVideoFilePath.value = '';
-  if (videoInput.value) videoInput.value.value = '';
+  videoInput.value?.clear();
 }
 
 async function handleVideoCropperConfirm(videoDataUrl: string) {
@@ -766,7 +772,7 @@ function handleVideoCropperError(message: string) {
 
 function handleClearVideo() {
   selectedVideo.value = '';
-  if (videoInput.value) videoInput.value.value = '';
+  videoInput.value?.clear();
 }
 
 function handleConfirm() {
@@ -902,6 +908,7 @@ watch(
     :model-value="visible"
     width="580px"
     max-width="580px"
+    :z-index="dialogZIndex"
     :close-on-mask="false"
     @update:modelValue="handleDialogModelValueChange"
   >
@@ -1081,15 +1088,7 @@ watch(
               <!-- 透明度滑杆 -->
               <div class="bg-picker__alpha-wrapper">
                 <label class="bg-picker__alpha-label">不透明度</label>
-                <input
-                  type="range"
-                  class="bg-picker__alpha-range"
-                  :value="Math.round(customAlpha * 100)"
-                  min="0"
-                  max="100"
-                  step="1"
-                  @input="handleAlphaInput"
-                />
+                <UiRange class="bg-picker__alpha-range" :model-value="Math.round(customAlpha * 100)" :min="0" :max="100" :step="1" aria-label="不透明度" @update:model-value="handleAlphaInput" />
                 <span class="bg-picker__alpha-val">{{ Math.round(customAlpha * 100) }}%</span>
               </div>
 
@@ -1112,7 +1111,7 @@ watch(
                   </button>
                 </div>
                 <div class="bg-picker__input-field">
-                  <input
+                  <UiInput
                     v-if="colorInputMode === 'hex'"
                     v-model="hexInput"
                     class="bg-picker__color-input"
@@ -1120,7 +1119,7 @@ watch(
                     @change="handleHexInput"
                     @keyup.enter="handleHexInput"
                   />
-                  <input
+                  <UiInput
                     v-else
                     v-model="rgbaInput"
                     class="bg-picker__color-input"
@@ -1151,9 +1150,9 @@ watch(
           </div>
 
           <div class="bg-picker__image-actions">
-            <input
+            <UiFileInput
               ref="imageInput"
-              type="file"
+
               accept="image/*"
               style="display: none"
               @change="handleImageChange"
@@ -1238,9 +1237,9 @@ watch(
           </div>
 
           <div class="bg-picker__image-actions">
-            <input
+            <UiFileInput
               ref="videoInput"
-              type="file"
+
               accept="video/*"
               style="display: none"
               @change="handleVideoChange"
@@ -1307,15 +1306,7 @@ watch(
       <div v-if="canUseOpacity" class="bg-picker__opacity-panel">
         <div class="bg-picker__section-title">透明度</div>
         <div class="bg-picker__opacity-row">
-          <input
-            type="range"
-            class="bg-picker__opacity-slider"
-            :value="Math.round(bgOpacity * 100)"
-            min="0"
-            max="100"
-            step="1"
-            @input="bgOpacity = Number(($event.target as HTMLInputElement).value) / 100"
-          />
+          <UiRange class="bg-picker__opacity-slider" :model-value="Math.round(bgOpacity * 100)" :min="0" :max="100" :step="1" aria-label="背景透明度" @update:model-value="bgOpacity = $event / 100" />
           <span class="bg-picker__opacity-value">{{ Math.round(bgOpacity * 100) }}%</span>
         </div>
       </div>
@@ -1323,15 +1314,7 @@ watch(
       <div v-if="canUseBlur" class="bg-picker__blur-panel">
         <div class="bg-picker__section-title">模糊</div>
         <div class="bg-picker__blur-row">
-          <input
-            type="range"
-            class="bg-picker__blur-slider"
-            :value="Math.round(bgBlur)"
-            min="0"
-            max="40"
-            step="1"
-            @input="bgBlur = Number(($event.target as HTMLInputElement).value)"
-          />
+          <UiRange class="bg-picker__blur-slider" :model-value="Math.round(bgBlur)" :min="0" :max="40" :step="1" aria-label="背景模糊" @update:model-value="bgBlur = $event" />
           <span class="bg-picker__blur-value">{{ Math.round(bgBlur) }}px</span>
         </div>
       </div>
@@ -1413,13 +1396,13 @@ export default {
 @use '../../assets/scroll' as *;
 
 .bg-picker,
-.bg-picker.ui-card {
+:is(gt-card).bg-picker {
   max-height: 74vh;
   border-radius: var(--ui-radius-md);
 }
 
 .bg-picker--fill-viewport,
-.bg-picker--fill-viewport.bg-picker.ui-card {
+.bg-picker--fill-viewport:is(gt-card).bg-picker {
   min-height: min(88vh, 520px);
   max-height: 88vh;
 }
@@ -1524,7 +1507,7 @@ export default {
 
 @media (max-height: 560px) {
   .bg-picker--fill-viewport,
-  .bg-picker--fill-viewport.bg-picker.ui-card {
+.bg-picker--fill-viewport:is(gt-card).bg-picker {
     min-height: calc(100vh - 32px);
   }
 }
@@ -1754,35 +1737,10 @@ export default {
 
 .bg-picker__alpha-range {
   flex: 1;
-  -webkit-appearance: none;
-  appearance: none;
-  height: 6px;
-  border-radius: 3px;
-  background: var(--ui-border-subtle);
-  outline: none;
-  cursor: pointer;
-
-  &::-webkit-slider-thumb {
-    -webkit-appearance: none;
-    appearance: none;
-    width: 14px;
-    height: 14px;
-    border-radius: 50%;
-    background: var(--primary-color, #667eea);
-    border: 2px solid #fff;
-    box-shadow: var(--ui-shadow-sm);
-    cursor: pointer;
-  }
-
-  &::-moz-range-thumb {
-    width: 14px;
-    height: 14px;
-    border-radius: 50%;
-    background: var(--primary-color, #667eea);
-    border: 2px solid #fff;
-    box-shadow: var(--ui-shadow-sm);
-    cursor: pointer;
-  }
+  --gt-range-track-background: var(--ui-border-subtle);
+  --gt-range-thumb-size: 14px;
+  --gt-range-thumb-border-color: var(--ui-text-inverse);
+  --gt-range-thumb-shadow: var(--ui-shadow-sm);
 }
 
 .bg-picker__alpha-val {
@@ -1835,25 +1793,11 @@ export default {
 
 .bg-picker__color-input {
   width: 100%;
-  padding: 5px 10px;
-  border-radius: var(--ui-radius-xs);
-  border: var(--ui-border-width-thin) solid var(--ui-border-subtle);
-  background: var(--ui-input-bg, transparent);
-  color: var(--ui-text-primary);
   font-size: 12px;
-  font-family: 'Consolas', 'Monaco', monospace;
-  outline: none;
-  transition: border-color 0.18s ease;
-
-  &:focus {
-    border-color: var(--ui-select-focus-border);
-    box-shadow: var(--ui-focus-ring);
-  }
-
-  &::placeholder {
-    color: var(--ui-text-muted);
-    opacity: 0.6;
-  }
+  font-family: Consolas, Monaco, monospace;
+  --ui-control-height-md: 30px;
+  --ui-control-padding-y-md: 5px;
+  --gt-input-border-color: var(--ui-border-subtle);
 }
 
 .bg-picker__image-actions {
@@ -2050,53 +1994,9 @@ export default {
 .bg-picker__opacity-slider,
 .bg-picker__blur-slider {
   flex: 1;
-  -webkit-appearance: none;
-  appearance: none;
-  height: 6px;
-  border-radius: 3px;
-  background: var(--ui-border-subtle);
-  outline: none;
-  cursor: pointer;
-  transition: background 0.2s ease;
-
-  &::-webkit-slider-thumb {
-    -webkit-appearance: none;
-    appearance: none;
-    width: 16px;
-    height: 16px;
-    border-radius: 50%;
-    background: var(--primary-color, #667eea);
-    border: 2px solid var(--ui-text-inverse);
-    box-shadow: var(--ui-shadow-sm);
-    cursor: pointer;
-    transition:
-      transform 0.15s ease,
-      box-shadow 0.15s ease;
-  }
-
-  &::-webkit-slider-thumb:hover {
-    transform: scale(1.15);
-    box-shadow: var(--ui-shadow-md);
-  }
-
-  &::-moz-range-thumb {
-    width: 16px;
-    height: 16px;
-    border-radius: 50%;
-    background: var(--primary-color, #667eea);
-    border: 2px solid var(--ui-text-inverse);
-    box-shadow: var(--ui-shadow-sm);
-    cursor: pointer;
-    transition:
-      transform 0.15s ease,
-      box-shadow 0.15s ease;
-  }
-
-  &::-moz-range-track {
-    height: 6px;
-    border-radius: 3px;
-    background: var(--ui-border-subtle);
-  }
+  --gt-range-track-background: var(--ui-border-subtle);
+  --gt-range-thumb-border-color: var(--ui-text-inverse);
+  --gt-range-thumb-shadow: var(--ui-shadow-sm);
 }
 
 .bg-picker__opacity-value,
@@ -2117,7 +2017,7 @@ export default {
   padding: 12px 18px;
   border-top: var(--ui-border-width-thin) solid var(--modal-header-border-color);
 
-  .ui-button {
+  :is(gt-button) {
     min-width: 88px;
   }
 }

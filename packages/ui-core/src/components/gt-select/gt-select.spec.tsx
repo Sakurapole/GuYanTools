@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { h, render } from '@stencil/vitest';
 
 import './gt-select';
+import '../gt-scrollbar/gt-scrollbar';
 import '../gt-dialog/gt-dialog';
 
 type SelectOption = { label: string; value: string | number; disabled?: boolean };
@@ -12,6 +13,14 @@ const options: SelectOption[] = [
   { label: '紧凑', value: 'compact', disabled: true },
   { label: '高级', value: 'advanced' },
 ];
+
+async function finishSelectExit(waitForChanges: () => Promise<void>): Promise<void> {
+  const portal = document.body.querySelector<HTMLElement>('[data-gt-overlay="select"]');
+  portal
+    ?.querySelector('[part="panel"]')
+    ?.dispatchEvent(new Event('animationend', { bubbles: true }));
+  await waitForChanges();
+}
 
 describe('gt-select', () => {
   it('renders the selected label and emits a value detail when an option is chosen', async () => {
@@ -74,6 +83,10 @@ describe('gt-select', () => {
     expect(document.body.querySelector('[data-gt-overlay="select"]')).not.toBeNull();
     document.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
     await waitForChanges();
+    expect(
+      document.body.querySelector<HTMLElement>('[data-gt-overlay="select"]')?.dataset.state
+    ).toBe('closing');
+    await finishSelectExit(waitForChanges);
     expect(document.body.querySelector('[data-gt-overlay="select"]')).toBeNull();
 
     const escapeTrigger = root.shadowRoot?.querySelector<HTMLButtonElement>('[part="trigger"]');
@@ -85,6 +98,7 @@ describe('gt-select', () => {
       new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true })
     );
     await waitForChanges();
+    await finishSelectExit(waitForChanges);
     expect(document.body.querySelector('[data-gt-overlay="select"]')).toBeNull();
   });
 
@@ -98,6 +112,7 @@ describe('gt-select', () => {
     expect(layer).not.toBeNull();
     layer?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
     await waitForChanges();
+    await finishSelectExit(waitForChanges);
 
     expect(document.body.querySelector('[data-gt-overlay="select"]')).toBeNull();
   });
@@ -132,6 +147,7 @@ describe('gt-select', () => {
     external.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
     await waitForChanges();
     external.remove();
+    await finishSelectExit(waitForChanges);
 
     expect(document.body.querySelector('[data-gt-overlay="select"]')).toBeNull();
   });
@@ -159,6 +175,7 @@ describe('gt-select', () => {
     emptySpace.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, composed: true }));
     emptySpace.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true }));
     await waitForChanges();
+    await finishSelectExit(waitForChanges);
 
     expect(document.body.querySelector('[data-gt-overlay="select"]')).toBeNull();
     root.remove();
@@ -187,5 +204,127 @@ describe('gt-select', () => {
     expect(overlayCss).toContain("[data-gt-overlay='select'][data-animation='slideScale']");
     expect(overlayCss).toContain('prefers-reduced-motion: reduce');
     expect(css).toContain('button {');
+  });
+
+  it('keeps a tall option list scrollable inside the viewport-bounded panel', async () => {
+    const css = readFileSync(new URL('../../styles/overlay-layer.css', import.meta.url), 'utf8');
+
+    expect(css).toMatch(
+      /\[data-gt-overlay='select'\] \[part='panel'\][\s\S]*?display:\s*flex;[\s\S]*?flex-direction:\s*column;[\s\S]*?max-height:\s*280px;/
+    );
+    expect(css).toMatch(
+      /\[data-gt-overlay='select'\] \[part='body'\][\s\S]*?min-height:\s*0;[\s\S]*?flex:\s*1 1 auto;/
+    );
+  });
+
+  it('makes slotted custom option content fill the option row', async () => {
+    const css = readFileSync(new URL('../../styles/overlay-layer.css', import.meta.url), 'utf8');
+
+    expect(css).toMatch(
+      /\[data-gt-overlay='select'\] \[data-select-options\] \[part='option'\] > \[slot\^='option-'\][\s\S]*?display:\s*block;[\s\S]*?flex:\s*1 1 0;[\s\S]*?width:\s*100%;[\s\S]*?min-width:\s*0;/
+    );
+  });
+
+  it('uses the shared overlay scrollbar without reserving content width', async () => {
+    const { root, waitForChanges } = await render(<gt-select options={options} />);
+    root.shadowRoot?.querySelector<HTMLButtonElement>('[part="trigger"]')?.click();
+    await waitForChanges();
+
+    const portal = document.body.querySelector<HTMLElement>('[data-gt-overlay="select"]');
+    const scrollbar = portal?.querySelector<HTMLElement>('[part="body"] > gt-scrollbar');
+    const optionList = scrollbar?.querySelector('[data-select-options]');
+
+    expect(scrollbar).not.toBeNull();
+    expect((scrollbar as unknown as { x: boolean }).x).toBe(false);
+    expect((scrollbar as unknown as { y: boolean }).y).toBe(true);
+    expect((scrollbar as unknown as { showOnHover: boolean }).showOnHover).toBe(false);
+    expect((scrollbar as unknown as { alwaysVisible: boolean }).alwaysVisible).toBe(false);
+    expect((scrollbar as unknown as { size: number }).size).toBe(6);
+    expect(optionList).not.toBeNull();
+    expect(optionList?.querySelectorAll('[part="option"]')).toHaveLength(options.length);
+    expect(scrollbar?.shadowRoot?.querySelector('[part="viewport"]')).not.toBeNull();
+    expect(scrollbar?.style.flex).toBe('1 1 0');
+    expect(scrollbar?.style.height).toBe('100%');
+  });
+
+  it('sizes short and long option lists without collapsing the scroll viewport', async () => {
+    const { root, waitForChanges } = await render(<gt-select options={options} />);
+    const trigger = root.shadowRoot?.querySelector<HTMLButtonElement>('[part="trigger"]');
+    if (trigger) {
+      trigger.getBoundingClientRect = () =>
+        ({
+          x: 40,
+          y: 100,
+          top: 100,
+          right: 160,
+          bottom: 130,
+          left: 40,
+          width: 120,
+          height: 30,
+          toJSON: () => ({}),
+        }) as DOMRect;
+      trigger.click();
+    }
+    await waitForChanges();
+
+    const portal = document.body.querySelector<HTMLElement>('[data-gt-overlay="select"]');
+    const panel = portal?.querySelector<HTMLElement>('[part="panel"]');
+    const scrollbar = portal?.querySelector<HTMLElement>('[part="body"] > gt-scrollbar');
+    const list = portal?.querySelector<HTMLElement>('[data-select-options]');
+    if (!list) throw new Error('Select option list was not rendered');
+    Object.defineProperty(list, 'scrollHeight', { configurable: true, value: 70 });
+    window.dispatchEvent(new Event('resize'));
+
+    expect(panel?.style.height).toBe('70px');
+    expect(scrollbar?.style.height).toBe('100%');
+    expect(scrollbar?.style.flex).toBe('1 1 0');
+    expect((scrollbar as unknown as { smoothWheel: boolean }).smoothWheel).toBe(true);
+
+    Object.defineProperty(list, 'scrollHeight', { configurable: true, value: 500 });
+    window.dispatchEvent(new Event('resize'));
+    expect(panel?.style.height).toBe('280px');
+  });
+
+  it('keeps the listbox mounted until its exit animation finishes', async () => {
+    const { root, waitForChanges } = await render(<gt-select options={options} />);
+    root.shadowRoot?.querySelector<HTMLButtonElement>('[part="trigger"]')?.click();
+    await waitForChanges();
+
+    root.shadowRoot?.querySelector<HTMLButtonElement>('[part="trigger"]')?.click();
+    await waitForChanges();
+
+    const portal = document.body.querySelector<HTMLElement>('[data-gt-overlay="select"]');
+    expect(portal?.dataset.state).toBe('closing');
+    expect(portal?.querySelector('[data-select-options]')).not.toBeNull();
+
+    portal
+      ?.querySelector('[part="panel"]')
+      ?.dispatchEvent(new Event('animationend', { bubbles: true }));
+    await waitForChanges();
+
+    expect(document.body.querySelector('[data-gt-overlay="select"]')).toBeNull();
+  });
+
+  it('cancels the exit transition when reopened', async () => {
+    const { root, waitForChanges } = await render(<gt-select options={options} />);
+    const trigger = root.shadowRoot?.querySelector<HTMLButtonElement>('[part="trigger"]');
+    trigger?.click();
+    await waitForChanges();
+    const portal = document.body.querySelector<HTMLElement>('[data-gt-overlay="select"]');
+
+    trigger?.click();
+    await waitForChanges();
+    expect(portal?.dataset.state).toBe('closing');
+
+    trigger?.click();
+    await waitForChanges();
+    portal
+      ?.querySelector('[part="panel"]')
+      ?.dispatchEvent(new Event('animationend', { bubbles: true }));
+    await waitForChanges();
+
+    expect(document.body.querySelector('[data-gt-overlay="select"]')).toBe(portal);
+    expect(portal?.dataset.state).toBeUndefined();
+    expect(portal?.querySelector('[data-select-options]')).not.toBeNull();
   });
 });

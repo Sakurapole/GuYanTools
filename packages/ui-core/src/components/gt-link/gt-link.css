@@ -1,0 +1,16 @@
+:host {
+  display: inline-flex;
+  min-width: 0;
+  font-family: var(--ui-font-family, var(--gt-font-family));
+}
+.ui-link {
+  color: var(--ui-text-primary, var(--gt-color-text));
+  text-decoration: none;
+}
+.ui-link:hover {
+  color: var(--primary-color, var(--gt-color-primary));
+}
+.ui-link:focus-visible {
+  outline: none;
+  box-shadow: var(--ui-focus-ring, var(--gt-focus-ring));
+}

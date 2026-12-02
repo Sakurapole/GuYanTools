@@ -1,0 +1,166 @@
+{
+  "UiButton.vue": {
+    "kind": "stencil",
+    "tag": "gt-button"
+  },
+  "UiCard.vue": {
+    "kind": "stencil",
+    "tag": "gt-card"
+  },
+  "UiCheckbox.vue": {
+    "kind": "stencil",
+    "tag": "gt-checkbox"
+  },
+  "UiColorPicker.vue": {
+    "kind": "stencil",
+    "tag": "gt-color-picker"
+  },
+  "UiDatePicker.vue": {
+    "kind": "stencil",
+    "tag": "gt-date-picker"
+  },
+  "UiDateTimePicker.vue": {
+    "kind": "stencil",
+    "tag": "gt-date-time-picker"
+  },
+  "UiDialog.vue": {
+    "kind": "stencil",
+    "tag": "gt-dialog"
+  },
+  "UiDisclosure.vue": {
+    "kind": "stencil",
+    "tag": "gt-disclosure"
+  },
+  "UiDrawer.vue": {
+    "kind": "stencil",
+    "tag": "gt-drawer"
+  },
+  "UiEmptyState.vue": {
+    "kind": "stencil",
+    "tag": "gt-empty-state"
+  },
+  "UiField.vue": {
+    "kind": "stencil",
+    "tag": "gt-field"
+  },
+  "UiFileIcon.vue": {
+    "kind": "stencil",
+    "tag": "gt-file-icon"
+  },
+  "UiFileInput.vue": {
+    "kind": "stencil",
+    "tag": "gt-file-input"
+  },
+  "UiFontPicker.vue": {
+    "kind": "stencil",
+    "tag": "gt-font-picker"
+  },
+  "UiIconButton.vue": {
+    "kind": "stencil",
+    "tag": "gt-icon-button"
+  },
+  "UiInput.vue": {
+    "kind": "stencil",
+    "tag": "gt-input"
+  },
+  "UiLink.vue": {
+    "kind": "stencil",
+    "tag": "gt-link"
+  },
+  "UiMenu.vue": {
+    "kind": "stencil",
+    "tag": "gt-menu"
+  },
+  "UiMenuDivider.vue": {
+    "kind": "stencil",
+    "tag": "gt-menu-divider"
+  },
+  "UiMenuItem.vue": {
+    "kind": "stencil",
+    "tag": "gt-menu-item"
+  },
+  "UiPanelHeader.vue": {
+    "kind": "stencil",
+    "tag": "gt-panel-header"
+  },
+  "UiPersonalizationConfig.vue": {
+    "kind": "composition",
+    "reason": "宿主个性化工作流：Pinia 配置、preload 媒体持久化/FFmpeg、图片/视频裁剪和预览编排；通用表单、文件选择、范围、颜色和浮层均复用 gt-*。"
+  },
+  "UiPopupSurface.vue": {
+    "kind": "stencil",
+    "tag": "gt-popup-surface"
+  },
+  "UiRadio.vue": {
+    "kind": "stencil",
+    "tag": "gt-radio"
+  },
+  "UiRange.vue": {
+    "kind": "stencil",
+    "tag": "gt-range"
+  },
+  "UiScrollbar.vue": {
+    "kind": "stencil",
+    "tag": "gt-scrollbar"
+  },
+  "UiSelect.vue": {
+    "kind": "stencil",
+    "tag": "gt-select"
+  },
+  "UiSettingRow.vue": {
+    "kind": "stencil",
+    "tag": "gt-setting-row"
+  },
+  "UiSliderField.vue": {
+    "kind": "stencil",
+    "tag": "gt-slider-field"
+  },
+  "UiStateCard.vue": {
+    "kind": "stencil",
+    "tag": "gt-state-card"
+  },
+  "UiSuggestInput.vue": {
+    "kind": "stencil",
+    "tag": "gt-suggest-input"
+  },
+  "UiSwitch.vue": {
+    "kind": "stencil",
+    "tag": "gt-switch"
+  },
+  "UiTabs.vue": {
+    "kind": "stencil",
+    "tag": "gt-tabs"
+  },
+  "UiTagChip.vue": {
+    "kind": "stencil",
+    "tag": "gt-tag-chip"
+  },
+  "UiTextarea.vue": {
+    "kind": "stencil",
+    "tag": "gt-textarea"
+  },
+  "UiTimePicker.vue": {
+    "kind": "stencil",
+    "tag": "gt-time-picker"
+  },
+  "UiToolbar.vue": {
+    "kind": "stencil",
+    "tag": "gt-toolbar"
+  },
+  "UiTooltip.vue": {
+    "kind": "stencil",
+    "tag": "gt-tooltip"
+  },
+  "UiTransferBox.vue": {
+    "kind": "stencil",
+    "tag": "gt-transfer-box"
+  },
+  "UiTree.vue": {
+    "kind": "stencil",
+    "tag": "gt-tree"
+  },
+  "UiTreeNodeItem.vue": {
+    "kind": "stencil",
+    "tag": "gt-tree-node-item"
+  }
+}

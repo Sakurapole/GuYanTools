@@ -6,6 +6,51 @@ import './gt-time-picker/gt-time-picker';
 import './gt-date-time-picker/gt-date-time-picker';
 
 describe('date and time pickers', () => {
+  it('synchronizes externally updated and cleared datetime values without emitting changes', async () => {
+    const { root, spyOnEvent, waitForChanges } = await render(
+      <gt-date-time-picker value="2026-08-15T09:30" />
+    );
+    const picker = root as unknown as { value: string | undefined };
+    const change = spyOnEvent('gt-change');
+    picker.value = '2026-09-20 12:45:00';
+    await waitForChanges();
+    expect(
+      (root.shadowRoot?.querySelector('gt-date-picker') as unknown as { value: string }).value
+    ).toBe('2026-09-20');
+    expect(
+      (root.shadowRoot?.querySelector('gt-time-picker') as unknown as { value: string }).value
+    ).toBe('12:45');
+    picker.value = undefined;
+    await waitForChanges();
+    expect(
+      (root.shadowRoot?.querySelector('gt-date-picker') as unknown as { value: string }).value
+    ).toBe('');
+    expect(
+      (root.shadowRoot?.querySelector('gt-time-picker') as unknown as { value: string }).value
+    ).toBe('00:00');
+    expect(change.events).toHaveLength(0);
+  });
+
+  it('rebinds datetime child events exactly once after reconnecting', async () => {
+    const { root, spyOnEvent, waitForChanges } = await render(
+      <gt-date-time-picker value="2026-08-15T09:30" valueFormat="sql" />
+    );
+    const change = spyOnEvent('gt-change');
+    const container = root.parentElement!;
+    root.remove();
+    container.append(root);
+    await waitForChanges();
+    root.shadowRoot
+      ?.querySelector('gt-time-picker')
+      ?.dispatchEvent(
+        new CustomEvent('gt-change', { detail: { value: '10:15' }, bubbles: true, composed: true })
+      );
+    await waitForChanges();
+    expect(change.events).toHaveLength(1);
+    expect(change).toHaveReceivedEventDetail({ value: '2026-08-15 10:15:00' });
+    expect((root as unknown as { value: string }).value).toBe('2026-08-15 10:15:00');
+  });
+
   it('opens a date calendar in a body portal, selects and clears a date', async () => {
     const { root, spyOnEvent, waitForChanges } = await render(
       <gt-date-picker value="2026-08-15" clearable />

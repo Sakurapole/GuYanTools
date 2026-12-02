@@ -51,6 +51,11 @@ export class GtSelect {
   private suffixSlot?: HTMLSlotElement;
   private movedOptionNodes = new Map<number, { node: HTMLElement; slot: string }>();
   private globalListenersBound = false;
+  private scrollbar?: HTMLElement;
+  private closingPanel?: HTMLElement;
+  private closeTimer?: number;
+  private repositionFrame?: number;
+  private restoreFocusOnClose = true;
 
   connectedCallback(): void {
     this.bindGlobalListeners();
@@ -65,7 +70,10 @@ export class GtSelect {
   disconnectedCallback(): void {
     this.boundTriggerElement?.removeEventListener('keydown', this.handleTriggerKeydown);
     this.unbindGlobalListeners();
-    this.close(false);
+    this.isOpen = false;
+    this.restoreFocusOnClose = false;
+    if (this.repositionFrame !== undefined) cancelAnimationFrame(this.repositionFrame);
+    this.finishClose();
   }
 
   private bindGlobalListeners(): void {
@@ -99,7 +107,11 @@ export class GtSelect {
 
   @Watch('options')
   optionsChanged(): void {
-    if (this.isOpen) this.renderOptions();
+    if (this.isOpen) {
+      this.renderOptions();
+      this.repositionPortal();
+      this.scheduleReposition();
+    }
   }
 
   @Watch('disabled')
@@ -130,6 +142,17 @@ export class GtSelect {
 
   private open(): void {
     if (this.disabled || this.isOpen) return;
+    if (this.portal) {
+      this.cancelClose();
+      this.portal.element.removeAttribute('data-state');
+      this.isOpen = true;
+      this.highlightedIndex = this.selectedIndex();
+      this.renderOptions();
+      this.repositionPortal();
+      this.scheduleReposition();
+      this.focusEvent.emit();
+      return;
+    }
     this.isOpen = true;
     this.highlightedIndex = this.selectedIndex();
     const content = document.createDocumentFragment();
@@ -137,20 +160,20 @@ export class GtSelect {
     this.portal.element.id = `${this.host.id || 'gt-select'}-listbox`;
     this.portal.element.dataset.animation = this.animation;
     this.portal.element.addEventListener('gt-overlay-reposition', this.repositionPortal);
+    this.scrollbar = this.createScrollbar();
     this.renderOptions();
     this.repositionPortal();
+    this.scheduleReposition();
     this.focusEvent.emit();
   }
 
   private close(restoreFocus = true): void {
-    if (!this.isOpen && !this.portal) return;
-    this.portal?.destroy();
-    this.portal = undefined;
-    this.restoreOptionNodes();
+    if (!this.isOpen && (!this.portal || this.portal.element.dataset.state === 'closing')) return;
     this.isOpen = false;
     this.highlightedIndex = -1;
+    this.restoreFocusOnClose = restoreFocus;
     this.blurEvent.emit();
-    if (restoreFocus) this.triggerElement?.focus();
+    this.beginClose();
   }
 
   private toggle = (): void => {
@@ -213,6 +236,7 @@ export class GtSelect {
   private renderOptions(): void {
     const body = this.portal?.element.querySelector<HTMLElement>('[part="body"]');
     if (!body) return;
+    const content = this.scrollbar ?? body;
     const list = document.createElement('div');
     list.dataset.selectOptions = '';
     list.setAttribute('role', 'listbox');
@@ -241,8 +265,18 @@ export class GtSelect {
         const check = document.createElement('span');
         check.setAttribute('part', 'check');
         if (selected) {
-          check.innerHTML =
-            '<svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 8.5L6.5 11.5L12.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>';
+          const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+          svg.setAttribute('viewBox', '0 0 16 16');
+          svg.setAttribute('fill', 'none');
+          svg.setAttribute('aria-hidden', 'true');
+          const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+          path.setAttribute('d', 'M3.5 8.5L6.5 11.5L12.5 4.5');
+          path.setAttribute('stroke', 'currentColor');
+          path.setAttribute('stroke-width', '2');
+          path.setAttribute('stroke-linecap', 'round');
+          path.setAttribute('stroke-linejoin', 'round');
+          svg.append(path);
+          check.append(svg);
         }
         const label = document.createElement('span');
         label.setAttribute('part', 'option-label');
@@ -251,10 +285,79 @@ export class GtSelect {
       }
       list.append(item);
     });
-    while (body.firstChild) {
-      body.removeChild(body.firstChild);
+    while (content.firstChild) {
+      content.removeChild(content.firstChild);
     }
-    body.append(list);
+    content.append(list);
+  }
+
+  private scheduleReposition(): void {
+    if (this.repositionFrame !== undefined) cancelAnimationFrame(this.repositionFrame);
+    this.repositionFrame = requestAnimationFrame(() => {
+      this.repositionFrame = undefined;
+      if (this.isOpen) this.repositionPortal();
+    });
+  }
+
+  private createScrollbar(): HTMLElement | undefined {
+    const body = this.portal?.element.querySelector<HTMLElement>('[part="body"]');
+    if (!body) return undefined;
+
+    const scrollbar = document.createElement('gt-scrollbar') as HTMLElement & {
+      x: boolean;
+      y: boolean;
+      showOnHover: boolean;
+      alwaysVisible: boolean;
+      size: number;
+      smoothWheel: boolean;
+    };
+    scrollbar.x = false;
+    scrollbar.y = true;
+    scrollbar.showOnHover = false;
+    scrollbar.alwaysVisible = false;
+    scrollbar.size = 6;
+    scrollbar.smoothWheel = true;
+    scrollbar.style.display = 'block';
+    scrollbar.style.flex = '1 1 0';
+    scrollbar.style.minHeight = '0';
+    scrollbar.style.height = '100%';
+    body.append(scrollbar);
+    return scrollbar;
+  }
+
+  private beginClose(): void {
+    if (!this.portal || this.portal.element.dataset.state === 'closing') return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      this.finishClose();
+      return;
+    }
+
+    this.portal.element.dataset.state = 'closing';
+    this.closingPanel =
+      this.portal.element.querySelector<HTMLElement>('[part="panel"]') ?? undefined;
+    this.closingPanel?.addEventListener('animationend', this.handleExitEnd);
+    this.closeTimer = window.setTimeout(() => this.finishClose(), 260);
+  }
+
+  private handleExitEnd = (event: Event): void => {
+    if (event.target === this.closingPanel) this.finishClose();
+  };
+
+  private cancelClose(): void {
+    if (this.closeTimer !== undefined) window.clearTimeout(this.closeTimer);
+    this.closeTimer = undefined;
+    this.closingPanel?.removeEventListener('animationend', this.handleExitEnd);
+    this.closingPanel = undefined;
+  }
+
+  private finishClose(): void {
+    if (this.isOpen || !this.portal) return;
+    this.cancelClose();
+    this.portal.destroy();
+    this.portal = undefined;
+    this.scrollbar = undefined;
+    this.restoreOptionNodes();
+    if (this.restoreFocusOnClose) this.triggerElement?.focus();
   }
 
   private optionNode(index: number): { node: HTMLElement; slot: string } | undefined {
@@ -303,17 +406,36 @@ export class GtSelect {
     const anchor = this.triggerElement.getBoundingClientRect();
     const availableBelow = Math.max(0, window.innerHeight - anchor.bottom - 16);
     const availableAbove = Math.max(0, anchor.top - 16);
+    const optionList = panel.querySelector<HTMLElement>('[data-select-options]');
+    const body = panel.querySelector<HTMLElement>('[part="body"]');
+    const bodyStyles = body ? getComputedStyle(body) : undefined;
+    const panelStyles = getComputedStyle(panel);
+    const pixels = (value?: string): number => {
+      const parsed = Number.parseFloat(value ?? '');
+      return Number.isFinite(parsed) ? parsed : 0;
+    };
+    const verticalPadding = bodyStyles
+      ? pixels(bodyStyles.paddingTop) + pixels(bodyStyles.paddingBottom)
+      : 0;
+    const verticalBorder =
+      pixels(panelStyles.borderTopWidth) + pixels(panelStyles.borderBottomWidth);
     const measuredHeight = panel.getBoundingClientRect().height || 260;
     const openUpward =
       availableBelow < Math.min(measuredHeight, 280) && availableAbove > availableBelow;
+    const availableSpace = openUpward ? availableAbove : availableBelow || 280;
+    const maxPanelHeight = Math.max(46, Math.min(280, availableSpace));
+    const naturalPanelHeight = optionList
+      ? optionList.scrollHeight + verticalPadding + verticalBorder
+      : maxPanelHeight;
     panel.dataset.placement = openUpward ? 'top' : 'bottom';
     panel.style.position = 'fixed';
     panel.style.left = `${Math.max(8, anchor.left)}px`;
     panel.style.top = openUpward
-      ? `${Math.max(8, anchor.top - Math.min(measuredHeight, 280) - 6)}px`
+      ? `${Math.max(8, anchor.top - Math.min(naturalPanelHeight, maxPanelHeight) - 6)}px`
       : `${anchor.bottom + 6}px`;
     panel.style.minWidth = `${anchor.width}px`;
-    panel.style.maxHeight = `${Math.max(96, Math.min(280, openUpward ? availableAbove : availableBelow || 280))}px`;
+    panel.style.height = `${Math.min(maxPanelHeight, Math.max(46, naturalPanelHeight))}px`;
+    panel.style.maxHeight = `${maxPanelHeight}px`;
   };
 
   render() {

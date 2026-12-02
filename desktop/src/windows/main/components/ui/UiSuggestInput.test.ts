@@ -1,47 +1,21 @@
 import { mount } from '@vue/test-utils';
-import { nextTick } from 'vue';
-import { describe, expect, it } from 'vitest';
-import UiSuggestInput from './UiSuggestInput.vue';
+import { describe, expect, it, vi } from 'vitest';
+import UiSuggestInput from '../../../../../../packages/ui-vue/src/components/UiSuggestInput.vue';
 
-const InputStub = {
-  props: ['modelValue', 'placeholder', 'disabled', 'size'],
-  emits: ['update:modelValue', 'keydown', 'focus', 'blur'],
-  template: '<input :value="modelValue" @focus="$emit(\'focus\')" @blur="$emit(\'blur\')" />',
-};
+vi.mock('@guyantools/ui-core', () => ({ defineCustomElements: (): void => undefined }));
 
-function mountSuggestInput() {
-  return mount(UiSuggestInput, {
-    props: {
-      modelValue: '',
-      suggestions: ['Documents', 'Downloads'],
-    },
-    attachTo: document.body,
-    global: {
-      stubs: { UiInput: InputStub },
-    },
-  });
-}
-
-describe('UiSuggestInput outside interaction', () => {
-  it('closes suggestions when pointerdown happens outside the component', async () => {
-    const wrapper = mountSuggestInput();
-    await wrapper.find('input').trigger('focus');
-    expect(wrapper.find('.ui-suggest-input__dropdown').exists()).toBe(true);
-
-    document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
-    await nextTick();
-
-    expect(wrapper.find('.ui-suggest-input__dropdown').exists()).toBe(false);
-    wrapper.unmount();
-  });
-
-  it('keeps suggestions open when pointerdown happens inside the component', async () => {
-    const wrapper = mountSuggestInput();
-    await wrapper.find('input').trigger('focus');
-    await wrapper.find('.ui-suggest-input__dropdown').trigger('pointerdown');
-    await nextTick();
-
-    expect(wrapper.find('.ui-suggest-input__dropdown').exists()).toBe(true);
+describe('UiSuggestInput compatibility bridge', () => {
+  it('passes suggestions to the web component and forwards selected values once', async () => {
+    const wrapper = mount(UiSuggestInput, {
+      props: { modelValue: '', suggestions: ['Documents', 'Downloads'] },
+    });
+    const element = wrapper.find('gt-suggest-input');
+    expect(element.exists()).toBe(true);
+    await element.trigger('gt-select', { detail: { value: 'Downloads' } });
+    expect(wrapper.emitted('select')).toEqual([['Downloads']]);
+    await element.trigger('gt-input', { detail: { value: 'Downloads' } });
+    expect(wrapper.emitted('update:modelValue')).toEqual([['Downloads']]);
+    expect(wrapper.emitted('change')).toEqual([['Downloads']]);
     wrapper.unmount();
   });
 });

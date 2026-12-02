@@ -12,9 +12,9 @@ export class GtInput {
   @Prop({ reflect: true }) disabled = false;
   @Prop({ attribute: 'readonly', reflect: true }) readOnly = false;
   @Prop({ reflect: true }) size: 'sm' | 'md' | 'lg' = 'md';
-  @Prop() spellcheck?: boolean | 'true' | 'false';
-  @Prop() autocorrect?: string;
-  @Prop() autocapitalize?: string;
+  @Prop({ attribute: 'spellcheck' }) spellCheck?: boolean | 'true' | 'false';
+  @Prop({ attribute: 'autocorrect' }) autoCorrect?: string;
+  @Prop() autocapitalize = '';
   @Prop() list?: string;
   @Prop() min?: string;
   @Prop() max?: string;
@@ -31,6 +31,17 @@ export class GtInput {
   private suffixSlot?: HTMLSlotElement;
   @State() private hasPrefix = false;
   @State() private hasSuffix = false;
+
+  componentDidRender(): void {
+    // These are enumerated attributes; assigning strings to native boolean DOM properties coerces "false"/"off" to true.
+    for (const [attribute, value] of [
+      ['spellcheck', this.spellCheck],
+      ['autocorrect', this.autoCorrect],
+    ] as const) {
+      if (value === undefined) this.inputElement?.removeAttribute(attribute);
+      else this.inputElement?.setAttribute(attribute, String(value));
+    }
+  }
 
   componentDidLoad(): void {
     this.syncSlots();
@@ -104,8 +115,6 @@ export class GtInput {
             readOnly={this.readOnly}
             step={this.step}
             type={this.type}
-            spellcheck={this.spellcheck}
-            autocorrect={this.autocorrect}
             autocapitalize={this.autocapitalize}
             value={this.value}
             onInput={(event) => this.updateValue((event.target as HTMLInputElement).value, 'input')}

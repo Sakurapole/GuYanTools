@@ -9,9 +9,9 @@ export class GtTextarea {
   @Prop({ reflect: true }) disabled = false;
   @Prop({ attribute: 'readonly', reflect: true }) readOnly = false;
   @Prop() rows?: number;
-  @Prop() spellcheck?: boolean | 'true' | 'false';
-  @Prop() autocorrect?: string;
-  @Prop() autocapitalize?: string;
+  @Prop({ attribute: 'spellcheck' }) spellCheck?: boolean | 'true' | 'false';
+  @Prop({ attribute: 'autocorrect' }) autoCorrect?: string;
+  @Prop() autocapitalize = '';
   @Prop({ attribute: 'maxlength' }) maxLength?: number;
   @Prop({ reflect: true }) resize: 'none' | 'both' | 'horizontal' | 'vertical' = 'vertical';
 
@@ -22,6 +22,17 @@ export class GtTextarea {
 
   @Element() host!: HTMLElement & { select?: () => Promise<void> };
   private textareaElement?: HTMLTextAreaElement;
+
+  componentDidRender(): void {
+    // Keep enumerated values on attributes instead of coercing them through boolean DOM properties.
+    for (const [attribute, value] of [
+      ['spellcheck', this.spellCheck],
+      ['autocorrect', this.autoCorrect],
+    ] as const) {
+      if (value === undefined) this.textareaElement?.removeAttribute(attribute);
+      else this.textareaElement?.setAttribute(attribute, String(value));
+    }
+  }
 
   componentDidLoad(): void {
     Object.assign(this.host, {
@@ -54,8 +65,6 @@ export class GtTextarea {
             placeholder={this.placeholder}
             readOnly={this.readOnly}
             rows={this.rows}
-            spellcheck={this.spellcheck}
-            autocorrect={this.autocorrect}
             autocapitalize={this.autocapitalize}
             value={this.value}
             onInput={(event) =>

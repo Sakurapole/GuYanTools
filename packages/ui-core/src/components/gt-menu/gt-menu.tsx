@@ -9,7 +9,7 @@ import {
   type EventEmitter,
 } from '@stencil/core';
 
-import { OverlayPortal } from '../../utils/overlay-controller';
+import { computeMenuPosition, OverlayPortal } from '../../utils/overlay-controller';
 import { isEventOutside } from '../../utils/outside-click';
 
 export type GtMenuCloseReason = 'outside' | 'escape' | 'programmatic';
@@ -32,6 +32,10 @@ export class GtMenu {
 
   private portal?: OverlayPortal;
   private contentNodes: Node[] = [];
+  private panelResizeObserver?: ResizeObserver;
+  private readonly boundReposition = (): void => {
+    this.reposition();
+  };
 
   componentDidLoad(): void {
     this.syncPortal();
@@ -65,9 +69,14 @@ export class GtMenu {
     this.portal = new OverlayPortal('popup', content, this.host, undefined, { overlay: false });
     this.portal.element.dataset.gtOverlay = 'menu';
     this.portal.element.dataset.variant = 'menu';
+    this.portal.element.addEventListener('gt-overlay-reposition', this.boundReposition);
     const panel = this.panel();
     panel?.setAttribute('role', 'menu');
     panel?.setAttribute('aria-label', this.host.getAttribute('aria-label') || '菜单');
+    if (panel && typeof ResizeObserver !== 'undefined') {
+      this.panelResizeObserver = new ResizeObserver(this.boundReposition);
+      this.panelResizeObserver.observe(panel);
+    }
     this.reposition();
   }
 
@@ -77,15 +86,23 @@ export class GtMenu {
   reposition(): void {
     const panel = this.panel();
     if (!panel) return;
-    const width = panel.offsetWidth || 220;
-    const height = panel.offsetHeight || 180;
-    const maxLeft = Math.max(10, window.innerWidth - width - 10);
-    const maxTop = Math.max(10, window.innerHeight - height - 10);
+    panel.style.maxWidth = `${Math.max(0, window.innerWidth - 20)}px`;
+    panel.style.maxHeight = this.maxHeight || `${Math.max(0, window.innerHeight - 20)}px`;
+    panel.style.overflow = 'auto';
+    const rect = panel.getBoundingClientRect();
+    const position = computeMenuPosition(
+      { left: this.x, right: this.x, top: this.y, bottom: this.y },
+      {
+        width: rect.width || panel.offsetWidth || 220,
+        height: rect.height || panel.offsetHeight || 180,
+      },
+      { width: window.innerWidth, height: window.innerHeight }
+    );
     panel.style.position = 'fixed';
     panel.style.margin = '0';
-    panel.style.left = `${Math.min(Math.max(10, this.x), maxLeft)}px`;
-    panel.style.top = `${Math.min(Math.max(10, this.y), maxTop)}px`;
-    if (this.maxHeight) panel.style.maxHeight = this.maxHeight;
+    panel.style.left = `${position.x}px`;
+    panel.style.top = `${position.y}px`;
+    panel.dataset.placement = `${position.vertical}-${position.horizontal}`;
   }
 
   private panel(): HTMLElement | undefined {
@@ -94,6 +111,9 @@ export class GtMenu {
 
   private removePortal(): void {
     if (!this.portal) return;
+    this.panelResizeObserver?.disconnect();
+    this.panelResizeObserver = undefined;
+    this.portal.element.removeEventListener('gt-overlay-reposition', this.boundReposition);
     this.portal.destroy();
     this.portal = undefined;
     this.host.append(...this.contentNodes);

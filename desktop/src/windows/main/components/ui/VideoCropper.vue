@@ -623,7 +623,7 @@ function handleDialogModelValueChange(value: boolean) {
   padding: 16px 24px;
   border-top: var(--ui-border-width-thin) solid var(--modal-header-border-color);
 
-  .ui-button {
+  :is(gt-button) {
     flex: 1;
   }
 }

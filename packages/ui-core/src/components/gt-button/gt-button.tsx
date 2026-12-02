@@ -21,7 +21,7 @@ export class GtButton {
   @State() private hasLabel = false;
 
   @Event({ eventName: 'gt-click', bubbles: true, composed: true })
-  click!: EventEmitter<GtButtonClickDetail>;
+  clickEvent!: EventEmitter<GtButtonClickDetail>;
 
   private prefixSlot?: HTMLSlotElement;
   private suffixSlot?: HTMLSlotElement;
@@ -42,7 +42,7 @@ export class GtButton {
   };
 
   private handleClick = (): void => {
-    this.click.emit({ disabled: this.disabled });
+    this.clickEvent.emit({ disabled: this.disabled });
   };
 
   render() {

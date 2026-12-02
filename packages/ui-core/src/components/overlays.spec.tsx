@@ -137,6 +137,16 @@ describe('overlay components', () => {
     const portal = document.body.querySelector<HTMLElement>('[data-gt-overlay="dialog"]');
 
     expect(portal?.style.getPropertyValue('--gt-dialog-width')).toBe('42rem');
+    expect(portal?.style.getPropertyValue('--gt-dialog-radius')).toBe('8px');
+    expect(portal?.style.getPropertyValue('--gt-dialog-border-color')).toBe(
+      'var(--ui-card-border, var(--gt-color-border))'
+    );
+    expect(portal?.style.getPropertyValue('--gt-dialog-background')).toBe(
+      'var(--ui-surface-dialog, var(--gt-color-surface))'
+    );
+    expect(portal?.style.getPropertyValue('--gt-dialog-shadow')).toBe(
+      'var(--ui-card-shadow, var(--gt-shadow-lg))'
+    );
     expect(portal?.querySelector('[part="layer"]')).not.toBeNull();
     expect(portal?.querySelector('[part="panel"]')).not.toBeNull();
     expect(

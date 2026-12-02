@@ -15,14 +15,14 @@
   top: 9px;
   height: 6px;
   border-radius: 999px;
-  background: var(--ui-input-border, var(--gt-color-border));
+  background: var(--gt-range-track-background, var(--ui-input-border, var(--gt-color-border)));
   overflow: hidden;
 }
 .fill {
   width: var(--gt-range-progress, 0%);
   height: 100%;
   border-radius: inherit;
-  background: var(--ui-button-primary-bg, var(--gt-color-primary));
+  background: var(--gt-range-fill-background, var(--ui-button-primary-bg, var(--gt-color-primary)));
 }
 input {
   position: relative;
@@ -39,25 +39,25 @@ input::-webkit-slider-runnable-track {
   background: transparent;
 }
 input::-webkit-slider-thumb {
-  width: 16px;
-  height: 16px;
-  margin-top: -5px;
+  width: var(--gt-range-thumb-size, 16px);
+  height: var(--gt-range-thumb-size, 16px);
+  margin-top: calc((6px - var(--gt-range-thumb-size, 16px)) / 2);
   appearance: none;
-  border: 2px solid var(--ui-panel-bg, var(--gt-color-surface));
+  border: 2px solid var(--gt-range-thumb-border-color, var(--ui-panel-bg, var(--gt-color-surface)));
   border-radius: 50%;
-  background: var(--ui-button-primary-bg, var(--gt-color-primary));
-  box-shadow: var(--ui-shadow-xs);
+  background: var(--gt-range-thumb-background, var(--ui-button-primary-bg, var(--gt-color-primary)));
+  box-shadow: var(--gt-range-thumb-shadow, var(--ui-shadow-xs));
 }
 input::-moz-range-track {
   height: 6px;
   background: transparent;
 }
 input::-moz-range-thumb {
-  width: 16px;
-  height: 16px;
-  border: 2px solid var(--ui-panel-bg, var(--gt-color-surface));
+  width: var(--gt-range-thumb-size, 16px);
+  height: var(--gt-range-thumb-size, 16px);
+  border: 2px solid var(--gt-range-thumb-border-color, var(--ui-panel-bg, var(--gt-color-surface)));
   border-radius: 50%;
-  background: var(--ui-button-primary-bg, var(--gt-color-primary));
+  background: var(--gt-range-thumb-background, var(--ui-button-primary-bg, var(--gt-color-primary)));
 }
 input:focus-visible {
   outline: none;

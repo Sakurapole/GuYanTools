@@ -39,17 +39,20 @@ export class GtIconButton {
   }
 
   @Event({ eventName: 'gt-click', bubbles: true, composed: true })
-  click!: EventEmitter<GtIconButtonClickDetail>;
+  clickEvent!: EventEmitter<GtIconButtonClickDetail>;
 
   private handleClick = (): void => {
-    this.click.emit({ disabled: this.disabled });
+    this.clickEvent.emit({ disabled: this.disabled });
   };
 
   private syncIconSlot = (): void => {
     this.hasIcon = Boolean(
-      this.iconSlot?.assignedNodes({ flatten: true }).some((node) =>
-        node.nodeType === 1 || (node.nodeType === 3 && Boolean(node.textContent?.trim()))
-      )
+      this.iconSlot
+        ?.assignedNodes({ flatten: true })
+        .some(
+          (node) =>
+            node.nodeType === 1 || (node.nodeType === 3 && Boolean(node.textContent?.trim()))
+        )
     );
   };
 

@@ -37,5 +37,8 @@ function update(event: Event): void {
     :unit="props.unit"
     v-bind="$attrs"
     @gt-change="update"
-  />
+  >
+    <span v-if="$slots.label" slot="label"><slot name="label" /></span>
+    <span v-if="$slots.value" slot="value"><slot name="value" /></span>
+  </gt-slider-field>
 </template>

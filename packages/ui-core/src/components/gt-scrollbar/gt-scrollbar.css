@@ -33,7 +33,7 @@
   border-radius: 999px;
   background: var(--gt-scrollbar-track, var(--gt-color-border));
   pointer-events: none;
-  opacity: 1;
+  opacity: 0;
   transition: opacity 0.18s ease;
 }
 .rail-x {
@@ -60,15 +60,18 @@
   width: 100%;
   height: 40%;
 }
-:host(:not([always-visible='true']):not([show-on-hover='false'])) .rail {
-  opacity: 0;
-}
-:host(:not([always-visible='true']):not([show-on-hover='false']).is-scrolling) .rail {
+:host(.is-scrolling) .rail,
+:host([always-visible]:not([always-visible='false'])) .rail,
+:host([show-on-hover]:not([show-on-hover='false']):hover) .rail {
   opacity: 1;
+  pointer-events: auto;
 }
-:host([show-on-hover='false']) .rail,
-:host([always-visible='true']) .rail {
-  opacity: 1;
+.thumb {
+  cursor: grab;
+  touch-action: none;
+}
+.thumb:active {
+  cursor: grabbing;
 }
 [hidden] {
   display: none;

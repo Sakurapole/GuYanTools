@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { h, render } from '@stencil/vitest';
 
 import './gt-menu/gt-menu';
@@ -8,6 +8,11 @@ import './gt-disclosure/gt-disclosure';
 import './gt-popup-surface/gt-popup-surface';
 
 describe('menu primitives', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    document.body.querySelectorAll('[data-gt-overlay]').forEach((element) => element.remove());
+  });
+
   it('opens a body-level menu, exposes menu semantics, and closes from outside or Escape', async () => {
     const { root, spyOnEvent, waitForChanges } = await render(
       <gt-menu visible x={120} y={160}>
@@ -61,6 +66,36 @@ describe('menu primitives', () => {
       ?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
     await waitForChanges();
     expect(document.body.querySelector('[data-gt-overlay="menu"]')).toBeNull();
+  });
+
+  it('keeps the menu instance context in resize and portal reposition callbacks', async () => {
+    let resizeCallback: (() => void) | undefined;
+    class ResizeObserverStub {
+      constructor(callback: () => void) {
+        resizeCallback = callback;
+      }
+
+      observe(): void {}
+
+      disconnect(): void {}
+    }
+    vi.stubGlobal('ResizeObserver', ResizeObserverStub);
+
+    const { root, waitForChanges } = await render(
+      <gt-menu visible x={120} y={160}>
+        <gt-menu-item>打开</gt-menu-item>
+      </gt-menu>
+    );
+    await waitForChanges();
+
+    expect(() => resizeCallback?.()).not.toThrow();
+    expect(() => {
+      document.body
+        .querySelector<HTMLElement>('[data-gt-overlay="menu"]')
+        ?.dispatchEvent(new Event('gt-overlay-reposition'));
+    }).not.toThrow();
+
+    root.remove();
   });
 
   it('renders disclosure state and emits toggle changes', async () => {

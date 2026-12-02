@@ -1,0 +1,73 @@
+:host {
+  display: inline-flex;
+  width: 36px;
+  min-width: 36px;
+  height: 24px;
+  font-family: var(--ui-font-family, var(--gt-font-family));
+}
+.ui-file-icon {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  min-width: 36px;
+  height: 24px;
+  border-radius: var(--ui-radius-full, 999px);
+  background: color-mix(
+    in srgb,
+    var(--ui-surface-overlay, var(--gt-color-surface-muted)) 96%,
+    transparent
+  );
+  color: var(--primary-color, var(--gt-color-primary));
+}
+.ui-file-icon svg {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: block;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.5;
+  overflow: visible;
+  transform: translate(
+    calc(-50% + var(--ui-file-icon-glyph-x, 0px)),
+    calc(-50% + var(--ui-file-icon-glyph-y, 0px))
+  );
+}
+.ui-file-icon--dir {
+  --ui-file-icon-glyph-y: -0.5px;
+  color: #52a8ff;
+}
+.ui-file-icon--image {
+  color: #34d399;
+}
+.ui-file-icon--video {
+  color: #f59e0b;
+}
+.ui-file-icon--audio {
+  color: #a78bfa;
+}
+.ui-file-icon--archive {
+  --ui-file-icon-glyph-y: -0.25px;
+  color: #fb7185;
+}
+.ui-file-icon--code {
+  color: #38bdf8;
+}
+.ui-file-icon--document {
+  --ui-file-icon-glyph-y: -0.35px;
+  color: #94a3b8;
+}
+.ui-file-icon--config {
+  --ui-file-icon-glyph-y: 0.45px;
+  color: #22c55e;
+}
+.ui-file-icon--shell {
+  --ui-file-icon-glyph-y: -0.25px;
+  color: #f97316;
+}
