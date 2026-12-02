@@ -590,10 +590,7 @@ impl JsDatabase {
     }
 
     #[napi(js_name = "purgeOversizedLocalSyncProfiles")]
-    pub async fn purge_oversized_local_sync_profiles(
-        &self,
-        max_payload_bytes: i64,
-    ) -> Result<i64> {
+    pub async fn purge_oversized_local_sync_profiles(&self, max_payload_bytes: i64) -> Result<i64> {
         let db = self.inner.clone();
         tokio::task::spawn_blocking(move || {
             SyncService::purge_oversized_local_profiles(&db, max_payload_bytes)
@@ -1115,6 +1112,46 @@ impl JsDatabase {
             .await
             .map_err(|e| Error::from_reason(format!("任务执行失败: {}", e)))?
             .map_err(|e| Error::from_reason(format!("获取知识库资产失败: {}", e)))
+    }
+
+    #[napi(js_name = "createKnowledgeAssetVersion")]
+    pub async fn create_knowledge_asset_version(
+        &self,
+        input: CreateKnowledgeAssetVersionInput,
+    ) -> Result<KnowledgeAssetVersion> {
+        let db = self.inner.clone();
+        tokio::task::spawn_blocking(move || KnowledgeService::create_asset_version(&db, input))
+            .await
+            .map_err(|e| Error::from_reason(format!("任务执行失败: {}", e)))?
+            .map_err(|e| Error::from_reason(format!("创建知识库资产版本失败: {}", e)))
+    }
+
+    #[napi(js_name = "getLatestKnowledgeAssetVersion")]
+    pub async fn get_latest_knowledge_asset_version(
+        &self,
+        asset_id: String,
+    ) -> Result<KnowledgeAssetVersion> {
+        let db = self.inner.clone();
+        tokio::task::spawn_blocking(move || {
+            KnowledgeService::get_latest_asset_version(&db, &asset_id)
+        })
+        .await
+        .map_err(|e| Error::from_reason(format!("任务执行失败: {}", e)))?
+        .map_err(|e| Error::from_reason(format!("获取知识库资产版本失败: {}", e)))
+    }
+
+    #[napi(js_name = "hasKnowledgeAssetVersionStoragePath")]
+    pub async fn has_knowledge_asset_version_storage_path(
+        &self,
+        storage_path: String,
+    ) -> Result<bool> {
+        let db = self.inner.clone();
+        tokio::task::spawn_blocking(move || {
+            KnowledgeService::has_asset_version_storage_path(&db, &storage_path)
+        })
+        .await
+        .map_err(|e| Error::from_reason(format!("任务执行失败: {}", e)))?
+        .map_err(|e| Error::from_reason(format!("检查知识库版本文件失败: {}", e)))
     }
 
     #[napi(js_name = "importKnowledgeDocument")]

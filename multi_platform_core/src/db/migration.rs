@@ -147,6 +147,14 @@ pub fn run_migrations(conn: &Connection) -> DbResult<()> {
             "033_cleanup_sync_payload_history",
             include_str!("../../migrations/033_cleanup_sync_payload_history.sql"),
         ),
+        (
+            "034_add_ssh_terminal_profile_fields",
+            include_str!("../../migrations/034_add_ssh_terminal_profile_fields.sql"),
+        ),
+        (
+            "035_add_knowledge_asset_versions",
+            include_str!("../../migrations/035_add_knowledge_asset_versions.sql"),
+        ),
     ];
 
     // 执行每个迁移
@@ -269,6 +277,53 @@ mod tests {
     }
 
     #[test]
+    fn test_knowledge_asset_versions_migration_creates_version_constraints() {
+        let conn = Connection::open_in_memory().unwrap();
+        run_migrations(&conn).unwrap();
+
+        let columns: Vec<String> = conn
+            .prepare("PRAGMA table_info(knowledge_asset_versions)")
+            .unwrap()
+            .query_map([], |row| row.get(1))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert!(columns.contains(&"asset_id".to_string()));
+        assert!(columns.contains(&"version".to_string()));
+        assert!(columns.contains(&"storage_path".to_string()));
+        assert!(columns.contains(&"size_bytes".to_string()));
+
+        conn.execute(
+            "INSERT INTO knowledge_libraries (id, name) VALUES ('library', 'Library')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO knowledge_assets (id, library_id, hash, original_name, storage_path) VALUES ('asset', 'library', 'original-hash', 'file.excalidraw', 'original-path')",
+            [],
+        )
+        .unwrap();
+
+        conn.execute(
+            "INSERT INTO knowledge_asset_versions (id, asset_id, version, hash, storage_path, size_bytes) VALUES ('v1', 'asset', 1, 'hash', 'path', 1)",
+            [],
+        )
+        .unwrap();
+        assert!(conn.execute(
+            "INSERT INTO knowledge_asset_versions (id, asset_id, version, hash, storage_path, size_bytes) VALUES ('v2', 'asset', 1, 'hash2', 'path2', 1)",
+            [],
+        ).is_err());
+        assert!(conn.execute(
+            "INSERT INTO knowledge_asset_versions (id, asset_id, version, hash, storage_path, size_bytes) VALUES ('v3', 'asset', 2, 'hash', 'path3', 1)",
+            [],
+        ).is_err());
+        conn.execute(
+            "INSERT INTO knowledge_asset_versions (id, asset_id, version, hash, storage_path, size_bytes) VALUES ('v3', 'asset', 2, 'hash3', 'path3', 1)",
+            [],
+        ).unwrap();
+    }
+
+    #[test]
     fn test_repair_ai_canvas_tables_when_024_was_already_applied() {
         let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch(
@@ -316,6 +371,7 @@ mod tests {
                 created_at TEXT NOT NULL DEFAULT (datetime('now')),
                 FOREIGN KEY (message_id) REFERENCES ai_chat_messages(id) ON DELETE CASCADE
             );
+            CREATE TABLE ssh_profiles (id TEXT PRIMARY KEY);
             CREATE TABLE home_categories (
                 id TEXT PRIMARY KEY,
                 background_image TEXT,

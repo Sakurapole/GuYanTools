@@ -6,6 +6,11 @@ edition = "2021"
 [lib]
 crate-type = ["cdylib", "rlib", "staticlib"]
 
+[[bin]]
+name = "guyantools_terminal_broker"
+path = "src/bin/guyantools_terminal_broker.rs"
+required-features = ["desktop-native"]
+
 [dependencies]
 # SQLite core
 rusqlite = { version = "0.32", features = ["bundled"] }

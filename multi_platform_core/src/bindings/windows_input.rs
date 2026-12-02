@@ -69,11 +69,17 @@ pub fn windows_input_start(_options: String, _callback: JsFunction) -> Result<()
             std::thread::spawn(|| unsafe { hook_thread() });
         }
         for _ in 0..50 {
-            if HOOK_READY.load(Ordering::Acquire) { return Ok(()); }
-            if !HOOK_RUNNING.load(Ordering::Acquire) { return Err(Error::from_reason("ANDROID_INPUT_BRIDGE_UNAVAILABLE")); }
+            if HOOK_READY.load(Ordering::Acquire) {
+                return Ok(());
+            }
+            if !HOOK_RUNNING.load(Ordering::Acquire) {
+                return Err(Error::from_reason("ANDROID_INPUT_BRIDGE_UNAVAILABLE"));
+            }
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
-        if !HOOK_READY.load(Ordering::Acquire) { return Err(Error::from_reason("ANDROID_INPUT_BRIDGE_UNAVAILABLE")); }
+        if !HOOK_READY.load(Ordering::Acquire) {
+            return Err(Error::from_reason("ANDROID_INPUT_BRIDGE_UNAVAILABLE"));
+        }
         return Ok(());
     }
     #[cfg(not(target_os = "windows"))]
@@ -127,8 +133,12 @@ unsafe fn hook_thread() {
     );
     if mouse.is_null() || keyboard.is_null() {
         HOOK_RUNNING.store(false, Ordering::SeqCst);
-        if !mouse.is_null() { windows_sys::Win32::UI::WindowsAndMessaging::UnhookWindowsHookEx(mouse); }
-        if !keyboard.is_null() { windows_sys::Win32::UI::WindowsAndMessaging::UnhookWindowsHookEx(keyboard); }
+        if !mouse.is_null() {
+            windows_sys::Win32::UI::WindowsAndMessaging::UnhookWindowsHookEx(mouse);
+        }
+        if !keyboard.is_null() {
+            windows_sys::Win32::UI::WindowsAndMessaging::UnhookWindowsHookEx(keyboard);
+        }
         return;
     }
     HOOK_READY.store(true, Ordering::Release);
