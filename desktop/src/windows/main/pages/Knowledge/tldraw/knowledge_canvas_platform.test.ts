@@ -82,4 +82,9 @@ describe('knowledge canvas platform integration', () => {
     expect(styleSource).toContain('var(--ui-icon-button-hover-bg)');
     expect(styleSource).toContain('backdrop-filter: blur');
   });
+
+  it('passes the tldraw license key to the canvas component', () => {
+    expect(appSource).toContain('const KNOWLEDGE_TLDRAW_LICENSE_KEY =');
+    expect(appSource).toContain('licenseKey={KNOWLEDGE_TLDRAW_LICENSE_KEY}');
+  });
 });

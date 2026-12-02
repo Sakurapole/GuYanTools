@@ -44,6 +44,8 @@ import {
 } from './knowledge_canvas_tool_order';
 
 const CANVAS_COMPONENTS: { StylePanel: null } = { StylePanel: null };
+const KNOWLEDGE_TLDRAW_LICENSE_KEY =
+  'tldraw-2026-12-16/WyJ4dFFBYzJOViIsWyIqIl0sMTYsIjIwMjYtMTItMTYiXQ.Gf+yYmiSRJ1MDcPOum5gW28HY4RYZTdFIzrMZZHC3822I+LHcvTPX53mC9qbOLOLvB1qco1mXvil4YuN1sLP/A';
 
 const KNOWLEDGE_STYLE_COLORS = [
   ['black', '#1f2937'],
@@ -949,6 +951,7 @@ function KnowledgeTldrawAppContent({
         locale="zh-cn"
         assetUrls={knowledgeTldrawAssetUrls}
         components={CANVAS_COMPONENTS}
+        licenseKey={KNOWLEDGE_TLDRAW_LICENSE_KEY}
       >
         {!readonly && (
           <KnowledgeStylePanel
