@@ -116,6 +116,12 @@ importers:
       '@lezer/highlight':
         specifier: ^1.2.3
         version: 1.2.3
+      '@opentelemetry/api':
+        specifier: ^1.9.1
+        version: 1.9.1
+      '@standard-schema/spec':
+        specifier: ^1.1.0
+        version: 1.1.0
       '@tiptap/core':
         specifier: 3.35.0
         version: 3.35.0(@tiptap/pm@3.35.0)
@@ -182,6 +188,9 @@ importers:
       html2canvas-pro:
         specifier: ^2.0.2
         version: 2.0.2
+      json-schema:
+        specifier: ^0.4.0
+        version: 0.4.0
       katex:
         specifier: ^0.17.0
         version: 0.17.0
