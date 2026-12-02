@@ -1,22 +1,19 @@
 import type {
   KnowledgeBlockDocument,
-  KnowledgeCanvasDocument,
   UpdateKnowledgePagePayload,
 } from '@/contracts/knowledge';
 import type { KnowledgeBlockDocumentV2 } from '../../../utils/knowledge_blocks_v2';
-import type { KnowledgeCanvasDocumentV2 } from '../../../utils/knowledge_canvas_v2';
+import {
+  deriveKnowledgeCanvasText,
+  serializeKnowledgeTldrawDocument,
+  type KnowledgeTldrawDocument,
+} from '../tldraw/knowledge_tldraw_codec';
 import {
   blockDocumentV2ToMarkdown,
   blockDocumentV2ToPlainText,
   normalizeBlockDocumentV2,
   serializeBlockDocumentV2,
 } from '../../../utils/knowledge_blocks_v2';
-import {
-  canvasDocumentV2ToMarkdown,
-  canvasDocumentV2ToPlainText,
-  normalizeCanvasDocumentV2,
-  serializeCanvasDocumentV2,
-} from '../../../utils/knowledge_canvas_v2';
 
 const defaultBlockProperties = {
   editor: 'guyantools-block-editor',
@@ -52,14 +49,14 @@ export function createBlockSavePayload(
 }
 
 export function createCanvasSavePayload(
-  document: KnowledgeCanvasDocument | KnowledgeCanvasDocumentV2,
+  document: KnowledgeTldrawDocument,
   existingPropertiesJson?: string
 ): UpdateKnowledgePagePayload {
-  const normalized = normalizeCanvasDocumentV2(document);
+  const derived = deriveKnowledgeCanvasText(document);
   return {
-    contentJson: serializeCanvasDocumentV2(normalized),
-    contentText: canvasDocumentV2ToPlainText(normalized),
-    contentMarkdown: canvasDocumentV2ToMarkdown(normalized),
+    contentJson: serializeKnowledgeTldrawDocument(document),
+    contentText: derived.text,
+    contentMarkdown: derived.markdown,
     propertiesJson: existingPropertiesJson || JSON.stringify(defaultCanvasProperties),
   };
 }

@@ -1567,23 +1567,20 @@ V1.1 当前实现按“无新增依赖的 Typora-like MVP”推进：
 - 画布内容可保存、恢复、导出。
 - 画布内文本可被搜索。
 
-#### 当前实现对齐（2026-05-28）
+#### 当前实现对齐（2026-11-25）
 
-- 新增 `guyantools.canvas-page` v1 canonical JSON，存放在 `knowledge_pages.content_json`。
-- `page_type = canvas` 的页面通过 `KnowledgeCanvasEditor` 渲染，独立于 Markdown 和块页面编辑器。
-- 支持选择、文本框、图片、矩形标注、箭头和自由线条工具。
-- 支持粘贴截图或选择图片；图片统一先写入知识库 asset，再以 `app://knowledge-assets/id/...` 写入画布元素。
-- 支持元素拖动、删除、置顶、置底，支持基础位置和尺寸编辑。
-- 支持元素标题、页面引用文本、Todo ID 和附件 ID 元数据；页面/Todo 可从元素属性面板跳转，附件可打开或在 Inspector 标记，当前不自动写入 `knowledge_links`。
-- 保存画布时同步生成 `content_text` 和 `content_markdown` 快照，全文搜索可命中文本框、标注、附件名、页面引用和 Todo ID。
-- 支持 SVG/PNG 导出；PNG 导出依赖浏览器对内嵌 SVG 和受控资产 URL 的支持，复杂图片画布建议保留 SVG 作为兜底。
-- core 新增 canvas 页面搜索回归测试，确保 `content_json` 保存和 `content_text` 搜索路径可用。
+- `page_type = canvas` 使用 tldraw infinite canvas，并通过 React island 嵌入 Vue 知识库页面。
+- `knowledge_pages.content_json` 保存 `guyantools.knowledge-tldraw-page` envelope 和 tldraw document snapshot；早期自研画布数据不迁移。
+- Vue/Pinia 继续负责知识页生命周期、dirty 状态、资产和现有 IPC 保存边界；React 不访问 Electron 或数据库。
+- 使用 tldraw 内置文本、基础几何、绘制、箭头、图片、框架与分组 Shape，并注册知识库 Markdown、代码、流程图、页面/Todo/附件 Shape。
+- 搜索用 Markdown/纯文本从新 Shape 派生；Markdown 使用安全渲染管线，代码仅经隔离 Worker 执行且输出不持久化。
+- 支持左/中/右、上/中/下对齐和横向/纵向分布；画布基础平移、缩放、选择和吸附由 tldraw 负责。
+- 正式发行前必须确认并配置 tldraw 生产许可。
 
 #### 暂缓项
 
-- 未引入 Excalidraw 或 Konva 等重型画布依赖；V1.2 采用轻量 SVG 编辑面，便于和现有主题、保存和附件能力对齐。
-- 未实现多选、缩放平移手势、对齐线、分组、手绘平滑、OCR 和图片裁剪。
-- 画布元素的页面/Todo 链接暂未进入关系图；后续版本需要把 canvas metadata 同步到 `knowledge_links`。
+- 页面/Todo 引用是否同步到 `knowledge_links`，需要另行确定关系图语义。
+- OCR、图片裁剪和高级媒体处理不属于本次画布替换范围。
 
 ---
 

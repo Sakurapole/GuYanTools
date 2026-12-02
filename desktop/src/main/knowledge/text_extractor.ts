@@ -1,24 +1,6 @@
 import * as fs from 'node:fs/promises';
-import { inflateRawSync, inflateSync } from 'node:zlib';
-
-export interface ExtractKnowledgeTextResult {
-  text: string;
-  status: 'succeeded' | 'failed';
-  errorMessage?: string;
-  metadata: ExtractKnowledgeTextMetadata;
-}
-
-export type KnowledgeDocumentPreviewKind =
-  'text' | 'pdf' | 'image' | 'slides' | 'sheets' | 'unsupported';
-
-export interface ExtractKnowledgeTextMetadata {
-  extractor: string;
-  previewKind: KnowledgeDocumentPreviewKind;
-  sections?: KnowledgeDocumentPreviewSection[];
-  slides?: KnowledgeDocumentPreviewSlide[];
-  sheets?: KnowledgeDocumentPreviewSheet[];
-  [key: string]: unknown;
-}
+import { inflateRawSync } from 'node:zlib';
+import type { KnowledgeOriginalFilePreview } from '@/contracts/knowledge';
 
 export interface KnowledgeDocumentPreviewSection {
   index: number;
@@ -46,23 +28,16 @@ interface ZipEntry {
 }
 
 interface DocxPreview {
-  text: string;
   sections: KnowledgeDocumentPreviewSection[];
 }
 
 interface PptxPreview {
-  text: string;
   slides: KnowledgeDocumentPreviewSlide[];
 }
 
 interface XlsxPreview {
-  text: string;
   sheets: KnowledgeDocumentPreviewSheet[];
 }
-
-type ExtractKnowledgeTextMetadataInput = Omit<ExtractKnowledgeTextMetadata, 'extractor'> & {
-  previewKind: KnowledgeDocumentPreviewKind;
-};
 
 const TEXT_EXTENSIONS = new Set([
   '.md',
@@ -74,86 +49,78 @@ const TEXT_EXTENSIONS = new Set([
   '.html',
   '.htm',
   '.log',
+  '.css',
+  '.scss',
+  '.less',
+  '.js',
+  '.jsx',
+  '.ts',
+  '.tsx',
+  '.vue',
+  '.svelte',
+  '.py',
+  '.rs',
+  '.java',
+  '.go',
+  '.c',
+  '.h',
+  '.cpp',
+  '.hpp',
+  '.sql',
+  '.sh',
+  '.bat',
+  '.ps1',
+  '.xml',
+  '.yaml',
+  '.yml',
+  '.toml',
+  '.ini',
+  '.conf',
 ]);
 
 const MAX_PREVIEW_TEXT_LENGTH = 24000;
 const MAX_PREVIEW_ROWS_PER_SHEET = 80;
 const MAX_PREVIEW_COLUMNS = 24;
 
-export async function extractKnowledgeText(
+export function isDirectTextKnowledgeFile(extension: string, mimeType: string): boolean {
+  return TEXT_EXTENSIONS.has(extension.toLowerCase()) || mimeType.toLowerCase().startsWith('text/');
+}
+
+export async function previewKnowledgeFile(
   filePath: string,
   extension: string,
   mimeType: string
-): Promise<ExtractKnowledgeTextResult> {
+): Promise<KnowledgeOriginalFilePreview> {
   const normalizedExtension = extension.toLowerCase();
   try {
-    if (TEXT_EXTENSIONS.has(normalizedExtension) || mimeType.startsWith('text/')) {
-      const raw = await fs.readFile(filePath, 'utf8');
-      return succeeded(stripHtml(raw), 'plain-text', { previewKind: 'text' });
+    if (isDirectTextKnowledgeFile(normalizedExtension, mimeType)) {
+      return { kind: 'text', text: (await fs.readFile(filePath, 'utf8')).replace(/^\uFEFF/u, '') };
     }
-
     if (normalizedExtension === '.docx') {
-      const entries = await readZipEntries(filePath);
-      const preview = extractDocx(entries);
-      return succeeded(preview.text, 'docx-openxml', {
-        previewKind: 'text',
-        sections: preview.sections,
-      });
+      const preview = extractDocx(await readZipEntries(filePath));
+      return { kind: 'docx', sections: preview.sections };
     }
-
     if (normalizedExtension === '.pptx') {
-      const entries = await readZipEntries(filePath);
-      const preview = extractPptx(entries);
-      return succeeded(preview.text, 'pptx-openxml', {
-        previewKind: 'slides',
-        slides: preview.slides,
-      });
+      const preview = extractPptx(await readZipEntries(filePath));
+      return { kind: 'slides', slides: preview.slides };
     }
-
     if (normalizedExtension === '.xlsx') {
-      const entries = await readZipEntries(filePath);
-      const preview = extractXlsx(entries);
-      return succeeded(preview.text, 'xlsx-openxml', {
-        previewKind: 'sheets',
-        sheets: preview.sheets,
-      });
+      const preview = extractXlsx(await readZipEntries(filePath));
+      return { kind: 'sheets', sheets: preview.sheets };
     }
-
-    if (normalizedExtension === '.pdf') {
-      const bytes = await fs.readFile(filePath);
-      return succeeded(extractPdf(bytes), 'pdf-best-effort', { previewKind: 'pdf' });
+    if (normalizedExtension === '.pdf' || mimeType === 'application/pdf') {
+      return { kind: 'pdf' };
     }
-
-    if (mimeType.startsWith('image/')) {
-      return succeeded('', 'image-metadata', { previewKind: 'image' });
+    if (
+      mimeType.startsWith('image/') ||
+      ['.svg', '.webp', '.png', '.jpg', '.jpeg', '.gif'].includes(normalizedExtension)
+    ) {
+      return { kind: 'image' };
     }
-
-    return {
-      text: '',
-      status: 'failed',
-      errorMessage: `暂不支持从 ${normalizedExtension || '未知格式'} 抽取文本`,
-      metadata: { extractor: 'unsupported', previewKind: 'unsupported' },
-    };
+    return { kind: 'unsupported' };
   } catch (error) {
-    return {
-      text: '',
-      status: 'failed',
-      errorMessage: error instanceof Error ? error.message : String(error),
-      metadata: { extractor: 'failed', previewKind: 'unsupported', extension: normalizedExtension },
-    };
+    return { kind: 'unsupported', error: error instanceof Error ? error.message : String(error) };
   }
-}
-
-function succeeded(
-  text: string,
-  extractor: string,
-  metadata: ExtractKnowledgeTextMetadataInput
-): ExtractKnowledgeTextResult {
-  return {
-    text: normalizeWhitespace(text),
-    status: 'succeeded',
-    metadata: { extractor, ...metadata },
-  };
 }
 
 async function readZipEntries(filePath: string) {
@@ -221,10 +188,7 @@ function extractDocx(entries: ZipEntry[]): DocxPreview {
       text: limitPreviewText(normalizeWhitespace(extractXmlText(entry.data.toString('utf8')))),
     }))
     .filter((section) => section.text);
-  return {
-    text: sections.map((section) => section.text).join('\n'),
-    sections,
-  };
+  return { sections };
 }
 
 function extractPptx(entries: ZipEntry[]): PptxPreview {
@@ -241,10 +205,7 @@ function extractPptx(entries: ZipEntry[]): PptxPreview {
       };
     })
     .filter((slide) => slide.text);
-  return {
-    text: slides.map((slide) => `Slide ${slide.index}\n${slide.text}`).join('\n'),
-    slides,
-  };
+  return { slides };
 }
 
 function extractXlsx(entries: ZipEntry[]): XlsxPreview {
@@ -267,10 +228,7 @@ function extractXlsx(entries: ZipEntry[]): XlsxPreview {
       };
     })
     .filter((sheet) => sheet.rows.length || sheet.text);
-  return {
-    text: sheets.map((sheet) => `${sheet.name}\n${sheet.text}`).join('\n'),
-    sheets,
-  };
+  return { sheets };
 }
 
 function extractWorkbookSheetNames(entries: ZipEntry[]) {
@@ -337,73 +295,6 @@ function extractWorksheetCellValue(attributes: string, body: string, sharedStrin
 
 function extractXmlText(xml: string) {
   return decodeXmlEntities(xml.replace(/<[^>]+>/gu, ' ').replace(/\s+/gu, ' '));
-}
-
-function extractPdf(buffer: Buffer) {
-  const fragments: string[] = [];
-  const latin = buffer.toString('latin1');
-  fragments.push(parsePdfTextOperators(latin));
-
-  const streamPattern = /<<(?:.|\n|\r)*?\/FlateDecode(?:.|\n|\r)*?>>\s*stream\r?\n?/gu;
-  let match: RegExpExecArray | null;
-  while ((match = streamPattern.exec(latin))) {
-    const dataStart = match.index + match[0].length;
-    const endIndex = latin.indexOf('endstream', dataStart);
-    if (endIndex < 0) break;
-    const raw = buffer.subarray(dataStart, endIndex);
-    try {
-      fragments.push(parsePdfTextOperators(inflateSync(raw).toString('latin1')));
-    } catch {
-      try {
-        fragments.push(parsePdfTextOperators(inflateRawSync(raw).toString('latin1')));
-      } catch {
-        // Best-effort PDF extraction keeps going when one stream is not decodable.
-      }
-    }
-  }
-
-  return fragments.join('\n');
-}
-
-function parsePdfTextOperators(content: string) {
-  const fragments: string[] = [];
-  const stringPattern = /\((?:\\.|[^\\)])*\)\s*Tj|\[(.*?)\]\s*TJ/gsu;
-  let match: RegExpExecArray | null;
-  while ((match = stringPattern.exec(content))) {
-    const token = match[0];
-    const literalMatches = token.match(/\((?:\\.|[^\\)])*\)/gsu) ?? [];
-    for (const literal of literalMatches) {
-      fragments.push(decodePdfLiteral(literal.slice(1, -1)));
-    }
-  }
-  return fragments.join(' ');
-}
-
-function decodePdfLiteral(value: string) {
-  return value
-    .replace(/\\([nrtbf()\\])/gu, (_match, escaped: string) => {
-      const map: Record<string, string> = {
-        n: '\n',
-        r: '\r',
-        t: '\t',
-        b: '\b',
-        f: '\f',
-        '(': '(',
-        ')': ')',
-        '\\': '\\',
-      };
-      return map[escaped] ?? escaped;
-    })
-    .replace(/\\([0-7]{1,3})/gu, (_match, octal: string) =>
-      String.fromCharCode(Number.parseInt(octal, 8))
-    );
-}
-
-function stripHtml(value: string) {
-  return value
-    .replace(/<script[\s\S]*?<\/script>/giu, ' ')
-    .replace(/<style[\s\S]*?<\/style>/giu, ' ')
-    .replace(/<[^>]+>/gu, ' ');
 }
 
 function decodeXmlEntities(value: string) {

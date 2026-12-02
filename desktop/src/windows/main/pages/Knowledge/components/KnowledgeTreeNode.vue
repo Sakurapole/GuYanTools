@@ -8,6 +8,8 @@ import UiButton from '@/windows/main/components/ui/UiButton.vue';
 import type { KnowledgeNode } from '@/contracts/knowledge';
 import { useTextPromptDialog } from '@/windows/main/composables/useTextPromptDialog';
 import { useKnowledgeStore } from '@/windows/main/stores/knowledge_store';
+import { containsDroppedFiles, getDroppedFilePaths } from '../knowledge_file_drop';
+import { getKnowledgeNodeDisplayTitle } from '../knowledge_node_title';
 
 defineOptions({ name: 'KnowledgeTreeNode' });
 
@@ -15,6 +17,7 @@ const props = defineProps<{
   node: KnowledgeNode;
   level?: number;
 }>();
+const emit = defineEmits<{ select: [node: KnowledgeNode] }>();
 
 const store = useKnowledgeStore();
 const { open: openContextMenu } = useContextMenu();
@@ -22,6 +25,7 @@ const { show: showConfirm } = useConfirmDialog();
 const { show: showTextPrompt } = useTextPromptDialog();
 const expanded = ref(true);
 const dragOver = ref(false);
+const fileDragOver = ref(false);
 
 const children = computed(() => store.childrenFor(props.node.id));
 const isFolder = computed(() => props.node.nodeType === 'folder');
@@ -43,7 +47,7 @@ function handleClick() {
   if (isFolder.value) {
     expanded.value = !expanded.value;
   }
-  store.selectNode(props.node.id);
+  emit('select', props.node);
 }
 
 function handleDragStart(event: DragEvent) {
@@ -68,6 +72,13 @@ function readDraggedNodeId(event: DragEvent) {
 }
 
 function handleDragOver(event: DragEvent) {
+  if (canDropInside.value && containsDroppedFiles(event.dataTransfer)) {
+    event.preventDefault();
+    event.stopPropagation();
+    fileDragOver.value = true;
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+    return;
+  }
   if (!canDropInside.value) return;
   const draggedNodeId = readDraggedNodeId(event);
   if (!draggedNodeId || draggedNodeId === props.node.id) return;
@@ -84,10 +95,20 @@ function handleDragOver(event: DragEvent) {
 function handleDragLeave(event: DragEvent) {
   if (event.currentTarget !== event.target) return;
   dragOver.value = false;
+  fileDragOver.value = false;
 }
 
 async function handleDrop(event: DragEvent) {
   if (!canDropInside.value) return;
+  const paths = getDroppedFilePaths(event.dataTransfer);
+  if (paths.length) {
+    fileDragOver.value = false;
+    event.preventDefault();
+    event.stopPropagation();
+    await store.importFiles({ paths, spaceId: props.node.spaceId, parentId: props.node.id });
+    expanded.value = true;
+    return;
+  }
   const draggedNodeId = readDraggedNodeId(event);
   dragOver.value = false;
   if (!draggedNodeId || draggedNodeId === props.node.id) return;
@@ -290,6 +311,7 @@ function handleContextMenu(event: MouseEvent) {
       :class="{
         'knowledge-node__row--selected': isSelected,
         'knowledge-node__row--drop-target': dragOver,
+        'knowledge-node__row--file-drop-target': fileDragOver,
       }"
       :style="levelStyle"
       :draggable="isDraggable"
@@ -311,7 +333,7 @@ function handleContextMenu(event: MouseEvent) {
         />
       </span>
       <IconRenderer class="knowledge-node__icon" :icon="icon" :size="15" />
-      <span class="knowledge-node__title">{{ node.title }}</span>
+      <span class="knowledge-node__title">{{ getKnowledgeNodeDisplayTitle(node) }}</span>
       <IconRenderer
         v-if="node.isFavorite"
         class="knowledge-node__favorite"
@@ -326,6 +348,7 @@ function handleContextMenu(event: MouseEvent) {
         :key="child.id"
         :node="child"
         :level="(level ?? 0) + 1"
+        @select="emit('select', $event)"
       />
     </div>
   </div>
@@ -333,15 +356,21 @@ function handleContextMenu(event: MouseEvent) {
 
 <style scoped lang="scss">
 .knowledge-node {
+  width: 100%;
+  max-width: 100%;
   min-width: 0;
+  overflow: hidden;
 }
 
 .knowledge-node__row {
   --knowledge-node-depth: 0;
-  display: grid;
-  grid-template-columns: 16px 18px minmax(0, 1fr) 16px;
+  display: block;
   align-items: center;
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  overflow: hidden;
   min-height: 30px;
   padding: 0 8px 0 calc(8px + var(--knowledge-node-depth) * 16px);
   border: 0;
@@ -360,13 +389,30 @@ function handleContextMenu(event: MouseEvent) {
     color 0.18s ease;
 }
 
-.knowledge-node__row :deep(.ui-button__label) {
+.knowledge-node__row::part(base) {
+  display: grid;
+  grid-template-columns: 16px 18px minmax(0, 1fr) 16px;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  gap: 0;
+  overflow: hidden;
+  text-align: left;
+}
+
+:is(.knowledge-node__row, .knowledge-node__row gt-button)::part(label) {
   display: contents;
 }
 
+.knowledge-node__row::part(icon),
+.knowledge-node__row::part(label) {
+  min-width: 0;
+}
+
 .knowledge-node__row:hover,
-.knowledge-node__row.ui-button:hover:not(:disabled),
-.knowledge-node__row.ui-button--ghost:hover:not(:disabled) {
+:is(gt-button).knowledge-node__row:hover:not([disabled]),
+.knowledge-node__row[variant='ghost']:hover:not([disabled]) {
   background: color-mix(in srgb, var(--ui-primary-color) 12%, transparent);
   color: var(--ui-text-primary);
   border-color: transparent;
@@ -375,13 +421,14 @@ function handleContextMenu(event: MouseEvent) {
 }
 
 .knowledge-node__row--selected,
-.knowledge-node__row--selected.ui-button--ghost:hover:not(:disabled) {
+.knowledge-node__row--selected[variant='ghost']:hover:not([disabled]) {
   color: var(--ui-primary-color);
   background: color-mix(in srgb, var(--ui-primary-color) 18%, transparent);
 }
 
 .knowledge-node__row--drop-target,
-.knowledge-node__row--drop-target.ui-button--ghost:hover:not(:disabled) {
+.knowledge-node__row--file-drop-target,
+.knowledge-node__row--drop-target[variant='ghost']:hover:not([disabled]) {
   color: var(--ui-primary-color);
   background: color-mix(in srgb, var(--ui-primary-color) 24%, transparent);
   outline: 1px solid color-mix(in srgb, var(--ui-primary-color) 42%, transparent);
@@ -396,9 +443,10 @@ function handleContextMenu(event: MouseEvent) {
 }
 
 .knowledge-node__title {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
   font-size: var(--ui-font-size-sm);
 }
 

@@ -6,13 +6,10 @@ import {
   type KnowledgeBlockDocumentV2,
 } from '../../../utils/knowledge_blocks_v2';
 import {
-  canvasDocumentV2ToMarkdown,
-  canvasDocumentV2ToPlainText,
-  createCanvasElementV2,
-  createDefaultCanvasDocumentV2,
-  serializeCanvasDocumentV2,
-  type KnowledgeCanvasDocumentV2,
-} from '../../../utils/knowledge_canvas_v2';
+  createKnowledgeTldrawDocumentFromMarkdown,
+  deriveKnowledgeCanvasText,
+  type KnowledgeTldrawDocument,
+} from '../tldraw/knowledge_tldraw_codec';
 import { createBlockSavePayload, createCanvasSavePayload } from './knowledge_document_codec';
 
 export interface KnowledgeConversionResult {
@@ -74,10 +71,11 @@ export function createBlockToMarkdownConversion(input: {
 
 export function createCanvasToMarkdownConversion(input: {
   title: string;
-  document: KnowledgeCanvasDocumentV2;
+  document: KnowledgeTldrawDocument;
   sourcePageId?: string;
 }): KnowledgeConversionResult {
-  const markdown = withProvenance(input.title, canvasDocumentV2ToMarkdown(input.document));
+  const derived = deriveKnowledgeCanvasText(input.document);
+  const markdown = withProvenance(input.title, derived.markdown);
   return {
     pageType: 'markdown',
     title: `${input.title} - 画布摘要`,
@@ -85,7 +83,7 @@ export function createCanvasToMarkdownConversion(input: {
     payload: {
       pageType: 'markdown',
       contentMarkdown: markdown,
-      contentText: [input.title, canvasDocumentV2ToPlainText(input.document)]
+      contentText: [input.title, derived.text]
         .filter(Boolean)
         .join('\n'),
       propertiesJson: conversionProperties(
@@ -104,7 +102,7 @@ export function createMarkdownToCanvasConversion(input: {
   markdown: string;
   sourcePageId?: string;
 }): KnowledgeConversionResult {
-  const document = markdownToCanvasDocument(input.markdown, input.title);
+  const document = createKnowledgeTldrawDocumentFromMarkdown(input.markdown, input.title);
   return {
     pageType: 'canvas',
     title: `${input.title} - 画布副本`,
@@ -124,7 +122,10 @@ export function createBlockToCanvasConversion(input: {
   document: KnowledgeBlockDocumentV2;
   sourcePageId?: string;
 }): KnowledgeConversionResult {
-  const document = markdownToCanvasDocument(blockDocumentV2ToMarkdown(input.document), input.title);
+  const document = createKnowledgeTldrawDocumentFromMarkdown(
+    blockDocumentV2ToMarkdown(input.document),
+    input.title
+  );
   return {
     pageType: 'canvas',
     title: `${input.title} - 画布副本`,
@@ -139,45 +140,11 @@ export function createBlockToCanvasConversion(input: {
   };
 }
 
-export function createCanvasSummaryPayload(document: KnowledgeCanvasDocumentV2) {
+export function createCanvasSummaryPayload(document: KnowledgeTldrawDocument) {
+  const derived = deriveKnowledgeCanvasText(document);
   return {
-    contentJson: serializeCanvasDocumentV2(document),
-    contentMarkdown: canvasDocumentV2ToMarkdown(document),
-    contentText: canvasDocumentV2ToPlainText(document),
-  };
-}
-
-function markdownToCanvasDocument(markdown: string, title: string): KnowledgeCanvasDocumentV2 {
-  const lines = markdown
-    .replace(/\r\n/gu, '\n')
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .slice(0, 48);
-  const document = createDefaultCanvasDocumentV2(title);
-  const elements = lines.length
-    ? lines.map((line, index) => {
-        const isTask = /^[-*]\s+\[( |x|X)\]\s+/u.test(line);
-        const heading = line.match(/^(#{1,6})\s+(.+)$/u);
-        const image = line.match(/!\[([^\]]*)\]\(([^)]+)\)/u);
-        const normalizedText =
-          heading?.[2] ?? line.replace(/^[-*]\s+\[( |x|X)\]\s+/u, '').replace(/^[-*]\s+/u, '');
-        return createCanvasElementV2(image ? 'image' : isTask ? 'todo_card' : 'rich_text', {
-          x: 120 + (index % 3) * 300,
-          y: 120 + Math.floor(index / 3) * 160,
-          width: image ? 260 : 240,
-          height: image ? 160 : 110,
-          zIndex: index,
-          text: image ? image[1] || '图片' : normalizedText,
-          title: heading ? `H${heading[1].length}` : isTask ? '任务' : undefined,
-          style: image ? { assetUrl: image[2], assetName: image[1] || 'image' } : undefined,
-        });
-      })
-    : document.elements;
-  return {
-    ...document,
-    elements,
-    updatedAt: new Date().toISOString(),
+    contentMarkdown: derived.markdown,
+    contentText: derived.text,
   };
 }
 

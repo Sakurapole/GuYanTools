@@ -1521,7 +1521,13 @@ function countUnescapedPipes(line: string) {
   font-family: var(--ui-font-mono, 'Geist Mono Variable', monospace);
   line-height: var(--knowledge-block-code-line-height);
 
-  :deep(textarea) {
+  &::part(base) {
+    height: 100%;
+  }
+
+  &::part(control) {
+    height: 100%;
+    min-height: 0;
     padding: 4px 10px 10px;
     border: 0;
     background: transparent;
@@ -1612,7 +1618,7 @@ function countUnescapedPipes(line: string) {
 }
 
 .knowledge-block__table-edge-button {
-  :deep(.ui-button) {
+  :is(gt-button) {
     width: 24px;
     height: 24px;
     min-width: 24px;
@@ -1669,8 +1675,14 @@ function countUnescapedPipes(line: string) {
   opacity: 0;
   transition: opacity 140ms ease;
 
-  :deep(.ui-input-affix-wrapper),
-  :deep(input) {
+  gt-input {
+    height: 26px;
+    min-height: 26px;
+    --gt-input-background: transparent;
+    --gt-input-border-color: transparent;
+  }
+
+  input {
     min-height: 26px;
     border-color: transparent;
     background: transparent;
@@ -1711,7 +1723,7 @@ function countUnescapedPipes(line: string) {
     border-radius: 5px;
   }
 
-  :deep(.ui-button) {
+  :is(gt-button) {
     width: 26px;
     height: 26px;
     min-width: 26px;
@@ -1805,7 +1817,7 @@ function countUnescapedPipes(line: string) {
   box-shadow: 0 8px 24px rgb(0 0 0 / 24%);
   transform: translate(-50%, -100%);
 
-  :deep(.knowledge-block-inline-toolbar__button.ui-button) {
+  :is(gt-button).knowledge-block-inline-toolbar__button {
     width: 28px;
     height: 26px;
     min-height: 26px;
@@ -1823,7 +1835,7 @@ function countUnescapedPipes(line: string) {
     }
   }
 
-  :deep(.ui-button__label) {
+  :is(&, & gt-button)::part(label) {
     display: inline-flex;
     align-items: center;
     justify-content: center;

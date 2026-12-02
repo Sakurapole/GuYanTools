@@ -5,7 +5,7 @@ import * as fs from 'node:fs/promises';
 import path from 'node:path';
 import { dbManager, JsDatabase } from '../../core/database';
 import { appConfigManager } from '../app-config/manager';
-import { extractKnowledgeText } from './text_extractor';
+import { previewKnowledgeFile } from './text_extractor';
 import type {
   BindKnowledgeTagPayload,
   ClearKnowledgePreviewCacheResult,
@@ -25,7 +25,6 @@ import type {
   KnowledgeBacklink,
   KnowledgeGraph,
   KnowledgeGraphPayload,
-  KnowledgeIndexJob,
   KnowledgeLibrary,
   KnowledgeLink,
   KnowledgeNode,
@@ -37,12 +36,12 @@ import type {
   KnowledgeTag,
   KnowledgeTaggedTarget,
   LinkKnowledgeTodoPayload,
-  ListKnowledgeIndexJobsPayload,
   ListKnowledgeOrphanPagesPayload,
   ListKnowledgeQuickNotesPayload,
   ListKnowledgeTagTargetsPayload,
   ListKnowledgeTagsPayload,
   ListKnowledgeTreePayload,
+  KnowledgeOriginalFilePreview,
   MoveKnowledgeNodePayload,
   SaveKnowledgeAssetPayload,
   UnbindKnowledgeTagPayload,
@@ -102,9 +101,6 @@ type KnowledgeDatabase = JsDatabase & {
   importKnowledgeDocument: (
     input: ImportKnowledgeDocumentPayload
   ) => Promise<ImportKnowledgeDocumentResult>;
-  listKnowledgeIndexJobs: (input?: ListKnowledgeIndexJobsPayload) => Promise<KnowledgeIndexJob[]>;
-  getKnowledgeIndexJob: (jobId: string) => Promise<KnowledgeIndexJob>;
-  cancelKnowledgeIndexJob: (jobId: string) => Promise<KnowledgeIndexJob>;
   searchKnowledge: (input: KnowledgeSearchPayload) => Promise<KnowledgeSearchResult[]>;
   listKnowledgeTags: (input?: ListKnowledgeTagsPayload) => Promise<KnowledgeTag[]>;
   createKnowledgeTag: (input: CreateKnowledgeTagPayload) => Promise<KnowledgeTag>;
@@ -154,6 +150,8 @@ const extensionMimeMap: Record<string, string> = {
   '.txt': 'text/plain',
   '.csv': 'text/csv',
   '.json': 'application/json',
+  '.excalidraw': 'application/vnd.excalidraw+json',
+  '.drawio': 'application/vnd.jgraph.mxfile',
   '.xml': 'application/xml',
   '.html': 'text/html',
   '.htm': 'text/html',
@@ -170,6 +168,8 @@ const extensionMimeMap: Record<string, string> = {
 };
 
 function normalizeExtension(originalName: string, mimeType?: string) {
+  const lowerName = originalName.toLowerCase();
+  if (lowerName.endsWith('.excalidraw.json')) return '.excalidraw.json';
   const fromName = path
     .extname(originalName)
     .toLowerCase()
@@ -198,6 +198,12 @@ type KnowledgeFeatureConfig = Awaited<ReturnType<typeof getKnowledgeConfig>>;
 
 function importLimitBytes(maxImportFileSizeMb: number) {
   return Math.max(1, maxImportFileSizeMb) * 1024 * 1024;
+}
+
+function isPathInsideRoot(filePath: string, rootPath: string) {
+  const resolvedPath = path.resolve(filePath);
+  const resolvedRoot = path.resolve(rootPath);
+  return resolvedPath === resolvedRoot || resolvedPath.startsWith(`${resolvedRoot}${path.sep}`);
 }
 
 async function getAssetRoot(libraryId?: string) {
@@ -277,6 +283,9 @@ async function chooseImportFiles() {
           'gif',
           'webp',
           'svg',
+          'excalidraw',
+          'drawio',
+          'xml',
         ],
       },
       { name: '全部文件', extensions: ['*'] },
@@ -286,6 +295,7 @@ async function chooseImportFiles() {
 }
 
 function inferMimeType(filePath: string, fallback?: string) {
+  if (filePath.toLowerCase().endsWith('.excalidraw.json')) return 'application/vnd.excalidraw+json';
   const extension = path.extname(filePath).toLowerCase();
   return fallback || extensionMimeMap[extension] || 'application/octet-stream';
 }
@@ -337,16 +347,9 @@ async function importKnowledgeFiles(
         }
       }
 
-      const extraction = config.indexingEnabled
-        ? await extractKnowledgeText(sourcePath, extension, mimeType)
-        : null;
       const metadata = {
         originalPath: sourcePath,
         importedAt: new Date().toISOString(),
-        extraction: extraction?.metadata ?? { extractor: 'disabled', previewKind: 'unsupported' },
-        extractionStatus: extraction?.status ?? 'cancelled',
-        extractionError:
-          extraction?.errorMessage ?? (config.indexingEnabled ? undefined : '知识库索引已关闭'),
       };
       const result = await db().importKnowledgeDocument({
         libraryId,
@@ -359,11 +362,7 @@ async function importKnowledgeFiles(
         sizeBytes: stat.size,
         storagePath,
         originalPath: sourcePath,
-        extractedText: extraction?.text ?? '',
         metadataJson: JSON.stringify(metadata),
-        extractionStatus: extraction?.status ?? 'cancelled',
-        extractionError:
-          extraction?.errorMessage ?? (config.indexingEnabled ? undefined : '知识库索引已关闭'),
       });
       imported.push(result);
     } catch (error) {
@@ -374,51 +373,19 @@ async function importKnowledgeFiles(
   return { imported, skipped };
 }
 
-async function retryKnowledgeIndexJob(jobId: string): Promise<ImportKnowledgeDocumentResult> {
+async function previewKnowledgeAsset(assetId: string): Promise<KnowledgeOriginalFilePreview> {
+  const asset = await db().getKnowledgeAsset(assetId);
+  const root = await getAssetRoot(asset.libraryId);
+  if (!isPathInsideRoot(asset.storagePath, root)) {
+    return { kind: 'unsupported', error: '资产路径不在配置的知识库目录内' };
+  }
+  const stat = await fs.stat(asset.storagePath);
+  if (!stat.isFile()) return { kind: 'unsupported', error: '资产文件不存在' };
   const config = await getKnowledgeConfig();
-  const job = await db().getKnowledgeIndexJob(jobId);
-  if (job.targetType !== 'asset') {
-    throw new Error('当前只支持重试附件抽取任务');
-  }
-
-  const asset = await db().getKnowledgeAsset(job.targetId);
-  const sourcePath = asset.originalPath || asset.storagePath;
-  const stat = await fs.stat(sourcePath);
-  if (!stat.isFile()) {
-    throw new Error('原文件不存在或不可读取');
-  }
   if (stat.size > importLimitBytes(config.maxImportFileSizeMb)) {
-    throw new Error(`文件超过知识库导入上限 ${config.maxImportFileSizeMb} MB`);
+    return { kind: 'unsupported', error: '资产文件超过预览上限' };
   }
-
-  const extraction = config.indexingEnabled
-    ? await extractKnowledgeText(sourcePath, asset.extension, asset.mimeType)
-    : null;
-  const metadata = {
-    originalPath: asset.originalPath,
-    retriedAt: new Date().toISOString(),
-    retryOfJobId: jobId,
-    extraction: extraction?.metadata ?? { extractor: 'disabled', previewKind: 'unsupported' },
-    extractionStatus: extraction?.status ?? 'cancelled',
-    extractionError:
-      extraction?.errorMessage ?? (config.indexingEnabled ? undefined : '知识库索引已关闭'),
-  };
-
-  return db().importKnowledgeDocument({
-    libraryId: asset.libraryId,
-    hash: asset.hash,
-    originalName: asset.originalName,
-    mimeType: asset.mimeType,
-    extension: asset.extension,
-    sizeBytes: asset.sizeBytes,
-    storagePath: asset.storagePath,
-    originalPath: asset.originalPath || sourcePath,
-    extractedText: extraction?.text ?? '',
-    metadataJson: JSON.stringify(metadata),
-    extractionStatus: extraction?.status ?? 'cancelled',
-    extractionError:
-      extraction?.errorMessage ?? (config.indexingEnabled ? undefined : '知识库索引已关闭'),
-  });
+  return previewKnowledgeFile(asset.storagePath, asset.extension, asset.mimeType);
 }
 
 async function removePathIfExists(targetPath: string): Promise<{ files: number; bytes: number }> {
@@ -655,6 +622,10 @@ export function registerKnowledgeIpcHandlers() {
     db().getKnowledgeAsset(assetId)
   );
 
+  ipcMain.handle('knowledge:preview-asset', async (_event, assetId: string) =>
+    previewKnowledgeAsset(assetId)
+  );
+
   ipcMain.handle('knowledge:open-asset', async (_event, assetId: string) => {
     const asset = await db().getKnowledgeAsset(assetId);
     const result = await shell.openPath(asset.storagePath);
@@ -670,19 +641,6 @@ export function registerKnowledgeIpcHandlers() {
 
   ipcMain.handle('knowledge:import-files', async (_event, input?: ImportKnowledgeFilesPayload) =>
     importKnowledgeFiles(input)
-  );
-
-  ipcMain.handle(
-    'knowledge:list-index-jobs',
-    async (_event, input?: ListKnowledgeIndexJobsPayload) => db().listKnowledgeIndexJobs(input)
-  );
-
-  ipcMain.handle('knowledge:retry-index-job', async (_event, jobId: string) =>
-    retryKnowledgeIndexJob(jobId)
-  );
-
-  ipcMain.handle('knowledge:cancel-index-job', async (_event, jobId: string) =>
-    db().cancelKnowledgeIndexJob(jobId)
   );
 
   ipcMain.handle('knowledge:clear-preview-cache', async () => clearKnowledgePreviewCache());

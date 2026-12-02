@@ -1,15 +1,16 @@
 use crate::db::{Database, DbError, DbResult};
 use crate::models::{
     BindKnowledgeTagInput, ConvertKnowledgeQuickNoteToPageInput, CreateKnowledgeAssetInput,
-    CreateKnowledgeFolderInput, CreateKnowledgeLibraryInput, CreateKnowledgePageInput,
-    CreateKnowledgeQuickNoteInput, CreateKnowledgeSpaceInput, CreateKnowledgeTagInput,
-    ImportKnowledgeDocumentInput, ImportKnowledgeDocumentResult, KnowledgeAiChunk, KnowledgeAsset,
-    KnowledgeBacklink, KnowledgeEmbeddingCandidate, KnowledgeEmbeddingStats, KnowledgeGraph,
-    KnowledgeGraphEdge, KnowledgeGraphInput, KnowledgeGraphNode, KnowledgeIndexJob,
-    KnowledgeLibrary, KnowledgeLink, KnowledgeNode, KnowledgePage, KnowledgePageDetail,
-    KnowledgeQuickNote, KnowledgeQuickNoteDetail, KnowledgeSearchInput, KnowledgeSearchResult,
-    KnowledgeSpace, KnowledgeTag, KnowledgeTaggedTarget, LinkKnowledgeTodoInput,
-    ListKnowledgeAiChunksInput, ListKnowledgeEmbeddingCandidatesInput, ListKnowledgeIndexJobsInput,
+    CreateKnowledgeAssetVersionInput, CreateKnowledgeFolderInput, CreateKnowledgeLibraryInput,
+    CreateKnowledgePageInput, CreateKnowledgeQuickNoteInput, CreateKnowledgeSpaceInput,
+    CreateKnowledgeTagInput, ImportKnowledgeDocumentInput, ImportKnowledgeDocumentResult,
+    KnowledgeAiChunk, KnowledgeAsset, KnowledgeAssetVersion, KnowledgeBacklink,
+    KnowledgeEmbeddingCandidate, KnowledgeEmbeddingStats, KnowledgeGraph, KnowledgeGraphEdge,
+    KnowledgeGraphInput, KnowledgeGraphNode, KnowledgeIndexJob, KnowledgeLibrary, KnowledgeLink,
+    KnowledgeNode, KnowledgePage, KnowledgePageDetail, KnowledgeQuickNote,
+    KnowledgeQuickNoteDetail, KnowledgeSearchInput, KnowledgeSearchResult, KnowledgeSpace,
+    KnowledgeTag, KnowledgeTaggedTarget, LinkKnowledgeTodoInput, ListKnowledgeAiChunksInput,
+    ListKnowledgeEmbeddingCandidatesInput, ListKnowledgeIndexJobsInput,
     ListKnowledgeOrphanPagesInput, ListKnowledgeQuickNotesInput, ListKnowledgeTagTargetsInput,
     ListKnowledgeTagsInput, ListKnowledgeTreeInput, MoveKnowledgeNodeInput,
     UnbindKnowledgeTagInput, UpdateKnowledgeLibraryInput, UpdateKnowledgeNodeInput,
@@ -151,6 +152,76 @@ impl KnowledgeSyncNodePayload {
 }
 
 impl KnowledgeService {
+    pub fn create_asset_version(
+        db: &Database,
+        input: CreateKnowledgeAssetVersionInput,
+    ) -> DbResult<KnowledgeAssetVersion> {
+        db.transaction(|conn| {
+            let asset_id = Self::normalize_required_text(input.asset_id, "资产 ID 不能为空")?;
+            let version = input.version;
+            if version <= 0 {
+                return Err(DbError::InvalidParameter("资产版本必须大于 0".to_string()));
+            }
+            let hash = Self::normalize_required_text(input.hash, "资产 hash 不能为空")?;
+            let storage_path = Self::normalize_required_text(input.storage_path, "版本存储路径不能为空")?;
+            if input.size_bytes < 0 {
+                return Err(DbError::InvalidParameter("版本大小不能为负数".to_string()));
+            }
+            match conn.query_row(
+                "SELECT id, asset_id, version, hash, storage_path, size_bytes, metadata_json, created_at
+                 FROM knowledge_asset_versions WHERE asset_id = ?1 AND hash = ?2
+                 ORDER BY version DESC LIMIT 1",
+                params![asset_id, hash],
+                Self::map_asset_version,
+            ) {
+                Ok(existing) => return Ok(existing),
+                Err(rusqlite::Error::QueryReturnedNoRows) => {}
+                Err(error) => return Err(error.into()),
+            }
+            let id = Self::new_id("asset-version");
+            conn.execute(
+                "INSERT INTO knowledge_asset_versions (id, asset_id, version, hash, storage_path, size_bytes, metadata_json)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![id, asset_id, version, hash, storage_path, input.size_bytes, input.metadata_json],
+            )?;
+            Self::get_asset_version(conn, &id)
+        })
+    }
+
+    pub fn get_latest_asset_version(
+        db: &Database,
+        asset_id: &str,
+    ) -> DbResult<KnowledgeAssetVersion> {
+        db.with_connection(|conn| {
+            conn.query_row(
+                "SELECT id, asset_id, version, hash, storage_path, size_bytes, metadata_json, created_at
+                 FROM knowledge_asset_versions WHERE asset_id = ?1 ORDER BY version DESC LIMIT 1",
+                params![asset_id],
+                Self::map_asset_version,
+            ).map_err(Into::into)
+        })
+    }
+
+    pub fn has_asset_version_storage_path(db: &Database, storage_path: &str) -> DbResult<bool> {
+        db.with_connection(|conn| {
+            conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM knowledge_asset_versions WHERE storage_path = ?1)",
+                params![storage_path],
+                |row| row.get(0),
+            )
+            .map_err(Into::into)
+        })
+    }
+
+    fn get_asset_version(conn: &Connection, version_id: &str) -> DbResult<KnowledgeAssetVersion> {
+        conn.query_row(
+            "SELECT id, asset_id, version, hash, storage_path, size_bytes, metadata_json, created_at
+             FROM knowledge_asset_versions WHERE id = ?1",
+            params![version_id],
+            Self::map_asset_version,
+        ).map_err(Into::into)
+    }
+
     const DEFAULT_LIBRARY_ID: &'static str = "library-default";
     const DEFAULT_SPACE_ID: &'static str = "space-default";
     const DEFAULT_INBOX_NODE_ID: &'static str = "node-inbox";
@@ -858,34 +929,25 @@ impl KnowledgeService {
                 Self::normalize_required_text(input.original_name, "导入文件名不能为空")?;
             let mime_type = Self::normalize_optional_text(input.mime_type).unwrap_or_default();
             let extension = Self::normalize_optional_text(input.extension).unwrap_or_default();
-            let is_markdown_import = Self::is_markdown_import(&extension, &mime_type);
-            let storage_path =
-                Self::normalize_required_text(input.storage_path, "导入文件存储路径不能为空")?;
-            let original_path = Self::normalize_optional_text(input.original_path);
-            let extracted_text = Self::normalize_optional_text(input.extracted_text).unwrap_or_default();
-            let extraction_status = Self::normalize_index_status(input.extraction_status)?;
-            let extraction_error = Self::normalize_optional_text(input.extraction_error);
             let mut metadata = input.metadata_json.unwrap_or_else(|| "{}".to_string());
             if serde_json::from_str::<serde_json::Value>(&metadata).is_err() {
                 metadata = "{}".to_string();
             }
-            let import_status = if extraction_status == "failed" {
-                "failed"
-            } else {
-                "ready"
-            };
+            let storage_path =
+                Self::normalize_required_text(input.storage_path, "导入文件存储路径不能为空")?;
+            let original_path = Self::normalize_optional_text(input.original_path);
+            let import_status = "ready";
 
             let duplicate_asset = Self::get_asset_by_hash(conn, &library_id, &hash)?.is_some();
             let asset = if let Some(existing) = Self::get_asset_by_hash(conn, &library_id, &hash)? {
                 conn.execute(
                     "UPDATE knowledge_assets
                      SET original_path = COALESCE(original_path, ?1),
-                         extracted_text = CASE WHEN ?2 <> '' THEN ?2 ELSE extracted_text END,
-                         metadata_json = ?3,
-                         import_status = ?4,
+                         metadata_json = ?2,
+                         import_status = ?3,
                          updated_at = datetime('now')
-                     WHERE id = ?5",
-                    params![original_path, extracted_text, metadata, import_status, existing.id],
+                     WHERE id = ?4",
+                    params![original_path, metadata, import_status, existing.id],
                 )?;
                 Self::get_asset(conn, &existing.id)?
             } else {
@@ -906,7 +968,7 @@ impl KnowledgeService {
                         input.size_bytes,
                         storage_path,
                         original_path,
-                        extracted_text,
+                        "",
                         metadata,
                         import_status
                     ],
@@ -914,46 +976,34 @@ impl KnowledgeService {
                 Self::get_asset(conn, &id)?
             };
 
-            let title = Self::document_title_from_name(&asset.original_name);
+            let title = asset.original_name.clone();
             let document = if let Some(document_id) = Self::get_document_id_by_asset(conn, &asset.id)? {
-                if is_markdown_import {
-                    conn.execute(
-                        "UPDATE knowledge_pages
-                         SET page_type = 'markdown',
-                             content_markdown = ?1,
-                             content_text = ?1,
-                             properties_json = ?2,
-                             updated_at = datetime('now')
-                         WHERE id = ?3",
-                        params![asset.extracted_text, asset.metadata_json, document_id],
-                    )?;
-                    conn.execute(
-                        "UPDATE knowledge_nodes
-                         SET node_type = 'page', icon = ?1, updated_at = datetime('now')
-                         WHERE id = ?2",
-                        params![Self::document_icon(&asset.extension), document_id],
-                    )?;
-                } else {
-                    conn.execute(
-                        "UPDATE knowledge_pages
-                         SET content_text = ?1, properties_json = ?2, updated_at = datetime('now')
-                         WHERE id = ?3",
-                        params![asset.extracted_text, asset.metadata_json, document_id],
-                    )?;
-                }
+                conn.execute(
+                    "UPDATE knowledge_pages
+                     SET page_type = 'external_document', content_markdown = ?1,
+                         content_text = '', properties_json = ?2, updated_at = datetime('now')
+                     WHERE id = ?3",
+                    params![
+                        format!("# {}\n\n> 原始文件保存在知识库资产中。", asset.original_name),
+                        asset.metadata_json,
+                        document_id
+                    ],
+                )?;
+                conn.execute(
+                    "UPDATE knowledge_nodes
+                     SET node_type = 'document', title = ?1, icon = ?2, updated_at = datetime('now')
+                     WHERE id = ?3",
+                    params![asset.original_name, Self::document_icon(&asset.extension), document_id],
+                )?;
                 Self::get_page_detail(conn, &document_id)?
             } else {
-                let node_id = Self::new_id(if is_markdown_import { "page" } else { "document" });
-                let node_type = if is_markdown_import { "page" } else { "document" };
-                let page_type = if is_markdown_import { "markdown" } else { "external_document" };
-                let content_markdown = if is_markdown_import {
-                    asset.extracted_text.clone()
-                } else {
-                    format!(
-                        "# {}\n\n> 导入文档，原文件作为知识库资产保存。\n",
-                        title
-                    )
-                };
+                let node_id = Self::new_id("document");
+                let node_type = "document";
+                let page_type = "external_document";
+                let content_markdown = format!(
+                    "# {}\n\n> 导入文档，原文件作为知识库资产保存。\n",
+                    title
+                );
                 conn.execute(
                     "INSERT INTO knowledge_nodes (id, library_id, space_id, parent_id, node_type, title, icon, sort_order)
                      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0)",
@@ -976,7 +1026,7 @@ impl KnowledgeService {
                         node_id,
                         page_type,
                         content_markdown,
-                        asset.extracted_text,
+                        "",
                         asset.metadata_json,
                         asset.id
                     ],
@@ -987,51 +1037,18 @@ impl KnowledgeService {
             };
             let search_source_type = if document.node.node_type == "document" { "document" } else { "page" };
 
-            let job = Self::create_index_job(
+            Self::upsert_search_document(
                 conn,
-                "extract_text",
-                "asset",
-                &asset.id,
-                if extraction_status == "failed" {
-                    "failed"
-                } else if extraction_status == "cancelled" {
-                    "cancelled"
-                } else {
-                    "succeeded"
-                },
-                1.0,
-                extraction_error,
+                &asset.library_id,
+                search_source_type,
+                &document.node.id,
+                Some(&document.node.id),
+                Some(&asset.id),
+                &document.node.title,
+                "",
+                "",
+                asset.metadata_json.as_deref().unwrap_or(""),
             )?;
-            if extraction_status != "failed" {
-                Self::upsert_search_document(
-                    conn,
-                    &asset.library_id,
-                    search_source_type,
-                    &document.node.id,
-                    Some(&document.node.id),
-                    Some(&asset.id),
-                    &document.node.title,
-                    &asset.extracted_text,
-                    "",
-                    asset.metadata_json.as_deref().unwrap_or(""),
-                )?;
-            } else {
-                Self::upsert_search_document(
-                    conn,
-                    &asset.library_id,
-                    search_source_type,
-                    &document.node.id,
-                    Some(&document.node.id),
-                    Some(&asset.id),
-                    &document.node.title,
-                    "",
-                    "",
-                    asset.metadata_json.as_deref().unwrap_or(""),
-                )?;
-            }
-            if is_markdown_import {
-                Self::sync_page_wikilinks(conn, &document)?;
-            }
             Self::upsert_search_document(
                 conn,
                 &asset.library_id,
@@ -1040,7 +1057,7 @@ impl KnowledgeService {
                 Some(&document.node.id),
                 Some(&asset.id),
                 &asset.original_name,
-                &asset.extracted_text,
+                "",
                 "",
                 asset.metadata_json.as_deref().unwrap_or(""),
             )?;
@@ -1048,7 +1065,7 @@ impl KnowledgeService {
             Ok(ImportKnowledgeDocumentResult {
                 asset,
                 document,
-                index_job: job,
+                index_job: None,
                 duplicate_asset,
             })
         })
@@ -2627,13 +2644,6 @@ impl KnowledgeService {
         }
     }
 
-    fn is_markdown_import(extension: &str, mime_type: &str) -> bool {
-        let extension = extension.trim().to_lowercase();
-        let mime_type = mime_type.trim().to_lowercase();
-        matches!(extension.as_str(), ".md" | ".markdown")
-            || matches!(mime_type.as_str(), "text/markdown" | "text/x-markdown")
-    }
-
     fn normalize_import_status(value: Option<String>) -> DbResult<String> {
         let status = Self::normalize_optional_text(value).unwrap_or_else(|| "ready".to_string());
         match status.as_str() {
@@ -2937,34 +2947,6 @@ impl KnowledgeService {
         Ok(())
     }
 
-    fn create_index_job(
-        conn: &Connection,
-        job_type: &str,
-        target_type: &str,
-        target_id: &str,
-        status: &str,
-        progress: f64,
-        error_message: Option<String>,
-    ) -> DbResult<KnowledgeIndexJob> {
-        let id = Self::new_id("index-job");
-        conn.execute(
-            "INSERT INTO knowledge_index_jobs (
-                id, job_type, target_type, target_id, status, progress, error_message
-             )
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![
-                id,
-                job_type,
-                target_type,
-                target_id,
-                status,
-                progress,
-                error_message
-            ],
-        )?;
-        Self::get_index_job(conn, &id)
-    }
-
     fn get_index_job(conn: &Connection, job_id: &str) -> DbResult<KnowledgeIndexJob> {
         conn.query_row(
             "SELECT id, job_type, target_type, target_id, status, progress, error_message,
@@ -3251,19 +3233,6 @@ impl KnowledgeService {
         .map_err(Into::into)
     }
 
-    fn document_title_from_name(name: &str) -> String {
-        let title = name
-            .rsplit_once('.')
-            .map(|(stem, _)| stem)
-            .unwrap_or(name)
-            .trim();
-        if title.is_empty() {
-            "未命名文档".to_string()
-        } else {
-            title.chars().take(80).collect()
-        }
-    }
-
     fn document_icon(extension: &str) -> &'static str {
         match extension
             .trim_start_matches('.')
@@ -3506,18 +3475,6 @@ impl KnowledgeService {
         }
     }
 
-    fn normalize_index_status(value: Option<String>) -> DbResult<String> {
-        let status =
-            Self::normalize_optional_text(value).unwrap_or_else(|| "succeeded".to_string());
-        match status.as_str() {
-            "pending" | "running" | "succeeded" | "failed" | "cancelled" => Ok(status),
-            _ => Err(DbError::InvalidParameter(format!(
-                "不支持的索引任务状态: {}",
-                status
-            ))),
-        }
-    }
-
     fn normalize_search_source_type(value: Option<String>) -> DbResult<Option<String>> {
         match Self::normalize_optional_text(value) {
             Some(source_type) => match source_type.as_str() {
@@ -3706,6 +3663,19 @@ impl KnowledgeService {
             import_status: row.get(13)?,
             created_at: row.get(14)?,
             updated_at: row.get(15)?,
+        })
+    }
+
+    fn map_asset_version(row: &Row<'_>) -> rusqlite::Result<KnowledgeAssetVersion> {
+        Ok(KnowledgeAssetVersion {
+            id: row.get(0)?,
+            asset_id: row.get(1)?,
+            version: row.get(2)?,
+            hash: row.get(3)?,
+            storage_path: row.get(4)?,
+            size_bytes: row.get(5)?,
+            metadata_json: row.get(6)?,
+            created_at: row.get(7)?,
         })
     }
 
@@ -4068,7 +4038,7 @@ mod tests {
     }
 
     #[test]
-    fn test_markdown_import_creates_normal_markdown_page() {
+    fn test_markdown_import_creates_original_file_document() {
         let db = db();
         let imported = KnowledgeService::import_document(
             &db,
@@ -4091,14 +4061,49 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(imported.document.node.node_type, "page");
-        assert_eq!(imported.document.page.page_type, "markdown");
-        assert_eq!(imported.document.page.content_markdown, "# Meeting\n\n正文");
-        assert_eq!(imported.document.page.content_text, "# Meeting\n\n正文");
+        assert_eq!(imported.document.node.node_type, "document");
+        assert_eq!(imported.document.page.page_type, "external_document");
+        assert!(imported.document.page.content_markdown.contains("meeting-notes.md"));
+        assert!(imported.document.page.content_text.is_empty());
         assert_eq!(
             imported.document.page.source_asset_id.as_deref(),
             Some(imported.asset.id.as_str())
         );
+    }
+
+    #[test]
+    fn test_direct_text_file_keeps_filename_without_copying_file_text() {
+        let db = db();
+        let source = "fn main() { println!(\"真实文件\"); }";
+        let imported = KnowledgeService::import_document(
+            &db,
+            ImportKnowledgeDocumentInput {
+                library_id: None,
+                space_id: None,
+                parent_id: None,
+                hash: "hash-direct-rs".to_string(),
+                original_name: "main.rs".to_string(),
+                mime_type: Some("text/plain".to_string()),
+                extension: Some(".rs".to_string()),
+                size_bytes: source.len() as i64,
+                storage_path: "/tmp/main.rs".to_string(),
+                original_path: Some("/source/main.rs".to_string()),
+                extracted_text: Some(source.to_string()),
+                metadata_json: Some(
+                    r#"{"contentMode":"direct-file","extraction":{"extractor":"direct-file"}}"#
+                        .to_string(),
+                ),
+                extraction_status: Some("succeeded".to_string()),
+                extraction_error: None,
+            },
+        )
+        .unwrap();
+
+        assert_eq!(imported.document.node.node_type, "document");
+        assert_eq!(imported.document.node.title, "main.rs");
+        assert_eq!(imported.document.page.page_type, "external_document");
+        assert!(imported.document.page.content_text.is_empty());
+        assert!(imported.index_job.is_none());
     }
 
     #[test]
@@ -4737,7 +4742,50 @@ mod tests {
     }
 
     #[test]
-    fn test_import_document_indexes_and_deduplicates_asset() {
+    fn test_asset_versions_deduplicate_repeated_content() {
+        let db = db();
+        let asset = KnowledgeService::create_asset(
+            &db,
+            CreateKnowledgeAssetInput {
+                library_id: None,
+                hash: "source-hash".to_string(),
+                original_name: "drawing.excalidraw".to_string(),
+                mime_type: Some("application/vnd.excalidraw+json".to_string()),
+                extension: Some(".excalidraw".to_string()),
+                size_bytes: 1,
+                storage_path: "original.excalidraw".to_string(),
+                original_path: None,
+                preview_path: None,
+                thumbnail_path: None,
+                extracted_text: None,
+                metadata_json: None,
+                import_status: Some("ready".to_string()),
+            },
+        )
+        .unwrap();
+        for (version, path) in [(1, "v1"), (2, "v2")] {
+            KnowledgeService::create_asset_version(
+                &db,
+                CreateKnowledgeAssetVersionInput {
+                    asset_id: asset.id.clone(),
+                    version,
+                    hash: "same-content-hash".to_string(),
+                    storage_path: path.to_string(),
+                    size_bytes: 2,
+                    metadata_json: None,
+                },
+            )
+            .unwrap();
+        }
+        let latest = KnowledgeService::get_latest_asset_version(&db, &asset.id).unwrap();
+        assert_eq!(latest.version, 1);
+        assert_eq!(latest.storage_path, "v1");
+        assert!(KnowledgeService::has_asset_version_storage_path(&db, "v1").unwrap());
+        assert!(!KnowledgeService::has_asset_version_storage_path(&db, "orphan").unwrap());
+    }
+
+    #[test]
+    fn test_import_document_deduplicates_without_indexing_contents() {
         let db = db();
         let imported = KnowledgeService::import_document(
             &db,
@@ -4760,13 +4808,13 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(imported.document.node.node_type, "page");
-        assert_eq!(imported.document.page.page_type, "markdown");
+        assert_eq!(imported.document.node.node_type, "document");
+        assert_eq!(imported.document.page.page_type, "external_document");
         assert_eq!(
             imported.document.page.source_asset_id.as_deref(),
             Some(imported.asset.id.as_str())
         );
-        assert_eq!(imported.index_job.status, "succeeded");
+        assert!(imported.index_job.is_none());
         assert!(!imported.duplicate_asset);
 
         let results = KnowledgeService::search_knowledge(
@@ -4780,29 +4828,20 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(results.len(), 1);
-        assert_eq!(results[0].source_type, "page");
-        assert_eq!(
-            results[0].node_id.as_deref(),
-            Some(imported.document.node.id.as_str())
-        );
+        assert!(results.is_empty());
 
         let asset_results = KnowledgeService::search_knowledge(
             &db,
             KnowledgeSearchInput {
                 library_id: None,
                 space_id: None,
-                query: "索引测试".to_string(),
+                query: "中文搜索".to_string(),
                 source_type: Some("asset".to_string()),
                 limit: Some(10),
             },
         )
         .unwrap();
-        assert_eq!(asset_results.len(), 1);
-        assert_eq!(
-            asset_results[0].asset_id.as_deref(),
-            Some(imported.asset.id.as_str())
-        );
+        assert!(asset_results.is_empty());
 
         let duplicate = KnowledgeService::import_document(
             &db,
@@ -4829,7 +4868,7 @@ mod tests {
         assert_eq!(duplicate.document.node.id, imported.document.node.id);
 
         let jobs = KnowledgeService::list_index_jobs(&db, None).unwrap();
-        assert!(jobs.iter().any(|job| job.target_id == imported.asset.id));
+        assert!(jobs.is_empty());
 
         let failed = KnowledgeService::import_document(
             &db,
@@ -4851,12 +4890,7 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(failed.index_job.status, "failed");
-        let cancelled = KnowledgeService::cancel_index_job(&db, &failed.index_job.id).unwrap();
-        assert_eq!(cancelled.status, "cancelled");
-        assert_eq!(cancelled.progress, 1.0);
-        let loaded_job = KnowledgeService::get_index_job_by_id(&db, &failed.index_job.id).unwrap();
-        assert_eq!(loaded_job.status, "cancelled");
+        assert!(failed.index_job.is_none());
     }
 
     #[test]

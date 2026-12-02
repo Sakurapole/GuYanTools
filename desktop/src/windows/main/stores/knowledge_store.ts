@@ -5,10 +5,10 @@ import type {
   CreateKnowledgePagePayload,
   ClearKnowledgePreviewCacheResult,
   ImportKnowledgeFilesResult,
+  ImportKnowledgeFilesPayload,
   KnowledgeAsset,
   KnowledgeBacklink,
   KnowledgeGraph,
-  KnowledgeIndexJob,
   KnowledgeLibrary,
   KnowledgeLink,
   KnowledgeNode,
@@ -27,11 +27,10 @@ import type {
 import { notifyError } from '@/windows/main/composables/useInAppNotification';
 import { useAppConfigStore } from '@/windows/main/stores/app_config_store';
 import {
-  attachAssetToCanvasElementV2,
-  createDefaultCanvasDocumentV2,
-  parseKnowledgeCanvasDocumentV2,
-  type KnowledgeCanvasDocumentV2,
-} from '@/windows/main/utils/knowledge_canvas_v2';
+  createDefaultKnowledgeTldrawDocument,
+  parseKnowledgeTldrawDocument,
+  type KnowledgeTldrawDocument,
+} from '@/windows/main/pages/Knowledge/tldraw/knowledge_tldraw_codec';
 import {
   attachAssetToBlockV2,
   blockV2InlineText,
@@ -105,7 +104,6 @@ export const useKnowledgeStore = defineStore('knowledge', () => {
   const searchQuery = ref('');
   const searchTypeFilter = ref<KnowledgeSearchSourceType | 'all'>('all');
   const searchScope = ref<KnowledgeSearchScope>('library');
-  const indexJobs = ref<KnowledgeIndexJob[]>([]);
   const tags = ref<KnowledgeTag[]>([]);
   const selectedTags = ref<KnowledgeTag[]>([]);
   const selectedAssetTags = ref<KnowledgeTag[]>([]);
@@ -126,7 +124,7 @@ export const useKnowledgeStore = defineStore('knowledge', () => {
   const markdownDirty = ref(false);
   const blockDraft = ref<KnowledgeBlockDocumentV2>(createDefaultBlockDocumentV2());
   const blockDirty = ref(false);
-  const canvasDraft = ref<KnowledgeCanvasDocumentV2>(createDefaultCanvasDocumentV2());
+  const canvasDraft = ref<KnowledgeTldrawDocument>(createDefaultKnowledgeTldrawDocument());
   const canvasDirty = ref(false);
 
   const activeLibrary = computed(
@@ -228,10 +226,6 @@ export const useKnowledgeStore = defineStore('knowledge', () => {
     });
   }
 
-  async function refreshIndexJobs() {
-    indexJobs.value = await api().listIndexJobs({ limit: 12 });
-  }
-
   async function refreshTags() {
     tags.value = await api().listTags({
       libraryId: activeLibraryId.value || undefined,
@@ -326,7 +320,6 @@ export const useKnowledgeStore = defineStore('knowledge', () => {
       '';
     await refreshTree();
     await refreshQuickNotes();
-    await refreshIndexJobs();
     await refreshTags();
     await refreshGraph();
     await refreshOrphanPages();
@@ -364,9 +357,22 @@ export const useKnowledgeStore = defineStore('knowledge', () => {
   function syncCanvasDraft(page: KnowledgePageDetail | null) {
     canvasDraft.value =
       page?.page.pageType === 'canvas'
-        ? parseKnowledgeCanvasDocumentV2(page.page.contentJson, page.node.title)
-        : createDefaultCanvasDocumentV2();
+        ? parseKnowledgeTldrawDocument(page.page.contentJson, page.node.title)
+        : createDefaultKnowledgeTldrawDocument(page?.node.title);
     canvasDirty.value = false;
+  }
+
+  function clearSelection() {
+    selectedNodeId.value = null;
+    selectedPage.value = null;
+    selectedAsset.value = null;
+    selectedTags.value = [];
+    selectedAssetTags.value = [];
+    backlinks.value = [];
+    pageLinks.value = [];
+    syncMarkdownDraft(null);
+    syncBlockDraft(null);
+    syncCanvasDraft(null);
   }
 
   async function initialize() {
@@ -670,7 +676,7 @@ export const useKnowledgeStore = defineStore('knowledge', () => {
 
     saving.value = true;
     try {
-      const document = createDefaultCanvasDocumentV2(title);
+      const document = createDefaultKnowledgeTldrawDocument(title);
       const page = await api().createPage({
         libraryId: activeLibraryId.value || undefined,
         spaceId: input.spaceId || activeSpaceId.value || undefined,
@@ -896,22 +902,22 @@ export const useKnowledgeStore = defineStore('knowledge', () => {
     }
   }
 
-  async function selectNode(nodeId: string) {
+  async function selectNode(nodeId: string): Promise<boolean> {
     if (markdownDirty.value) {
       const saved = await saveMarkdownDraft();
-      if (!saved) return;
+      if (!saved) return false;
     }
     if (blockDirty.value) {
       const saved = await saveBlockDraft();
-      if (!saved) return;
+      if (!saved) return false;
     }
     if (canvasDirty.value) {
       const saved = await saveCanvasDraft();
-      if (!saved) return;
+      if (!saved) return false;
     }
 
     const node = visibleNodes.value.find((item) => item.id === nodeId);
-    if (!node) return;
+    if (!node) return false;
 
     selectedNodeId.value = node.id;
     selectedPage.value = null;
@@ -923,7 +929,7 @@ export const useKnowledgeStore = defineStore('knowledge', () => {
     backlinks.value = [];
     pageLinks.value = [];
     await refreshSelectedTags();
-    if (node.nodeType !== 'page' && node.nodeType !== 'document') return;
+    if (node.nodeType !== 'page' && node.nodeType !== 'document') return true;
 
     loading.value = true;
     try {
@@ -935,8 +941,10 @@ export const useKnowledgeStore = defineStore('knowledge', () => {
       syncBlockDraft(selectedPage.value);
       syncCanvasDraft(selectedPage.value);
       await refreshSelectedRelations();
+      return true;
     } catch (err) {
       notifyError(err, '页面加载失败');
+      return false;
     } finally {
       loading.value = false;
     }
@@ -1182,13 +1190,13 @@ export const useKnowledgeStore = defineStore('knowledge', () => {
     }
   }
 
-  function updateCanvasDraft(value: KnowledgeCanvasDocumentV2) {
+  function updateCanvasDraft(value: KnowledgeTldrawDocument) {
     canvasDraft.value = value;
     canvasDirty.value = Boolean(
       selectedPage.value?.page.pageType === 'canvas' &&
       comparableCanvasDocument(value) !==
         comparableCanvasDocument(
-          parseKnowledgeCanvasDocumentV2(
+          parseKnowledgeTldrawDocument(
             selectedPage.value.page.contentJson,
             selectedPage.value.node.title
           )
@@ -1196,11 +1204,10 @@ export const useKnowledgeStore = defineStore('knowledge', () => {
     );
   }
 
-  function comparableCanvasDocument(value: KnowledgeCanvasDocumentV2) {
+  function comparableCanvasDocument(value: KnowledgeTldrawDocument) {
     return JSON.stringify({
       ...value,
       updatedAt: '',
-      elements: value.elements.map((element) => ({ ...element, updatedAt: '' })),
     });
   }
 
@@ -1357,11 +1364,11 @@ export const useKnowledgeStore = defineStore('knowledge', () => {
   }
 
   function attachAssetToCanvasDraft(
-    elementId: string | null,
-    asset: KnowledgeAsset,
-    position?: { x: number; y: number }
+    _elementId: string | null,
+    _asset: KnowledgeAsset,
+    _position?: { x: number; y: number }
   ) {
-    updateCanvasDraft(attachAssetToCanvasElementV2(canvasDraft.value, elementId, asset, position));
+    // Asset insertion is handled by the React island through its typed callback boundary.
   }
 
   async function convertBlockTaskToTodo(blockId: string) {
@@ -1443,18 +1450,21 @@ export const useKnowledgeStore = defineStore('knowledge', () => {
     }
   }
 
-  async function importFiles(): Promise<ImportKnowledgeFilesResult | null> {
+  async function importFiles(
+    input: Pick<ImportKnowledgeFilesPayload, 'paths' | 'spaceId' | 'parentId'> = {}
+  ): Promise<ImportKnowledgeFilesResult | null> {
     importing.value = true;
     try {
       const parentId =
-        selectedNode.value?.nodeType === 'folder' ? selectedNode.value.id : undefined;
+        input.parentId ??
+        (selectedNode.value?.nodeType === 'folder' ? selectedNode.value.id : undefined);
       const result = await api().importFiles({
         libraryId: activeLibraryId.value || undefined,
-        spaceId: activeSpaceId.value || undefined,
+        spaceId: (input.spaceId ?? activeSpaceId.value) || undefined,
         parentId,
+        paths: input.paths,
       });
       await refreshTree();
-      await refreshIndexJobs();
       await refreshGraph();
       await refreshOrphanPages();
       if (result.imported[0]?.document.node.id) {
@@ -1466,35 +1476,6 @@ export const useKnowledgeStore = defineStore('knowledge', () => {
       return null;
     } finally {
       importing.value = false;
-    }
-  }
-
-  async function retryIndexJob(jobId: string): Promise<ImportKnowledgeFilesResult | null> {
-    importing.value = true;
-    try {
-      const result = await api().retryIndexJob(jobId);
-      await refreshTree();
-      await refreshIndexJobs();
-      await refreshGraph();
-      await refreshOrphanPages();
-      await selectNode(result.document.node.id);
-      return { imported: [result], skipped: [] };
-    } catch (err) {
-      notifyError(err, '索引任务重试失败');
-      return null;
-    } finally {
-      importing.value = false;
-    }
-  }
-
-  async function cancelIndexJob(jobId: string): Promise<KnowledgeIndexJob | null> {
-    try {
-      const job = await api().cancelIndexJob(jobId);
-      await refreshIndexJobs();
-      return job;
-    } catch (err) {
-      notifyError(err, '索引任务取消失败');
-      return null;
     }
   }
 
@@ -1570,7 +1551,6 @@ export const useKnowledgeStore = defineStore('knowledge', () => {
     searchQuery,
     searchTypeFilter,
     searchScope,
-    indexJobs,
     tags,
     selectedTags,
     selectedAssetTags,
@@ -1606,7 +1586,6 @@ export const useKnowledgeStore = defineStore('knowledge', () => {
     initialize,
     refreshTree,
     refreshQuickNotes,
-    refreshIndexJobs,
     refreshTags,
     refreshSelectedRelations,
     refreshGraph,
@@ -1633,6 +1612,7 @@ export const useKnowledgeStore = defineStore('knowledge', () => {
     convertQuickNoteToTodo,
     archiveQuickNote,
     selectNode,
+    clearSelection,
     renameNode,
     moveNodeToRoot,
     moveNodeToFolder,
@@ -1660,8 +1640,6 @@ export const useKnowledgeStore = defineStore('knowledge', () => {
     openSelectedAsset,
     showSelectedAssetInFolder,
     importFiles,
-    retryIndexJob,
-    cancelIndexJob,
     clearPreviewCache,
     searchKnowledge,
     setSearchTypeFilter,

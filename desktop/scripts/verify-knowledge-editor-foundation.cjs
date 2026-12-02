@@ -1003,6 +1003,7 @@ testSegmenterHandlesTrailingNewline();
 testSegmenterHandlesLargeDocuments();
 testSegmenterHandlesPathologicalLooseListBlankRun();
 testSegmenterStopsTableBeforeEscapedPipeParagraph();
+testKnowledgeInfiniteCanvasSurface();
 testVirtualPreviewOwnsMarkdownBlockStyles();
 testMermaidSvgSizeIsNormalizedAfterRender();
 testBlockCodeTextareaHeightTracksSourceLines();
@@ -1444,6 +1445,29 @@ function testCanvasEditorExposesCompleteOneNoteLikeTools() {
   assert.doesNotMatch(editor, /style:\s*\{\s*fill:\s*'rgba\(34, 197, 94, 0\.12\)'/, 'todo cards should not hard-code a default fill that bypasses global appearance schemes');
   assert.match(editor, /\.knowledge-canvas-editor\s*\{[\s\S]*?background:\s*transparent/, 'expected canvas editor shell to preserve configured editor/page backgrounds');
   assert.match(editor, /\.knowledge-canvas-editor__stage\s*\{[\s\S]*?background:\s*transparent/, 'expected canvas stage to preserve configured editor/page backgrounds');
+}
+
+function testKnowledgeInfiniteCanvasSurface() {
+  const surface = readDesktopFile('src/windows/main/pages/Knowledge/components/KnowledgeInfiniteCanvas.vue');
+  const renderer = readDesktopFile('src/windows/main/pages/Knowledge/components/canvas/KnowledgeCanvasBlockRenderer.vue');
+  const worker = readDesktopFile('src/windows/main/utils/knowledge_canvas_worker.ts');
+  const page = readDesktopFile('src/windows/main/pages/Knowledge/KnowledgePage.vue');
+
+  assert.match(page, /import KnowledgeInfiniteCanvas from '\.\/components\/KnowledgeInfiniteCanvas\.vue'/);
+  assert.match(page, /<KnowledgeInfiniteCanvas/);
+  assert.match(surface, /class="knowledge-infinite-canvas__world"/);
+  assert.match(surface, /transform: .*pan\.value\.x/);
+  for (const type of ['rich_text', 'markdown', 'code', 'rect']) {
+    assert.match(surface, new RegExp("addBlock\\('" + type + "'\\)"), `expected infinite canvas insertion for ${type}`);
+  }
+  for (const command of ['equal-width', 'equal-height', 'horizontal', 'vertical']) {
+    assert.match(surface, new RegExp("'" + command + "'"), `expected infinite canvas layout command ${command}`);
+  }
+  assert.match(renderer, /v-html="markdownHtml"/);
+  assert.match(renderer, /@click\.stop="emit\('run-code'/);
+  assert.match(worker, /fetch:\s*\{\s*configurable:\s*false,\s*value:\s*blocked/);
+  assert.match(worker, /WebSocket:\s*\{\s*configurable:\s*false,\s*value:\s*blockedWebSocket/);
+  assert.match(worker, /importScripts:\s*\{\s*configurable:\s*false,\s*value:\s*blockedImportScripts/);
 }
 
 function testBlockEditorHasFocusAndMarkdownShortcuts() {

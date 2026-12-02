@@ -12,11 +12,21 @@ import UiSelect from '@/windows/main/components/ui/UiSelect.vue';
 import UiSliderField from '@/windows/main/components/ui/UiSliderField.vue';
 import UiTextarea from '@/windows/main/components/ui/UiTextarea.vue';
 import KnowledgeBlockEditor from './components/KnowledgeBlockEditor.vue';
-import KnowledgeCanvasEditor from './components/KnowledgeCanvasEditor.vue';
+import KnowledgeTldrawCanvas from './components/KnowledgeTldrawCanvas.vue';
 import KnowledgeConversionDialog from './components/KnowledgeConversionDialog.vue';
 import KnowledgeMarkdownEditor from './components/KnowledgeMarkdownEditor.vue';
 import KnowledgeTreeNode from './components/KnowledgeTreeNode.vue';
+import KnowledgeEmbeddedEditor from './components/KnowledgeEmbeddedEditor.vue';
+import {
+  closeKnowledgeTab,
+  openKnowledgeTab,
+  setKnowledgeTabDirty,
+  type KnowledgeTab,
+} from './knowledge_tabs';
 import { useContextMenu } from '@/windows/main/composables/useContextMenu';
+import { getKnowledgeMenuPosition } from './knowledge_menu_position';
+import { getKnowledgeImagePreviewSize } from './knowledge_image_preview';
+import { createKnowledgeSpaceMenuItems } from './knowledge_space_menu';
 import { useConfirmDialog } from '@/windows/main/composables/useConfirmDialog';
 import { useTextPromptDialog } from '@/windows/main/composables/useTextPromptDialog';
 import {
@@ -37,23 +47,27 @@ import { useAiChatStore } from '@/windows/main/stores/ai_chat_store';
 import { useAiConfigStore } from '@/windows/main/stores/ai_config_store';
 import { useTodoStore } from '@/windows/main/stores/todo_store';
 import type { AiCitation } from '@/contracts/ai';
+import type { PluginKnowledgeEditorDescriptor } from '@/contracts/plugin_host';
 import type {
   KnowledgeAsset,
-  KnowledgeIndexJob,
   KnowledgeLink,
   KnowledgeNode,
+  KnowledgeOriginalFilePreview,
   KnowledgeQuickNoteDetail,
   KnowledgeSearchSourceType,
   KnowledgeTag,
 } from '@/contracts/knowledge';
 import type { KnowledgeBlockDocumentV2 } from '@/windows/main/utils/knowledge_blocks_v2';
-import type { KnowledgeCanvasDocumentV2 } from '@/windows/main/utils/knowledge_canvas_v2';
+import type { KnowledgeTldrawDocument } from './tldraw/knowledge_tldraw_codec';
+import { renderMarkdownPreviewHtml } from './utils/markdown_enhanced_render';
+import { containsDroppedFiles, getDroppedFilePaths } from './knowledge_file_drop';
+import { getKnowledgeNodeDisplayTitle } from './knowledge_node_title';
 
 type KnowledgeMarkdownEditorExpose = {
   insertTextAtSelection: (text: string) => void;
 };
 
-type KnowledgeDocumentPreviewKind = 'text' | 'pdf' | 'image' | 'slides' | 'sheets' | 'unsupported';
+type KnowledgeDocumentPreviewKind = KnowledgeOriginalFilePreview['kind'];
 type KnowledgeConversionMode =
   | 'markdown-to-block'
   | 'markdown-to-canvas'
@@ -115,37 +129,8 @@ type KnowledgeLayoutSettings = {
   rightWidth: number;
 };
 
-type KnowledgeDocumentPreviewSection = {
-  index: number;
-  label: string;
-  text: string;
-};
-
-type KnowledgeDocumentPreviewSlide = {
-  index: number;
-  title: string;
-  text: string;
-};
-
-type KnowledgeDocumentPreviewSheet = {
-  index: number;
-  name: string;
-  rows: string[][];
-  text: string;
-};
-
 type KnowledgeAssetMetadata = {
-  originalPath?: string;
   importedAt?: string;
-  extractionStatus?: string;
-  extractionError?: unknown;
-  extraction?: {
-    extractor?: string;
-    previewKind?: KnowledgeDocumentPreviewKind;
-    sections?: KnowledgeDocumentPreviewSection[];
-    slides?: KnowledgeDocumentPreviewSlide[];
-    sheets?: KnowledgeDocumentPreviewSheet[];
-  };
 };
 
 type KnowledgeDocumentExcerptContext = {
@@ -176,12 +161,32 @@ const router = useRouter();
 const todoStore = useTodoStore();
 const { show: showConfirm } = useConfirmDialog();
 const { show: showTextPrompt } = useTextPromptDialog();
-const { open: openContextMenu } = useContextMenu();
+const {
+  open: openContextMenu,
+  position: contextMenuPosition,
+  items: contextMenuItems,
+  visible: contextMenuVisible,
+} = useContextMenu();
+const knowledgeCreateMenuTrigger = ref<HTMLElement | null>(null);
+const KNOWLEDGE_CREATE_MENU_SIZE = { width: 220, height: 250 };
 const searchQuery = ref('');
 const draftTitle = ref('');
 const activeInspectorTab = ref('outline');
 const selectedDocumentText = ref('');
 const selectedDocumentContext = ref<KnowledgeDocumentExcerptContext | null>(null);
+const originalFilePreview = ref<KnowledgeOriginalFilePreview | null>(null);
+const originalFilePreviewLoading = ref(false);
+const knowledgeImageStage = ref<HTMLElement | null>(null);
+const knowledgeImageNaturalSize = ref({ width: 0, height: 0 });
+const knowledgeImageViewport = ref({ width: 0, height: 0 });
+const knowledgeImageZoom = ref(1);
+let knowledgeImageResizeObserver: ResizeObserver | null = null;
+
+function updateKnowledgeImageViewport() {
+  const stage = knowledgeImageStage.value;
+  if (!stage) return;
+  knowledgeImageViewport.value = { width: stage.clientWidth, height: stage.clientHeight };
+}
 const knowledgeAiScope = ref<KnowledgeAiScope>('page');
 const knowledgeAiQuestion = ref('');
 const knowledgeAiConversationId = ref('');
@@ -202,6 +207,7 @@ const leftSidebarWidth = ref(knowledgeLayout.value.leftWidth);
 const inspectorWidth = ref(knowledgeLayout.value.rightWidth);
 const draggedSpaceId = ref<string | null>(null);
 const rootDropSpaceId = ref<string | null>(null);
+const fileDropSpaceId = ref<string | null>(null);
 const knowledgePersonalizationStorageKey = 'knowledge.personalization';
 const knowledgePersonalization = ref<KnowledgePersonalizationSettings>(
   loadKnowledgePersonalization()
@@ -209,10 +215,14 @@ const knowledgePersonalization = ref<KnowledgePersonalizationSettings>(
 const knowledgePersonalizationPanelOpen = ref(false);
 const knowledgePersonalizationActiveRegion = ref<KnowledgePersonalizationRegion>('page');
 const knowledgeBlockStylePanelOpen = ref(false);
+const knowledgeTabs = ref<KnowledgeTab[]>([]);
+const activeKnowledgeTabId = ref<string | null>(null);
 let autosaveTimer: number | undefined;
 let searchTimer: number | undefined;
 let activeResize: { side: 'left' | 'right'; startX: number; startWidth: number } | null = null;
 const handledKnowledgeOpenRequestIds = new Set<string>();
+let disposeKnowledgeEditorDirtyListener: (() => void) | undefined;
+let disposeKnowledgeEditorContributionsListener: (() => void) | undefined;
 
 const inspectorTabs = [
   { id: 'outline', icon: 'iconify:lucide:list-tree', label: '目录' },
@@ -259,7 +269,7 @@ const selectedKindLabel = computed(() => {
   if (!store.selectedNode) return '未选择';
   if (store.selectedNode.nodeType === 'folder') return '文件夹';
   if (store.selectedNode.nodeType === 'quick_note') return '速记';
-  if (store.selectedNode.nodeType === 'document') return '导入文档';
+  if (store.selectedNode.nodeType === 'document') return '文件';
   if (store.selectedPage?.page.pageType === 'markdown') return 'Markdown 页面';
   if (store.selectedPage?.page.pageType === 'block') return '块页面';
   if (store.selectedPage?.page.pageType === 'canvas') return '画布页面';
@@ -383,17 +393,13 @@ const selectedAssetMetadata = computed<KnowledgeAssetMetadata | null>(() => {
   if (!store.selectedAsset?.metadataJson) return null;
   try {
     const parsed = JSON.parse(store.selectedAsset.metadataJson) as unknown;
-    return isRecord(parsed) ? normalizeAssetMetadata(parsed) : null;
+    return isRecord(parsed)
+      ? { importedAt: typeof parsed.importedAt === 'string' ? parsed.importedAt : undefined }
+      : null;
   } catch {
     return null;
   }
 });
-const selectedExtractionError = computed(() => {
-  const value = selectedAssetMetadata.value?.extractionError;
-  return typeof value === 'string' && value.trim() ? value.trim() : '';
-});
-const selectedExtraction = computed(() => selectedAssetMetadata.value?.extraction ?? null);
-const selectedExtractor = computed(() => selectedExtraction.value?.extractor || '--');
 const selectedImportedAt = computed(
   () => selectedAssetMetadata.value?.importedAt || store.selectedAsset?.createdAt || ''
 );
@@ -401,9 +407,7 @@ const documentPreviewUrl = computed(() =>
   store.selectedAsset ? toKnowledgeAssetUrl(store.selectedAsset) : ''
 );
 const documentPreviewKind = computed<KnowledgeDocumentPreviewKind>(() => {
-  const metadataKind = selectedExtraction.value?.previewKind;
-  if (metadataKind) return metadataKind;
-
+  if (originalFilePreview.value) return originalFilePreview.value.kind;
   const asset = store.selectedAsset;
   if (!asset) return 'unsupported';
   if (asset.mimeType === 'application/pdf' || asset.extension.toLowerCase() === '.pdf')
@@ -411,11 +415,68 @@ const documentPreviewKind = computed<KnowledgeDocumentPreviewKind>(() => {
   if (asset.mimeType.startsWith('image/')) return 'image';
   if (asset.extension.toLowerCase() === '.pptx') return 'slides';
   if (asset.extension.toLowerCase() === '.xlsx') return 'sheets';
-  return 'text';
+  if (asset.extension.toLowerCase() === '.docx') return 'docx';
+  return ['.md', '.markdown', '.txt', '.csv', '.json', '.xml', '.html', '.htm'].includes(
+    asset.extension.toLowerCase()
+  ) || asset.mimeType.startsWith('text/')
+    ? 'text'
+    : 'unsupported';
 });
-const documentSections = computed(() => selectedExtraction.value?.sections ?? []);
-const documentSlides = computed(() => selectedExtraction.value?.slides ?? []);
-const documentSheets = computed(() => selectedExtraction.value?.sheets ?? []);
+const knowledgeEditors = ref<PluginKnowledgeEditorDescriptor[]>([]);
+const matchingKnowledgeEditors = computed(() => {
+  const extension = store.selectedAsset?.extension?.toLowerCase();
+  const mimeType = store.selectedAsset?.mimeType?.toLowerCase();
+  if (!extension && !mimeType) return [];
+  return knowledgeEditors.value.filter((editor) =>
+    editor.contribution.formats.some(
+      (format) =>
+        format.extensions.some((item) => item.toLowerCase() === extension) ||
+        (mimeType !== undefined &&
+          format.mimeTypes?.some((item) => item.toLowerCase() === mimeType))
+    )
+  );
+});
+const documentSections = computed(() => originalFilePreview.value?.sections ?? []);
+const documentSlides = computed(() => originalFilePreview.value?.slides ?? []);
+const documentSheets = computed(() => originalFilePreview.value?.sheets ?? []);
+const documentPreviewText = computed(() => originalFilePreview.value?.text ?? '');
+const knowledgeImagePreviewSize = computed(() =>
+  getKnowledgeImagePreviewSize(
+    knowledgeImageNaturalSize.value.width,
+    knowledgeImageNaturalSize.value.height,
+    knowledgeImageViewport.value.width,
+    knowledgeImageViewport.value.height,
+    knowledgeImageZoom.value
+  )
+);
+const knowledgeImagePreviewStyle = computed(() => {
+  const { width, height } = knowledgeImagePreviewSize.value;
+  return width > 0 && height > 0 ? { width: `${width}px`, height: `${height}px` } : undefined;
+});
+const knowledgeImageZoomPercent = computed(() => Math.round(knowledgeImageZoom.value * 100));
+const documentIsMarkdown = computed(() =>
+  ['.md', '.markdown'].includes(store.selectedAsset?.extension.toLowerCase() ?? '')
+);
+watch(documentPreviewUrl, () => {
+  knowledgeImageNaturalSize.value = { width: 0, height: 0 };
+  knowledgeImageZoom.value = 1;
+});
+
+watch(knowledgeImageStage, (stage) => {
+  knowledgeImageResizeObserver?.disconnect();
+  if (!stage || !knowledgeImageResizeObserver) return;
+  knowledgeImageResizeObserver.observe(stage);
+  updateKnowledgeImageViewport();
+});
+
+function handleKnowledgeImageLoad(event: Event) {
+  const image = event.currentTarget as HTMLImageElement;
+  knowledgeImageNaturalSize.value = {
+    width: image.naturalWidth,
+    height: image.naturalHeight,
+  };
+  updateKnowledgeImageViewport();
+}
 const knowledgeBackgroundTheme = computed<BackgroundTheme>(() =>
   appConfigStore.config.appearance.theme === 'dark' ? 'dark' : 'light'
 );
@@ -488,7 +549,41 @@ async function handleKnowledgeOpenRequestFromRoute() {
 }
 
 onMounted(() => {
+  knowledgeImageResizeObserver = new ResizeObserver(updateKnowledgeImageViewport);
+  if (knowledgeImageStage.value) knowledgeImageResizeObserver.observe(knowledgeImageStage.value);
+  window.addEventListener('resize', updateKnowledgeImageViewport);
+  updateKnowledgeImageViewport();
   void store.initialize().then(() => handleKnowledgeOpenRequestFromRoute());
+  const refreshKnowledgeEditors = () => {
+    void window.pluginHostApi
+      ?.listContributions()
+      .then((summary) => {
+        const nextEditors = summary.knowledgeEditors ?? [];
+        const available = new Set(
+          nextEditors.map((editor) => `${editor.pluginId}:${editor.editorId}`)
+        );
+        knowledgeEditors.value = nextEditors;
+        knowledgeTabs.value = knowledgeTabs.value.map((tab) => {
+          if (!tab.embeddedEditor) return tab;
+          const key = `${tab.embeddedEditor.pluginId}:${tab.embeddedEditor.editorId}`;
+          return available.has(key)
+            ? tab
+            : { ...tab, embeddedEditor: undefined, editorMountId: undefined, dirty: false };
+        });
+      })
+      .catch(() => {
+        knowledgeEditors.value = [];
+      });
+  };
+  refreshKnowledgeEditors();
+  disposeKnowledgeEditorContributionsListener =
+    window.pluginHostApi?.onContributionsChanged(refreshKnowledgeEditors);
+  disposeKnowledgeEditorDirtyListener = window.pluginHostApi?.onKnowledgeEditorDirty(
+    (mountId, dirty) => {
+      const tab = knowledgeTabs.value.find((item) => item.editorMountId === mountId);
+      if (tab) markKnowledgeTabDirty(tab.id, dirty);
+    }
+  );
   aiChatStore.ensureStreamSubscription();
   void aiConfigStore.refresh();
   void aiChatStore.refreshConversations();
@@ -500,6 +595,69 @@ onMounted(() => {
   window.addEventListener('mouseup', stopKnowledgeSidebarResize);
 });
 
+async function openKnowledgeEditor(editor: PluginKnowledgeEditorDescriptor) {
+  const asset = store.selectedAsset;
+  const page = store.selectedPage;
+  if (!asset || !page) return;
+  const format = editor.contribution.formats.find(
+    (item) =>
+      item.extensions.some(
+        (extension) => extension.toLowerCase() === asset.extension.toLowerCase()
+      ) ||
+      item.mimeTypes?.some((mimeType) => mimeType.toLowerCase() === asset.mimeType.toLowerCase())
+  );
+  if (!format) return;
+  const properties = store.selectedPage.page.propertiesJson
+    ? (JSON.parse(store.selectedPage.page.propertiesJson) as Record<string, unknown>)
+    : {};
+  if (!window.knowledgeApi) return;
+  try {
+    await window.knowledgeApi.updatePage(store.selectedPage.node.id, {
+      propertiesJson: JSON.stringify({
+        ...properties,
+        schema: 'guyantools.external-editor-page',
+        version: 1,
+        pluginId: editor.pluginId,
+        editorId: editor.editorId,
+        formatId: format.id,
+        originalAssetId: asset.id,
+        workingAssetId: asset.id,
+        originalFileName: asset.originalName,
+        mimeType: asset.mimeType,
+      }),
+    });
+  } catch (error) {
+    notifyError(error, '知识库编辑器打开失败');
+    return;
+  }
+  const result = openKnowledgeTab(knowledgeTabs.value, {
+    id: page.node.id,
+    nodeId: page.node.id,
+    title: page.node.title,
+    pageType: page.page.pageType,
+    dirty: false,
+  });
+  knowledgeTabs.value = result.tabs.map((tab) =>
+    tab.id === page.node.id
+      ? {
+          ...tab,
+          embeddedEditor: {
+            pluginId: editor.pluginId,
+            pageId: editor.pageId,
+            editorId: editor.editorId,
+            formatId: format.id,
+            assetId: asset.id,
+          },
+        }
+      : tab
+  );
+  activeKnowledgeTabId.value = result.activeTabId;
+}
+
+function handleEmbeddedEditorError(message: string) {
+  notifyError(new Error(message), '知识库格式编辑器加载失败');
+}
+
 watch(
   [() => route.name, () => route.query.openKnowledgeRequestId, () => route.query.nodeId],
   () => {
@@ -508,6 +666,10 @@ watch(
 );
 
 onBeforeUnmount(() => {
+  knowledgeImageResizeObserver?.disconnect();
+  knowledgeImageResizeObserver = null;
+  window.removeEventListener('resize', updateKnowledgeImageViewport);
+  clearKnowledgeCreateMenuTrigger();
   window.removeEventListener('focus', refreshQuickNotesOnFocus);
   window.removeEventListener('beforeunload', handleBeforeUnload);
   window.removeEventListener('keydown', handleKnowledgePersonalizationKeydown);
@@ -517,6 +679,16 @@ onBeforeUnmount(() => {
   clearAutosaveTimer();
   clearSearchTimer();
   void saveDirtyDrafts();
+  disposeKnowledgeEditorDirtyListener?.();
+  disposeKnowledgeEditorDirtyListener = undefined;
+  disposeKnowledgeEditorContributionsListener?.();
+  disposeKnowledgeEditorContributionsListener = undefined;
+});
+
+watch(contextMenuItems, (items) => {
+  if (!items.some((item) => item.id === 'knowledge-create-markdown-page')) {
+    clearKnowledgeCreateMenuTrigger();
+  }
 });
 
 watch(
@@ -532,6 +704,72 @@ watch(
   () => {
     selectedDocumentText.value = '';
     selectedDocumentContext.value = null;
+  }
+);
+
+watch(
+  () => store.selectedAsset?.id,
+  async (assetId, _previous, onCleanup) => {
+    let stale = false;
+    onCleanup(() => {
+      stale = true;
+    });
+    originalFilePreview.value = null;
+    if (!assetId || !window.knowledgeApi) {
+      originalFilePreviewLoading.value = false;
+      return;
+    }
+    originalFilePreviewLoading.value = true;
+    try {
+      const preview = await window.knowledgeApi.previewAsset(assetId);
+      if (!stale) originalFilePreview.value = preview;
+    } catch (error) {
+      if (!stale) {
+        originalFilePreview.value = {
+          kind: 'unsupported',
+          error: error instanceof Error ? error.message : String(error),
+        };
+      }
+    } finally {
+      if (!stale) originalFilePreviewLoading.value = false;
+    }
+  },
+  { immediate: true }
+);
+
+watch(
+  [() => store.selectedNodeId, () => store.selectedPage],
+  ([nodeId, page]) => {
+    if (!nodeId || !page || (page.node.nodeType !== 'page' && page.node.nodeType !== 'document'))
+      return;
+    const result = openKnowledgeTab(knowledgeTabs.value, {
+      id: nodeId,
+      nodeId,
+      title: page.node.title,
+      pageType: page.page.pageType,
+      dirty: false,
+    });
+    knowledgeTabs.value = result.tabs;
+    activeKnowledgeTabId.value = nodeId;
+  },
+  { deep: false }
+);
+
+watch(
+  [() => store.markdownDirty, () => store.blockDirty, () => store.canvasDirty],
+  ([markdownDirty, blockDirty, canvasDirty]) => {
+    const nodeId = activeKnowledgeTabId.value;
+    if (!nodeId) return;
+    markKnowledgeTabDirty(nodeId, markdownDirty || blockDirty || canvasDirty);
+  }
+);
+
+watch(
+  () => store.selectedNode,
+  (node) => {
+    if (node && node.nodeType !== 'page' && node.nodeType !== 'document') {
+      activeKnowledgeTabId.value = null;
+    }
   }
 );
 
@@ -1046,7 +1284,20 @@ function openKnowledgePersonalizationMenu(
 }
 
 function openKnowledgeCreateMenu(event: MouseEvent) {
-  openContextMenu(event.clientX, event.clientY, [
+  const trigger = event.currentTarget as HTMLElement;
+  knowledgeCreateMenuTrigger.value = trigger;
+  const position = getKnowledgeMenuPosition(
+    trigger.getBoundingClientRect(),
+    { width: window.innerWidth, height: window.innerHeight },
+    KNOWLEDGE_CREATE_MENU_SIZE
+  );
+
+  window.removeEventListener('resize', repositionKnowledgeCreateMenu);
+  window.removeEventListener('scroll', repositionKnowledgeCreateMenu, true);
+  window.addEventListener('resize', repositionKnowledgeCreateMenu);
+  window.addEventListener('scroll', repositionKnowledgeCreateMenu, true);
+
+  openContextMenu(position.x, position.y, [
     {
       id: 'knowledge-create-markdown-page',
       label: '新建 Markdown 页面',
@@ -1079,6 +1330,79 @@ function openKnowledgeCreateMenu(event: MouseEvent) {
       action: () => void createLibrary(),
     },
   ]);
+}
+
+function openKnowledgeSpaceMenu(event: MouseEvent, spaceId: string) {
+  event.stopPropagation();
+  openContextMenu(
+    event.clientX,
+    event.clientY,
+    createKnowledgeSpaceMenuItems({
+      createMarkdownPage: () => void createSpaceMarkdownPage(spaceId),
+      createCanvasPage: () => void createSpaceCanvasPage(spaceId),
+      createBlockPage: () => void createSpaceBlockPage(spaceId),
+      createFolder: () => void createSpaceFolder(spaceId),
+    })
+  );
+}
+
+async function createSpaceMarkdownPage(spaceId: string) {
+  const title = await showTextPrompt({
+    title: '新建 Markdown 页面',
+    label: '页面标题',
+    initialValue: '未命名页面',
+    confirmText: '创建',
+  });
+  if (title) await store.createMarkdownPage({ spaceId, title });
+}
+
+async function createSpaceCanvasPage(spaceId: string) {
+  const title = await showTextPrompt({
+    title: '新建画布页面',
+    label: '页面标题',
+    initialValue: '未命名画布',
+    confirmText: '创建',
+  });
+  if (title) await store.createCanvasPage({ spaceId, title });
+}
+
+async function createSpaceBlockPage(spaceId: string) {
+  const title = await showTextPrompt({
+    title: '新建块页面',
+    label: '页面标题',
+    initialValue: '未命名块页面',
+    confirmText: '创建',
+  });
+  if (title) await store.createBlockPage({ spaceId, title });
+}
+
+async function createSpaceFolder(spaceId: string) {
+  const title = await showTextPrompt({
+    title: '新建文件夹',
+    label: '文件夹名称',
+    initialValue: '新建文件夹',
+    confirmText: '创建',
+  });
+  if (title) await store.createFolder({ spaceId, title });
+}
+
+function repositionKnowledgeCreateMenu() {
+  const trigger = knowledgeCreateMenuTrigger.value;
+  if (!trigger || !contextMenuVisible.value) return;
+
+  const position = getKnowledgeMenuPosition(
+    trigger.getBoundingClientRect(),
+    { width: window.innerWidth, height: window.innerHeight },
+    KNOWLEDGE_CREATE_MENU_SIZE
+  );
+  contextMenuPosition.x = position.x;
+  contextMenuPosition.y = position.y;
+}
+
+function clearKnowledgeCreateMenuTrigger() {
+  knowledgeCreateMenuTrigger.value = null;
+  window.removeEventListener('resize', repositionKnowledgeCreateMenu);
+  window.removeEventListener('scroll', repositionKnowledgeCreateMenu, true);
 }
 
 function openKnowledgePersonalizationPanel(region: KnowledgePersonalizationRegion) {
@@ -1393,6 +1717,13 @@ function readDraggedKnowledgeNodeId(event: DragEvent) {
 }
 
 function handleSpaceRootDragOver(spaceId: string, event: DragEvent) {
+  if (containsDroppedFiles(event.dataTransfer)) {
+    event.preventDefault();
+    event.stopPropagation();
+    fileDropSpaceId.value = spaceId;
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+    return;
+  }
   const nodeId = readDraggedKnowledgeNodeId(event);
   if (!nodeId) return;
   const node = store.visibleNodes.find((item) => item.id === nodeId);
@@ -1406,12 +1737,23 @@ function handleSpaceRootDragOver(spaceId: string, event: DragEvent) {
 }
 
 function handleSpaceRootDragLeave(spaceId: string, event: DragEvent) {
+  if (fileDropSpaceId.value === spaceId && event.currentTarget === event.target) {
+    fileDropSpaceId.value = null;
+  }
   if (rootDropSpaceId.value === spaceId && event.currentTarget === event.target) {
     rootDropSpaceId.value = null;
   }
 }
 
 async function handleSpaceRootDrop(spaceId: string, event: DragEvent) {
+  const paths = getDroppedFilePaths(event.dataTransfer);
+  if (paths.length) {
+    fileDropSpaceId.value = null;
+    event.preventDefault();
+    event.stopPropagation();
+    await store.importFiles({ paths, spaceId });
+    return;
+  }
   const nodeId = readDraggedKnowledgeNodeId(event);
   rootDropSpaceId.value = null;
   if (!nodeId) return;
@@ -1495,21 +1837,6 @@ async function importFiles() {
   }
 }
 
-async function retryIndexJob(job: KnowledgeIndexJob) {
-  const result = await store.retryIndexJob(job.id);
-  if (!result) return;
-  if (result.imported.length) {
-    notifySuccess('索引任务已重新执行', '知识库导入');
-  }
-}
-
-async function cancelIndexJob(job: KnowledgeIndexJob) {
-  const cancelled = await store.cancelIndexJob(job.id);
-  if (cancelled) {
-    notifySuccess('索引任务已取消', '知识库导入');
-  }
-}
-
 async function openSelectedAsset() {
   await store.openSelectedAsset();
 }
@@ -1523,7 +1850,7 @@ async function createExcerptPageFromDocument() {
 
   const selectedText = readCurrentDocumentSelection();
   if (!selectedText) {
-    notifyWarning('请先在预览或“已抽取文本”中选择要摘录的文字', '没有可摘录文本');
+    notifyWarning('请先在原始文件预览中选择要摘录的文字', '没有可摘录文本');
     return;
   }
 
@@ -1750,7 +2077,83 @@ function refreshQuickNotesOnFocus() {
 }
 
 async function selectNode(node: KnowledgeNode) {
-  await store.selectNode(node.id);
+  const selected = await store.selectNode(node.id);
+  if (!selected) return;
+  if (!store.selectedPage || (node.nodeType !== 'page' && node.nodeType !== 'document')) return;
+  const result = openKnowledgeTab(knowledgeTabs.value, {
+    id: node.id,
+    nodeId: node.id,
+    title: node.title,
+    pageType: store.selectedPage.page.pageType,
+    dirty: false,
+  });
+  knowledgeTabs.value = result.tabs;
+  activeKnowledgeTabId.value = result.activeTabId;
+}
+
+async function activateKnowledgeTab(tab: KnowledgeTab) {
+  if (activeKnowledgeTabId.value === tab.id) return;
+  const selected = await store.selectNode(tab.nodeId);
+  if (!selected) return;
+  activeKnowledgeTabId.value = tab.id;
+}
+
+async function closeKnowledgeTabById(tabId: string) {
+  const tab = knowledgeTabs.value.find((item) => item.id === tabId);
+  if (!tab) return;
+  const closingActiveTab = activeKnowledgeTabId.value === tabId;
+  const editorDirty = tab.editorMountId
+    ? await window.pluginHostApi?.getKnowledgeEditorDirty(tab.editorMountId).catch(() => false)
+    : false;
+  const selectedDraftDirty = store.selectedNodeId === tab.nodeId && hasUnsavedDraft();
+  if (tab.dirty || editorDirty || selectedDraftDirty) {
+    const confirmed = await showConfirm({
+      title: '关闭未保存页面',
+      message: `「${tab.title}」有未保存更改，确定关闭吗？普通页面会先尝试保存。`,
+      confirmText: '关闭',
+      danger: true,
+    });
+    if (!confirmed) return;
+    if (selectedDraftDirty) {
+      await saveDirtyDrafts();
+      if (hasUnsavedDraft()) return;
+    }
+  }
+  if (tab.editorMountId) {
+    await window.pluginHostApi?.unmountKnowledgeEditor(tab.editorMountId);
+  }
+  const result = closeKnowledgeTab(knowledgeTabs.value, activeKnowledgeTabId.value, tabId);
+  knowledgeTabs.value = result.tabs;
+  activeKnowledgeTabId.value = result.activeTabId;
+  if (result.activeTabId) {
+    const next = result.tabs.find((item) => item.id === result.activeTabId);
+    if (next) await store.selectNode(next.nodeId);
+  } else if (closingActiveTab && store.selectedNodeId === tab.nodeId) {
+    store.clearSelection();
+  }
+}
+
+function markKnowledgeTabDirty(tabId: string, dirty: boolean) {
+  knowledgeTabs.value = setKnowledgeTabDirty(knowledgeTabs.value, tabId, dirty);
+}
+
+function setKnowledgeEditorMountId(tabId: string, mountId: string) {
+  knowledgeTabs.value = knowledgeTabs.value.map((tab) =>
+    tab.id === tabId ? { ...tab, editorMountId: mountId } : tab
+  );
+}
+
+function embeddedEditorKey(tab: KnowledgeTab) {
+  const editor = tab.embeddedEditor;
+  if (!editor) return tab.id;
+  return [
+    tab.id,
+    editor.pluginId,
+    editor.pageId,
+    editor.editorId,
+    editor.formatId,
+    editor.assetId,
+  ].join(':');
 }
 
 async function saveTitle() {
@@ -1845,7 +2248,7 @@ async function saveBlockDocument() {
   await store.saveBlockDraft();
 }
 
-function updateCanvasDocument(value: KnowledgeCanvasDocumentV2) {
+function updateCanvasDocument(value: KnowledgeTldrawDocument) {
   store.updateCanvasDraft(value);
   scheduleAutosave();
 }
@@ -1891,24 +2294,6 @@ async function handleBlockAssetFile(payload: {
   });
   if (!asset) return;
   store.attachAssetToBlockDraft(payload.blockId, asset);
-  scheduleAutosave();
-}
-
-async function handleCanvasAssetFile(payload: {
-  elementId?: string;
-  file: File;
-  kind: 'image' | 'file';
-  position?: { x: number; y: number };
-}) {
-  const data = await payload.file.arrayBuffer();
-  const asset = await store.saveAsset({
-    originalName:
-      payload.file.name || (payload.kind === 'image' ? 'canvas-image.png' : 'canvas-file'),
-    mimeType: payload.file.type,
-    data,
-  });
-  if (!asset) return;
-  store.attachAssetToCanvasDraft(payload.elementId ?? null, asset, payload.position);
   scheduleAutosave();
 }
 
@@ -2006,26 +2391,6 @@ async function selectBlockAsset(assetId: string) {
   activeInspectorTab.value = 'tags';
 }
 
-async function selectCanvasAsset(assetId: string) {
-  await store.selectAsset(assetId);
-  activeInspectorTab.value = 'tags';
-}
-
-async function openCanvasPageLink(pageRef: string) {
-  const normalizedRef = pageRef.trim();
-  if (!normalizedRef) return;
-  const target = store.visibleNodes.find(
-    (node) =>
-      (node.nodeType === 'page' || node.nodeType === 'document') &&
-      (node.id === normalizedRef || node.title === normalizedRef)
-  );
-  if (!target) {
-    notifyWarning(`未找到页面：${normalizedRef}`, '画布页面链接');
-    return;
-  }
-  await store.selectNode(target.id);
-}
-
 async function createChildPageFromSelection() {
   if (!store.selectedNode) return;
   const title = await showTextPrompt({
@@ -2086,24 +2451,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value));
 }
 
-function normalizeAssetMetadata(value: Record<string, unknown>): KnowledgeAssetMetadata {
-  const extraction = isRecord(value.extraction) ? value.extraction : {};
-  return {
-    originalPath: typeof value.originalPath === 'string' ? value.originalPath : undefined,
-    importedAt: typeof value.importedAt === 'string' ? value.importedAt : undefined,
-    extractionStatus:
-      typeof value.extractionStatus === 'string' ? value.extractionStatus : undefined,
-    extractionError: value.extractionError,
-    extraction: {
-      extractor: typeof extraction.extractor === 'string' ? extraction.extractor : undefined,
-      previewKind: normalizePreviewKind(extraction.previewKind),
-      sections: normalizePreviewSections(extraction.sections),
-      slides: normalizePreviewSlides(extraction.slides),
-      sheets: normalizePreviewSheets(extraction.sheets),
-    },
-  };
-}
-
 function normalizeExcerptProperties(
   value: Record<string, unknown>
 ): KnowledgeDocumentExcerptProperties {
@@ -2135,57 +2482,12 @@ function normalizePreviewKind(value: unknown): KnowledgeDocumentPreviewKind | un
   return value === 'text' ||
     value === 'pdf' ||
     value === 'image' ||
+    value === 'docx' ||
     value === 'slides' ||
     value === 'sheets' ||
     value === 'unsupported'
     ? value
     : undefined;
-}
-
-function normalizePreviewSections(value: unknown): KnowledgeDocumentPreviewSection[] {
-  if (!Array.isArray(value)) return [];
-  return value
-    .filter(isRecord)
-    .map((item, index) => ({
-      index: typeof item.index === 'number' ? item.index : index + 1,
-      label: typeof item.label === 'string' ? item.label : `Section ${index + 1}`,
-      text: typeof item.text === 'string' ? item.text : '',
-    }))
-    .filter((item) => item.text.trim());
-}
-
-function normalizePreviewSlides(value: unknown): KnowledgeDocumentPreviewSlide[] {
-  if (!Array.isArray(value)) return [];
-  return value
-    .filter(isRecord)
-    .map((item, index) => ({
-      index: typeof item.index === 'number' ? item.index : index + 1,
-      title:
-        typeof item.title === 'string' && item.title.trim() ? item.title : `Slide ${index + 1}`,
-      text: typeof item.text === 'string' ? item.text : '',
-    }))
-    .filter((item) => item.text.trim());
-}
-
-function normalizePreviewSheets(value: unknown): KnowledgeDocumentPreviewSheet[] {
-  if (!Array.isArray(value)) return [];
-  return value
-    .filter(isRecord)
-    .map((item, index) => ({
-      index: typeof item.index === 'number' ? item.index : index + 1,
-      name: typeof item.name === 'string' && item.name.trim() ? item.name : `Sheet ${index + 1}`,
-      rows: normalizeSheetRows(item.rows),
-      text: typeof item.text === 'string' ? item.text : '',
-    }))
-    .filter((item) => item.rows.length || item.text.trim());
-}
-
-function normalizeSheetRows(value: unknown): string[][] {
-  if (!Array.isArray(value)) return [];
-  return value
-    .filter(Array.isArray)
-    .map((row) => row.filter((cell): cell is string => typeof cell === 'string'))
-    .filter((row) => row.some((cell) => cell.trim()));
 }
 
 function captureSelectedDocumentText(event?: MouseEvent) {
@@ -2359,12 +2661,57 @@ function formatFileSize(value?: number) {
             <IconRenderer icon="iconify:lucide:database" :size="15" />
           </template>
           <template #option="{ option, selected }">
-            <span class="knowledge-library-option">
-              <span class="knowledge-library-option__check">
+            <span
+              class="knowledge-library-option"
+              style="
+                position: relative;
+                display: flex;
+                flex: 1 1 0;
+                align-items: center;
+                width: 100%;
+                min-width: 0;
+                box-sizing: border-box;
+                padding-right: 58px;
+                text-align: left;
+              "
+            >
+              <span
+                class="knowledge-library-option__check"
+                style="
+                  display: inline-flex;
+                  flex: 0 0 16px;
+                  align-items: center;
+                  justify-content: center;
+                  width: 16px;
+                  height: 16px;
+                "
+              >
                 <IconRenderer v-if="selected" icon="iconify:lucide:check" :size="14" />
               </span>
-              <span class="knowledge-library-option__name">{{ option.label }}</span>
-              <span class="knowledge-library-option__actions">
+              <span
+                class="knowledge-library-option__name"
+                style="
+                  flex: 1 1 auto;
+                  min-width: 0;
+                  overflow: hidden;
+                  text-align: left;
+                  text-overflow: ellipsis;
+                  white-space: nowrap;
+                "
+                >{{ option.label }}</span
+              >
+              <span
+                class="knowledge-library-option__actions"
+                style="
+                  position: absolute;
+                  top: 50%;
+                  right: 0;
+                  display: inline-flex;
+                  align-items: center;
+                  gap: 2px;
+                  transform: translateY(-50%);
+                "
+              >
                 <UiIconButton
                   type="button"
                   title="重命名知识库"
@@ -2436,17 +2783,15 @@ function formatFileSize(value?: number) {
             :size="15"
           />
         </UiIconButton>
-        <UiButton
+        <UiIconButton
           type="button"
           variant="secondary"
+          title="个性化"
           size="sm"
           @click="openKnowledgePersonalizationPanel('page')"
         >
-          <template #prefix>
-            <IconRenderer icon="iconify:lucide:palette" :size="15" />
-          </template>
-          个性化
-        </UiButton>
+          <IconRenderer icon="iconify:lucide:palette" :size="16" />
+        </UiIconButton>
         <UiSelect
           class="knowledge-toolbar__scheme-select"
           :model-value="activeAppearanceSchemeSelectValue"
@@ -2459,47 +2804,44 @@ function formatFileSize(value?: number) {
             <IconRenderer icon="iconify:lucide:swatch-book" :size="14" />
           </template>
         </UiSelect>
-        <UiButton
+        <UiIconButton
           type="button"
           variant="secondary"
+          title="编辑块样式"
           size="sm"
           @click="knowledgeBlockStylePanelOpen = true"
         >
-          <template #prefix>
-            <IconRenderer icon="iconify:lucide:sliders-horizontal" :size="15" />
-          </template>
-          外观方案
-        </UiButton>
-        <UiButton type="button" variant="secondary" size="sm" @click="openQuickNoteWindow">
-          <template #prefix>
-            <IconRenderer icon="iconify:lucide:sticky-note" :size="15" />
-          </template>
-          速记
-        </UiButton>
-        <UiButton
+          <IconRenderer icon="iconify:lucide:sliders-horizontal" :size="16" />
+        </UiIconButton>
+        <UiIconButton
           type="button"
           variant="secondary"
+          title="打开速记窗口"
+          size="sm"
+          @click="openQuickNoteWindow"
+        >
+          <IconRenderer icon="iconify:lucide:sticky-note" :size="16" />
+        </UiIconButton>
+        <UiIconButton
+          type="button"
+          variant="secondary"
+          title="导入文件"
           size="sm"
           :disabled="store.importing"
           @click="importFiles"
         >
-          <template #prefix>
-            <IconRenderer icon="iconify:lucide:upload" :size="15" />
-          </template>
-          导入
-        </UiButton>
-        <UiButton
+          <IconRenderer icon="iconify:lucide:upload" :size="16" />
+        </UiIconButton>
+        <UiIconButton
           type="button"
           variant="secondary"
+          title="更多"
           size="sm"
           :disabled="store.saving"
           @click="openKnowledgeCreateMenu"
         >
-          <template #prefix>
-            <IconRenderer icon="iconify:lucide:more-horizontal" :size="15" />
-          </template>
-          更多
-        </UiButton>
+          <IconRenderer icon="iconify:lucide:more-horizontal" :size="16" />
+        </UiIconButton>
       </div>
     </header>
 
@@ -2539,13 +2881,7 @@ function formatFileSize(value?: number) {
           </span>
         </div>
 
-        <UiScrollbar
-          v-if="!leftSidebarCollapsed"
-          class="knowledge-tree"
-          :x="false"
-          :y="true"
-          :size="6"
-        >
+        <div v-if="!leftSidebarCollapsed" class="knowledge-tree">
           <section v-if="searchQuery.trim()" class="knowledge-tree__section">
             <h2>搜索</h2>
             <div class="knowledge-search-scope" aria-label="搜索范围">
@@ -2634,287 +2970,306 @@ function formatFileSize(value?: number) {
                   :size="15"
                 />
               </template>
-              <span>{{ node.title }}</span>
+              <span>{{ getKnowledgeNodeDisplayTitle(node) }}</span>
             </UiButton>
             <div v-if="!filteredNodes.length" class="knowledge-empty-line">没有匹配结果</div>
           </section>
 
-          <section class="knowledge-tree__section">
-            <h2>快捷入口</h2>
-            <UiButton
-              v-if="store.inboxNode"
-              class="knowledge-shortcut"
-              type="button"
-              variant="ghost"
-              size="sm"
-              :class="{ 'knowledge-shortcut--active': store.selectedNodeId === store.inboxNode.id }"
-              :active="store.selectedNodeId === store.inboxNode.id"
-              :aria-pressed="store.selectedNodeId === store.inboxNode.id"
-              @click="selectNode(store.inboxNode)"
-            >
-              <template #prefix>
-                <IconRenderer icon="iconify:lucide:inbox" :size="15" />
-              </template>
-              <span>快速收集箱</span>
-              <template #suffix>
-                <strong>{{ store.childrenFor(store.inboxNode.id).length }}</strong>
-              </template>
-            </UiButton>
-            <div class="knowledge-quick-notes">
-              <div class="knowledge-quick-notes__head">
-                <span>
-                  <IconRenderer icon="iconify:lucide:sticky-note" :size="14" />
-                  速记
-                </span>
-                <span class="knowledge-panel-toggle-group">
-                  <UiIconButton
-                    type="button"
-                    :title="quickNotesCollapsed ? '展开速记' : '收起速记'"
-                    size="sm"
-                    @click="quickNotesCollapsed = !quickNotesCollapsed"
-                  >
-                    <IconRenderer
-                      :icon="
-                        quickNotesCollapsed
-                          ? 'iconify:lucide:chevron-right'
-                          : 'iconify:lucide:chevron-down'
-                      "
-                      :size="14"
-                    />
-                  </UiIconButton>
-                  <UiIconButton
-                    type="button"
-                    title="打开速记窗口"
-                    size="sm"
-                    @click="openQuickNoteWindow"
-                  >
-                    <IconRenderer icon="iconify:lucide:plus" :size="14" />
-                  </UiIconButton>
-                </span>
-              </div>
-              <Transition name="knowledge-collapse">
-                <div v-if="!quickNotesCollapsed" class="knowledge-collapsible-body">
-                  <label class="knowledge-quick-notes__search" aria-label="搜索速记">
-                    <UiInput
-                      v-model="store.quickNoteSearch"
-                      class="knowledge-quick-notes__search-input"
-                      type="search"
-                      size="sm"
-                      placeholder="搜索速记"
-                    >
-                      <template #prefix>
-                        <IconRenderer icon="iconify:lucide:search" :size="13" />
-                      </template>
-                    </UiInput>
-                  </label>
-                  <UiButton
-                    v-for="note in store.visibleQuickNotes.slice(0, 5)"
-                    :key="note.quickNote.id"
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    class="knowledge-quick-note"
-                    :class="[
-                      `knowledge-quick-note--${note.quickNote.color}`,
-                      {
-                        'knowledge-quick-note--active': store.selectedNodeId === note.quickNote.id,
-                      },
-                    ]"
-                    :active="store.selectedNodeId === note.quickNote.id"
-                    :aria-pressed="store.selectedNodeId === note.quickNote.id"
-                    @click="store.selectNode(note.quickNote.id)"
-                  >
-                    <strong>{{ note.quickNote.title }}</strong>
-                    <span>{{ quickNotePreview(note) }}</span>
-                  </UiButton>
-                  <div v-if="!store.visibleQuickNotes.length" class="knowledge-empty-line">
-                    暂无速记
-                  </div>
-                </div>
-              </Transition>
-            </div>
-            <div class="knowledge-mini-list">
-              <div class="knowledge-mini-list__label">
-                <IconRenderer icon="iconify:lucide:clock-3" :size="14" />
-                <span>最近编辑</span>
+          <div
+            class="knowledge-quick-notes knowledge-sidebar-panel knowledge-sidebar-panel--quick-notes"
+          >
+            <div class="knowledge-quick-notes__head">
+              <span>
+                <IconRenderer icon="iconify:lucide:sticky-note" :size="14" />
+                速记
+              </span>
+              <span class="knowledge-panel-toggle-group">
                 <UiIconButton
                   type="button"
-                  :title="recentCollapsed ? '展开最近编辑' : '收起最近编辑'"
+                  :title="quickNotesCollapsed ? '展开速记' : '收起速记'"
                   size="sm"
-                  @click="recentCollapsed = !recentCollapsed"
+                  @click="quickNotesCollapsed = !quickNotesCollapsed"
                 >
                   <IconRenderer
                     :icon="
-                      recentCollapsed
+                      quickNotesCollapsed
                         ? 'iconify:lucide:chevron-right'
                         : 'iconify:lucide:chevron-down'
                     "
-                    :size="13"
+                    :size="14"
                   />
                 </UiIconButton>
-              </div>
-              <Transition name="knowledge-collapse">
-                <div v-if="!recentCollapsed" class="knowledge-collapsible-body">
-                  <UiButton
-                    v-for="node in store.recentNodes.slice(0, 4)"
-                    :key="`recent-${node.id}`"
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    :class="{
-                      'knowledge-mini-list__item--active': store.selectedNodeId === node.id,
-                    }"
-                    class="knowledge-mini-list__item"
-                    :active="store.selectedNodeId === node.id"
-                    :aria-pressed="store.selectedNodeId === node.id"
-                    @click="selectNode(node)"
-                  >
-                    <span>{{ node.title }}</span>
-                    <template #suffix>
-                      <time>{{ formatDateTime(node.updatedAt) }}</time>
-                    </template>
-                  </UiButton>
-                </div>
-              </Transition>
-            </div>
-            <div class="knowledge-mini-list">
-              <div class="knowledge-mini-list__label">
-                <IconRenderer icon="iconify:lucide:star" :size="14" />
-                <span>收藏</span>
-                <strong>{{ store.favoriteNodes.length }}</strong>
                 <UiIconButton
                   type="button"
-                  :title="favoritesCollapsed ? '展开收藏' : '收起收藏'"
+                  title="打开速记窗口"
                   size="sm"
-                  @click="favoritesCollapsed = !favoritesCollapsed"
+                  @click="openQuickNoteWindow"
                 >
-                  <IconRenderer
-                    :icon="
-                      favoritesCollapsed
-                        ? 'iconify:lucide:chevron-right'
-                        : 'iconify:lucide:chevron-down'
-                    "
-                    :size="13"
-                  />
+                  <IconRenderer icon="iconify:lucide:plus" :size="14" />
                 </UiIconButton>
-              </div>
-              <Transition name="knowledge-collapse">
-                <div v-if="!favoritesCollapsed" class="knowledge-collapsible-body">
-                  <UiButton
-                    v-for="node in store.favoriteNodes.slice(0, 4)"
-                    :key="`favorite-${node.id}`"
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    :class="{
-                      'knowledge-mini-list__item--active': store.selectedNodeId === node.id,
-                    }"
-                    class="knowledge-mini-list__item"
-                    :active="store.selectedNodeId === node.id"
-                    :aria-pressed="store.selectedNodeId === node.id"
-                    @click="selectNode(node)"
-                  >
-                    <span>{{ node.title }}</span>
-                    <template #suffix>
-                      <time>{{ formatDateTime(node.updatedAt) }}</time>
-                    </template>
-                  </UiButton>
-                  <div v-if="!store.favoriteNodes.length" class="knowledge-empty-line">
-                    暂无收藏
-                  </div>
-                </div>
-              </Transition>
+              </span>
             </div>
-          </section>
-
-          <section class="knowledge-tree__section">
-            <h2>空间</h2>
-            <div v-if="!store.spaces.length && !store.loading" class="knowledge-empty-line">
-              暂无空间
-            </div>
-            <article
-              v-for="space in store.spaces"
-              :key="space.id"
-              class="knowledge-space"
-              :class="{ 'knowledge-space--dragging': draggedSpaceId === space.id }"
-              draggable="true"
-              @dragstart="handleSpaceDragStart(space.id, $event)"
-              @dragend="draggedSpaceId = null"
-              @dragover.prevent
-              @drop="handleSpaceDrop(space.id)"
+            <UiScrollbar
+              v-if="!quickNotesCollapsed"
+              class="knowledge-sidebar-panel__scroll knowledge-quick-notes__scroll"
+              :x="false"
+              :y="true"
+              :size="6"
             >
-              <div
-                class="knowledge-space__head"
-                :class="{ 'knowledge-space__head--active': store.activeSpaceId === space.id }"
-                role="button"
-                tabindex="0"
-                :aria-pressed="store.activeSpaceId === space.id"
-                @click="store.activeSpaceId = space.id"
-                @keydown.enter.prevent="store.activeSpaceId = space.id"
+              <div class="knowledge-collapsible-body">
+                <label class="knowledge-quick-notes__search" aria-label="搜索速记">
+                  <UiInput
+                    v-model="store.quickNoteSearch"
+                    class="knowledge-quick-notes__search-input"
+                    type="search"
+                    size="sm"
+                    placeholder="搜索速记"
+                  >
+                    <template #prefix>
+                      <IconRenderer icon="iconify:lucide:search" :size="13" />
+                    </template>
+                  </UiInput>
+                </label>
+                <UiButton
+                  v-for="note in store.visibleQuickNotes.slice(0, 5)"
+                  :key="note.quickNote.id"
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  class="knowledge-quick-note"
+                  :class="[
+                    `knowledge-quick-note--${note.quickNote.color}`,
+                    {
+                      'knowledge-quick-note--active': store.selectedNodeId === note.quickNote.id,
+                    },
+                  ]"
+                  :active="store.selectedNodeId === note.quickNote.id"
+                  :aria-pressed="store.selectedNodeId === note.quickNote.id"
+                  @click="store.selectNode(note.quickNote.id)"
+                >
+                  <strong>{{ note.quickNote.title }}</strong>
+                  <span>{{ quickNotePreview(note) }}</span>
+                </UiButton>
+                <div v-if="!store.visibleQuickNotes.length" class="knowledge-empty-line">
+                  暂无速记
+                </div>
+              </div>
+            </UiScrollbar>
+          </div>
+          <div class="knowledge-mini-list knowledge-sidebar-panel knowledge-sidebar-panel--recent">
+            <div class="knowledge-mini-list__label">
+              <IconRenderer icon="iconify:lucide:clock-3" :size="14" />
+              <span>最近编辑</span>
+              <UiIconButton
+                type="button"
+                :title="recentCollapsed ? '展开最近编辑' : '收起最近编辑'"
+                size="sm"
+                @click="recentCollapsed = !recentCollapsed"
               >
-                <span class="knowledge-space__prefix">
-                  <span
-                    class="knowledge-space__toggle"
-                    role="button"
-                    tabindex="0"
-                    :aria-label="isSpaceCollapsed(space.id) ? '展开空间' : '收起空间'"
-                    @click.stop="toggleSpaceCollapsed(space.id)"
-                    @keydown.enter.stop.prevent="toggleSpaceCollapsed(space.id)"
-                  >
-                    <IconRenderer
-                      :icon="
-                        isSpaceCollapsed(space.id)
-                          ? 'iconify:lucide:chevron-right'
-                          : 'iconify:lucide:chevron-down'
-                      "
-                      :size="13"
+                <IconRenderer
+                  :icon="
+                    recentCollapsed ? 'iconify:lucide:chevron-right' : 'iconify:lucide:chevron-down'
+                  "
+                  :size="13"
+                />
+              </UiIconButton>
+            </div>
+            <UiScrollbar
+              v-if="!recentCollapsed"
+              class="knowledge-sidebar-panel__scroll"
+              :x="false"
+              :y="true"
+              :size="6"
+            >
+              <div class="knowledge-collapsible-body">
+                <UiButton
+                  v-for="node in store.recentNodes.slice(0, 4)"
+                  :key="`recent-${node.id}`"
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  :class="{
+                    'knowledge-mini-list__item--active': store.selectedNodeId === node.id,
+                  }"
+                  class="knowledge-mini-list__item"
+                  :active="store.selectedNodeId === node.id"
+                  :aria-pressed="store.selectedNodeId === node.id"
+                  @click="selectNode(node)"
+                >
+                  <span class="knowledge-mini-list__content">
+                    <span>{{ getKnowledgeNodeDisplayTitle(node) }}</span>
+                    <time>{{ formatDateTime(node.updatedAt) }}</time>
+                  </span>
+                </UiButton>
+              </div>
+            </UiScrollbar>
+          </div>
+          <div
+            class="knowledge-mini-list knowledge-sidebar-panel knowledge-sidebar-panel--favorites"
+          >
+            <div class="knowledge-mini-list__label">
+              <IconRenderer icon="iconify:lucide:star" :size="14" />
+              <span>收藏</span>
+              <strong>{{ store.favoriteNodes.length }}</strong>
+              <UiIconButton
+                type="button"
+                :title="favoritesCollapsed ? '展开收藏' : '收起收藏'"
+                size="sm"
+                @click="favoritesCollapsed = !favoritesCollapsed"
+              >
+                <IconRenderer
+                  :icon="
+                    favoritesCollapsed
+                      ? 'iconify:lucide:chevron-right'
+                      : 'iconify:lucide:chevron-down'
+                  "
+                  :size="13"
+                />
+              </UiIconButton>
+            </div>
+            <UiScrollbar
+              v-if="!favoritesCollapsed"
+              class="knowledge-sidebar-panel__scroll"
+              :x="false"
+              :y="true"
+              :size="6"
+            >
+              <div class="knowledge-collapsible-body">
+                <UiButton
+                  v-for="node in store.favoriteNodes.slice(0, 4)"
+                  :key="`favorite-${node.id}`"
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  :class="{
+                    'knowledge-mini-list__item--active': store.selectedNodeId === node.id,
+                  }"
+                  class="knowledge-mini-list__item"
+                  :active="store.selectedNodeId === node.id"
+                  :aria-pressed="store.selectedNodeId === node.id"
+                  @click="selectNode(node)"
+                >
+                  <span class="knowledge-mini-list__content">
+                    <span>{{ getKnowledgeNodeDisplayTitle(node) }}</span>
+                    <time>{{ formatDateTime(node.updatedAt) }}</time>
+                  </span>
+                </UiButton>
+                <div v-if="!store.favoriteNodes.length" class="knowledge-empty-line">暂无收藏</div>
+              </div>
+            </UiScrollbar>
+          </div>
+
+          <section
+            class="knowledge-tree__section knowledge-sidebar-panel knowledge-sidebar-panel--spaces"
+            @contextmenu.prevent.stop="
+              store.activeSpaceId && openKnowledgeSpaceMenu($event, store.activeSpaceId)
+            "
+          >
+            <h2>空间</h2>
+            <UiScrollbar
+              class="knowledge-sidebar-panel__scroll knowledge-spaces__scroll"
+              :x="false"
+              :y="true"
+              :size="6"
+            >
+              <div v-if="!store.spaces.length && !store.loading" class="knowledge-empty-line">
+                暂无空间
+              </div>
+              <article
+                v-for="space in store.spaces"
+                :key="space.id"
+                class="knowledge-space"
+                :class="{ 'knowledge-space--dragging': draggedSpaceId === space.id }"
+                @contextmenu.prevent.stop="openKnowledgeSpaceMenu($event, space.id)"
+                draggable="true"
+                @dragstart="handleSpaceDragStart(space.id, $event)"
+                @dragend="draggedSpaceId = null"
+                @dragover.prevent
+                @drop="handleSpaceDrop(space.id)"
+              >
+                <div
+                  class="knowledge-space__head"
+                  :class="{ 'knowledge-space__head--active': store.activeSpaceId === space.id }"
+                  role="button"
+                  tabindex="0"
+                  :aria-pressed="store.activeSpaceId === space.id"
+                  @click="store.activeSpaceId = space.id"
+                  @keydown.enter.prevent="store.activeSpaceId = space.id"
+                >
+                  <span class="knowledge-space__prefix">
+                    <span
+                      class="knowledge-space__toggle"
+                      role="button"
+                      tabindex="0"
+                      :aria-label="isSpaceCollapsed(space.id) ? '展开空间' : '收起空间'"
+                      @click.stop="toggleSpaceCollapsed(space.id)"
+                      @keydown.enter.stop.prevent="toggleSpaceCollapsed(space.id)"
+                    >
+                      <IconRenderer
+                        :icon="
+                          isSpaceCollapsed(space.id)
+                            ? 'iconify:lucide:chevron-right'
+                            : 'iconify:lucide:chevron-down'
+                        "
+                        :size="13"
+                      />
+                    </span>
+                    <span
+                      class="knowledge-space__color"
+                      :style="{ backgroundColor: space.color }"
                     />
                   </span>
-                  <span class="knowledge-space__color" :style="{ backgroundColor: space.color }" />
-                </span>
-                <span>{{ space.name }}</span>
-                <span class="knowledge-space__actions">
-                  <strong>{{ store.nodesBySpace(space.id).length }}</strong>
-                  <UiIconButton
-                    type="button"
-                    title="重命名空间"
-                    size="sm"
-                    @click.stop="renameSpace(space.id, space.name)"
-                  >
-                    <IconRenderer icon="iconify:lucide:pencil" :size="13" />
-                  </UiIconButton>
-                  <UiIconButton
-                    type="button"
-                    title="删除空间"
-                    size="sm"
-                    :disabled="space.isDefault"
-                    @click.stop="deleteSpace(space.id, space.name)"
-                  >
-                    <IconRenderer icon="iconify:lucide:trash-2" :size="13" />
-                  </UiIconButton>
-                </span>
-              </div>
-              <div
-                v-if="!isSpaceCollapsed(space.id)"
-                class="knowledge-space__tree"
-                :class="{ 'knowledge-space__tree--drop-target': rootDropSpaceId === space.id }"
-                @dragover="handleSpaceRootDragOver(space.id, $event)"
-                @dragleave="handleSpaceRootDragLeave(space.id, $event)"
-                @drop="handleSpaceRootDrop(space.id, $event)"
-              >
-                <KnowledgeTreeNode
-                  v-for="node in store.childrenFor(null, space.id)"
-                  :key="node.id"
-                  :node="node"
-                  :level="0"
-                />
-                <div v-if="!store.childrenFor(null, space.id).length" class="knowledge-empty-line">
-                  空空间
+                  <span>{{ space.name }}</span>
+                  <span class="knowledge-space__actions">
+                    <strong>{{ store.nodesBySpace(space.id).length }}</strong>
+                    <UiIconButton
+                      type="button"
+                      title="重命名空间"
+                      size="sm"
+                      @click.stop="renameSpace(space.id, space.name)"
+                    >
+                      <IconRenderer icon="iconify:lucide:pencil" :size="13" />
+                    </UiIconButton>
+                    <UiIconButton
+                      type="button"
+                      title="删除空间"
+                      size="sm"
+                      :disabled="space.isDefault"
+                      @click.stop="deleteSpace(space.id, space.name)"
+                    >
+                      <IconRenderer icon="iconify:lucide:trash-2" :size="13" />
+                    </UiIconButton>
+                  </span>
                 </div>
-              </div>
-            </article>
+                <div
+                  v-if="!isSpaceCollapsed(space.id)"
+                  class="knowledge-space__tree"
+                  :class="{
+                    'knowledge-space__tree--drop-target': rootDropSpaceId === space.id,
+                    'knowledge-space__tree--file-drop-target': fileDropSpaceId === space.id,
+                  }"
+                  @dragover="handleSpaceRootDragOver(space.id, $event)"
+                  @dragleave="handleSpaceRootDragLeave(space.id, $event)"
+                  @drop="handleSpaceRootDrop(space.id, $event)"
+                >
+                  <KnowledgeTreeNode
+                    v-for="node in store.childrenFor(null, space.id)"
+                    :key="node.id"
+                    :node="node"
+                    :level="0"
+                    @select="selectNode"
+                  />
+                  <div
+                    v-if="!store.childrenFor(null, space.id).length"
+                    class="knowledge-empty-line"
+                  >
+                    空空间
+                  </div>
+                </div>
+              </article>
+            </UiScrollbar>
           </section>
-        </UiScrollbar>
+        </div>
         <UiButton
           v-else
           type="button"
@@ -2941,16 +3296,81 @@ function formatFileSize(value?: number) {
 
       <main
         class="knowledge-workspace"
+        :class="{ 'knowledge-workspace--empty': !knowledgeTabs.length }"
         :style="knowledgePersonalizationEditorStyle"
         aria-label="知识库内容"
         @contextmenu.prevent="openKnowledgePersonalizationMenu($event, 'editor')"
       >
+        <nav
+          v-if="knowledgeTabs.length"
+          class="knowledge-tabs"
+          role="tablist"
+          aria-label="已打开页面"
+        >
+          <div
+            v-for="tab in knowledgeTabs"
+            :key="tab.id"
+            class="knowledge-tabs__item"
+            :class="{ 'knowledge-tabs__item--active': activeKnowledgeTabId === tab.id }"
+          >
+            <UiButton
+              type="button"
+              role="tab"
+              variant="ghost"
+              size="sm"
+              class="knowledge-tabs__activate"
+              :active="activeKnowledgeTabId === tab.id"
+              :aria-selected="activeKnowledgeTabId === tab.id"
+              :title="tab.title"
+              @click="activateKnowledgeTab(tab)"
+            >
+              <template #prefix>
+                <IconRenderer
+                  :icon="
+                    tab.embeddedEditor
+                      ? 'iconify:lucide:shapes'
+                      : tab.pageType === 'canvas'
+                        ? 'iconify:lucide:layout-dashboard'
+                        : tab.pageType === 'block'
+                          ? 'iconify:lucide:layout-template'
+                          : tab.pageType === 'external_document'
+                            ? 'iconify:lucide:file-search'
+                            : 'iconify:lucide:file-text'
+                  "
+                  :size="14"
+                />
+              </template>
+              <span class="knowledge-tabs__title">{{ tab.title }}</span>
+              <span v-if="tab.dirty" class="knowledge-tabs__dirty" aria-label="未保存更改" />
+            </UiButton>
+            <UiIconButton
+              type="button"
+              variant="ghost"
+              size="sm"
+              class="knowledge-tabs__close"
+              :title="`关闭 ${tab.title}`"
+              :aria-label="`关闭 ${tab.title}`"
+              @click.stop="closeKnowledgeTabById(tab.id)"
+            >
+              <IconRenderer icon="iconify:lucide:x" :size="13" />
+            </UiIconButton>
+          </div>
+        </nav>
+
         <div v-if="store.loading" class="knowledge-state">
           <IconRenderer icon="iconify:lucide:loader-circle" :size="22" />
           <span>加载中</span>
         </div>
 
-        <div v-else-if="store.selectedNode" class="knowledge-editor">
+        <div
+          v-else-if="
+            store.selectedNode &&
+            (activeKnowledgeTabId ||
+              (store.selectedNode.nodeType !== 'page' &&
+                store.selectedNode.nodeType !== 'document'))
+          "
+          class="knowledge-editor"
+        >
           <header
             class="knowledge-editor__header"
             :class="{
@@ -2978,7 +3398,7 @@ function formatFileSize(value?: number) {
               <IconRenderer icon="iconify:lucide:quote" :size="16" />
               <span>
                 摘录自
-                <strong>{{ selectedDocumentExcerptSource.sourceTitle || '导入文档' }}</strong>
+                <strong>{{ selectedDocumentExcerptSource.sourceTitle || '文件' }}</strong>
                 <small v-if="selectedDocumentExcerptSource.sourceAssetName">
                   {{ selectedDocumentExcerptSource.sourceAssetName }}
                 </small>
@@ -3081,7 +3501,8 @@ function formatFileSize(value?: number) {
             v-else-if="store.selectedPage?.page.pageType === 'canvas'"
             class="knowledge-editor__body knowledge-editor__body--canvas"
           >
-            <KnowledgeCanvasEditor
+            <KnowledgeTldrawCanvas
+              :page-id="store.selectedPage?.page.id || store.selectedPage?.node.id || ''"
               :model-value="store.canvasDraft"
               :dirty="store.canvasDirty"
               :saving="store.saving"
@@ -3091,11 +3512,6 @@ function formatFileSize(value?: number) {
               }"
               @update:model-value="updateCanvasDocument"
               @save="saveCanvasDocument"
-              @asset-file="handleCanvasAssetFile"
-              @open-asset="openBlockAsset"
-              @select-asset="selectCanvasAsset"
-              @open-page-link="openCanvasPageLink"
-              @open-todo-link="openLinkedTodo"
             />
           </div>
 
@@ -3108,9 +3524,8 @@ function formatFileSize(value?: number) {
             @mouseup="captureSelectedDocumentText"
           >
             <div class="knowledge-document-view__hero">
-              <IconRenderer icon="iconify:lucide:file-search" :size="38" />
+              <IconRenderer icon="iconify:lucide:file-search" :size="24" />
               <div>
-                <span>导入文档</span>
                 <h2>{{ store.selectedPage.node.title }}</h2>
                 <p>{{ store.selectedAsset?.originalName || '已入库资产' }}</p>
               </div>
@@ -3125,8 +3540,8 @@ function formatFileSize(value?: number) {
                 <dd>{{ formatFileSize(store.selectedAsset?.sizeBytes) }}</dd>
               </div>
               <div>
-                <dt>索引状态</dt>
-                <dd>{{ store.selectedAsset?.importStatus || '--' }}</dd>
+                <dt>存储状态</dt>
+                <dd>{{ store.selectedAsset?.importStatus === 'ready' ? '已保存' : '不可用' }}</dd>
               </div>
               <div>
                 <dt>Hash</dt>
@@ -3136,12 +3551,22 @@ function formatFileSize(value?: number) {
                 <dt>导入时间</dt>
                 <dd>{{ formatDateTime(selectedImportedAt) }}</dd>
               </div>
-              <div>
-                <dt>抽取器</dt>
-                <dd>{{ selectedExtractor }}</dd>
-              </div>
             </dl>
             <div class="knowledge-document-view__actions">
+              <UiButton
+                v-for="editor in matchingKnowledgeEditors"
+                :key="editor.pluginId + ':' + editor.editorId"
+                type="button"
+                variant="primary"
+                size="sm"
+                :disabled="!store.selectedAsset"
+                @click="openKnowledgeEditor(editor)"
+              >
+                <template #prefix>
+                  <IconRenderer icon="iconify:lucide:pen-line" :size="15" />
+                </template>
+                使用 {{ editor.title }} 编辑
+              </UiButton>
               <UiButton
                 type="button"
                 variant="secondary"
@@ -3182,16 +3607,28 @@ function formatFileSize(value?: number) {
             <p v-if="selectedDocumentText" class="knowledge-document-view__selection">
               已选择 {{ selectedDocumentText.length }} 个字符，可创建摘录页面。
             </p>
-            <p v-if="selectedExtractionError" class="knowledge-document-view__error">
-              抽取失败：{{ selectedExtractionError }}
-            </p>
             <section class="knowledge-document-view__preview">
               <header>
                 <h3>文档预览</h3>
                 <span>{{ documentPreviewKind }}</span>
               </header>
+              <div v-if="documentPreviewKind === 'text'" class="knowledge-document-view__text-file">
+                <div class="knowledge-document-view__text-file-meta">
+                  <strong>{{ store.selectedAsset?.originalName }}</strong>
+                  <span>{{ documentIsMarkdown ? 'Markdown' : '原始文件内容' }}</span>
+                </div>
+                <div
+                  v-if="documentIsMarkdown"
+                  class="knowledge-document-view__markdown"
+                  data-excerpt-section="原始文件内容"
+                  v-html="renderMarkdownPreviewHtml(documentPreviewText)"
+                />
+                <pre v-else data-excerpt-section="原始文件内容">{{
+                  documentPreviewText || '文件内容为空。'
+                }}</pre>
+              </div>
               <div
-                v-if="documentPreviewKind === 'pdf' && documentPreviewUrl"
+                v-else-if="documentPreviewKind === 'pdf' && documentPreviewUrl"
                 class="knowledge-document-view__frame-wrap"
               >
                 <iframe
@@ -3204,11 +3641,34 @@ function formatFileSize(value?: number) {
                 v-else-if="documentPreviewKind === 'image' && documentPreviewUrl"
                 class="knowledge-document-view__image-wrap"
               >
-                <img
-                  class="knowledge-document-view__image"
-                  :src="documentPreviewUrl"
-                  :alt="store.selectedAsset?.originalName || '图片预览'"
-                />
+                <div class="knowledge-document-view__image-toolbar">
+                  <span class="knowledge-document-view__image-zoom-label">图片缩放</span>
+                  <UiSliderField
+                    class="knowledge-document-view__image-zoom"
+                    :model-value="knowledgeImageZoom"
+                    :min="0.5"
+                    :max="3"
+                    :step="0.1"
+                    :aria-label="`图片缩放 ${knowledgeImageZoomPercent}%`"
+                    :value-text="`${knowledgeImageZoomPercent}%`"
+                    @update:model-value="(value) => (knowledgeImageZoom = value)"
+                  />
+                </div>
+                <div ref="knowledgeImageStage" class="knowledge-document-view__image-stage">
+                  <div class="knowledge-document-view__image-canvas">
+                    <img
+                      class="knowledge-document-view__image"
+                      :class="{
+                        'knowledge-document-view__image--sized':
+                          knowledgeImagePreviewSize.width > 0,
+                      }"
+                      :style="knowledgeImagePreviewStyle"
+                      :src="documentPreviewUrl"
+                      :alt="store.selectedAsset?.originalName || '图片预览'"
+                      @load="handleKnowledgeImageLoad"
+                    />
+                  </div>
+                </div>
               </div>
               <div
                 v-else-if="documentPreviewKind === 'slides' && documentSlides.length"
@@ -3272,12 +3732,12 @@ function formatFileSize(value?: number) {
                 </article>
               </div>
               <div v-else class="knowledge-document-view__empty-preview">
-                当前格式暂无可视预览，可打开原文件或查看已抽取文本。
+                {{
+                  originalFilePreviewLoading
+                    ? '正在读取原文件…'
+                    : originalFilePreview?.error || '当前格式暂无内置预览，可打开原文件。'
+                }}
               </div>
-            </section>
-            <section class="knowledge-document-view__text">
-              <h3>已抽取文本</h3>
-              <pre>{{ store.selectedPage.page.contentText || '当前文件未抽取到可搜索文本。' }}</pre>
             </section>
           </UiScrollbar>
 
@@ -3414,6 +3874,29 @@ function formatFileSize(value?: number) {
             </UiButton>
           </div>
         </div>
+
+        <div
+          v-if="knowledgeTabs.some((tab) => tab.embeddedEditor)"
+          class="knowledge-plugin-view-layer"
+        >
+          <KnowledgeEmbeddedEditor
+            v-for="tab in knowledgeTabs.filter((item) => item.embeddedEditor)"
+            :key="embeddedEditorKey(tab)"
+            :active="activeKnowledgeTabId === tab.id"
+            :plugin-id="tab.embeddedEditor!.pluginId"
+            :page-id="tab.embeddedEditor!.pageId"
+            :editor-id="tab.embeddedEditor!.editorId"
+            :format-id="tab.embeddedEditor!.formatId"
+            :knowledge-page-id="tab.nodeId"
+            :asset-id="tab.embeddedEditor!.assetId"
+            :class="{
+              'knowledge-plugin-view-layer__item--active': activeKnowledgeTabId === tab.id,
+              'knowledge-plugin-view-layer__item--inactive': activeKnowledgeTabId !== tab.id,
+            }"
+            @ready="setKnowledgeEditorMountId(tab.id, $event)"
+            @error="handleEmbeddedEditorError"
+          />
+        </div>
       </main>
 
       <aside
@@ -3487,8 +3970,8 @@ function formatFileSize(value?: number) {
                   <dd>{{ formatDateTime(selectedImportedAt) }}</dd>
                 </div>
                 <div>
-                  <dt>索引状态</dt>
-                  <dd>{{ store.selectedAsset.importStatus }}</dd>
+                  <dt>存储状态</dt>
+                  <dd>{{ store.selectedAsset.importStatus === 'ready' ? '已保存' : '不可用' }}</dd>
                 </div>
                 <div>
                   <dt>预览类型</dt>
@@ -3521,43 +4004,6 @@ function formatFileSize(value?: number) {
                   在系统中显示
                 </UiButton>
               </div>
-            </div>
-            <div
-              v-if="activeInspectorTab === 'attachments' && store.indexJobs.length"
-              class="knowledge-index-jobs"
-            >
-              <h3>最近索引任务</h3>
-              <article v-for="job in store.indexJobs.slice(0, 6)" :key="job.id">
-                <span
-                  :class="`knowledge-index-jobs__status knowledge-index-jobs__status--${job.status}`"
-                />
-                <div>
-                  <strong>{{ job.jobType }}</strong>
-                  <small>{{ job.status }} · {{ formatDateTime(job.updatedAt) }}</small>
-                  <small v-if="job.errorMessage">{{ job.errorMessage }}</small>
-                </div>
-                <div class="knowledge-index-jobs__actions">
-                  <UiButton
-                    v-if="job.status === 'failed' || job.status === 'cancelled'"
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    :disabled="store.importing"
-                    @click="retryIndexJob(job)"
-                  >
-                    重试
-                  </UiButton>
-                  <UiButton
-                    v-if="job.status === 'pending' || job.status === 'running'"
-                    type="button"
-                    variant="danger"
-                    size="sm"
-                    @click="cancelIndexJob(job)"
-                  >
-                    取消
-                  </UiButton>
-                </div>
-              </article>
             </div>
             <div v-if="activeInspectorTab === 'tags'" class="knowledge-relation-panel">
               <h3>当前标签</h3>
@@ -4198,43 +4644,53 @@ function formatFileSize(value?: number) {
   gap: 6px;
 }
 
-.knowledge-toolbar__library :deep(.ui-select-trigger) {
+:is(.knowledge-toolbar__library, .knowledge-toolbar__library gt-select)::part(trigger) {
   width: 180px;
   min-width: 0;
   height: 34px;
   border-radius: 8px;
 }
 
-.knowledge-library-option {
+:global(.knowledge-library-option) {
+  position: relative;
   display: grid;
-  grid-template-columns: 16px minmax(0, 1fr) auto;
+  flex: 1 1 0;
+  grid-template-columns: 16px minmax(0, 1fr);
   align-items: center;
   gap: 8px;
   width: 100%;
   min-width: 0;
+  box-sizing: border-box;
+  padding-right: 58px;
+  text-align: left;
 }
 
-.knowledge-library-option__check {
+:global(.knowledge-library-option__check) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   color: var(--ui-select-focus-border);
 }
 
-.knowledge-library-option__name {
+:global(.knowledge-library-option__name) {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  text-align: left;
   white-space: nowrap;
 }
 
-.knowledge-library-option__actions {
+:global(.knowledge-library-option__actions) {
+  position: absolute;
+  top: 50%;
+  right: 0;
   display: inline-flex;
   align-items: center;
   gap: 2px;
+  transform: translateY(-50%);
 }
 
-.knowledge-library-option__actions .ui-icon-button {
+:global(.knowledge-library-option__actions :is(gt-icon-button)) {
   width: 24px;
   height: 24px;
 }
@@ -4282,32 +4738,38 @@ function formatFileSize(value?: number) {
   min-width: 0;
 }
 
-.knowledge-toolbar__search-input.ui-input-affix-wrapper {
+:is(gt-input).knowledge-toolbar__search-input {
   height: 34px;
   border-radius: 8px;
 }
 
 .knowledge-toolbar__actions {
+  position: relative;
+  z-index: 2;
   justify-content: flex-end;
   gap: 6px;
   min-width: 0;
-  overflow: hidden;
+  min-height: 36px;
+  overflow: visible;
 }
 
-.knowledge-toolbar__actions > .ui-button,
-.knowledge-toolbar__actions > .ui-icon-button {
+.knowledge-toolbar__actions > :is(gt-icon-button) {
   flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  transition: transform 0.16s ease;
 }
 
-.knowledge-toolbar__actions > .ui-button {
-  min-width: 0;
+.knowledge-toolbar__actions > :is(gt-icon-button):hover:not([disabled]) {
+  z-index: 1;
+  transform: translateY(-2px) scale(1.06);
 }
 
 .knowledge-toolbar__scheme-select {
   width: 142px;
   min-width: 118px;
 
-  :deep(.ui-select-trigger) {
+  :is(&, & gt-select)::part(trigger) {
     height: 32px;
     min-height: 32px;
   }
@@ -4488,6 +4950,7 @@ function formatFileSize(value?: number) {
 .knowledge-sidebar,
 .knowledge-workspace,
 .knowledge-inspector {
+  position: relative;
   min-width: 0;
   min-height: 0;
 }
@@ -4526,8 +4989,8 @@ function formatFileSize(value?: number) {
   font-weight: 700;
 }
 
-.knowledge-sidebar__header .ui-icon-button,
-.knowledge-inspector__tabs .ui-icon-button {
+.knowledge-sidebar__header :is(gt-icon-button),
+.knowledge-inspector__tabs :is(gt-icon-button) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -4540,8 +5003,8 @@ function formatFileSize(value?: number) {
   cursor: pointer;
 }
 
-.knowledge-sidebar__header .ui-icon-button:hover:not(:disabled),
-.knowledge-inspector__tabs .ui-icon-button:hover:not(:disabled),
+.knowledge-sidebar__header :is(gt-icon-button):hover:not([disabled]),
+.knowledge-inspector__tabs :is(gt-icon-button):hover:not([disabled]),
 .knowledge-inspector__tab--active {
   color: var(--ui-primary-color);
   background: color-mix(in srgb, var(--ui-primary-color) 16%, transparent);
@@ -4550,16 +5013,89 @@ function formatFileSize(value?: number) {
 }
 
 .knowledge-tree {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-sizing: border-box;
   height: calc(100% - 44px);
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  padding: 0 10px 16px;
+  overflow: hidden;
 }
 
-.knowledge-tree :deep(.ui-scrollbar__content) {
-  padding: 0 10px 16px;
+.knowledge-sidebar-panel {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 0;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.knowledge-sidebar-panel__scroll {
+  display: block;
+  flex: 1 1 0;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 0;
+  height: auto;
+  max-height: 180px;
+}
+
+.knowledge-sidebar-panel:not(.knowledge-sidebar-panel--spaces):not(
+    :has(.knowledge-sidebar-panel__scroll)
+  ) {
+  flex: 0 0 auto;
+}
+
+.knowledge-sidebar-panel__scroll::part(content) {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: hidden;
+  padding: 0 2px 4px;
+}
+
+.knowledge-sidebar-panel--search {
+  flex: 0 1 220px;
+  max-height: 220px;
+}
+
+.knowledge-sidebar-panel--quick-notes {
+  flex: 0 1 190px;
+}
+
+.knowledge-sidebar-panel--recent,
+.knowledge-sidebar-panel--favorites {
+  flex: 0 1 150px;
+}
+
+.knowledge-sidebar-panel--spaces {
+  flex: 1 1 0;
+  min-height: 150px;
+}
+
+.knowledge-sidebar-panel--spaces .knowledge-sidebar-panel__scroll {
+  flex: 1 1 0;
+  height: auto;
+  max-height: none;
+}
+
+.knowledge-sidebar-panel--spaces .knowledge-sidebar-panel__scroll::part(content) {
+  padding-bottom: 12px;
 }
 
 .knowledge-sidebar__header-actions,
 .knowledge-panel-toggle-group {
   display: inline-flex;
+  flex: 0 0 auto;
   align-items: center;
   gap: 4px;
 }
@@ -4621,10 +5157,14 @@ function formatFileSize(value?: number) {
     background-color 0.18s ease;
 }
 
-.knowledge-sidebar__collapsed-rail :deep(.ui-button__content),
-.knowledge-inspector__collapsed-rail :deep(.ui-button__content),
-.knowledge-sidebar__collapsed-rail :deep(.ui-button__label),
-.knowledge-inspector__collapsed-rail :deep(.ui-button__label) {
+:is(.knowledge-sidebar__collapsed-rail, .knowledge-sidebar__collapsed-rail gt-button)::part(base),
+:is(.knowledge-inspector__collapsed-rail, .knowledge-inspector__collapsed-rail gt-button)::part(
+  base
+),
+:is(.knowledge-sidebar__collapsed-rail, .knowledge-sidebar__collapsed-rail gt-button)::part(label),
+:is(.knowledge-inspector__collapsed-rail, .knowledge-inspector__collapsed-rail gt-button)::part(
+  label
+) {
   display: grid;
   justify-items: center;
   gap: 8px;
@@ -4654,7 +5194,11 @@ function formatFileSize(value?: number) {
 }
 
 .knowledge-tree__section {
-  margin-top: 12px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  margin: 0;
 
   h2 {
     margin: 0 0 6px;
@@ -4676,8 +5220,8 @@ function formatFileSize(value?: number) {
   margin: 4px 4px 8px;
 }
 
-.knowledge-search-scope .ui-button,
-.knowledge-search-filters .ui-button {
+.knowledge-search-scope :is(gt-button),
+.knowledge-search-filters :is(gt-button) {
   height: 24px;
   min-height: 24px;
   padding: 0 8px;
@@ -4689,9 +5233,9 @@ function formatFileSize(value?: number) {
   cursor: default;
 }
 
-.knowledge-search-scope .ui-button:hover:not(:disabled),
+.knowledge-search-scope :is(gt-button):hover:not([disabled]),
 .knowledge-search-scope__item--active,
-.knowledge-search-filters .ui-button:hover:not(:disabled),
+.knowledge-search-filters :is(gt-button):hover:not([disabled]),
 .knowledge-search-filters__item--active {
   color: var(--ui-primary-color) !important;
   border-color: color-mix(in srgb, var(--ui-primary-color) 36%, transparent) !important;
@@ -4723,7 +5267,7 @@ function formatFileSize(value?: number) {
   box-shadow: none;
 }
 
-.knowledge-search-result.ui-button:hover:not(:disabled) {
+:is(gt-button).knowledge-search-result:hover:not([disabled]) {
   color: var(--ui-primary-color);
   border-color: color-mix(in srgb, var(--ui-primary-color) 32%, transparent);
   background: color-mix(in srgb, var(--ui-primary-color) 12%, var(--ui-surface-panel));
@@ -4731,12 +5275,12 @@ function formatFileSize(value?: number) {
   box-shadow: none;
 }
 
-.knowledge-search-result :deep(.ui-button__prefix),
-.knowledge-search-result :deep(.ui-button__label) {
+:is(.knowledge-search-result, .knowledge-search-result gt-button)::part(icon),
+:is(.knowledge-search-result, .knowledge-search-result gt-button)::part(label) {
   min-width: 0;
 }
 
-.knowledge-search-result :deep(.ui-button__label) {
+:is(.knowledge-search-result, .knowledge-search-result gt-button)::part(label) {
   display: grid;
   justify-content: stretch;
 }
@@ -4771,6 +5315,8 @@ function formatFileSize(value?: number) {
   align-items: center;
   width: 100%;
   min-height: 30px;
+  min-width: 0;
+  box-sizing: border-box;
   border: 0;
   border-radius: 6px;
   color: var(--ui-text-primary);
@@ -4795,33 +5341,59 @@ function formatFileSize(value?: number) {
   background: color-mix(in srgb, var(--ui-primary-color) 14%, transparent);
 }
 
-.knowledge-shortcut.ui-button:hover:not(:disabled),
-.knowledge-shortcut.ui-button--active:not(:disabled),
-.knowledge-space__head.ui-button:hover:not(:disabled),
-.knowledge-space__head.ui-button--active:not(:disabled),
-.knowledge-mini-list__item.ui-button:hover:not(:disabled),
-.knowledge-mini-list__item.ui-button--active:not(:disabled) {
+:is(gt-button).knowledge-shortcut:hover:not([disabled]),
+.knowledge-shortcut[active]:not([disabled]),
+:is(gt-button).knowledge-space__head:hover:not([disabled]),
+.knowledge-space__head[active]:not([disabled]),
+:is(gt-button).knowledge-mini-list__item:hover:not([disabled]),
+.knowledge-mini-list__item[active]:not([disabled]) {
   color: var(--ui-primary-color);
   background: color-mix(in srgb, var(--ui-primary-color) 14%, transparent);
   transform: none;
   box-shadow: none;
 }
 
-.knowledge-shortcut :deep(.ui-button__prefix),
-.knowledge-shortcut :deep(.ui-button__label),
-.knowledge-shortcut :deep(.ui-button__suffix),
-.knowledge-space__head :deep(.ui-button__prefix),
-.knowledge-space__head :deep(.ui-button__label),
-.knowledge-space__head :deep(.ui-button__suffix),
-.knowledge-mini-list__item :deep(.ui-button__label),
-.knowledge-mini-list__item :deep(.ui-button__suffix) {
+:is(.knowledge-shortcut, .knowledge-shortcut gt-button)::part(icon),
+:is(.knowledge-shortcut, .knowledge-shortcut gt-button)::part(label),
+:is(.knowledge-space__head, .knowledge-space__head gt-button)::part(icon),
+:is(.knowledge-space__head, .knowledge-space__head gt-button)::part(label),
+:is(.knowledge-mini-list__item, .knowledge-mini-list__item gt-button)::part(label),
+:is(.knowledge-mini-list__item, .knowledge-mini-list__item gt-button)::part(icon) {
   min-width: 0;
 }
 
-.knowledge-shortcut :deep(.ui-button__label),
-.knowledge-space__head :deep(.ui-button__label),
-.knowledge-mini-list__item :deep(.ui-button__label) {
+:is(.knowledge-shortcut, .knowledge-shortcut gt-button)::part(label),
+:is(.knowledge-space__head, .knowledge-space__head gt-button)::part(label),
+:is(.knowledge-mini-list__item, .knowledge-mini-list__item gt-button)::part(label) {
   justify-content: flex-start;
+  min-width: 0;
+}
+
+:is(gt-button.knowledge-shortcut, gt-button.knowledge-mini-list__item) {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+
+:is(.knowledge-shortcut, .knowledge-mini-list__item)::part(base) {
+  justify-content: flex-start;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+
+:is(.knowledge-mini-list__item, .knowledge-mini-list__item gt-button)::part(label) {
+  display: block;
+  flex: 1 1 0;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  overflow: hidden;
 }
 
 .knowledge-shortcut span,
@@ -4841,7 +5413,10 @@ function formatFileSize(value?: number) {
 }
 
 .knowledge-mini-list {
-  margin-top: 8px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  margin: 0;
 }
 
 .knowledge-collapsible-body {
@@ -4864,6 +5439,10 @@ function formatFileSize(value?: number) {
 }
 
 .knowledge-quick-notes {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   margin-top: 10px;
   padding: 8px;
   border: 1px solid var(--ui-border-subtle);
@@ -4905,12 +5484,12 @@ function formatFileSize(value?: number) {
   margin: 6px 0;
 }
 
-.knowledge-quick-notes__search-input.ui-input-affix-wrapper {
+:is(gt-input).knowledge-quick-notes__search-input {
   height: 28px;
   border-radius: 7px;
 }
 
-.knowledge-quick-notes__search-input :deep(.ui-input) {
+.knowledge-quick-notes__search-input::part(control) {
   font-size: var(--ui-font-size-xs);
 }
 
@@ -4918,6 +5497,8 @@ function formatFileSize(value?: number) {
   --quick-note-accent: #d8a628;
   display: grid;
   width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   gap: 2px;
   margin-top: 6px;
   padding: 8px;
@@ -4951,19 +5532,25 @@ function formatFileSize(value?: number) {
   background: color-mix(in srgb, var(--quick-note-accent) 18%, var(--ui-surface-panel));
 }
 
-.knowledge-quick-note.ui-button:hover:not(:disabled),
-.knowledge-quick-note.ui-button--active:not(:disabled) {
+:is(gt-button).knowledge-quick-note:hover:not([disabled]),
+.knowledge-quick-note[active]:not([disabled]) {
   border-color: color-mix(in srgb, var(--quick-note-accent) 62%, transparent);
   background: color-mix(in srgb, var(--quick-note-accent) 18%, var(--ui-surface-panel));
   transform: none;
   box-shadow: none;
 }
 
-.knowledge-quick-note :deep(.ui-button__label) {
+:is(.knowledge-quick-note, .knowledge-quick-note gt-button)::part(label) {
   display: grid;
   justify-content: stretch;
   gap: 2px;
   min-width: 0;
+  width: 100%;
+}
+
+:is(.knowledge-quick-note, .knowledge-quick-note gt-button)::part(base) {
+  justify-content: flex-start;
+  width: 100%;
 }
 
 .knowledge-quick-note strong,
@@ -4998,18 +5585,40 @@ function formatFileSize(value?: number) {
 }
 
 .knowledge-mini-list__item {
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 8px;
+  display: block;
   padding: 0 8px 0 28px;
   font-size: var(--ui-font-size-xs);
+}
+
+.knowledge-mini-list__content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.knowledge-mini-list__content > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
 }
 
 .knowledge-mini-list__item time {
   color: var(--ui-text-muted);
   font-size: var(--ui-font-size-xs);
+  text-align: right;
+  white-space: nowrap;
 }
 
 .knowledge-space {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   margin-top: 8px;
 }
 
@@ -5017,8 +5626,13 @@ function formatFileSize(value?: number) {
   display: grid;
   grid-template-columns: 34px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   min-height: 30px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  overflow: hidden;
   padding: 0 8px;
   border-radius: 6px;
   color: var(--ui-text-primary);
@@ -5058,11 +5672,13 @@ function formatFileSize(value?: number) {
 }
 
 .knowledge-space__actions {
-  gap: 4px;
+  flex: 0 0 auto;
+  gap: 2px;
   justify-content: flex-end;
 }
 
-.knowledge-space__actions .ui-icon-button {
+.knowledge-space__actions :is(gt-icon-button) {
+  flex: 0 0 22px;
   width: 22px;
   height: 22px;
 }
@@ -5085,6 +5701,10 @@ function formatFileSize(value?: number) {
 }
 
 .knowledge-space__tree {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   margin-top: 4px;
   min-height: 30px;
   border-radius: 6px;
@@ -5095,6 +5715,11 @@ function formatFileSize(value?: number) {
   outline: 1px dashed color-mix(in srgb, var(--ui-primary-color) 46%, transparent);
 }
 
+.knowledge-space__tree--file-drop-target {
+  background: color-mix(in srgb, var(--ui-success-color, #18864b) 12%, transparent);
+  outline: 1px dashed color-mix(in srgb, var(--ui-success-color, #18864b) 58%, transparent);
+}
+
 .knowledge-empty-line {
   padding: 7px 8px;
   color: var(--ui-text-muted);
@@ -5103,8 +5728,127 @@ function formatFileSize(value?: number) {
 
 .knowledge-workspace {
   position: relative;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
   overflow: hidden;
   background: var(--knowledge-workspace-tint);
+}
+
+.knowledge-workspace--empty {
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.knowledge-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  min-width: 0;
+  height: 42px;
+  padding: 4px 8px 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  border-bottom: 1px solid var(--ui-border-subtle);
+  background: var(--knowledge-panel-tint);
+}
+
+.knowledge-tabs__item {
+  --knowledge-tab-radius: var(--ui-radius-sm, 8px);
+  display: flex;
+  flex: 0 1 220px;
+  align-items: center;
+  min-width: 100px;
+  max-width: 240px;
+  height: 37px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: var(--knowledge-tab-radius) var(--knowledge-tab-radius) 0 0;
+  color: var(--ui-text-secondary);
+}
+
+.knowledge-tabs__item--active {
+  border-color: var(--ui-border-subtle);
+  color: var(--ui-tabs-active-text);
+  background: var(--ui-tabs-active-bg);
+}
+
+.knowledge-tabs__activate {
+  flex: 1 1 0;
+  height: 100%;
+  border-radius: inherit;
+  min-width: 0;
+  justify-content: flex-start;
+  overflow: hidden;
+  text-align: left;
+  --gt-button-background: transparent;
+  --gt-button-border-color: transparent;
+  --ui-button-ghost-hover-bg: transparent;
+}
+
+.knowledge-tabs__activate::part(base) {
+  height: 100%;
+  min-height: 100%;
+  border-radius: inherit;
+  background: transparent;
+}
+
+.knowledge-tabs__item--active .knowledge-tabs__activate::part(base),
+.knowledge-tabs__item--active .knowledge-tabs__close::part(base) {
+  background: transparent;
+}
+
+.knowledge-tabs__title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.knowledge-tabs__dirty {
+  flex: 0 0 7px;
+  width: 7px;
+  height: 7px;
+  margin-left: 6px;
+  border-radius: 50%;
+  background: var(--ui-primary-color);
+}
+
+.knowledge-tabs__close {
+  flex: 0 0 26px;
+  width: 26px;
+  height: 100%;
+  margin-right: 4px;
+  border-radius: inherit;
+  --gt-icon-button-background: transparent;
+  --ui-icon-button-hover-bg: transparent;
+}
+
+.knowledge-tabs__close::part(base) {
+  height: 100%;
+  border-radius: inherit;
+  background: transparent;
+}
+
+.knowledge-plugin-view-layer {
+  position: absolute;
+  z-index: 5;
+  inset: 42px 0 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.knowledge-plugin-view-layer__item {
+  position: absolute;
+  inset: 0;
+}
+
+.knowledge-plugin-view-layer__item--inactive {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.knowledge-plugin-view-layer__item--active {
+  pointer-events: auto;
 }
 
 .knowledge-state {
@@ -5193,7 +5937,13 @@ function formatFileSize(value?: number) {
   min-width: 0;
   margin-top: 0;
 
-  input {
+  gt-input {
+    --gt-input-background: transparent;
+    --gt-input-border-color: transparent;
+    --gt-input-color: var(--ui-text-primary);
+  }
+
+  gt-input::part(control) {
     width: 100%;
     min-width: 0;
     border: 0;
@@ -5287,18 +6037,22 @@ function formatFileSize(value?: number) {
 
 .knowledge-document-view {
   min-height: 0;
+  width: 100%;
 }
 
-.knowledge-document-view :deep(.ui-scrollbar__content) {
-  padding: 34px 32px 42px;
+:is(.knowledge-document-view, .knowledge-document-view gt-scrollbar)::part(content) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 16px 20px 24px;
 }
 
 .knowledge-document-view__hero {
   display: flex;
   align-items: center;
   gap: 14px;
-  max-width: 920px;
-  padding-bottom: 18px;
+  width: 100%;
+  padding-bottom: 10px;
   border-bottom: 1px solid var(--ui-border-subtle);
 
   > svg {
@@ -5318,11 +6072,11 @@ function formatFileSize(value?: number) {
 
   h2 {
     margin-top: 3px;
-    font-size: var(--ui-font-size-xl);
+    font-size: var(--ui-font-size-lg);
   }
 
   p {
-    margin-top: 5px;
+    margin-top: 2px;
     color: var(--ui-text-muted);
     font-size: var(--ui-font-size-sm);
   }
@@ -5330,14 +6084,14 @@ function formatFileSize(value?: number) {
 
 .knowledge-document-view__meta {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
-  max-width: 920px;
-  margin: 18px 0 0;
+  grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+  gap: 8px;
+  width: 100%;
+  margin: 10px 0 0;
 
   div {
     min-width: 0;
-    padding: 12px;
+    padding: 8px 10px;
     border: 1px solid var(--ui-border-subtle);
     border-radius: 8px;
     background: var(--ui-surface-glass);
@@ -5361,18 +6115,18 @@ function formatFileSize(value?: number) {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin-top: 16px;
+  margin-top: 10px;
 }
 
 .knowledge-document-view__selection {
-  max-width: 920px;
+  width: 100%;
   margin: 10px 0 0;
   color: var(--ui-text-muted);
   font-size: var(--ui-font-size-xs);
 }
 
 .knowledge-document-view__error {
-  max-width: 920px;
+  width: 100%;
   margin: 14px 0 0;
   padding: 10px 12px;
   border: 1px solid color-mix(in srgb, var(--ui-danger-color, #d95f5f) 42%, transparent);
@@ -5385,7 +6139,7 @@ function formatFileSize(value?: number) {
 
 .knowledge-document-view__preview,
 .knowledge-document-view__text {
-  max-width: 920px;
+  width: 100%;
   margin-top: 24px;
 
   h3 {
@@ -5396,6 +6150,10 @@ function formatFileSize(value?: number) {
 }
 
 .knowledge-document-view__preview {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   header {
     display: flex;
     align-items: center;
@@ -5436,17 +6194,63 @@ function formatFileSize(value?: number) {
 
 .knowledge-document-view__image-wrap {
   display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: min(72vh, 760px);
+  min-height: 360px;
+  overflow: hidden;
+  padding: 10px;
+}
+
+.knowledge-document-view__image-toolbar {
+  display: flex;
   align-items: center;
-  justify-content: center;
-  min-height: 320px;
+  gap: 10px;
+  flex: 0 0 auto;
+  width: min(360px, 100%);
+  margin: 0 auto 8px;
+}
+
+.knowledge-document-view__image-zoom-label {
+  flex: 0 0 auto;
+  color: var(--ui-text-muted);
+  font-size: var(--ui-font-size-xs);
+  white-space: nowrap;
+}
+
+.knowledge-document-view__image-zoom {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.knowledge-document-view__image-stage {
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 0;
   overflow: auto;
-  padding: 12px;
+  background: var(--ui-surface-panel-muted);
+}
+
+.knowledge-document-view__image-canvas {
+  display: grid;
+  width: max-content;
+  height: max-content;
+  min-width: 100%;
+  min-height: 100%;
+  place-items: center;
 }
 
 .knowledge-document-view__image {
+  display: block;
+  flex: 0 0 auto;
   max-width: 100%;
-  max-height: 68vh;
+  max-height: 100%;
   object-fit: contain;
+}
+
+.knowledge-document-view__image--sized {
+  max-width: none;
+  max-height: none;
 }
 
 .knowledge-document-view__slides,
@@ -5507,6 +6311,47 @@ function formatFileSize(value?: number) {
   font-family: var(--ui-font-family-mono);
   font-size: var(--ui-font-size-sm);
   line-height: 1.7;
+}
+
+.knowledge-document-view__text-file {
+  overflow: hidden;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: 8px;
+  background: var(--ui-surface-panel);
+}
+
+.knowledge-document-view__text-file-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--ui-border-subtle);
+  color: var(--ui-text-muted);
+  font-size: var(--ui-font-size-xs);
+}
+
+.knowledge-document-view__text-file-meta strong {
+  overflow: hidden;
+  color: var(--ui-text-primary);
+  font-family: var(--ui-font-family-mono);
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.knowledge-document-view__text-file pre {
+  max-height: min(68vh, 720px);
+  margin: 0;
+  overflow: auto;
+  padding: 16px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--ui-text-primary);
+  background: var(--ui-surface-panel);
+  font-family: var(--ui-font-family-mono);
+  font-size: var(--ui-font-size-sm);
+  line-height: 1.65;
 }
 
 .knowledge-document-view__table-wrap {
@@ -5583,7 +6428,7 @@ function formatFileSize(value?: number) {
   min-height: 0;
 }
 
-.knowledge-quick-note-detail :deep(.ui-scrollbar__content) {
+:is(.knowledge-quick-note-detail, .knowledge-quick-note-detail gt-scrollbar)::part(content) {
   padding: 34px 32px;
 }
 
@@ -5670,7 +6515,7 @@ function formatFileSize(value?: number) {
 .knowledge-inspector__content {
   min-height: 0;
 
-  :deep(.ui-scrollbar__content) {
+  :is(&, & gt-scrollbar)::part(content) {
     padding: 18px 16px;
   }
 
@@ -5751,6 +6596,10 @@ function formatFileSize(value?: number) {
   min-height: 94px;
 }
 
+.knowledge-ai-panel__input::part(control) {
+  min-height: 94px;
+}
+
 .knowledge-ai-panel__messages {
   display: grid;
   gap: 10px;
@@ -5792,7 +6641,7 @@ function formatFileSize(value?: number) {
   max-width: 100%;
 }
 
-.knowledge-ai-panel__citation :deep(.ui-button__label) {
+:is(.knowledge-ai-panel__citation, .knowledge-ai-panel__citation gt-button)::part(label) {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -5935,7 +6784,7 @@ function formatFileSize(value?: number) {
     box-shadow: none;
   }
 
-  .knowledge-relation-panel__item :deep(.ui-button__label) {
+  :is(.knowledge-relation-panel__item, .knowledge-relation-panel__item gt-button)::part(label) {
     display: grid;
     justify-content: stretch;
     gap: 4px;
@@ -5983,8 +6832,8 @@ function formatFileSize(value?: number) {
   cursor: pointer;
 }
 
-.knowledge-tag-chip.ui-button:hover:not(:disabled),
-.knowledge-tag-chip.ui-button--active:not(:disabled) {
+:is(gt-button).knowledge-tag-chip:hover:not([disabled]),
+.knowledge-tag-chip[active]:not([disabled]) {
   border-color: color-mix(in srgb, var(--tag-color) 44%, var(--ui-border-subtle));
   color: var(--ui-text-primary);
   background: color-mix(in srgb, var(--tag-color) 14%, var(--ui-surface-panel));
@@ -5997,7 +6846,7 @@ function formatFileSize(value?: number) {
   grid-template-columns: 1fr;
 }
 
-.knowledge-tag-targets > .ui-button {
+.knowledge-tag-targets > :is(gt-button) {
   min-height: 26px;
   border: 1px solid var(--ui-border-subtle);
   border-radius: 7px;
@@ -6006,14 +6855,14 @@ function formatFileSize(value?: number) {
   cursor: pointer;
 }
 
-.knowledge-tag-targets > .ui-button:hover:not(:disabled) {
+.knowledge-tag-targets > :is(gt-button):hover:not([disabled]) {
   color: var(--ui-text-primary);
   background: var(--ui-button-secondary-bg);
   transform: none;
   box-shadow: none;
 }
 
-.knowledge-tag-targets > .ui-button.active {
+.knowledge-tag-targets > :is(gt-button).active {
   border-color: color-mix(in srgb, var(--ui-primary-color) 55%, transparent);
   color: var(--ui-primary-color);
 }

@@ -50,7 +50,7 @@ const emit = defineEmits<{
     transform 0.14s ease,
     filter 0.14s ease;
 
-  :deep(.ui-icon-button) {
+  :is(gt-icon-button) {
     width: 21px;
     height: 24px;
     min-height: 24px;

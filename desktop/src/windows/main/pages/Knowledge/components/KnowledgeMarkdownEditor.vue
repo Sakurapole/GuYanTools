@@ -1222,11 +1222,11 @@ defineExpose({
   gap: 2px;
   padding: 0 4px;
 
-  :deep(.ui-select-wrap) {
+  :is(gt-select) {
     min-width: 64px;
   }
 
-  :deep(.ui-select-trigger) {
+  :is(&, & gt-select)::part(trigger) {
     min-height: 28px;
     border-color: transparent;
     background: transparent;
@@ -1256,18 +1256,19 @@ defineExpose({
   display: grid;
   gap: 4px;
 
-  input {
+  gt-input {
     height: 30px;
     min-width: 0;
-    border: 1px solid var(--ui-input-border);
     border-radius: 7px;
-    padding: 0 8px;
     color: var(--ui-input-text);
-    background: var(--ui-input-bg);
     font-size: var(--ui-font-size-xs);
   }
 
-  :deep(.ui-button) {
+  gt-input::part(control) {
+    padding: 0 8px;
+  }
+
+  :is(gt-button) {
     justify-content: flex-start;
     width: 100%;
     min-width: 0;
@@ -1275,7 +1276,8 @@ defineExpose({
     overflow: hidden;
   }
 
-  :deep(.ui-button__label) {
+  :is(&, & gt-button)::part(label) {
+    display: block;
     justify-content: flex-start;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1294,13 +1296,14 @@ defineExpose({
     font-size: var(--ui-font-size-xs);
   }
 
-  input {
+  gt-input {
     height: 30px;
-    border: 1px solid var(--ui-input-border);
     border-radius: 7px;
-    padding: 0 8px;
     color: var(--ui-input-text);
-    background: var(--ui-input-bg);
+  }
+
+  gt-input::part(control) {
+    padding: 0 8px;
   }
 }
 
@@ -1313,7 +1316,7 @@ defineExpose({
   left: auto;
   width: 150px;
 
-  :deep(.ui-button) {
+  :is(gt-button) {
     justify-content: flex-start;
     width: 100%;
     padding: 0 8px;
@@ -1334,15 +1337,17 @@ defineExpose({
   }
 }
 
-.knowledge-markdown-editor__search-input.ui-input-affix-wrapper {
+:is(gt-input).knowledge-markdown-editor__search-input {
   flex: 1 1 auto;
   min-width: 80px;
   border: 0;
-  background: transparent;
+  --gt-input-background: transparent;
+  --gt-input-border-color: transparent;
+  --gt-input-color: inherit;
   box-shadow: none;
 }
 
-.knowledge-markdown-editor__search-input :deep(.ui-input) {
+.knowledge-markdown-editor__search-input::part(control) {
   color: inherit;
   font-size: var(--ui-font-size-xs);
 }
@@ -1398,7 +1403,7 @@ defineExpose({
   }
 }
 
-.knowledge-markdown-editor__frontmatter :deep(.ui-textarea) {
+.knowledge-markdown-editor__frontmatter gt-textarea::part(control) {
   min-height: 76px;
   resize: vertical;
   border: 1px solid var(--ui-input-border);
@@ -2035,7 +2040,7 @@ defineExpose({
   gap: 2px;
   padding: 14px 20px 0;
 
-  :deep(.ui-button) {
+  :is(gt-button) {
     display: inline-flex;
     align-items: center;
     justify-content: flex-start;
@@ -2046,7 +2051,7 @@ defineExpose({
     font-size: var(--ui-font-size-xs);
   }
 
-  :deep(.ui-button__label) {
+  :is(&, & gt-button)::part(label) {
     justify-content: flex-start;
     overflow: hidden;
     text-overflow: ellipsis;

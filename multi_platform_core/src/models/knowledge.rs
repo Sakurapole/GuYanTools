@@ -207,6 +207,30 @@ pub struct KnowledgeAsset {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "napi", napi(object))]
+pub struct KnowledgeAssetVersion {
+    pub id: String,
+    pub asset_id: String,
+    pub version: i64,
+    pub hash: String,
+    pub storage_path: String,
+    pub size_bytes: i64,
+    pub metadata_json: Option<String>,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "napi", napi(object))]
+pub struct CreateKnowledgeAssetVersionInput {
+    pub asset_id: String,
+    pub version: i64,
+    pub hash: String,
+    pub storage_path: String,
+    pub size_bytes: i64,
+    pub metadata_json: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "napi", napi(object))]
 pub struct CreateKnowledgeAssetInput {
     pub library_id: Option<String>,
     pub hash: String,
@@ -236,9 +260,12 @@ pub struct ImportKnowledgeDocumentInput {
     pub size_bytes: i64,
     pub storage_path: String,
     pub original_path: Option<String>,
+    #[serde(default)]
     pub extracted_text: Option<String>,
     pub metadata_json: Option<String>,
+    #[serde(default)]
     pub extraction_status: Option<String>,
+    #[serde(default)]
     pub extraction_error: Option<String>,
 }
 
@@ -247,7 +274,7 @@ pub struct ImportKnowledgeDocumentInput {
 pub struct ImportKnowledgeDocumentResult {
     pub asset: KnowledgeAsset,
     pub document: KnowledgePageDetail,
-    pub index_job: KnowledgeIndexJob,
+    pub index_job: Option<KnowledgeIndexJob>,
     pub duplicate_asset: bool,
 }
 

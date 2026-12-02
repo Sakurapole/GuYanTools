@@ -40,45 +40,6 @@ export interface KnowledgeBlockDocument {
   updatedAt: string;
 }
 
-export type KnowledgeCanvasElementType = 'text' | 'image' | 'rect' | 'arrow' | 'path';
-
-export interface KnowledgeCanvasPoint {
-  x: number;
-  y: number;
-}
-
-export interface KnowledgeCanvasElement {
-  id: string;
-  type: KnowledgeCanvasElementType;
-  x: number;
-  y: number;
-  width?: number;
-  height?: number;
-  text?: string;
-  stroke?: string;
-  fill?: string;
-  strokeWidth?: number;
-  points?: KnowledgeCanvasPoint[];
-  assetId?: string;
-  assetName?: string;
-  assetMimeType?: string;
-  assetUrl?: string;
-  pageId?: string;
-  todoId?: string;
-  title?: string;
-  createdAt?: string;
-  updatedAt?: string;
-}
-
-export interface KnowledgeCanvasDocument {
-  type: 'guyantools.canvas-page';
-  version: 1;
-  width: number;
-  height: number;
-  elements: KnowledgeCanvasElement[];
-  updatedAt: string;
-}
-
 export interface KnowledgeLibrary {
   id: string;
   name: string;
@@ -268,6 +229,37 @@ export interface KnowledgeAsset {
   updatedAt: string;
 }
 
+export type KnowledgeOriginalFilePreviewKind =
+  'text' | 'image' | 'pdf' | 'docx' | 'slides' | 'sheets' | 'unsupported';
+
+export interface KnowledgeOriginalFilePreviewSection {
+  index: number;
+  label: string;
+  text: string;
+}
+
+export interface KnowledgeOriginalFilePreviewSlide {
+  index: number;
+  title: string;
+  text: string;
+}
+
+export interface KnowledgeOriginalFilePreviewSheet {
+  index: number;
+  name: string;
+  rows: string[][];
+  text: string;
+}
+
+export interface KnowledgeOriginalFilePreview {
+  kind: KnowledgeOriginalFilePreviewKind;
+  text?: string;
+  sections?: KnowledgeOriginalFilePreviewSection[];
+  slides?: KnowledgeOriginalFilePreviewSlide[];
+  sheets?: KnowledgeOriginalFilePreviewSheet[];
+  error?: string;
+}
+
 export interface CreateKnowledgeAssetPayload {
   libraryId?: string;
   hash: string;
@@ -291,27 +283,7 @@ export interface SaveKnowledgeAssetPayload {
   data: ArrayBuffer;
 }
 
-export type KnowledgeIndexJobStatus = 'pending' | 'running' | 'succeeded' | 'failed' | 'cancelled';
 export type KnowledgeSearchSourceType = 'page' | 'document' | 'quick_note' | 'asset';
-
-export interface KnowledgeIndexJob {
-  id: string;
-  jobType: string;
-  targetType: string;
-  targetId: string;
-  status: KnowledgeIndexJobStatus;
-  progress: number;
-  errorMessage?: string;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface ListKnowledgeIndexJobsPayload {
-  targetType?: string;
-  targetId?: string;
-  status?: KnowledgeIndexJobStatus;
-  limit?: number;
-}
 
 export interface ImportKnowledgeFilesPayload {
   libraryId?: string;
@@ -341,16 +313,12 @@ export interface ImportKnowledgeDocumentPayload {
   sizeBytes: number;
   storagePath: string;
   originalPath?: string;
-  extractedText?: string;
   metadataJson?: string;
-  extractionStatus?: KnowledgeIndexJobStatus;
-  extractionError?: string;
 }
 
 export interface ImportKnowledgeDocumentResult {
   asset: KnowledgeAsset;
   document: KnowledgePageDetail;
-  indexJob: KnowledgeIndexJob;
   duplicateAsset: boolean;
 }
 
@@ -558,12 +526,10 @@ export interface KnowledgeApi {
   linkQuickNoteTodo: (noteId: string, todoId: string) => Promise<KnowledgeQuickNoteDetail>;
   saveAsset: (input: SaveKnowledgeAssetPayload) => Promise<KnowledgeAsset>;
   getAsset: (assetId: string) => Promise<KnowledgeAsset>;
+  previewAsset: (assetId: string) => Promise<KnowledgeOriginalFilePreview>;
   openAsset: (assetId: string) => Promise<void>;
   showAssetInFolder: (assetId: string) => Promise<void>;
   importFiles: (input?: ImportKnowledgeFilesPayload) => Promise<ImportKnowledgeFilesResult>;
-  listIndexJobs: (input?: ListKnowledgeIndexJobsPayload) => Promise<KnowledgeIndexJob[]>;
-  retryIndexJob: (jobId: string) => Promise<ImportKnowledgeDocumentResult>;
-  cancelIndexJob: (jobId: string) => Promise<KnowledgeIndexJob>;
   clearPreviewCache: () => Promise<ClearKnowledgePreviewCacheResult>;
   search: (input: KnowledgeSearchPayload) => Promise<KnowledgeSearchResult[]>;
   listTags: (input?: ListKnowledgeTagsPayload) => Promise<KnowledgeTag[]>;

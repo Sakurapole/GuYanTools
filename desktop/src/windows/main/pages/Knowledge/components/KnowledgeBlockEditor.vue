@@ -1727,7 +1727,7 @@ function focusFirstContentBlockAfterTitle() {
   border-bottom: 1px solid var(--ui-border-subtle);
   background: var(--ui-surface-panel);
 
-  :deep(.ui-textarea) {
+  gt-textarea::part(control) {
     min-height: 120px;
     resize: vertical;
     border: 1px solid var(--ui-input-border);
@@ -1821,7 +1821,7 @@ function focusFirstContentBlockAfterTitle() {
     opacity 140ms ease,
     transform 140ms ease;
 
-  :deep(.ui-button) {
+  :is(gt-button) {
     min-height: 26px;
     padding-inline: 6px;
     color: var(--ui-text-muted);
