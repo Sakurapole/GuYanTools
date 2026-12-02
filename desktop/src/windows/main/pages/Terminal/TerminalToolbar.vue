@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import UiButton from '@/windows/main/components/ui/UiButton.vue';
+import { findUiControl } from '@/windows/main/components/ui/ui_control';
 import UiIconButton from '@/windows/main/components/ui/UiIconButton.vue';
 import UiInput from '@/windows/main/components/ui/UiInput.vue';
 import UiSelect from '@/windows/main/components/ui/UiSelect.vue';
@@ -35,7 +36,6 @@ const emit = defineEmits<{
   detach: [];
   clear: [];
   search: [];
-  background: [];
   portForward: [];
   openFileManager: [];
   resetLayoutSize: [];
@@ -154,14 +154,6 @@ interface ActionItem {
 
 const actionItems = computed<ActionItem[]>(() => [
   {
-    id: 'background',
-    label: '个性化',
-    icon: 'background',
-    event: 'background',
-    show: () => true,
-    disabled: () => false,
-  },
-  {
     id: 'portForward',
     label: '端口转发',
     icon: 'portForward',
@@ -254,7 +246,7 @@ function commitTitleEdit() {
 
 function handleTitleKeydown(e: KeyboardEvent) {
   if (e.key === 'Enter') {
-    (e.target as HTMLInputElement)?.blur();
+    findUiControl(e)?.blur();
   } else if (e.key === 'Escape') {
     titleEditing.value = false;
   }
@@ -374,22 +366,7 @@ function handleTitleKeydown(e: KeyboardEvent) {
         >
           <!-- SVG icon -->
           <svg
-            v-if="action.icon === 'background'"
-            viewBox="0 0 24 24"
-            width="14"
-            height="14"
-            stroke="currentColor"
-            stroke-width="2"
-            fill="none"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
-            <circle cx="8.5" cy="8.5" r="1.5" />
-            <polyline points="21 15 16 10 5 21" />
-          </svg>
-          <svg
-            v-else-if="action.icon === 'portForward'"
+            v-if="action.icon === 'portForward'"
             viewBox="0 0 24 24"
             width="14"
             height="14"
@@ -512,22 +489,7 @@ function handleTitleKeydown(e: KeyboardEvent) {
           @click="handleAction(action)"
         >
           <svg
-            v-if="action.icon === 'background'"
-            viewBox="0 0 24 24"
-            width="16"
-            height="16"
-            stroke="currentColor"
-            stroke-width="2"
-            fill="none"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
-            <circle cx="8.5" cy="8.5" r="1.5" />
-            <polyline points="21 15 16 10 5 21" />
-          </svg>
-          <svg
-            v-else-if="action.icon === 'portForward'"
+            v-if="action.icon === 'portForward'"
             viewBox="0 0 24 24"
             width="16"
             height="16"
@@ -671,22 +633,7 @@ function handleTitleKeydown(e: KeyboardEvent) {
             @click="handleAction(action)"
           >
             <svg
-              v-if="action.icon === 'background'"
-              viewBox="0 0 24 24"
-              width="14"
-              height="14"
-              stroke="currentColor"
-              stroke-width="2"
-              fill="none"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
-              <circle cx="8.5" cy="8.5" r="1.5" />
-              <polyline points="21 15 16 10 5 21" />
-            </svg>
-            <svg
-              v-else-if="action.icon === 'portForward'"
+              v-if="action.icon === 'portForward'"
               viewBox="0 0 24 24"
               width="14"
               height="14"
@@ -891,7 +838,7 @@ function handleTitleKeydown(e: KeyboardEvent) {
     }
   }
 
-  .title-name-input.ui-input {
+  :is(gt-input).title-name-input {
     font-size: 13px;
     font-weight: 500;
     color: var(--ui-text-primary);
@@ -916,7 +863,7 @@ function handleTitleKeydown(e: KeyboardEvent) {
   gap: 6px;
   flex-shrink: 0;
 
-  :deep(.ui-select) {
+  :is(gt-select) {
     min-height: 30px;
   }
 }

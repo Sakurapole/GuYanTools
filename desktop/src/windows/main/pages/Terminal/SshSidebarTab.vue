@@ -3,8 +3,6 @@ import { computed, reactive, ref, watch } from 'vue';
 import AddIcon from '@/windows/main/components/svgs/icons/AddIcon.vue';
 import DeleteIcon from '@/windows/main/components/svgs/icons/DeleteIcon.vue';
 import EditIcon from '@/windows/main/components/svgs/icons/EditIcon.vue';
-import OpenIcon from '@/windows/main/components/svgs/icons/OpenIcon.vue';
-import IconRenderer from '@/windows/main/components/ui/IconRenderer.vue';
 import UiButton from '@/windows/main/components/ui/UiButton.vue';
 import UiDialog from '@/windows/main/components/ui/UiDialog.vue';
 import UiField from '@/windows/main/components/ui/UiField.vue';
@@ -22,9 +20,7 @@ import type {
 } from '@/windows/main/components/ui/ui_tree';
 import type { SshProfile, SshProfileFolder, SshSessionDescriptor } from '@/contracts/ssh';
 
-const SSH_CONFIG_UNGROUPED_ID = 'ssh-config-ungrouped';
-
-type SshConfigTreeNodeKind = 'folder' | 'profile' | 'group';
+type SshConfigTreeNodeKind = 'folder' | 'profile';
 type SshConfigTreeNode = UiTreeNodeData & {
   kind: SshConfigTreeNodeKind;
   data?: SshProfileFolder | SshProfile;
@@ -48,8 +44,8 @@ const props = withDefaults(
 );
 
 const emit = defineEmits<{
-  /** User wants to open the profile edit dialog */
-  editProfile: [profile: SshProfile | null];
+  /** User opened a profile context menu; the terminal page owns profile actions. */
+  profileContextMenu: [payload: { profile: SshProfile; x: number; y: number }];
   /** User wants to create a profile inside a group */
   createProfileInGroup: [groupId?: string];
   /** User wants to open the key manager */
@@ -265,18 +261,7 @@ function buildConfigTreeNodes(): SshConfigTreeNode[] {
     .filter((node): node is SshConfigTreeNode => Boolean(node));
   const rootProfiles = profilesInGroup('').map((profile) => buildProfileTreeNode(profile));
 
-  if (rootProfiles.length) {
-    rootFolders.unshift({
-      id: SSH_CONFIG_UNGROUPED_ID,
-      label: '未分组',
-      badge: String(rootProfiles.length),
-      selectable: false,
-      kind: 'group',
-      children: rootProfiles,
-    });
-  }
-
-  return rootFolders;
+  return [...rootProfiles, ...rootFolders];
 }
 
 function collectExpandableIds(nodes: SshConfigTreeNode[]): string[] {
@@ -456,44 +441,6 @@ async function moveGroupToParent(group: SshProfileFolder, parentId: string) {
   });
 }
 
-function duplicateProfileLabel(profile: SshProfile) {
-  const base = `${profile.label} 副本`;
-  const labels = new Set(sshStore.profiles.map((item) => item.label));
-  if (!labels.has(base)) return base;
-  for (let index = 2; index < 1000; index += 1) {
-    const candidate = `${base} ${index}`;
-    if (!labels.has(candidate)) return candidate;
-  }
-  return `${base} ${Date.now()}`;
-}
-
-async function duplicateProfile(profile: SshProfile) {
-  const groupId = profileGroupId(profile.id);
-  const copied = await sshStore.createProfile({
-    label: duplicateProfileLabel(profile),
-    host: profile.host,
-    port: profile.port,
-    username: profile.username,
-    authType: profile.authType,
-    savePassword: false,
-    privateKeyPath: profile.privateKeyPath,
-    certificatePath: profile.certificatePath,
-    hostCaKeyPath: profile.hostCaKeyPath,
-    jumpHostJson: profile.jumpHostJson,
-    autoReconnect: profile.autoReconnect,
-    folderId: groupId || undefined,
-    color: profile.color,
-    tags: profile.tags,
-  });
-  const updated = await sshStore.updateProfile({
-    id: copied.id,
-    folderId: groupId,
-    sortOrder: nextProfileSortOrder(groupId),
-  });
-  selectedConfigNodeId.value = profileTreeNodeId(updated.id);
-  emit('editProfile', updated);
-}
-
 function targetGroupId(targetNode: SshConfigTreeNode) {
   if (targetNode.kind === 'folder' && targetNode.data) {
     return (targetNode.data as SshProfileFolder).id;
@@ -553,52 +500,11 @@ function handleConfigTreeActivate(node: UiTreeNodeData) {
 function openConfigNodeContextMenu(payload: UiTreeEventPayload) {
   const node = payload.node as SshConfigTreeNode;
   if (node.kind === 'profile' && node.data) {
-    const profile = node.data as SshProfile;
-    const linkedSession = sshStore.mainSessions.find((session) => session.profileId === profile.id);
-    openContextMenu(payload.event.clientX, payload.event.clientY, [
-      {
-        id: `ssh-connect-${profile.id}`,
-        label: '新建连接',
-        icon: AddIcon,
-        disabled: isProfileConnecting(profile.id),
-        action: () => emit('connect', profile),
-      },
-      ...(linkedSession
-        ? [
-            {
-              id: `ssh-focus-${profile.id}`,
-              label: '切换到已连接会话',
-              icon: OpenIcon,
-              action: () => emit('focusSession', linkedSession),
-            },
-          ]
-        : []),
-      {
-        id: `ssh-edit-${profile.id}`,
-        label: '编辑配置',
-        icon: EditIcon,
-        divided: true,
-        action: () => emit('editProfile', profile),
-      },
-      {
-        id: `ssh-duplicate-${profile.id}`,
-        label: '复制配置',
-        icon: IconRenderer,
-        iconProps: { icon: 'iconify:lucide:copy', size: 14 },
-        action: () => {
-          void duplicateProfile(profile);
-        },
-      },
-      {
-        id: `ssh-delete-${profile.id}`,
-        label: '删除配置',
-        icon: DeleteIcon,
-        danger: true,
-        action: () => {
-          void deleteProfile(profile);
-        },
-      },
-    ]);
+    emit('profileContextMenu', {
+      profile: node.data as SshProfile,
+      x: payload.event.clientX,
+      y: payload.event.clientY,
+    });
     return;
   }
 
@@ -660,16 +566,6 @@ function openConfigNodeContextMenu(payload: UiTreeEventPayload) {
   ]);
 }
 
-async function deleteProfile(profile: SshProfile) {
-  const confirmed = await showConfirm({
-    title: '删除 SSH 配置',
-    message: `删除 SSH 配置“${profile.label}”？`,
-    confirmText: '删除',
-    danger: true,
-  });
-  if (!confirmed) return;
-  await sshStore.deleteProfile(profile.id);
-}
 </script>
 
 <template>
@@ -919,22 +815,24 @@ async function deleteProfile(profile: SshProfile) {
     pointer-events: none;
   }
 
-  &__input.ui-input-affix-wrapper {
+  &__input:is(gt-input) {
     width: 100%;
     box-sizing: border-box;
-    border: 1px solid var(--ui-border-subtle);
+    border: 0;
     border-radius: var(--ui-radius-md);
-    background: var(--ui-surface-overlay);
+    background: transparent;
+    --gt-input-border-color: var(--ui-border-subtle);
+    --gt-input-background: var(--ui-surface-overlay);
     color: var(--ui-text-primary);
     font-size: 12px;
     transition: border-color 0.18s;
 
-    &.ui-input-affix-wrapper--focused {
-      border-color: var(--ui-border-accent-soft);
+    &:focus-within {
+      --gt-input-border-color: var(--ui-border-accent-soft);
     }
   }
 
-  &__input :deep(.ui-input::placeholder) {
+  &__input::part(control)::placeholder {
     color: var(--ui-text-subtle);
   }
 }
@@ -1033,37 +931,37 @@ async function deleteProfile(profile: SshProfile) {
   padding: 0 4px 8px;
 }
 
-:deep(.ui-tree-node--group) {
+.ssh-config-tree::part(node-group) {
   margin-top: 2px;
 }
 
-:deep(.ui-tree-node--folder > .ui-tree-node__row),
-:deep(.ui-tree-node--group > .ui-tree-node__row) {
+.ssh-config-tree::part(row-folder),
+.ssh-config-tree::part(row-group) {
   min-height: 34px;
   background: color-mix(in srgb, var(--ui-surface-overlay) 66%, transparent);
   color: var(--ui-text-secondary);
 }
 
-:deep(.ui-tree-node--folder > .ui-tree-node__row:hover),
-:deep(.ui-tree-node--group > .ui-tree-node__row:hover) {
+.ssh-config-tree::part(row-folder):hover,
+.ssh-config-tree::part(row-group):hover {
   background: color-mix(in srgb, var(--primary-color) 8%, var(--ui-surface-overlay));
 }
 
-:deep(.ui-tree-node--profile > .ui-tree-node__row) {
+.ssh-config-tree::part(row-profile) {
   min-height: 42px;
   background: color-mix(in srgb, var(--ui-tabs-active-bg) 58%, transparent);
 }
 
-:deep(.ui-tree-node--profile > .ui-tree-node__row:hover) {
+.ssh-config-tree::part(row-profile):hover {
   border-color: var(--ui-border-accent-soft);
   background: color-mix(in srgb, var(--ui-button-ghost-hover-bg) 72%, var(--ui-tabs-active-bg));
 }
 
-:deep(.ui-tree-node__meta) {
+.ssh-config-tree::part(meta) {
   font-family: Consolas, 'Cascadia Mono', monospace;
 }
 
-:deep(.ui-tree-node__badge) {
+.ssh-config-tree::part(badge) {
   max-width: 52px;
   overflow: hidden;
   text-overflow: ellipsis;

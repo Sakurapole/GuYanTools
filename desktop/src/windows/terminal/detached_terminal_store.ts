@@ -6,7 +6,7 @@ import type {
   TerminalProfile,
   TerminalSessionDescriptor,
 } from '@/contracts/terminal';
-import type { SshEventEnvelope, SshSessionDescriptor } from '@/contracts/ssh';
+import type { SshEventEnvelope, SshProfile, SshSessionDescriptor } from '@/contracts/ssh';
 
 /**
  * Lightweight terminal store for detached (independent) terminal windows.
@@ -21,6 +21,7 @@ export const useDetachedTerminalStore = defineStore('detached-terminal', () => {
   const attachedTarget = ref('');
   const sessionKind = ref<DetachedTerminalSessionKind>('local');
   const profileLabel = ref('Terminal');
+  const profileId = ref('');
   const status = ref<string>('running');
   const processId = ref<number | undefined>(undefined);
 
@@ -30,6 +31,7 @@ export const useDetachedTerminalStore = defineStore('detached-terminal', () => {
 
   // ── Profiles ────────────────────────────────────────────────
   const profiles = ref<TerminalProfile[]>([]);
+  const sshProfiles = ref<SshProfile[]>([]);
 
   // ── Event subscription handle ───────────────────────────────
   let removeListener: (() => void) | null = null;
@@ -69,6 +71,7 @@ export const useDetachedTerminalStore = defineStore('detached-terminal', () => {
       const match = sessions.find((s: TerminalSessionDescriptor) => s.sessionId === sid);
       if (match) {
         status.value = match.status;
+        profileId.value = match.profileId;
         processId.value = match.processId;
         if (!label) {
           profileLabel.value = match.profileLabel;
@@ -77,10 +80,12 @@ export const useDetachedTerminalStore = defineStore('detached-terminal', () => {
       buffer.value = await window.terminalApi.getBuffer(sid);
     } else {
       profiles.value = [];
+      sshProfiles.value = await window.sshApi.listProfiles();
       const sessions = await window.sshApi.listSessions();
       const match = sessions.find((s: SshSessionDescriptor) => s.sessionId === sid);
       if (match) {
         status.value = match.status;
+        profileId.value = match.profileId;
         if (!label) {
           profileLabel.value = match.profileLabel;
         }
@@ -225,11 +230,13 @@ export const useDetachedTerminalStore = defineStore('detached-terminal', () => {
     attachedTarget,
     sessionKind,
     profileLabel,
+    profileId,
     status,
     processId,
     buffer,
     error,
     profiles,
+    sshProfiles,
     isRunning,
     initialize,
     write,

@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useDetachedTerminalStore } from './detached_terminal_store';
 import { useAppConfigStore } from '@/windows/main/stores/app_config_store';
-import type { DetachedTerminalSessionKind, TerminalRendererMode } from '@/contracts/terminal';
+import type { DetachedTerminalSessionKind, TerminalProfileAppearance, TerminalRendererMode } from '@/contracts/terminal';
 import TerminalViewport from '@/windows/main/pages/Terminal/TerminalViewport.vue';
 import TerminalSearchPanel from '@/windows/main/pages/Terminal/TerminalSearchPanel.vue';
 import DetachedTerminalToolbar from './DetachedTerminalToolbar.vue';
@@ -42,15 +42,46 @@ const colorSchemeId = computed(
 const writeHandler = computed(() => (store.sessionKind === 'ssh' ? store.write : undefined));
 const resizeHandler = computed(() => (store.sessionKind === 'ssh' ? store.resize : undefined));
 
-// Background config (read-only in detached window)
-const termBgType = computed(
-  () => appConfigStore.config.features.terminal.viewportBgType ?? 'color'
-);
-const termBgColor = computed(() => appConfigStore.config.features.terminal.viewportBgColor ?? '');
-const termBgImage = computed(() => appConfigStore.config.features.terminal.viewportBgImage ?? '');
-const termBgVideo = computed(() => appConfigStore.config.features.terminal.viewportBgVideo ?? '');
-const termBgStyle = computed(() => appConfigStore.config.features.terminal.viewportBgStyle ?? {});
-
+const terminalAppearance = computed<TerminalProfileAppearance>(() => {
+  const config = appConfigStore.config.features.terminal;
+  let appearance: TerminalProfileAppearance | undefined;
+  if (store.sessionKind === 'ssh') {
+    const profile = store.sshProfiles.find((item) => item.id === store.profileId);
+    try {
+      const terminal = profile?.terminalConfigJson ? JSON.parse(profile.terminalConfigJson) as Record<string, unknown> : {};
+      const parsed = (terminal.appearance ?? terminal) as Record<string, unknown>;
+      const background = parsed.background as TerminalProfileAppearance['background'] | undefined;
+      appearance = {
+        fontFamily: typeof parsed.fontFamily === 'string' ? parsed.fontFamily : '',
+        fontSize: typeof parsed.fontSize === 'number' ? parsed.fontSize : 14,
+        fontWeight: typeof parsed.fontWeight === 'number' ? parsed.fontWeight : 400,
+        background: background ?? {
+          type: config.viewportBgType ?? 'color', color: config.viewportBgColor ?? '',
+          image: config.viewportBgImage ?? '', video: config.viewportBgVideo ?? '', style: config.viewportBgStyle ?? {},
+        },
+      };
+    } catch { /* Ignore invalid legacy terminal metadata. */ }
+  } else {
+    const local = config.localProfiles.find((profile) => profile.id === store.profileId);
+    const system = config.systemProfileOverrides.find((profile) => profile.id === store.profileId);
+    appearance = local?.appearance ?? system?.appearance;
+  }
+  const background = appearance?.background;
+  const hasBackground = Boolean(background?.color || background?.image || background?.video);
+  return {
+    fontFamily: appearance?.fontFamily || 'Consolas, "Cascadia Mono", "JetBrains Mono", monospace',
+    fontSize: appearance?.fontSize ?? 14,
+    fontWeight: appearance?.fontWeight ?? 400,
+    background: hasBackground ? background! : {
+      type: config.viewportBgType ?? 'color', color: config.viewportBgColor ?? '',
+      image: config.viewportBgImage ?? '', video: config.viewportBgVideo ?? '', style: config.viewportBgStyle ?? {},
+    },
+  };
+});const termBgType = computed(() => terminalAppearance.value.background.type);
+const termBgColor = computed(() => terminalAppearance.value.background.color);
+const termBgImage = computed(() => terminalAppearance.value.background.image);
+const termBgVideo = computed(() => terminalAppearance.value.background.video);
+const termBgStyle = computed(() => terminalAppearance.value.background.style);
 const hasCustomBg = computed(() => {
   if (termBgType.value === 'image' && termBgImage.value) return true;
   if (termBgType.value === 'video' && termBgVideo.value) return true;
@@ -313,6 +344,9 @@ onBeforeUnmount(() => {
         :bg-image="termBgImage"
         :bg-video="termBgVideo"
         :bg-style="termBgStyle"
+        :font-family="terminalAppearance.fontFamily"
+        :font-size="terminalAppearance.fontSize"
+        :font-weight="terminalAppearance.fontWeight"
         :copy-shortcut="appConfigStore.config.shortcuts.internal.terminalCopy"
         :paste-shortcut="appConfigStore.config.shortcuts.internal.terminalPaste"
         :write-handler="writeHandler"

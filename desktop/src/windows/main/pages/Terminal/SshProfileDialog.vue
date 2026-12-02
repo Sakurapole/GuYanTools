@@ -4,9 +4,13 @@ import UiButton from '@/windows/main/components/ui/UiButton.vue';
 import UiCheckbox from '@/windows/main/components/ui/UiCheckbox.vue';
 import UiIconButton from '@/windows/main/components/ui/UiIconButton.vue';
 import UiInput from '@/windows/main/components/ui/UiInput.vue';
+import UiFontPicker from '@/windows/main/components/ui/UiFontPicker.vue';
+import { useAppConfigStore } from '@/windows/main/stores/app_config_store';
 import UiPopupSurface from '@/windows/main/components/ui/UiPopupSurface.vue';
 import UiScrollbar from '@/windows/main/components/ui/UiScrollbar.vue';
 import UiSelect from '@/windows/main/components/ui/UiSelect.vue';
+import UiPersonalizationConfig from '@/windows/main/components/ui/UiPersonalizationConfig.vue';
+import type { BackgroundConfirmPayload, BackgroundStyleConfig } from '@/contracts/background';
 import { useSshStore } from '@/windows/main/stores/ssh_store';
 import type {
   CreateSshProfileInput,
@@ -39,6 +43,7 @@ const emit = defineEmits<{
 }>();
 
 const sshStore = useSshStore();
+const appConfigStore = useAppConfigStore();
 
 // ── Form state ────────────────────────────────────────────────
 
@@ -51,6 +56,7 @@ const AUTH_TYPES = [
 type AuthType = 'password' | 'privateKey' | 'agent';
 
 function blankForm() {
+  const terminal = appConfigStore.config.features.terminal;
   return {
     label: '',
     host: '',
@@ -71,6 +77,17 @@ function blankForm() {
     jumpUsername: '',
     jumpAuthType: 'password' as AuthType,
     jumpHostCaKeyPath: '',
+    cwd: '',
+    icon: '',
+    fontFamily: '',
+    fontSize: 14,
+    fontWeight: 400,
+    backgroundMode: 'global' as 'global' | 'profile',
+    backgroundColor: terminal.viewportBgColor ?? '',
+    backgroundImage: terminal.viewportBgImage ?? '',
+    backgroundVideo: terminal.viewportBgVideo ?? '',
+    backgroundType: (terminal.viewportBgType ?? 'color') as 'color' | 'image' | 'video',
+    backgroundStyle: (terminal.viewportBgStyle ?? {}) as BackgroundStyleConfig,
   };
 }
 
@@ -82,6 +99,7 @@ const error = ref('');
 const pickingPrivateKey = ref(false);
 const pickingCertificate = ref(false);
 const selectedGroupId = ref('');
+const backgroundEditorVisible = ref(false);
 
 const isEdit = computed(() => props.profile !== null);
 const dialogTitle = computed(() => (isEdit.value ? '编辑 SSH 配置' : '新建 SSH 配置'));
@@ -161,6 +179,28 @@ watch(
       form.privateKeyPassphrase = '';
       form.autoReconnect = p.autoReconnect;
       form.color = p.color ?? '';
+      try {
+        const terminal = p.terminalConfigJson ? JSON.parse(p.terminalConfigJson) as Record<string, unknown> : {};
+        const appearance = (terminal.appearance ?? terminal) as Record<string, unknown>;
+        const background = (appearance.background ?? terminal.background) as Record<string, unknown> | undefined;
+        form.cwd = typeof terminal.cwd === 'string' ? terminal.cwd : '';
+        form.icon = typeof terminal.icon === 'string' ? terminal.icon : '';
+        form.fontFamily = typeof appearance.fontFamily === 'string' ? appearance.fontFamily : '';
+        form.fontSize = typeof appearance.fontSize === 'number' ? appearance.fontSize : 14;
+        form.fontWeight = typeof appearance.fontWeight === 'number' ? appearance.fontWeight : 400;
+        const hasProfileBackground = Boolean(background?.color || background?.image || background?.video);
+        form.backgroundMode = appearance.backgroundMode === 'profile' || hasProfileBackground ? 'profile' : 'global';
+        const globalBackground = appConfigStore.config.features.terminal;
+        form.backgroundColor = typeof background?.color === 'string' ? background.color : globalBackground.viewportBgColor ?? '';
+        form.backgroundImage = typeof background?.image === 'string' ? background.image : globalBackground.viewportBgImage ?? '';
+        form.backgroundVideo = typeof background?.video === 'string' ? background.video : globalBackground.viewportBgVideo ?? '';
+        form.backgroundType = background?.type === 'image' || background?.type === 'video'
+          ? background.type
+          : (globalBackground.viewportBgType ?? 'color');
+        form.backgroundStyle = (appearance.backgroundStyle ?? background?.style ?? {}) as BackgroundStyleConfig;
+      } catch {
+        Object.assign(form, blankForm());
+      }
       selectedGroupId.value = p.folderId && sshGroupIds.value.has(p.folderId) ? p.folderId : '';
       form.useJumpHost = !!p.jumpHostJson;
       if (p.jumpHostJson) {
@@ -219,6 +259,18 @@ async function save() {
   saving.value = true;
   error.value = '';
   try {
+    const terminalConfigJson = JSON.stringify({
+      cwd: form.cwd.trim(),
+      icon: form.icon.trim(),
+      appearance: {
+        fontFamily: form.fontFamily.trim(),
+        fontSize: form.fontSize,
+        fontWeight: form.fontWeight,
+        backgroundMode: form.backgroundMode,
+        background: { type: form.backgroundType, color: form.backgroundColor, image: form.backgroundImage, video: form.backgroundVideo, style: form.backgroundStyle },
+      },
+    });
+
     const jumpHostJson = form.useJumpHost
       ? JSON.stringify({
           host: form.jumpHost,
@@ -248,6 +300,7 @@ async function save() {
         autoReconnect: form.autoReconnect,
         folderId: selectedGroupId.value,
         color: form.color || undefined,
+        terminalConfigJson,
       };
       const updated = await sshStore.updateProfile(input);
       profileId = updated.id;
@@ -268,6 +321,7 @@ async function save() {
         autoReconnect: form.autoReconnect,
         folderId: selectedGroupId.value || undefined,
         color: form.color || undefined,
+        terminalConfigJson,
       };
       const created = await sshStore.createProfile(input);
       profileId = created.id;
@@ -317,6 +371,15 @@ const COLOR_PRESETS = [
   '#64748b',
   '',
 ];
+
+function handleBackgroundConfirm(payload: BackgroundConfirmPayload) {
+  form.backgroundMode = 'profile';
+  form.backgroundType = payload.type;
+  form.backgroundColor = payload.color ?? '';
+  form.backgroundImage = payload.image ?? '';
+  form.backgroundVideo = payload.video ?? '';
+  form.backgroundStyle = payload.backgroundStyle ?? {};
+}
 
 function selectColor(c: string) {
   form.color = c;
@@ -457,6 +520,47 @@ function clearSelectedCertificate() {
                   placeholder="root"
                   id="ssh-profile-username"
                 />
+              </div>
+              <div class="sp-field sp-field--full">
+                <label class="sp-label">启动目录</label>
+                <UiInput v-model="form.cwd" size="sm" placeholder="例如：/srv/app" />
+              </div>
+              <div class="sp-field">
+                <label class="sp-label">图标标识</label>
+                <UiInput v-model="form.icon" size="sm" placeholder="可选" />
+              </div>
+              <div class="sp-field">
+                <label class="sp-label">字体族</label>
+                <UiFontPicker v-model="form.fontFamily" :options="appConfigStore.fontOptions" />
+              </div>
+              <div class="sp-field">
+                <label class="sp-label">字号</label>
+                <UiInput :model-value="String(form.fontSize)" size="sm" type="number" :min="8" :max="48" @update:modelValue="form.fontSize = Number($event)" />
+              </div>
+              <div class="sp-field">
+                <label class="sp-label">字重</label>
+                <UiInput :model-value="String(form.fontWeight)" size="sm" type="number" :min="100" :max="900" :step="100" @update:modelValue="form.fontWeight = Number($event)" />
+              </div>
+              <div class="sp-field sp-field--full">
+                <label class="sp-label">终端背景</label>
+                <div class="sp-input-action sp-background-field">
+                  <UiButton size="sm" variant="secondary" @click="backgroundEditorVisible = true">编辑背景</UiButton>
+                  <div
+                    v-if="form.backgroundType === 'image' && form.backgroundImage"
+                    class="sp-background-preview"
+                    :title="form.backgroundImage"
+                  >
+                    <img :src="form.backgroundImage" alt="终端背景预览" decoding="async" draggable="false" />
+                  </div>
+                  <div
+                    v-else-if="form.backgroundType === 'video' && form.backgroundVideo"
+                    class="sp-background-preview"
+                    :title="form.backgroundVideo"
+                  >
+                    <video :src="form.backgroundVideo" muted playsinline preload="metadata" />
+                  </div>
+                  <span v-else class="sp-background-summary">{{ form.backgroundColor || '跟随全局背景' }}</span>
+                </div>
               </div>
               <div class="sp-field">
                 <label class="sp-label">所属分组</label>
@@ -760,6 +864,19 @@ function clearSelectedCertificate() {
       </div>
     </div>
   </UiPopupSurface>
+  <UiPersonalizationConfig
+    :visible="backgroundEditorVisible"
+    title="终端配置背景"
+    :current-background="form.backgroundColor"
+    :current-background-image="form.backgroundImage"
+    :current-background-video="form.backgroundVideo"
+    :current-background-style="form.backgroundStyle"
+    :enabled-features="['color', 'image', 'video', 'opacity', 'blur', 'textColor']"
+    :preview-width="720"
+    :preview-height="440"
+    @close="backgroundEditorVisible = false"
+    @confirm="handleBackgroundConfirm"
+  />
 </template>
 
 <style lang="scss">
@@ -951,13 +1068,17 @@ function clearSelectedCertificate() {
   gap: 8px;
   align-items: center;
 
-  .ui-input,
-  .ui-input-number-wrapper,
-  .ui-select-wrap {
+  :is(gt-input),
+:is(gt-select) {
     flex: 1;
     min-width: 0;
   }
 }
+
+.sp-background-field { grid-column: 1 / -1; }
+.sp-background-preview { width: 96px; height: 48px; flex: 0 0 96px; overflow: hidden; border: 1px solid var(--ui-border-subtle); border-radius: var(--ui-radius-xs, 6px); background: var(--ui-surface-overlay); }
+.sp-background-preview img, .sp-background-preview video { display: block; width: 100%; height: 100%; object-fit: cover; }
+.sp-background-summary { min-width: 0; overflow: hidden; color: var(--ui-text-muted); text-overflow: ellipsis; white-space: nowrap; }
 
 .sp-inline-btn {
   flex-shrink: 0;

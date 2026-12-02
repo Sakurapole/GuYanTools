@@ -587,7 +587,7 @@ async function handleDeleteKey(key: SshManagedKey) {
     color: var(--ui-field-label);
   }
 
-  .ui-input {
+  :is(gt-input) {
     font-size: 13px;
   }
 }

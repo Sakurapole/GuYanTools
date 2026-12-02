@@ -840,7 +840,7 @@ async function save() {
   gap: 10px;
 }
 
-.pfd-select.ui-select {
+:is(gt-select).pfd-select {
   flex: 1;
 }
 
@@ -953,8 +953,7 @@ async function save() {
   margin-left: 2px;
 }
 
-.pfd-input.ui-input,
-.pfd-input.ui-input-number-wrapper {
+:is(gt-input).pfd-input {
   font-size: 13px;
   width: 100%;
 }

@@ -97,6 +97,7 @@ export const useSshStore = defineStore('ssh', () => {
   const initialized = ref(false);
   let removeListener: (() => void) | null = null;
   const sessionConnectInputs = new Map<string, ConnectSshInput>();
+  const sessionReplacements = ref<Record<string, string>>({});
   const reconnectStates = ref<Record<string, SshReconnectState>>({});
   const reconnectTimers = new Map<string, number>();
   const manualDisconnectSessionIds = new Set<string>();
@@ -809,6 +810,9 @@ export const useSshStore = defineStore('ssh', () => {
         rows: state.rows,
         cols: state.cols,
       });
+      const profile = profiles.value.find((item) => item.id === state.profileId);
+      const cwd = profile ? getSshProfileCwd(profile) : '';
+      if (cwd) await write(descriptor.sessionId, `cd ${quoteSshPath(cwd)}\n`);
       transferReconnectSession(sessionId, descriptor.sessionId);
       appendSystemMessage(descriptor.sessionId, 'SSH 重连成功。');
     } catch (err) {
@@ -849,6 +853,10 @@ export const useSshStore = defineStore('ssh', () => {
   }
 
   function transferReconnectSession(oldSessionId: string, newSessionId: string) {
+    sessionReplacements.value = {
+      ...sessionReplacements.value,
+      [oldSessionId]: newSessionId,
+    };
     const oldBuffer = sessionBuffers.value[oldSessionId] ?? '';
     const newBuffer = sessionBuffers.value[newSessionId] ?? '';
     sessionBuffers.value = {
@@ -858,6 +866,12 @@ export const useSshStore = defineStore('ssh', () => {
     clearReconnectState(oldSessionId);
     removeSessionLocal(oldSessionId);
     activeSshSessionId.value = newSessionId;
+  }
+
+  function consumeSessionReplacements() {
+    const replacements = sessionReplacements.value;
+    sessionReplacements.value = {};
+    return replacements;
   }
 
   function updateReconnectState(sessionId: string, patch: Partial<SshReconnectState>) {
@@ -1168,6 +1182,19 @@ export const useSshStore = defineStore('ssh', () => {
     }
   }
 
+  function getSshProfileCwd(profile: SshProfile) {
+    if (!profile.terminalConfigJson) return '';
+    try {
+      const value = JSON.parse(profile.terminalConfigJson) as { cwd?: unknown };
+      return typeof value.cwd === 'string' ? value.cwd.trim() : '';
+    } catch {
+      return '';
+    }
+  }
+
+  function quoteSshPath(value: string) {
+    return `'${value.replaceAll("'", `"'"'`)}'`;
+  }
   function trackWorkingDirectoryFromInput(sessionId: string, data: string) {
     let pending = pendingInputLines.value[sessionId] ?? '';
 
@@ -1315,6 +1342,7 @@ export const useSshStore = defineStore('ssh', () => {
     connectedSessions,
     runningPortForwardSummaries,
     reconnectStates,
+    consumeSessionReplacements,
     knownHosts,
     managedKeys,
     initialized,

@@ -1,17 +1,20 @@
 <script setup lang="ts">
 import { computed } from 'vue';
+import IconRenderer from '@/windows/main/components/ui/IconRenderer.vue';
 
 const props = withDefaults(
   defineProps<{
     profileId?: string;
     command?: string;
     label?: string;
+    icon?: string;
     size?: number;
   }>(),
   {
     profileId: '',
     command: '',
     label: '',
+    icon: '',
     size: 16,
   }
 );

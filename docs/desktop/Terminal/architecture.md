@@ -97,12 +97,19 @@ Terminal settings live in `AppConfig.features.terminal`:
 - `defaultProfileId`
 - `defaultCwd`
 - `env`
+- `localProfiles` and `systemProfileOverrides`
+- per-profile `cwd`, icon, font family/size/weight, background color/image, and local `admin` flag
 - `rendererMode`
 - `enableSixel`
 - `detachToWindowByDefault`
 
 This config is normalized by `app_config_manager` and consumed by both settings UI and terminal UI.
 
+## Elevated Windows Sessions
+
+Profiles with `admin=true` use `guyantools_terminal_broker.exe` on Windows. Electron creates a random named pipe and one-time token, requests UAC elevation, and routes the broker PTY through the same session/event/write/resize/kill interface. UAC cancellation or a missing broker is reported as an error; the session is not silently downgraded to a normal shell.
+
+SSH terminal metadata is persisted in `ssh_profiles.terminal_config_json`; after connect and automatic reconnect, the configured remote cwd is applied through the SSH write path.
 ## Current Constraints
 
 - Sessions are not persisted across app restarts.

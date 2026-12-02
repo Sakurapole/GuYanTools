@@ -37,6 +37,8 @@ export interface SshProfile {
   color?: string;
   /** JSON-serialized string[] */
   tags?: string;
+  /** JSON-serialized terminal profile appearance/cwd metadata. */
+  terminalConfigJson?: string;
   createdAt: number;
   updatedAt: number;
 }
@@ -61,6 +63,7 @@ export interface CreateSshProfileInput {
   folderId?: string;
   color?: string;
   tags?: string;
+  terminalConfigJson?: string;
 }
 
 export interface UpdateSshProfileInput {
@@ -82,6 +85,7 @@ export interface UpdateSshProfileInput {
   sortOrder?: number;
   color?: string;
   tags?: string;
+  terminalConfigJson?: string;
 }
 
 export interface SshProfileFolder {

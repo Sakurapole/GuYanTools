@@ -1,4 +1,5 @@
 import { BrowserWindow } from 'electron';
+import { ElevatedTerminalBroker } from './elevated_broker';
 import { EventEmitter } from 'node:events';
 import { JsTerminalHost } from '@guyantools/core';
 import type {
@@ -15,8 +16,15 @@ class TerminalHost {
   private readonly host = new JsTerminalHost();
   private readonly emitter = new EventEmitter();
   private readonly sessionBuffers = new Map<string, string>();
+  private readonly elevatedBroker = new ElevatedTerminalBroker();
 
   constructor() {
+    this.elevatedBroker.on('event', (event: TerminalEventEnvelope) => {
+      this.updateSessionBuffer(event);
+      this.emitter.emit('event', event);
+      this.broadcast(event);
+    });
+
     this.host.registerEventSink((payload: string) => {
       try {
         const event = JSON.parse(payload) as TerminalEventEnvelope;
@@ -39,10 +47,11 @@ class TerminalHost {
   }
 
   listSessions(): TerminalSessionDescriptor[] {
-    return this.host.listSessions();
+    return [...this.host.listSessions(), ...this.elevatedBroker.listSessions()];
   }
 
-  createSession(payload: CreateTerminalSessionPayload): TerminalSessionDescriptor {
+  async createSession(payload: CreateTerminalSessionPayload): Promise<TerminalSessionDescriptor> {
+    if (payload.admin) return this.elevatedBroker.createSession(payload);
     const session = this.host.createSession(payload);
     if (!this.sessionBuffers.has(session.sessionId)) {
       this.sessionBuffers.set(session.sessionId, '');
@@ -51,34 +60,59 @@ class TerminalHost {
   }
 
   getBuffer(sessionId: string) {
-    return this.sessionBuffers.get(sessionId) ?? '';
+    return this.sessionBuffers.get(sessionId) ?? this.elevatedBroker.getBuffer(sessionId);
   }
 
   clearBuffer(sessionId: string) {
+    if (this.elevatedBroker.listSessions().some((session) => session.sessionId === sessionId)) {
+      this.elevatedBroker.clearBuffer(sessionId);
+      this.sessionBuffers.set(sessionId, '');
+      return;
+    }
     this.sessionBuffers.set(sessionId, '');
   }
 
   write(sessionId: string, data: string) {
+    if (this.elevatedBroker.listSessions().some((session) => session.sessionId === sessionId)) {
+      this.elevatedBroker.write(sessionId, data);
+      return;
+    }
     this.host.write(sessionId, data);
   }
 
   resizeSession(payload: ResizeTerminalSessionPayload) {
+    if (this.elevatedBroker.listSessions().some((session) => session.sessionId === payload.sessionId)) {
+      this.elevatedBroker.resize(payload);
+      return;
+    }
     this.host.resizeSession(payload);
   }
 
   killSession(sessionId: string) {
+    if (this.elevatedBroker.listSessions().some((session) => session.sessionId === sessionId)) {
+      this.elevatedBroker.kill(sessionId);
+      return;
+    }
     this.host.killSession(sessionId);
   }
 
   attachSession(sessionId: string, target: string) {
+    if (this.elevatedBroker.listSessions().some((session) => session.sessionId === sessionId)) {
+      this.elevatedBroker.attach(sessionId, target);
+      return;
+    }
     this.host.attachSession(sessionId, target);
   }
 
   attachToMain(sessionId: string) {
-    this.host.attachSession(sessionId, 'main');
+    this.attachSession(sessionId, 'main');
   }
 
   closeDetachedView(sessionId: string, target: string) {
+    if (this.elevatedBroker.listSessions().some((session) => session.sessionId === sessionId)) {
+      this.elevatedBroker.attach(sessionId, target);
+      return;
+    }
     this.host.closeDetachedView(sessionId, target);
   }
 

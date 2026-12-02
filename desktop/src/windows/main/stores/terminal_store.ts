@@ -28,6 +28,7 @@ export const useTerminalStore = defineStore('terminal', () => {
     mergeTerminalProfiles(
       systemProfiles.value,
       appConfigStore.config.features.terminal.localProfiles,
+      appConfigStore.config.features.terminal.systemProfileOverrides,
       appConfigStore.config.features.terminal.defaultProfileId
     )
   );
@@ -114,22 +115,24 @@ export const useTerminalStore = defineStore('terminal', () => {
       appConfigStore.config.features.terminal.localProfiles,
       profile?.id
     );
-    const launchArgs = payload.args ?? buildLocalProfileArgs(localProfile);
+    const launchProfile = localProfile ?? profile;
+    const launchArgs = payload.args ?? buildLocalProfileArgs(launchProfile);
     const launchEnv = {
       ...appConfigStore.config.features.terminal.env,
-      ...(localProfile?.env ?? {}),
-      ...(localProfile?.configFilePath
-        ? { GUYANTOOLS_TERMINAL_CONFIG_FILE: localProfile.configFilePath }
+      ...(launchProfile?.env ?? {}),
+      ...(launchProfile?.configFilePath
+        ? { GUYANTOOLS_TERMINAL_CONFIG_FILE: launchProfile.configFilePath }
         : {}),
       ...(payload.env ?? {}),
     };
     const descriptor = await window.terminalApi.createSession({
       profileId: payload.profileId ?? defaultProfileId,
-      profileLabel: payload.profileLabel ?? localProfile?.label,
-      command: payload.command ?? localProfile?.command,
-      cwd: payload.cwd ?? localProfile?.cwd ?? defaultCwd,
+      profileLabel: payload.profileLabel ?? launchProfile?.label,
+      command: payload.command ?? launchProfile?.command,
+      cwd: payload.cwd ?? launchProfile?.cwd ?? defaultCwd,
       args: launchArgs.length > 0 ? launchArgs : undefined,
       env: Object.keys(launchEnv).length > 0 ? launchEnv : undefined,
+      admin: payload.admin ?? launchProfile?.admin === true,
       rows: payload.rows ?? DEFAULT_ROWS,
       cols: payload.cols ?? DEFAULT_COLS,
       pixelWidth: payload.pixelWidth ?? DEFAULT_COLS * 8,
@@ -425,11 +428,14 @@ export const useTerminalStore = defineStore('terminal', () => {
 function mergeTerminalProfiles(
   systemProfiles: TerminalProfile[],
   localProfiles: LocalTerminalProfileConfig[],
+  systemProfileOverrides: LocalTerminalProfileConfig[],
   defaultProfileId?: string
 ) {
+  const overrides = new Map(systemProfileOverrides.map((profile) => [profile.id, profile]));
   return [
     ...systemProfiles.map((profile) => ({
       ...profile,
+      ...(overrides.get(profile.id) ?? {}),
       isDefault: defaultProfileId ? profile.id === defaultProfileId : profile.isDefault,
       source: 'system' as const,
     })),
@@ -441,7 +447,10 @@ function mergeTerminalProfiles(
       cwd: profile.cwd,
       env: profile.env,
       configFilePath: profile.configFilePath,
-      background: profile.background,
+      background: profile.appearance?.background ?? profile.background,
+      icon: profile.icon,
+      admin: profile.admin,
+      appearance: profile.appearance,
       isDefault: Boolean(defaultProfileId && profile.id === defaultProfileId),
       source: 'custom' as const,
     })),
@@ -456,7 +465,7 @@ function findLocalProfile(localProfiles: LocalTerminalProfileConfig[], profileId
   return localProfiles.find((profile) => profile.id === profileId) ?? null;
 }
 
-function buildLocalProfileArgs(profile: LocalTerminalProfileConfig | null) {
+function buildLocalProfileArgs(profile: Pick<LocalTerminalProfileConfig, 'args' | 'command' | 'configFilePath'> | TerminalProfile | null) {
   if (!profile) {
     return [];
   }

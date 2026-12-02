@@ -2,10 +2,9 @@
 
 ## Scope
 
-- v1 only supports local terminal sessions.
-- SSH is out of scope for this phase.
-- The session model must stay reusable for a future SSH transport adapter.
-
+- Local and SSH terminal sessions use the same renderer/session interaction model.
+- Local and SSH configurations are independently editable terminal Profiles.
+- Windows administrator Profiles are embedded in the current pane through an elevated PTY broker.
 ## Functional Requirements
 
 ### Shell Profiles
@@ -19,6 +18,8 @@
   - `$SHELL` when available
   - fallback to `bash`, `zsh`, `sh`
 - The app must expose detected profiles to the renderer and allow selecting the default profile.
+- A Profile supports name, cwd, icon, font family/size/weight, background color/image; local Profiles additionally support admin mode.
+- Background images are copied to application data and referenced through an app protocol URL.
 
 ### Terminal Rendering
 
@@ -71,6 +72,10 @@
 - Electron main process owns IPC routing, window management, and clipboard.
 - Renderer owns xterm lifecycle and interaction behavior.
 
+### SSH Profiles
+
+- SSH Profile terminal metadata is stored with the saved connection.
+- The configured cwd is applied after initial connect and after automatic reconnect.
 ## Validation Notes
 
 - Rust PTY creation, NAPI export, and desktop renderer build are implemented.

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import UiIconButton from '@/windows/main/components/ui/UiIconButton.vue';
 import UiInput from '@/windows/main/components/ui/UiInput.vue';
+import { findUiControl } from '@/windows/main/components/ui/ui_control';
 import { computed, nextTick, onMounted, ref } from 'vue';
 
 const props = withDefaults(
@@ -37,7 +38,7 @@ const resultLabel = computed(() => {
 
 async function focusInput() {
   await nextTick();
-  const input = panelRef.value?.querySelector('input');
+  const input = findUiControl(panelRef.value?.querySelector('gt-input'));
   input?.focus();
   input?.select();
 }
@@ -145,7 +146,7 @@ defineExpose({
   border: 1px solid var(--ui-border-subtle);
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.18);
 
-  :deep(.ui-input) {
+  :is(gt-input) {
     min-height: 30px;
     font-size: 12px;
   }

@@ -15,6 +15,9 @@ export interface TerminalProfile {
   env?: Record<string, string>;
   configFilePath?: string;
   background?: TerminalBackgroundConfig;
+  icon?: string;
+  admin?: boolean;
+  appearance?: TerminalProfileAppearance;
 }
 
 export interface TerminalBackgroundConfig {
@@ -23,6 +26,14 @@ export interface TerminalBackgroundConfig {
   image: string;
   video: string;
   style: import('./background').BackgroundStyleConfig;
+}
+
+export interface TerminalProfileAppearance {
+  fontFamily: string;
+  fontSize: number;
+  fontWeight: number;
+  backgroundMode?: 'global' | 'profile';
+  background: TerminalBackgroundConfig;
 }
 
 export interface LocalTerminalProfileConfig {
@@ -34,6 +45,9 @@ export interface LocalTerminalProfileConfig {
   env: Record<string, string>;
   configFilePath?: string;
   background: TerminalBackgroundConfig;
+  icon?: string;
+  admin?: boolean;
+  appearance?: TerminalProfileAppearance;
 }
 
 export interface TerminalSshProfileGroupConfig {
@@ -61,6 +75,7 @@ export interface CreateTerminalSessionPayload {
   cwd?: string;
   args?: string[];
   env?: Record<string, string>;
+  admin?: boolean;
   rows: number;
   cols: number;
   pixelWidth: number;
@@ -93,6 +108,7 @@ export interface TerminalFeatureConfig {
   defaultCwd?: string;
   env: Record<string, string>;
   localProfiles: LocalTerminalProfileConfig[];
+  systemProfileOverrides: LocalTerminalProfileConfig[];
   sshProfileGroups: TerminalSshProfileGroupConfig[];
   sshProfileGroupMap: Record<string, string>;
   rendererMode: TerminalRendererMode;
@@ -118,6 +134,13 @@ export interface TerminalFeatureConfig {
   viewportBgStyle: import('./background').BackgroundStyleConfig;
 }
 
+export interface TerminalProfileImageResult {
+  url: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+}
+
 export interface TerminalApi {
   listProfiles: () => Promise<TerminalProfile[]>;
   listSessions: () => Promise<TerminalSessionDescriptor[]>;
@@ -141,6 +164,7 @@ export interface TerminalApi {
   ) => Promise<void>;
   readClipboardText: () => Promise<string>;
   writeClipboardText: (text: string) => Promise<void>;
+  selectProfileImage: () => Promise<TerminalProfileImageResult | null>;
   onEvent: (listener: (event: TerminalEventEnvelope) => void) => () => void;
 }
 

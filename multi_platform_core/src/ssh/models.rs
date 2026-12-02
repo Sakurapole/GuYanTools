@@ -47,6 +47,8 @@ pub struct SshProfile {
     pub color: Option<String>,
     /// Serialized tags JSON array string (optional)
     pub tags: Option<String>,
+    /// JSON-serialized terminal profile metadata (cwd, icon, font, background).
+    pub terminal_config_json: Option<String>,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -72,6 +74,7 @@ pub struct CreateSshProfileInput {
     pub folder_id: Option<String>,
     pub color: Option<String>,
     pub tags: Option<String>,
+    pub terminal_config_json: Option<String>,
 }
 
 /// Input for updating an SSH profile.
@@ -97,6 +100,7 @@ pub struct UpdateSshProfileInput {
     pub sort_order: Option<i64>,
     pub color: Option<String>,
     pub tags: Option<String>,
+    pub terminal_config_json: Option<String>,
 }
 
 /// Folder/group for saved SSH profiles.

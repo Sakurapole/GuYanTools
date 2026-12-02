@@ -1,5 +1,7 @@
-import { BrowserWindow, clipboard, ipcMain } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain } from 'electron';
 import path from 'path';
+import { createHash } from 'node:crypto';
+import * as fs from 'node:fs/promises';
 import { terminalHost } from './host';
 import { sshHost } from '../ssh/host';
 import {
@@ -12,6 +14,40 @@ import type {
   ResizeTerminalSessionPayload,
 } from '@/contracts/terminal';
 
+const TERMINAL_PROFILE_ASSET_HOST = 'terminal-profile-assets';
+const TERMINAL_PROFILE_ASSET_EXTENSIONS: Record<string, string> = {
+  'image/jpeg': '.jpg', 'image/png': '.png', 'image/gif': '.gif', 'image/webp': '.webp',
+};
+
+async function selectAndSaveTerminalProfileImage() {
+  const result = await dialog.showOpenDialog({
+    properties: ['openFile'],
+    filters: [{ name: '图片', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp'] }],
+  });
+  if (result.canceled || !result.filePaths[0]) return null;
+  const source = result.filePaths[0];
+  const bytes = await fs.readFile(source);
+  if (!bytes.length || bytes.length > 32 * 1024 * 1024) throw new Error('终端背景图片不能超过 32 MB');
+  const sourceExtension = path.extname(source).toLowerCase();
+  const mimeType = ({ '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.gif': 'image/gif', '.webp': 'image/webp' } as Record<string, string>)[sourceExtension];
+  if (!mimeType) throw new Error('不支持的终端背景图片格式');
+  const extension = TERMINAL_PROFILE_ASSET_EXTENSIONS[mimeType];
+  const validSignature = mimeType === 'image/png'
+    ? bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))
+    : mimeType === 'image/jpeg'
+      ? bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff
+      : mimeType === 'image/gif'
+        ? bytes.subarray(0, 3).toString('ascii') === 'GIF'
+        : bytes.subarray(0, 4).toString('ascii') === 'RIFF' && bytes.subarray(8, 12).toString('ascii') === 'WEBP';
+  if (!validSignature) throw new Error('文件内容与图片格式不匹配');  const hash = createHash('sha256').update(bytes).digest('hex');
+  const fileName = `${hash}${extension}`;
+  const root = path.join(app.getPath('userData'), TERMINAL_PROFILE_ASSET_HOST);
+  await fs.mkdir(root, { recursive: true });
+  await fs.writeFile(path.join(root, fileName), bytes, { flag: 'wx' }).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== 'EEXIST') throw error;
+  });
+  return { url: `app://${TERMINAL_PROFILE_ASSET_HOST}/${encodeURIComponent(fileName)}`, fileName, mimeType, sizeBytes: bytes.length };
+}
 let registered = false;
 const DETACHED_TERMINAL_BOUNDS_STATE_FILE = 'detached_terminal_window_bounds.json';
 const DETACHED_TERMINAL_DEFAULT_WIDTH = 1080;
@@ -121,6 +157,8 @@ async function openDetachedTerminalWindow(
 
 export function registerTerminalIpcHandlers() {
   if (registered) return;
+
+  ipcMain.handle('terminal:select-profile-image', async () => selectAndSaveTerminalProfileImage());
 
   ipcMain.handle('terminal:list-profiles', async () => {
     return terminalHost.listProfiles();

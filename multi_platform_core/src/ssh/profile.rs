@@ -19,7 +19,7 @@ impl super::SshConnectionManager {
                     .prepare(
                         "SELECT p.id, p.label, p.host, p.port, p.username, p.auth_type, p.save_password,
                             c.private_key_path, c.certificate_path, p.host_ca_key_path, p.jump_host_json,
-                            p.auto_reconnect, p.folder_id, p.sort_order, p.color, p.tags, p.created_at, p.updated_at
+                            p.auto_reconnect, p.folder_id, p.sort_order, p.color, p.tags, p.terminal_config_json, p.created_at, p.updated_at
                      FROM ssh_profiles p
                      LEFT JOIN ssh_credentials c ON c.profile_id = p.id
                      ORDER BY p.sort_order ASC",
@@ -45,8 +45,9 @@ impl super::SshConnectionManager {
                             sort_order: row.get(13)?,
                             color: row.get(14)?,
                             tags: row.get(15)?,
-                            created_at: row.get(16)?,
-                            updated_at: row.get(17)?,
+                            terminal_config_json: row.get(16)?,
+                            created_at: row.get(17)?,
+                            updated_at: row.get(18)?,
                         })
                     })
                     .map_err(|e| crate::db::DbError::QueryFailed(e.to_string()))?;
@@ -214,7 +215,7 @@ impl super::SshConnectionManager {
                 conn.query_row(
                     "SELECT p.id, p.label, p.host, p.port, p.username, p.auth_type, p.save_password,
                         c.private_key_path, c.certificate_path, p.host_ca_key_path, p.jump_host_json,
-                        p.auto_reconnect, p.folder_id, p.sort_order, p.color, p.tags, p.created_at, p.updated_at
+                        p.auto_reconnect, p.folder_id, p.sort_order, p.color, p.tags, p.terminal_config_json, p.created_at, p.updated_at
                  FROM ssh_profiles p
                  LEFT JOIN ssh_credentials c ON c.profile_id = p.id
                  WHERE p.id = ?1",
@@ -237,8 +238,9 @@ impl super::SshConnectionManager {
                             sort_order: row.get(13)?,
                             color: row.get(14)?,
                             tags: row.get(15)?,
-                            created_at: row.get(16)?,
-                            updated_at: row.get(17)?,
+                            terminal_config_json: row.get(16)?,
+                            created_at: row.get(17)?,
+                            updated_at: row.get(18)?,
                         })
                     },
                 )
@@ -263,8 +265,8 @@ impl super::SshConnectionManager {
                     "INSERT INTO ssh_profiles
                     (id, label, host, port, username, auth_type, save_password,
                      host_ca_key_path, jump_host_json, auto_reconnect, folder_id, sort_order, color,
-                     tags, created_at, updated_at)
-                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)",
+                     tags, terminal_config_json, created_at, updated_at)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17)",
                     rusqlite::params![
                         id,
                         input.label,
@@ -280,6 +282,7 @@ impl super::SshConnectionManager {
                         sort_order,
                         input.color,
                         input.tags,
+                        input.terminal_config_json,
                         now,
                         now,
                     ],
@@ -382,7 +385,8 @@ impl super::SshConnectionManager {
                     sort_order  = COALESCE(?12, sort_order),
                     color       = COALESCE(?13, color),
                     tags        = COALESCE(?14, tags),
-                    updated_at  = ?15
+                    terminal_config_json = COALESCE(?15, terminal_config_json),
+                    updated_at  = ?16
                  WHERE id = ?1",
                     rusqlite::params![
                         input.id,
@@ -399,6 +403,7 @@ impl super::SshConnectionManager {
                         input.sort_order,
                         input.color,
                         input.tags,
+                        input.terminal_config_json,
                         now,
                     ],
                 )

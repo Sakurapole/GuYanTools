@@ -280,7 +280,7 @@ function reject() {
   gap: 8px;
 }
 
-.fp-radio.ui-radio {
+:is(gt-radio).fp-radio {
   display: flex;
   align-items: flex-start;
   gap: 10px;
@@ -289,7 +289,7 @@ function reject() {
   border-radius: var(--ui-radius-md);
   transition: all 0.15s;
 
-  &.ui-radio--checked {
+  &[checked] {
     border-color: var(--primary-color);
     background: rgba(var(--primary-rgb, 99 102 241), 0.06);
   }
@@ -298,11 +298,11 @@ function reject() {
     background: var(--ui-button-ghost-hover-bg);
   }
 
-  .ui-radio__mark {
+  :is(&, & gt-radio)::part(control) {
     margin-top: 3px;
   }
 
-  .ui-radio__label {
+  :is(&, & gt-radio)::part(label) {
     display: block;
     min-width: 0;
   }

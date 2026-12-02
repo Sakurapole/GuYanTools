@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import {
   computed,
-  defineAsyncComponent,
   nextTick,
   onActivated,
   onBeforeUnmount,
@@ -17,7 +16,13 @@ import UiIconButton from '@/windows/main/components/ui/UiIconButton.vue';
 import UiInput from '@/windows/main/components/ui/UiInput.vue';
 import UiPopupSurface from '@/windows/main/components/ui/UiPopupSurface.vue';
 import UiScrollbar from '@/windows/main/components/ui/UiScrollbar.vue';
+import AddIcon from '@/windows/main/components/svgs/icons/AddIcon.vue';
+import DeleteIcon from '@/windows/main/components/svgs/icons/DeleteIcon.vue';
+import EditIcon from '@/windows/main/components/svgs/icons/EditIcon.vue';
+import IconRenderer from '@/windows/main/components/ui/IconRenderer.vue';
 import { notifyError, notifySuccess } from '@/windows/main/composables/useInAppNotification';
+import { useConfirmDialog } from '@/windows/main/composables/useConfirmDialog';
+import { useContextMenu, type ContextMenuItem } from '@/windows/main/composables/useContextMenu';
 import {
   CONNECTION_LAYOUTS_CHANGED_EVENT,
   deleteConnectionLayoutConfig,
@@ -34,12 +39,13 @@ import { useFtpStore } from '@/windows/main/stores/ftp_store';
 import { useSshStore } from '@/windows/main/stores/ssh_store';
 import type {
   TerminalBackgroundConfig,
+  TerminalProfileAppearance,
   TerminalLayoutMode,
+  TerminalProfile,
   TerminalRendererMode,
   TerminalSessionDescriptor,
 } from '@/contracts/terminal';
-import type { BackgroundConfirmPayload } from '@/contracts/background';
-import { resolveThemeBackground, withThemeBackground } from '@/contracts/background';
+import { resolveThemeBackground } from '@/contracts/background';
 import type { SshProfile, SshSessionDescriptor } from '@/contracts/ssh';
 import type {
   WorkspaceDetachedWindowState,
@@ -50,15 +56,14 @@ import TerminalToolbar from './TerminalToolbar.vue';
 import TerminalProfileIcon from './TerminalProfileIcon.vue';
 import TerminalViewport from './TerminalViewport.vue';
 import SshSidebarTab from './SshSidebarTab.vue';
-import SshProfileDialog from './SshProfileDialog.vue';
+import TerminalProfileDialog from './TerminalProfileDialog.vue';
 import SshKeyManagerDialog from './SshKeyManagerDialog.vue';
 import SshFingerprintDialog from './SshFingerprintDialog.vue';
 import PortForwardPanel from './PortForwardPanel.vue';
 import PortForwardDialog from './PortForwardDialog.vue';
-
-const UiPersonalizationConfig = defineAsyncComponent(
-  () => import('@/windows/main/components/ui/UiPersonalizationConfig.vue')
-);
+import { reconcilePaneOrder } from './terminal-pane-order';
+import { resolveLocalTerminalAppearance } from './terminal-profile-appearance';
+import { buildBalancedTreeLayout } from './terminal-tree-layout';
 
 /**
  * Main-window terminal page.
@@ -76,6 +81,8 @@ const terminalStore = useTerminalStore();
 const sshStore = useSshStore();
 const ftpStore = useFtpStore();
 const appConfigStore = useAppConfigStore();
+const { open: openContextMenu } = useContextMenu();
+const { show: showConfirm } = useConfirmDialog();
 
 type MainPageLayoutExpose = {
   mainElement: HTMLElement | null;
@@ -92,6 +99,7 @@ const searchResultIndex = ref(-1);
 const searchResultCount = ref(0);
 const sidebarCollapsed = ref(false);
 const sidebarTab = ref<'config'>('config');
+const localProfilesExpanded = ref(true);
 type TerminalPaneKind = 'local' | 'ssh' | 'ssh-pending';
 
 interface TerminalPane {
@@ -123,6 +131,7 @@ interface TerminalPaneResizeHandle {
   stateKey?: string;
   index?: number;
   splitIndex?: number;
+  splitKey?: string;
 }
 
 interface PaneResizeInteraction {
@@ -155,6 +164,7 @@ interface TerminalWorkspaceWindowState {
   layoutSizeState?: Record<string, number[]>;
   masterMainRatio?: number;
   dwindleSplitRatios?: number[];
+  gridSplitRatios?: Record<string, number>;
   sidebarCollapsed?: boolean;
 }
 
@@ -173,6 +183,7 @@ const paneDragPreview = ref({
 const layoutSizeState = ref<Record<string, number[]>>({});
 const masterMainRatio = ref(66);
 const dwindleSplitRatios = ref<number[]>([]);
+const gridSplitRatios = ref<Record<string, number>>({});
 const paneDragInteraction = ref<PaneDragInteraction | null>(null);
 const resizeInteraction = ref<PaneResizeInteraction | null>(null);
 const connectionLayoutConfigs = ref<ConnectionLayoutConfig[]>([]);
@@ -269,6 +280,14 @@ async function loadTerminalWorkspaceWindowState() {
     if (nextDwindleSplitRatios) {
       dwindleSplitRatios.value = nextDwindleSplitRatios;
     }
+    if (isPlainRecord(state.gridSplitRatios)) {
+      gridSplitRatios.value = Object.fromEntries(
+        Object.entries(state.gridSplitRatios).filter(
+          (entry): entry is [string, number] =>
+            typeof entry[1] === 'number' && Number.isFinite(entry[1])
+        )
+      );
+    }
     if (typeof state.sidebarCollapsed === 'boolean') {
       sidebarCollapsed.value = state.sidebarCollapsed;
     }
@@ -285,6 +304,7 @@ function buildTerminalWorkspaceWindowStateSnapshot(): TerminalWorkspaceWindowSta
     layoutSizeState: cloneLayoutSizeState(layoutSizeState.value),
     masterMainRatio: masterMainRatio.value,
     dwindleSplitRatios: [...dwindleSplitRatios.value],
+    gridSplitRatios: { ...gridSplitRatios.value },
     sidebarCollapsed: sidebarCollapsed.value,
   };
 }
@@ -336,6 +356,8 @@ onActivated(syncSidebarTabFromRoute);
 const sshProfileDialogVisible = ref(false);
 const sshProfileDialogTarget = ref<SshProfile | null>(null);
 const sshProfileDialogGroupId = ref('');
+const profileDialogKind = ref<'local' | 'ssh'>('ssh');
+const localProfileDialogTarget = ref<TerminalProfile | null>(null);
 const sshKeyManagerVisible = ref(false);
 const sshFingerprintVisible = ref(false);
 const sshFingerprintInfo = ref({ host: '', port: 22, algorithm: '', fingerprint: '' });
@@ -399,6 +421,8 @@ function handleSshPasswordCancel() {
 }
 
 function openSshProfileDialog(profile: SshProfile | null, groupId = '') {
+  profileDialogKind.value = 'ssh';
+  localProfileDialogTarget.value = null;
   sshProfileDialogTarget.value = profile;
   sshProfileDialogGroupId.value = profile ? '' : groupId;
   sshProfileDialogVisible.value = true;
@@ -407,6 +431,233 @@ function openSshProfileDialog(profile: SshProfile | null, groupId = '') {
 function handleSshProfileSaved() {
   sshProfileDialogVisible.value = false;
   sshProfileDialogGroupId.value = '';
+}
+
+function openLocalProfileDialog(profile: TerminalProfile | null = null) {
+  profileDialogKind.value = 'local';
+  localProfileDialogTarget.value = profile;
+  sshProfileDialogTarget.value = null;
+  sshProfileDialogGroupId.value = '';
+  sshProfileDialogVisible.value = true;
+}
+
+function duplicateLabel(label: string, labels: Iterable<string>) {
+  const existing = new Set(labels);
+  const base = `${label} 副本`;
+  if (!existing.has(base)) return base;
+  for (let index = 2; index < 1000; index += 1) {
+    const candidate = `${base} ${index}`;
+    if (!existing.has(candidate)) return candidate;
+  }
+  return `${base} ${Date.now()}`;
+}
+
+async function duplicateLocalProfile(profile: TerminalProfile) {
+  const terminal = appConfigStore.config.features.terminal;
+  const existingIds = new Set(terminalStore.profiles.map((item) => item.id));
+  const baseId = `local:${Date.now().toString(36)}`;
+  let id = baseId;
+  let suffix = 2;
+  while (existingIds.has(id)) {
+    id = `${baseId}-${suffix}`;
+    suffix += 1;
+  }
+  const background = profile.appearance?.background ?? profile.background ?? getGlobalTerminalBackground();
+  const copied = {
+    id,
+    label: duplicateLabel(profile.label, terminalStore.profiles.map((item) => item.label)),
+    command: profile.command,
+    args: [...profile.args],
+    cwd: profile.cwd ?? '',
+    env: { ...profile.env },
+    configFilePath: profile.configFilePath ?? '',
+    background,
+    icon: profile.icon ?? '',
+    admin: profile.admin === true,
+    appearance: profile.appearance ?? {
+      fontFamily: '',
+      fontSize: 14,
+      fontWeight: 400,
+      background,
+    },
+  };
+  await appConfigStore.updateConfig({
+    features: { terminal: { localProfiles: [...terminal.localProfiles, copied] } },
+  });
+  const saved = terminalStore.profiles.find((item) => item.id === copied.id);
+  if (saved) openLocalProfileDialog(saved);
+}
+
+async function deleteLocalProfile(profile: TerminalProfile) {
+  const isSystemProfile = profile.source === 'system';
+  const confirmed = await showConfirm({
+    title: isSystemProfile ? '恢复默认配置' : '删除本地终端配置',
+    message: isSystemProfile
+      ? `移除“${profile.label}”的自定义修改并恢复系统默认值？`
+      : `删除本地终端配置“${profile.label}”？`,
+    confirmText: isSystemProfile ? '恢复默认' : '删除',
+    danger: true,
+  });
+  if (!confirmed) return;
+
+  const terminal = appConfigStore.config.features.terminal;
+  if (isSystemProfile) {
+    await appConfigStore.updateConfig({
+      features: {
+        terminal: {
+          systemProfileOverrides: terminal.systemProfileOverrides.filter(
+            (item) => item.id !== profile.id
+          ),
+        },
+      },
+    });
+    return;
+  }
+
+  await appConfigStore.updateConfig({
+    features: {
+      terminal: {
+        localProfiles: terminal.localProfiles.filter((item) => item.id !== profile.id),
+        defaultProfileId:
+          terminal.defaultProfileId === profile.id ? '' : terminal.defaultProfileId,
+      },
+    },
+  });
+}
+
+function openLocalProfileContextMenu(profile: TerminalProfile, event: MouseEvent) {
+  event.preventDefault();
+  const menu: ContextMenuItem[] = [
+    {
+      id: `local-profile-launch-${profile.id}`,
+      label: '新建会话',
+      icon: AddIcon,
+      action: () => void createSession(profile.id),
+    },
+    ...(typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent)
+      ? [{
+          id: `local-profile-admin-${profile.id}`,
+          label: '通过管理员打开',
+          icon: AddIcon,
+          action: () => void createSession(profile.id, true),
+        }]
+      : []),
+    {
+      id: `local-profile-edit-${profile.id}`,
+      label: '编辑配置',
+      icon: EditIcon,
+      divided: true,
+      action: () => openLocalProfileDialog(profile),
+    },
+    {
+      id: `local-profile-duplicate-${profile.id}`,
+      label: '复制配置',
+      icon: IconRenderer,
+      iconProps: { icon: 'iconify:lucide:copy', size: 14 },
+      action: () => void duplicateLocalProfile(profile),
+    },
+    {
+      id: `local-profile-default-${profile.id}`,
+      label: profile.isDefault ? '当前默认配置' : '设为默认配置',
+      disabled: profile.isDefault,
+      action: () =>
+        void appConfigStore.updateConfig({
+          features: { terminal: { defaultProfileId: profile.id } },
+        }),
+    },
+    {
+      id: `local-profile-delete-${profile.id}`,
+      label: profile.source === 'system' ? '恢复默认配置' : '删除配置',
+      icon: DeleteIcon,
+      danger: true,
+      divided: true,
+      action: () => void deleteLocalProfile(profile),
+    },
+  ];
+  openContextMenu(event.clientX, event.clientY, menu);
+}
+
+function openSshProfileContextMenu(payload: { profile: SshProfile; x: number; y: number }) {
+  const { profile } = payload;
+  const linkedSession = sshStore.mainSessions.find((session) => session.profileId === profile.id);
+  openContextMenu(payload.x, payload.y, [
+    {
+      id: `ssh-connect-${profile.id}`,
+      label: '新建连接',
+      icon: AddIcon,
+      disabled: isSshProfileConnecting(profile.id),
+      action: () => void handleSshConnect(profile),
+    },
+    ...(linkedSession
+      ? [{
+          id: `ssh-focus-${profile.id}`,
+          label: '切换到已连接会话',
+          action: () => handleSshFocusSession(linkedSession),
+        }]
+      : []),
+    {
+      id: `ssh-edit-${profile.id}`,
+      label: '编辑配置',
+      icon: EditIcon,
+      divided: true,
+      action: () => openSshProfileDialog(profile),
+    },
+    {
+      id: `ssh-duplicate-${profile.id}`,
+      label: '复制配置',
+      icon: IconRenderer,
+      iconProps: { icon: 'iconify:lucide:copy', size: 14 },
+      action: () => void duplicateSshProfile(profile),
+    },
+    {
+      id: `ssh-delete-${profile.id}`,
+      label: '删除配置',
+      icon: DeleteIcon,
+      danger: true,
+      action: () => void deleteSshProfile(profile),
+    },
+  ]);
+}
+
+async function duplicateSshProfile(profile: SshProfile) {
+  const folderId = profile.folderId ?? '';
+  const copied = await sshStore.createProfile({
+    label: duplicateLabel(profile.label, sshStore.profiles.map((item) => item.label)),
+    host: profile.host,
+    port: profile.port,
+    username: profile.username,
+    authType: profile.authType,
+    savePassword: false,
+    privateKeyPath: profile.privateKeyPath,
+    certificatePath: profile.certificatePath,
+    hostCaKeyPath: profile.hostCaKeyPath,
+    jumpHostJson: profile.jumpHostJson,
+    autoReconnect: profile.autoReconnect,
+    folderId: folderId || undefined,
+    color: profile.color,
+    tags: profile.tags,
+    terminalConfigJson: profile.terminalConfigJson,
+  });
+  const nextSortOrder =
+    sshStore.profiles
+      .filter((item) => (item.folderId ?? '') === folderId && item.id !== copied.id)
+      .reduce((max, item) => Math.max(max, item.sortOrder), 0) + 1;
+  const orderedCopy = await sshStore.updateProfile({
+    id: copied.id,
+    folderId,
+    sortOrder: nextSortOrder,
+  });
+  openSshProfileDialog(orderedCopy);
+}
+
+async function deleteSshProfile(profile: SshProfile) {
+  const confirmed = await showConfirm({
+    title: '删除 SSH 配置',
+    message: `删除 SSH 配置“${profile.label}”？`,
+    confirmText: '删除',
+    danger: true,
+  });
+  if (confirmed) await sshStore.deleteProfile(profile.id);
 }
 
 async function handleSshConnect(profile: SshProfile) {
@@ -432,6 +683,7 @@ async function handleSshConnect(profile: SshProfile) {
 
   try {
     const descriptor = await doConnect(password);
+    await applySshProfileCwd(descriptor.sessionId, profile);
     focusSshSession(descriptor.sessionId, true);
     sshConnectError.value = '';
   } catch (err: unknown) {
@@ -665,6 +917,10 @@ const activeToolbarSession = computed<TerminalSessionDescriptor | null>(() => {
     status: session.status,
   };
 });
+
+function terminalPaneWorkingDirectory(pane: TerminalPane) {
+  return pane.kind === 'local' ? (pane.session as TerminalSessionDescriptor).cwd ?? '' : '';
+}
 const visibleTerminalPanes = computed<TerminalPane[]>(() => {
   const activePane = activeTerminalPane.value;
   if (layoutMode.value === 'tabbed') {
@@ -709,8 +965,7 @@ const terminalPaneWorkspaceStyle = computed<Record<string, string>>(() => {
 
   if (layoutMode.value === 'grid') {
     return {
-      gridTemplateColumns: toGridTemplate(ensureLayoutSizes('grid:columns', gridColumnCount.value)),
-      gridTemplateRows: toGridTemplate(ensureLayoutSizes('grid:rows', gridRowCount.value)),
+      display: 'block',
     };
   }
 
@@ -719,9 +974,28 @@ const terminalPaneWorkspaceStyle = computed<Record<string, string>>(() => {
 const dwindleLayoutModel = computed<DwindleLayoutModel>(() =>
   buildDwindleLayout(visibleTerminalPanes.value)
 );
+const gridLayoutModel = computed(() =>
+  buildBalancedTreeLayout(
+    visibleTerminalPanes.value,
+    (splitKey) => gridSplitRatios.value[splitKey],
+    (pane) => pane.key
+  )
+);
 const terminalPaneLayoutItems = computed<TerminalPaneLayoutItem[]>(() => {
   if (layoutMode.value === 'dwindle') {
     return dwindleLayoutModel.value.items;
+  }
+
+  if (layoutMode.value === 'grid') {
+    return gridLayoutModel.value.items.map(({ item, rect }) => ({
+      pane: item,
+      style: {
+        left: `${rect.left}%`,
+        top: `${rect.top}%`,
+        width: `${rect.width}%`,
+        height: `${rect.height}%`,
+      },
+    }));
   }
 
   return visibleTerminalPanes.value.map((pane, index) => ({
@@ -766,10 +1040,25 @@ const terminalPaneResizeHandles = computed<TerminalPaneResizeHandle[]>(() => {
   }
 
   if (layoutMode.value === 'grid') {
-    return [
-      ...buildLinearResizeHandles('grid:columns', 'vertical'),
-      ...buildLinearResizeHandles('grid:rows', 'horizontal'),
-    ];
+    return gridLayoutModel.value.handles.map((handle) => ({
+      id: `grid:${handle.splitKey}`,
+      kind: 'grid',
+      orientation: handle.orientation,
+      bounds: handle.bounds,
+      splitKey: handle.splitKey,
+      style:
+        handle.orientation === 'vertical'
+          ? {
+              left: `${handle.splitPosition}%`,
+              top: `${handle.bounds.top}%`,
+              height: `${handle.bounds.height}%`,
+            }
+          : {
+              top: `${handle.splitPosition}%`,
+              left: `${handle.bounds.left}%`,
+              width: `${handle.bounds.width}%`,
+            },
+    }));
   }
 
   if (layoutMode.value === 'dwindle') {
@@ -792,19 +1081,6 @@ const activeSshProfile = computed(() =>
 );
 /** Whether the active viewport is for an SSH session */
 const isSshMode = computed(() => activeTerminalPane.value?.kind === 'ssh');
-const activeLocalTerminalProfile = computed(() => {
-  const activePane = activeTerminalPane.value;
-  if (!activePane || activePane.kind !== 'local') {
-    return null;
-  }
-
-  return (
-    appConfigStore.config.features.terminal.localProfiles.find(
-      (profile) => profile.id === activePane.profileId
-    ) ?? null
-  );
-});
-
 watch(
   () => sshStore.activeSshSessionId,
   (sessionId) => {
@@ -818,11 +1094,11 @@ watch(
 
 watch(terminalPanes, (panes) => {
   const activePane = activeTerminalPane.value;
-  const currentKeys = panes.map((pane) => pane.key);
-  paneOrder.value = [
-    ...paneOrder.value.filter((key) => currentKeys.includes(key)),
-    ...currentKeys.filter((key) => !paneOrder.value.includes(key)),
-  ];
+  paneOrder.value = reconcilePaneOrder(
+    paneOrder.value,
+    panes.map((pane) => pane.key),
+    sshStore.consumeSessionReplacements()
+  );
 
   if (!activePane) {
     focusedTerminalPaneKey.value = '';
@@ -865,37 +1141,6 @@ function resolveTerminalBackground(background: TerminalBackgroundConfig): Termin
   };
 }
 
-const activeTerminalBackground = computed(() =>
-  resolveTerminalBackground(
-    activeLocalTerminalProfile.value?.background ?? getGlobalTerminalBackground()
-  )
-);
-const termBgType = computed(() => activeTerminalBackground.value.type);
-const termBgColor = computed(() => activeTerminalBackground.value.color);
-const termBgImage = computed(() => activeTerminalBackground.value.image);
-const termBgVideo = computed(() => activeTerminalBackground.value.video);
-const termBgStyle = computed(() => activeTerminalBackground.value.style);
-const bgPickerVisible = ref(false);
-
-function getMeasuredElementSize(
-  element: HTMLElement | null,
-  fallback: { width: number; height: number }
-) {
-  if (!element) return fallback;
-
-  const rect = element.getBoundingClientRect();
-  return rect.width > 0 && rect.height > 0
-    ? { width: Math.round(rect.width), height: Math.round(rect.height) }
-    : fallback;
-}
-
-const terminalBgPreviewSize = computed(() =>
-  getMeasuredElementSize(
-    terminalLayoutRef.value?.stageElement ?? terminalLayoutRef.value?.mainElement ?? null,
-    { width: 320, height: 200 }
-  )
-);
-
 function makePaneKey(kind: TerminalPaneKind, sessionId: string) {
   return `${kind}:${sessionId}`;
 }
@@ -937,6 +1182,12 @@ function getActiveViewportRef() {
 function refitTerminalViewports() {
   viewportRefs.forEach((viewport) => {
     (viewport as { refit?: () => void }).refit?.();
+  });
+}
+
+function restoreTerminalViewports() {
+  viewportRefs.forEach((viewport) => {
+    (viewport as { restoreViewport?: () => void }).restoreViewport?.();
   });
 }
 
@@ -984,15 +1235,6 @@ function getGridPaneStyle(index: number): Record<string, string> {
     return {
       gridColumn: '2',
       gridRow: `${index} / ${index + 1}`,
-    };
-  }
-
-  if (layoutMode.value === 'grid') {
-    const column = (index % gridColumnCount.value) + 1;
-    const row = Math.floor(index / gridColumnCount.value) + 1;
-    return {
-      gridColumn: `${column} / ${column + 1}`,
-      gridRow: `${row} / ${row + 1}`,
     };
   }
 
@@ -1115,17 +1357,63 @@ function toDwindleStyle(left: number, top: number, width: number, height: number
   };
 }
 
-function resolvePaneBackground(pane: TerminalPane) {
-  if (pane.kind === 'local') {
-    const localProfile = appConfigStore.config.features.terminal.localProfiles.find(
-      (profile) => profile.id === pane.profileId
-    );
-    if (localProfile?.background) {
-      return resolveTerminalBackground(localProfile.background);
-    }
-  }
+function getDefaultTerminalAppearance(): TerminalProfileAppearance {
+  return {
+    fontFamily: 'Consolas, "Cascadia Mono", "JetBrains Mono", monospace',
+    fontSize: 14,
+    fontWeight: 400,
+    background: getGlobalTerminalBackground(),
+  };
+}
 
-  return resolveTerminalBackground(getGlobalTerminalBackground());
+function parseSshTerminalAppearance(profile: SshProfile | null): TerminalProfileAppearance | null {
+  if (!profile?.terminalConfigJson) return null;
+  try {
+    const value = JSON.parse(profile.terminalConfigJson) as Record<string, unknown>;
+    const appearance = (value.appearance ?? value) as Record<string, unknown>;
+    const background = (appearance.background ?? value.background) as TerminalBackgroundConfig | undefined;
+    if (appearance.backgroundMode === 'global') {
+      return {
+        ...getDefaultTerminalAppearance(),
+        fontFamily: typeof appearance.fontFamily === 'string' ? appearance.fontFamily : getDefaultTerminalAppearance().fontFamily,
+        fontSize: typeof appearance.fontSize === 'number' ? appearance.fontSize : getDefaultTerminalAppearance().fontSize,
+        fontWeight: typeof appearance.fontWeight === 'number' ? appearance.fontWeight : getDefaultTerminalAppearance().fontWeight,
+      };
+    }
+    return {
+      fontFamily: typeof appearance.fontFamily === 'string' ? appearance.fontFamily : getDefaultTerminalAppearance().fontFamily,
+      fontSize: typeof appearance.fontSize === 'number' ? appearance.fontSize : getDefaultTerminalAppearance().fontSize,
+      fontWeight: typeof appearance.fontWeight === 'number' ? appearance.fontWeight : getDefaultTerminalAppearance().fontWeight,
+      background: background?.type ? background : getDefaultTerminalAppearance().background,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function resolvePaneAppearance(pane: TerminalPane): TerminalProfileAppearance {
+  if (pane.kind === 'local') {
+    const profile = terminalStore.profiles.find((item) => item.id === pane.profileId);
+    if (profile?.appearance) {
+      return resolveLocalTerminalAppearance(
+        profile,
+        getGlobalTerminalBackground(),
+        getDefaultTerminalAppearance().fontFamily
+      );
+    }
+    if (profile?.background && (profile.background.color || profile.background.image || profile.background.video)) return { ...getDefaultTerminalAppearance(), background: profile.background };
+  }
+  if (pane.kind === 'ssh') {
+    const appearance = parseSshTerminalAppearance(
+      sshStore.profiles.find((profile) => profile.id === pane.profileId) ?? null
+    );
+    if (appearance) return appearance;
+  }
+  return getDefaultTerminalAppearance();
+}
+
+function resolvePaneBackground(pane: TerminalPane) {
+  return resolveTerminalBackground(resolvePaneAppearance(pane).background);
 }
 
 function paneHasCustomBg(pane: TerminalPane) {
@@ -1136,24 +1424,23 @@ function paneHasCustomBg(pane: TerminalPane) {
   return false;
 }
 
-// Whether a user-defined background is active (drives WebGL skip + terminal key)
-const _hasCustomBg = computed(() => {
-  if (termBgType.value === 'image' && termBgImage.value) return true;
-  if (termBgType.value === 'video' && termBgVideo.value) return true;
-  if (termBgType.value === 'color' && termBgColor.value) return true;
-  return false;
-});
-
 async function initializePage() {
   await terminalStore.ensureSession();
 }
 
-async function createSession(profileId?: string) {
+async function createSession(profileId?: string, forceAdmin = false) {
   const requestedProfileId =
     profileId || appConfigStore.config.features.terminal.defaultProfileId || undefined;
-  const session = await terminalStore.createSession({
-    profileId: requestedProfileId,
-  });
+  let session;
+  try {
+    session = await terminalStore.createSession({
+      profileId: requestedProfileId,
+      ...(forceAdmin ? { admin: true } : {}),
+    });
+  } catch (error) {
+    notifyError(error, forceAdmin ? '管理员终端启动失败' : '打开终端失败');
+    return;
+  }
   if (appConfigStore.config.features.terminal.detachToWindowByDefault) {
     await terminalStore.detachToWindow(session.sessionId);
     return;
@@ -1239,7 +1526,7 @@ function defaultTerminalLayoutName() {
 
 function openSaveTerminalLayoutDialog() {
   if (!orderedTerminalPanes.value.some((pane) => pane.kind !== 'ssh-pending')) {
-    notifyError(new Error('当前没有可保存的终端连接。'), '保存连接布局失败');
+    console.warn('[terminal-layout] Skip saving an empty layout.');
     return;
   }
   saveLayoutName.value = defaultTerminalLayoutName();
@@ -1251,13 +1538,13 @@ function saveCurrentTerminalConnectionLayout() {
     .map(snapshotTerminalTarget)
     .filter((target): target is ConnectionLayoutTarget => Boolean(target));
   if (!targets.length) {
-    notifyError(new Error('当前没有可保存的终端连接。'), '保存连接布局失败');
+    console.warn('[terminal-layout] Skip saving an empty layout.');
     return;
   }
 
   const name = saveLayoutName.value.trim() || defaultTerminalLayoutName();
 
-  const saved = saveConnectionLayoutConfig({
+  saveConnectionLayoutConfig({
     name,
     surface: 'terminal',
     targets,
@@ -1271,7 +1558,6 @@ function saveCurrentTerminalConnectionLayout() {
   });
   loadConnectionLayoutConfigs();
   saveLayoutDialogVisible.value = false;
-  notifySuccess(`${saved.name} 已保存，可在首页小组件或终端页快速打开。`, '连接布局已保存');
 }
 
 function deleteTerminalConnectionLayout(layoutId: string) {
@@ -1338,7 +1624,7 @@ async function openTerminalTargetFromConnectionLayout(target: ConnectionLayoutTa
 async function openTerminalConnectionLayout(layoutId: string) {
   const layout = getConnectionLayoutConfig(layoutId);
   if (!layout || layout.surface !== 'terminal') {
-    notifyError(new Error('找不到终端连接布局配置。'), '打开连接布局失败');
+    console.warn(`[terminal-layout] Layout not found: ${layoutId}`);
     return;
   }
 
@@ -1366,10 +1652,24 @@ async function openTerminalConnectionLayout(layoutId: string) {
       ...paneOrder.value.filter((key) => !desiredKeys.includes(key)),
     ];
     await updateLayoutMode(layout.viewState.layoutMode);
-    notifySuccess(`${layout.name} 已打开。`, '连接布局已打开');
   } catch (error) {
-    notifyError(error, '打开连接布局失败');
+    console.warn('[terminal-layout] Failed to open layout:', error);
   }
+}
+
+function sshProfileCwd(profile: SshProfile) {
+  if (!profile.terminalConfigJson) return '';
+  try {
+    const value = JSON.parse(profile.terminalConfigJson) as { cwd?: unknown };
+    return typeof value.cwd === 'string' ? value.cwd.trim() : '';
+  } catch {
+    return '';
+  }
+}
+
+async function applySshProfileCwd(sessionId: string, profile: SshProfile) {
+  const cwd = sshProfileCwd(profile);
+  if (cwd) await cdSshSession(sessionId, cwd);
 }
 
 function shellQuote(path: string) {
@@ -1659,6 +1959,18 @@ function handlePaneResizeMove(event: PointerEvent) {
     return;
   }
 
+  if (handle.kind === 'grid' && handle.splitKey && handle.bounds) {
+    const next = { ...gridSplitRatios.value };
+    const bounds = handle.bounds;
+    const ratio =
+      handle.orientation === 'vertical'
+        ? (((event.clientX - rect.left) / rect.width) * 100 - bounds.left) / bounds.width
+        : (((event.clientY - rect.top) / rect.height) * 100 - bounds.top) / bounds.height;
+    next[handle.splitKey] = clamp(ratio, 0.18, 0.82);
+    gridSplitRatios.value = next;
+    return;
+  }
+
   if (handle.kind === 'dwindle' && typeof handle.splitIndex === 'number') {
     const next = [...dwindleSplitRatios.value];
     const bounds = handle.bounds;
@@ -1709,6 +2021,7 @@ async function resetTerminalLayoutSize() {
   layoutSizeState.value = {};
   masterMainRatio.value = 66;
   dwindleSplitRatios.value = [];
+  gridSplitRatios.value = {};
   await nextTick();
   window.requestAnimationFrame(refitTerminalViewports);
 }
@@ -1882,64 +2195,6 @@ async function updateColorScheme(schemeId: string) {
   });
 }
 
-async function handleBgConfirm(payload: BackgroundConfirmPayload) {
-  const localProfile = activeLocalTerminalProfile.value;
-  const currentBackground = localProfile?.background ?? getGlobalTerminalBackground();
-  const scopedBackground = withThemeBackground(
-    {
-      type: currentBackground.type,
-      color: currentBackground.color,
-      image: currentBackground.image,
-      video: currentBackground.video,
-      backgroundStyle: currentBackground.style,
-    },
-    appConfigStore.config.appearance.theme,
-    {
-      type: payload.type,
-      color: payload.color ?? '',
-      image: payload.image ?? '',
-      video: payload.video ?? '',
-      backgroundStyle: payload.backgroundStyle ?? {},
-    }
-  );
-
-  if (localProfile) {
-    await appConfigStore.updateConfig({
-      features: {
-        terminal: {
-          localProfiles: appConfigStore.config.features.terminal.localProfiles.map((profile) =>
-            profile.id === localProfile.id
-              ? {
-                  ...profile,
-                  background: {
-                    type: scopedBackground.type,
-                    color: scopedBackground.color,
-                    image: scopedBackground.image,
-                    video: scopedBackground.video,
-                    style: scopedBackground.backgroundStyle,
-                  },
-                }
-              : profile
-          ),
-        },
-      },
-    });
-    return;
-  }
-
-  await appConfigStore.updateConfig({
-    features: {
-      terminal: {
-        viewportBgType: scopedBackground.type,
-        viewportBgColor: scopedBackground.color,
-        viewportBgImage: scopedBackground.image,
-        viewportBgVideo: scopedBackground.video,
-        viewportBgStyle: scopedBackground.backgroundStyle,
-      },
-    },
-  });
-}
-
 function clearTerminal() {
   const activePane = activeTerminalPane.value;
   if (!activePane) return;
@@ -2023,6 +2278,7 @@ watch(
     layoutSizeState,
     masterMainRatio,
     dwindleSplitRatios,
+    gridSplitRatios,
     sidebarCollapsed,
   ],
   scheduleTerminalWorkspaceWindowStatePersist,
@@ -2047,6 +2303,9 @@ watch(
 );
 
 onActivated(() => {
+  void nextTick(() => {
+    window.requestAnimationFrame(restoreTerminalViewports);
+  });
   void handleTerminalOpenRequestFromRoute();
   void refreshTerminalWorkspaceSessions().catch((error) => {
     console.warn('[workspace-window] Failed to refresh terminal sessions on activation:', error);
@@ -2203,11 +2462,13 @@ onBeforeUnmount(() => {
                 variant="ghost"
                 :title="`双击新建本地终端：${profile.label}`"
                 @dblclick="createSession(profile.id)"
+                @contextmenu="openLocalProfileContextMenu(profile, $event)"
               >
                 <TerminalProfileIcon
                   :profile-id="profile.id"
                   :command="profile.command"
                   :label="profile.label"
+                  :icon="profile.icon"
                   :size="18"
                 />
               </UiIconButton>
@@ -2230,6 +2491,7 @@ onBeforeUnmount(() => {
                 "
                 :disabled="isSshProfileConnecting(profile.id)"
                 @click="handleSshConnect(profile)"
+                @contextmenu.prevent="openSshProfileContextMenu({ profile, x: $event.clientX, y: $event.clientY })"
               >
                 <span
                   v-if="profile.color"
@@ -2280,56 +2542,96 @@ onBeforeUnmount(() => {
                 <div class="terminal-sidebar__sessions terminal-sidebar__config-list">
                   <div class="terminal-sidebar__section-header">
                     <span class="terminal-sidebar__section-label">本地终端配置</span>
-                  </div>
-                  <UiButton
-                    v-for="profile in terminalStore.profiles"
-                    :key="profile.id"
-                    class="terminal-profile-item"
-                    size="sm"
-                    variant="ghost"
-                    type="button"
-                    @dblclick="createSession(profile.id)"
-                  >
-                    <template #prefix>
-                      <TerminalProfileIcon
-                        class="terminal-profile-item__icon"
-                        :profile-id="profile.id"
-                        :command="profile.command"
-                        :label="profile.label"
-                        :size="16"
-                      />
-                    </template>
-                    <span class="terminal-profile-item__text">
-                      <span class="terminal-profile-item__label">{{ profile.label }}</span>
-                      <span class="terminal-profile-item__command">{{
-                        profile.command || profile.id
-                      }}</span>
-                    </span>
-                    <template #suffix>
-                      <svg
-                        class="terminal-profile-item__launch"
-                        viewBox="0 0 24 24"
-                        width="14"
-                        height="14"
-                        stroke="currentColor"
-                        stroke-width="2"
-                        fill="none"
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                      >
-                        <path d="M5 12h14" />
-                        <path d="m13 6 6 6-6 6" />
+                    <UiIconButton
+                      class="terminal-sidebar__section-action"
+                      size="sm"
+                      variant="ghost"
+                      title="新建本地终端配置"
+                      aria-label="新建本地终端配置"
+                      @click="openLocalProfileDialog()"
+                    >
+                      <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M12 3v18M3 12h18" />
                       </svg>
-                    </template>
-                  </UiButton>
-                  <div class="terminal-sidebar__divider" />
+                    </UiIconButton>
+                    <UiIconButton
+                      class="terminal-sidebar__section-toggle"
+                      size="sm"
+                      variant="ghost"
+                      :title="localProfilesExpanded ? '收起本地终端配置' : '展开本地终端配置'"
+                      :aria-label="localProfilesExpanded ? '收起本地终端配置' : '展开本地终端配置'"
+                      :aria-expanded="localProfilesExpanded"
+                      @click="localProfilesExpanded = !localProfilesExpanded"
+                    >
+                      <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="m9 18 6-6-6-6" />
+                      </svg>
+                    </UiIconButton>
+                  </div>
+                  <div
+                    class="terminal-sidebar__config-list-body"
+                    :class="{
+                      'terminal-sidebar__config-list-body--collapsed': !localProfilesExpanded,
+                    }"
+                    :aria-hidden="!localProfilesExpanded"
+                  >
+                    <div
+                      class="terminal-sidebar__config-list-inner"
+                      :inert="!localProfilesExpanded"
+                    >
+                      <UiButton
+                        v-for="profile in terminalStore.profiles"
+                        :key="profile.id"
+                        class="terminal-profile-item"
+                        size="sm"
+                        variant="ghost"
+                        type="button"
+                        @dblclick="createSession(profile.id)"
+                        @contextmenu="openLocalProfileContextMenu(profile, $event)"
+                      >
+                        <template #prefix>
+                          <TerminalProfileIcon
+                            class="terminal-profile-item__icon"
+                            :profile-id="profile.id"
+                            :command="profile.command"
+                            :label="profile.label"
+                            :icon="profile.icon"
+                            :size="16"
+                          />
+                        </template>
+                        <span class="terminal-profile-item__text">
+                          <span class="terminal-profile-item__label">{{ profile.label }}</span>
+                          <span class="terminal-profile-item__command">{{
+                            profile.command || profile.id
+                          }}</span>
+                        </span>
+                        <template #suffix>
+                          <svg
+                            class="terminal-profile-item__launch"
+                            viewBox="0 0 24 24"
+                            width="14"
+                            height="14"
+                            stroke="currentColor"
+                            stroke-width="2"
+                            fill="none"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                          >
+                            <path d="M5 12h14" />
+                            <path d="m13 6 6 6-6 6" />
+                          </svg>
+                        </template>
+                      </UiButton>
+                      <div class="terminal-sidebar__divider" />
+                    </div>
+                  </div>
                 </div>
                 <SshSidebarTab
                   class="terminal-sidebar__ssh-configs"
                   :show-active-sessions="false"
                   :profile-section-label="'SSH 配置'"
                   :connecting-profile-ids="sshConnectingProfileIds"
-                  @edit-profile="openSshProfileDialog"
+                  @profile-context-menu="openSshProfileContextMenu"
                   @create-profile-in-group="openSshProfileDialog(null, $event)"
                   @open-key-manager="sshKeyManagerVisible = true"
                   @connect="handleSshConnect"
@@ -2365,7 +2667,6 @@ onBeforeUnmount(() => {
         @delete-connection-layout="deleteTerminalConnectionLayout"
         @reset-layout-size="resetTerminalLayoutSize"
         @update:colorSchemeId="updateColorScheme"
-        @background="bgPickerVisible = true"
         @port-forward="sshStore.togglePortForwardPanel()"
         @open-file-manager="openFileManagerForCurrentSsh"
       />
@@ -2494,6 +2795,11 @@ onBeforeUnmount(() => {
             :bg-image="resolvePaneBackground(item.pane).image"
             :bg-video="resolvePaneBackground(item.pane).video"
             :bg-style="resolvePaneBackground(item.pane).style"
+            :font-family="resolvePaneAppearance(item.pane).fontFamily"
+            :font-size="resolvePaneAppearance(item.pane).fontSize"
+            :font-weight="resolvePaneAppearance(item.pane).fontWeight"
+            :enable-path-links="item.pane.kind === 'local'"
+            :working-directory="terminalPaneWorkingDirectory(item.pane)"
             :copy-shortcut="appConfigStore.config.shortcuts.internal.terminalCopy"
             :paste-shortcut="appConfigStore.config.shortcuts.internal.terminalPaste"
             :auto-focus="item.pane.key === activeTerminalPane?.key"
@@ -2645,24 +2951,13 @@ onBeforeUnmount(() => {
         </template>
       </UiDialog>
 
-      <!-- Personalization Dialog -->
-      <UiPersonalizationConfig
-        :visible="bgPickerVisible"
-        :current-background="termBgColor"
-        :current-background-image="termBgImage"
-        :current-background-video="termBgVideo"
-        :current-background-style="termBgStyle"
-        :preview-width="terminalBgPreviewSize.width"
-        :preview-height="terminalBgPreviewSize.height"
-        @close="bgPickerVisible = false"
-        @confirm="handleBgConfirm"
-      />
-
-      <!-- SSH dialogs (only in main window context) -->
+      <!-- Terminal profile editor (local and SSH share one entry point) -->
       <template>
-        <SshProfileDialog
+        <TerminalProfileDialog
           :visible="sshProfileDialogVisible"
-          :profile="sshProfileDialogTarget"
+          :kind="profileDialogKind"
+          :local-profile="localProfileDialogTarget"
+          :ssh-profile="sshProfileDialogTarget"
           :initial-group-id="sshProfileDialogGroupId"
           @close="sshProfileDialogVisible = false"
           @saved="handleSshProfileSaved"
@@ -3004,7 +3299,7 @@ onBeforeUnmount(() => {
   gap: 2px;
   animation: terminal-sidebar-content-in 0.32s cubic-bezier(0.22, 1, 0.36, 1);
 
-  .ui-tooltip-trigger {
+  [data-gt-tooltip-trigger] {
     width: 100%;
   }
 }
@@ -3036,6 +3331,56 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
+}
+
+.terminal-sidebar__section-toggle {
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  color: var(--ui-text-muted);
+
+  &::part(base) {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    padding: 0;
+  }
+
+  svg {
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 2;
+    transition: transform 0.2s ease;
+  }
+
+  &[aria-expanded='true'] svg {
+    transform: rotate(90deg);
+  }
+}
+
+.terminal-sidebar__config-list-body {
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition:
+    grid-template-rows 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.18s ease;
+
+  &--collapsed {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+}
+
+.terminal-sidebar__config-list-inner {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
 }
 
 .terminal-sidebar__section-label {
@@ -3167,7 +3512,7 @@ onBeforeUnmount(() => {
   padding: 12px 0;
 }
 
-.terminal-sidebar--collapsed .terminal-sidebar__sessions .ui-tooltip-trigger {
+.terminal-sidebar--collapsed .terminal-sidebar__sessions [data-gt-tooltip-trigger] {
   justify-content: center;
 }
 
@@ -3472,6 +3817,12 @@ onBeforeUnmount(() => {
     grid-template-rows 0.18s ease;
 }
 
+.terminal-pane-workspace > .terminal-pane > .terminal-viewport {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+}
+
 .terminal-stage--tabbed .terminal-pane-workspace,
 .terminal-stage--single .terminal-pane-workspace {
   grid-template-columns: minmax(0, 1fr);
@@ -3491,8 +3842,7 @@ onBeforeUnmount(() => {
 }
 
 .terminal-stage--grid .terminal-pane-workspace {
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-  grid-auto-rows: minmax(220px, 1fr);
+  display: block;
 }
 
 .terminal-stage--master-stack .terminal-pane-workspace {
@@ -3510,6 +3860,11 @@ onBeforeUnmount(() => {
 
 .terminal-stage--dwindle .terminal-pane-workspace {
   display: block;
+}
+
+.terminal-stage--grid .terminal-pane,
+.terminal-stage--dwindle .terminal-pane {
+  position: absolute;
 }
 
 .terminal-pane {
@@ -3830,6 +4185,14 @@ body.terminal-pane-resizing .terminal-pane-workspace {
   transition: none;
 }
 
+.terminal-stage--grid .terminal-pane-resizer--vertical {
+  min-height: 0;
+}
+
+.terminal-stage--grid .terminal-pane-resizer--horizontal {
+  min-width: 0;
+}
+
 body.terminal-pane-dragging-active {
   cursor: grabbing;
   user-select: none;
@@ -4070,7 +4433,7 @@ body.terminal-pane-dragging-active .terminal-pane-tab {
     color: var(--ui-text-muted);
   }
 
-  &__input.ui-input {
+  &__input:is(gt-input) {
     width: 100%;
     box-sizing: border-box;
     border-radius: var(--ui-radius-md);

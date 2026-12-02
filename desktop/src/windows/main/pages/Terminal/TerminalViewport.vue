@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { Terminal } from '@xterm/xterm';
+import type { ILink, ILinkProvider } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { SearchAddon } from '@xterm/addon-search';
 import type { ISearchOptions, ISearchResultChangeEvent } from '@xterm/addon-search';
@@ -11,9 +12,21 @@ import type { TerminalRendererMode } from '@/contracts/terminal';
 import type { BackgroundStyleConfig } from '@/contracts/background';
 import { eventMatchesAccelerator } from '@/shared/shortcuts';
 import { useContextMenu } from '@/windows/main/composables/useContextMenu';
+import type { ContextMenuItem } from '@/windows/main/composables/useContextMenu';
+import { notifyError } from '@/windows/main/composables/useInAppNotification';
 import UiButton from '@/windows/main/components/ui/UiButton.vue';
 import { resolveScheme } from './terminal-themes';
-import { shouldSuppressTerminalResponses } from './terminal-buffer-replay';
+import { restoreTerminalViewport } from './terminal-viewport-lifecycle';
+import {
+  setTerminalReplayInputSuppressed,
+  shouldSuppressTerminalResponses,
+} from './terminal-buffer-replay';
+import {
+  findTerminalPathLinks,
+  resolveTerminalPath,
+  terminalBufferLineIndex,
+  terminalLinkRange,
+} from './terminal-path-links';
 import '@xterm/xterm/css/xterm.css';
 
 const props = withDefaults(
@@ -49,6 +62,11 @@ const props = withDefaults(
     autoFocus?: boolean;
     copyShortcut?: string;
     pasteShortcut?: string;
+    fontFamily?: string;
+    fontSize?: number;
+    fontWeight?: number;
+    enablePathLinks?: boolean;
+    workingDirectory?: string;
   }>(),
   {
     bgType: 'color',
@@ -61,6 +79,11 @@ const props = withDefaults(
     autoFocus: true,
     copyShortcut: 'CommandOrControl+Shift+C',
     pasteShortcut: 'CommandOrControl+Shift+V',
+    fontFamily: 'Consolas, "Cascadia Mono", "JetBrains Mono", monospace',
+    fontSize: 14,
+    fontWeight: 400,
+    enablePathLinks: false,
+    workingDirectory: '',
   }
 );
 
@@ -78,6 +101,7 @@ let terminal: Terminal | null = null;
 let fitAddon: FitAddon | null = null;
 let searchAddon: SearchAddon | null = null;
 let searchResultsDisposable: { dispose: () => void } | null = null;
+let pathLinksDisposable: { dispose: () => void } | null = null;
 let resizeObserver: ResizeObserver | null = null;
 let lastRenderedBuffer = '';
 let hasRenderedBuffer = false;
@@ -263,8 +287,9 @@ const backgroundVideoStyle = computed(() => {
 async function createTerminal() {
   const nextTerminal = new Terminal({
     allowProposedApi: true,
-    fontFamily: 'Consolas, "Cascadia Mono", "JetBrains Mono", monospace',
-    fontSize: 14,
+    fontFamily: props.fontFamily,
+    fontSize: props.fontSize,
+    fontWeight: props.fontWeight,
     cursorBlink: true,
     allowTransparency: true,
     bellStyle: props.enableBell ? 'sound' : 'none',
@@ -283,6 +308,10 @@ async function createTerminal() {
   searchResultsDisposable = searchAddon.onDidChangeResults((value) => {
     emit('searchResults', value);
   });
+
+  if (props.enablePathLinks) {
+    pathLinksDisposable = nextTerminal.registerLinkProvider(createPathLinkProvider(nextTerminal));
+  }
 
   nextTerminal.parser.registerCsiHandler({ final: 'n' }, (params) => {
     if (!isActiveTerminalInstance(nextTerminal) || params[0] !== 6) {
@@ -388,6 +417,70 @@ async function createTerminal() {
   nextTerminal.attachCustomKeyEventHandler(handleShortcutKey);
 }
 
+function createPathLinkProvider(nextTerminal: Terminal): ILinkProvider {
+  return {
+    provideLinks(bufferLineNumber, callback) {
+      const line =
+        nextTerminal.buffer.active
+          .getLine(terminalBufferLineIndex(bufferLineNumber))
+          ?.translateToString(true) ?? '';
+      const links: ILink[] = findTerminalPathLinks(line).map((link) => ({
+        text: link.path,
+        range: terminalLinkRange(bufferLineNumber, link.startIndex, link.endIndex),
+        decorations: {
+          pointerCursor: true,
+          underline: true,
+        },
+        activate: (event) => {
+          if (!event.ctrlKey && !event.metaKey) return;
+          event.preventDefault();
+          const resolvedPath = resolveTerminalPath(link.path, props.workingDirectory);
+          if (resolvedPath) openTerminalPathMenu(event, resolvedPath);
+        },
+      }));
+      callback(links);
+    },
+  };
+}
+
+async function openTerminalPath(path: string) {
+  try {
+    const result = await window.shellApi.openPath(path);
+    if (result) notifyError(new Error(result), '打开文件失败');
+  } catch (error) {
+    notifyError(error, '打开文件失败');
+  }
+}
+
+async function revealTerminalPath(path: string) {
+  try {
+    await window.shellApi.showItemInFolder(path);
+  } catch (error) {
+    notifyError(error, '在文件资源管理器中显示失败');
+  }
+}
+
+function openTerminalPathMenu(event: MouseEvent, path: string) {
+  const openAction = () => {
+    void openTerminalPath(path);
+  };
+  const items: ContextMenuItem[] = [
+    {
+      id: 'terminal-path-open',
+      label: '打开文件',
+      action: openAction,
+    },
+    {
+      id: 'terminal-path-reveal',
+      label: '在文件资源管理器中显示',
+      action: () => {
+        void revealTerminalPath(path);
+      },
+    },
+  ];
+  openContextMenu(event.clientX, event.clientY, items);
+}
+
 function getTerminalRowHeight() {
   const rowElement = hostRef.value?.querySelector('.xterm-rows > div');
   const rowHeight = rowElement?.getBoundingClientRect().height ?? 0;
@@ -487,6 +580,9 @@ function acceptSuggestion() {
 
 async function sendResize(cols?: number, rows?: number) {
   if (!terminal || !hostRef.value) return;
+  const pixelWidth = Math.round(hostRef.value.clientWidth);
+  const pixelHeight = Math.round(hostRef.value.clientHeight);
+  if (pixelWidth <= 0 || pixelHeight <= 0) return;
   const nextCols = cols ?? terminal.cols;
   const nextRows = rows ?? terminal.rows;
   try {
@@ -497,8 +593,8 @@ async function sendResize(cols?: number, rows?: number) {
         sessionId: props.sessionId,
         cols: nextCols,
         rows: nextRows,
-        pixelWidth: Math.max(1, Math.round(hostRef.value.clientWidth)),
-        pixelHeight: Math.max(1, Math.round(hostRef.value.clientHeight)),
+        pixelWidth,
+        pixelHeight,
       });
     }
   } catch (error) {
@@ -586,10 +682,20 @@ function enqueueTerminalWrite(data: string, suppressResponses = false) {
 
         const previousSuppression = suppressTerminalResponses;
         suppressTerminalResponses = suppressResponses;
-        targetTerminal.write(data, () => {
+        const restoreInput = setTerminalReplayInputSuppressed(targetTerminal, suppressResponses);
+
+        try {
+          targetTerminal.write(data, () => {
+            restoreInput();
+            suppressTerminalResponses = previousSuppression;
+            resolve();
+          });
+        } catch (error) {
+          restoreInput();
           suppressTerminalResponses = previousSuppression;
+          console.warn('[TerminalViewport] Failed to render terminal buffer:', error);
           resolve();
-        });
+        }
       })
   );
 
@@ -659,13 +765,24 @@ async function handleContextMenu(event: MouseEvent) {
 }
 
 function fitTerminal() {
-  if (!fitAddon) return;
+  if (!fitAddon || !hostRef.value) return;
+  if (hostRef.value.clientWidth <= 0 || hostRef.value.clientHeight <= 0) return;
   fitAddon.fit();
 }
 
 function refit() {
   fitTerminal();
   void sendResize();
+}
+
+function restoreViewport() {
+  if (!terminal || !hostRef.value) return;
+  restoreTerminalViewport(
+    { width: hostRef.value.clientWidth, height: hostRef.value.clientHeight },
+    fitTerminal,
+    () => terminal?.scrollToBottom(),
+    () => void sendResize()
+  );
 }
 
 function focus() {
@@ -713,6 +830,7 @@ defineExpose({
   clear,
   focus,
   refit,
+  restoreViewport,
   findNext,
   findPrevious,
 });
@@ -726,6 +844,14 @@ watch(
 );
 
 // Live-update xterm theme + viewport background when scheme changes
+watch(() => [props.fontFamily, props.fontSize, props.fontWeight], () => {
+  if (!terminal) return;
+  terminal.options.fontFamily = props.fontFamily;
+  terminal.options.fontSize = props.fontSize;
+  terminal.options.fontWeight = props.fontWeight;
+  fitTerminal();
+});
+
 watch(
   () => [props.colorSchemeId, props.bgStyle?.textColor],
   () => {
@@ -757,8 +883,7 @@ onMounted(async () => {
   await sendResize();
 
   resizeObserver = new ResizeObserver(() => {
-    fitTerminal();
-    void sendResize();
+    refit();
   });
   resizeObserver.observe(hostRef.value);
 });
@@ -768,6 +893,8 @@ onBeforeUnmount(() => {
   resizeObserver = null;
   searchResultsDisposable?.dispose();
   searchResultsDisposable = null;
+  pathLinksDisposable?.dispose();
+  pathLinksDisposable = null;
   renderQueue = Promise.resolve();
   suppressTerminalResponses = false;
   hasRenderedBuffer = false;
@@ -809,13 +936,15 @@ onBeforeUnmount(() => {
     />
 
     <!-- xterm host -->
-    <div ref="hostRef" class="terminal-viewport__host" />
+    <div class="terminal-viewport__host-frame">
+      <div ref="hostRef" class="terminal-viewport__host" />
+    </div>
 
     <div
       v-if="hoveredViewportRow !== null"
       class="terminal-viewport__row-highlight"
       :style="{
-        top: `${hoveredViewportRow * getTerminalRowHeight()}px`,
+        top: `${3 + hoveredViewportRow * getTerminalRowHeight()}px`,
         height: `${getTerminalRowHeight()}px`,
       }"
       aria-hidden="true"
@@ -912,12 +1041,22 @@ onBeforeUnmount(() => {
   contain: paint;
 }
 
+.terminal-viewport__host-frame {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  min-width: 0;
+  min-height: 0;
+  box-sizing: border-box;
+  padding: 3px;
+}
+
 /* Terminal host container */
 .terminal-viewport__host {
   position: relative;
-  z-index: 1;
   width: 100%;
   height: 100%;
+  box-sizing: border-box;
 
   :deep(.xterm) {
     width: 100%;
@@ -941,8 +1080,8 @@ onBeforeUnmount(() => {
 
 .terminal-viewport__row-highlight {
   position: absolute;
-  left: 0;
-  right: 0;
+  left: 3px;
+  right: 3px;
   z-index: 2;
   border-top: 1px solid rgba(102, 204, 255, 0.12);
   border-bottom: 1px solid rgba(102, 204, 255, 0.1);
@@ -985,14 +1124,14 @@ onBeforeUnmount(() => {
 }
 
 .terminal-viewport__line-action {
-  top: 8px;
-  right: 8px;
+  top: 11px;
+  right: 11px;
   padding: 0 8px;
 }
 
 .terminal-viewport__suggestion {
-  right: 48px;
-  bottom: 8px;
+  right: 51px;
+  bottom: 11px;
   padding: 0 10px;
 
   &:hover {
