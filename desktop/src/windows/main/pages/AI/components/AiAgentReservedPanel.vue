@@ -290,9 +290,13 @@ async function commitCodexReservedFields() {
     grid-column: 1 / -1;
   }
 
-  :deep(.ui-textarea) {
+  :is(gt-textarea) {
     min-height: 74px;
     font: 12px/1.5 var(--ui-font-mono, monospace);
+
+    &::part(control) {
+      min-height: 74px;
+    }
   }
 }
 

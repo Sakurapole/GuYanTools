@@ -54,18 +54,15 @@ function clearSearch() {
   color: var(--ui-text-muted);
 }
 
-.search-input.ui-input-affix-wrapper {
-  border-color: var(--ui-border-subtle);
+:is(gt-input).search-input {
+  --gt-input-border-color: var(--ui-border-subtle);
+  --gt-input-background: var(--ui-input-bg);
   border-radius: 8px;
-  background: var(--ui-input-bg);
-}
-
-.search-input :deep(.ui-input) {
   font-size: 0.82em;
-  color: var(--ui-text-primary);
+  --gt-input-color: var(--ui-text-primary);
 }
 
-.search-clear.ui-icon-button {
+:is(gt-icon-button).search-clear {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -81,7 +78,7 @@ function clearSearch() {
   transition: all 0.15s ease;
   transform: none;
 }
-.search-clear.ui-icon-button:hover:not(:disabled) {
+:is(gt-icon-button).search-clear:hover:not([disabled]) {
   background: var(--todo-accent-bg-soft);
   color: var(--ui-text-primary);
   transform: none;

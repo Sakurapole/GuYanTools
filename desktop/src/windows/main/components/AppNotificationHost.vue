@@ -223,7 +223,7 @@ function activate(item: InAppNotificationItem) {
   height: 66px;
 }
 
-.in-app-notification__close.ui-icon-button {
+:is(gt-icon-button).in-app-notification__close {
   display: flex;
   align-items: center;
   justify-content: center;

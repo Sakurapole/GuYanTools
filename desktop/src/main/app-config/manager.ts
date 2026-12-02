@@ -434,10 +434,6 @@ function normalizeShortcuts(value: unknown): AppShortcutsConfig {
         system.toggleQuickLaunch,
         defaults.system.toggleQuickLaunch
       ),
-      toggleCheatSheet: normalizeShortcutValue(
-        system.toggleCheatSheet,
-        defaults.system.toggleCheatSheet
-      ),
       openDetachedTerminal: normalizeShortcutValue(
         system.openDetachedTerminal,
         defaults.system.openDetachedTerminal
@@ -1326,6 +1322,7 @@ function normalizeTerminalFeature(value: unknown): AppFeaturesConfig['terminal']
       )
     : cloneConfig(defaults.env);
   const localProfiles = normalizeLocalTerminalProfiles(value.localProfiles);
+  const systemProfileOverrides = normalizeSystemTerminalProfileOverrides(value.systemProfileOverrides);
   const sshProfileGroups = normalizeSshProfileGroups(value.sshProfileGroups);
   const sshProfileGroupMap = normalizeStringRecord(value.sshProfileGroupMap);
 
@@ -1334,6 +1331,7 @@ function normalizeTerminalFeature(value: unknown): AppFeaturesConfig['terminal']
     defaultCwd,
     env,
     localProfiles,
+    systemProfileOverrides,
     sshProfileGroups,
     sshProfileGroupMap,
     rendererMode,
@@ -1453,13 +1451,65 @@ function normalizeLocalTerminalProfiles(value: unknown): LocalTerminalProfileCon
       cwd: typeof item.cwd === 'string' ? item.cwd.trim() : '',
       env: normalizeStringRecord(item.env),
       configFilePath: typeof item.configFilePath === 'string' ? item.configFilePath.trim() : '',
-      background: normalizeTerminalBackground(item.background),
+      background: normalizeTerminalBackground(item.appearance && isRecord(item.appearance) ? item.appearance.background ?? item.background : item.background),
+      icon: typeof item.icon === 'string' ? item.icon.trim() : '',
+      admin: item.admin === true,
+      appearance: normalizeTerminalProfileAppearance(item.appearance, normalizeTerminalBackground(item.background)),
     });
   }
 
   return profiles;
 }
 
+function normalizeTerminalProfileAppearance(value: unknown, fallbackBackground: TerminalBackgroundConfig) {
+  const appearance = isRecord(value) ? value : {};
+  const hasConfiguredBackground = Boolean(
+    fallbackBackground.color || fallbackBackground.image || fallbackBackground.video
+  );
+  return {
+    fontFamily: typeof appearance.fontFamily === 'string' ? appearance.fontFamily : '',
+    fontSize: Number.isFinite(Number(appearance.fontSize)) ? Math.max(8, Math.min(48, Number(appearance.fontSize))) : 14,
+    fontWeight: Number.isFinite(Number(appearance.fontWeight)) ? Math.max(100, Math.min(900, Math.round(Number(appearance.fontWeight) / 100) * 100)) : 400,
+    backgroundMode: (appearance.backgroundMode === 'profile' || appearance.backgroundMode === 'global'
+      ? appearance.backgroundMode
+      : hasConfiguredBackground ? 'profile' : 'global') as 'global' | 'profile',
+    background: normalizeTerminalBackground(appearance.background ?? fallbackBackground),
+  };
+}
+
+function normalizeSystemTerminalProfileOverrides(value: unknown): LocalTerminalProfileConfig[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  return value.flatMap((item): LocalTerminalProfileConfig[] => {
+    if (!isRecord(item)) return [];
+    const id = typeof item.id === 'string' ? item.id.trim() : '';
+    const label = typeof item.label === 'string' ? item.label.trim() : '';
+    const command = typeof item.command === 'string' ? item.command.trim() : '';
+    if (!id || id.startsWith('local:') || !label || !command || seen.has(id)) return [];
+    seen.add(id);
+    const background = normalizeTerminalBackground(
+      isRecord(item.appearance) ? item.appearance.background ?? item.background : item.background
+    );
+    const appearance = isRecord(item.appearance) ? item.appearance : {};
+    return [{
+      id, label, command, args: normalizeStringArray(item.args),
+      cwd: typeof item.cwd === 'string' ? item.cwd.trim() : '',
+      env: normalizeStringRecord(item.env),
+      configFilePath: typeof item.configFilePath === 'string' ? item.configFilePath.trim() : '',
+      background, icon: typeof item.icon === 'string' ? item.icon.trim() : '',
+      admin: item.admin === true,
+      appearance: {
+        fontFamily: typeof appearance.fontFamily === 'string' ? appearance.fontFamily : '',
+        fontSize: Number.isFinite(Number(appearance.fontSize)) ? Math.max(8, Math.min(48, Number(appearance.fontSize))) : 14,
+        fontWeight: Number.isFinite(Number(appearance.fontWeight)) ? Math.max(100, Math.min(900, Math.round(Number(appearance.fontWeight) / 100) * 100)) : 400,
+        backgroundMode: appearance.backgroundMode === 'profile' || appearance.backgroundMode === 'global'
+          ? appearance.backgroundMode
+          : background.color || background.image || background.video ? 'profile' : 'global',
+        background: normalizeTerminalBackground(appearance.background ?? background),
+      },
+    }];
+  });
+}
 function normalizeTerminalBackground(value: unknown): TerminalBackgroundConfig {
   if (!isRecord(value)) {
     return {

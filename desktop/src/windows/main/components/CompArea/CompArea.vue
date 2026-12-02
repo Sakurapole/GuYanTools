@@ -57,6 +57,8 @@ const compAreaScrollbar = ref<{
 const compArea = ref<HTMLElement | null>(null);
 const shouldEmitLayoutChangeAfterReflow = ref(false);
 const layoutReady = ref(false);
+let viewportResizeObserver: ResizeObserver | null = null;
+let resizeFrame = 0;
 const gridItems = computed(() => props.category.gridItems);
 const visibleGridItems = computed(() => gridItems.value.filter((item) => !item.hidden));
 const isAreaPanning = ref(false);
@@ -235,26 +237,32 @@ function getItemStyle(item: GridItem) {
 }
 
 function handleResize() {
-  updateUnitSize(() => {
-    const newColNum = colNum.value;
-    if (newColNum !== lastColNum) {
-      // 保存旧列数的布局快照
-      saveSnapshot(props.category.id, lastColNum, gridItems.value);
-      lastColNum = newColNum;
+  if (resizeFrame) {
+    window.cancelAnimationFrame(resizeFrame);
+  }
 
-      // 尝试恢复新列数的布局
-      const restored = restoreSnapshot(props.category.id, newColNum, gridItems.value);
-      if (restored) {
-        // 恢复成功，只需扩展容器，不 reflow
-        expandRowsForContent(gridItems.value);
-        refreshScrollbar();
-        return;
+  resizeFrame = window.requestAnimationFrame(() => {
+    resizeFrame = 0;
+    updateUnitSize(() => {
+      const newColNum = colNum.value;
+      if (newColNum !== lastColNum) {
+        // 保存旧列数的布局快照
+        saveSnapshot(props.category.id, lastColNum, gridItems.value);
+        lastColNum = newColNum;
+
+        // 尝试恢复新列数的布局
+        const restored = restoreSnapshot(props.category.id, newColNum, gridItems.value);
+        if (restored) {
+          // 恢复成功，只需扩展容器，不 reflow
+          expandRowsForContent(gridItems.value);
+          return;
+        }
       }
-    }
-    shouldEmitLayoutChangeAfterReflow.value = false;
-    scheduleReflow();
+      shouldEmitLayoutChangeAfterReflow.value = false;
+      scheduleReflow();
+    });
+    void nextTick(refreshScrollbar);
   });
-  refreshScrollbar();
 }
 
 function isBlankCompAreaTarget(target: EventTarget | null) {
@@ -560,6 +568,7 @@ watch(
 
 onMounted(() => {
   enableCategoryVideoAutoplay();
+  viewportResizeObserver = new ResizeObserver(handleResize);
   initializeLayoutWhenReady();
   window.addEventListener('resize', handleResize);
   window.addEventListener('contextmenu', handleAreaPanContextMenu, true);
@@ -571,6 +580,12 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   disableCategoryVideoAutoplay();
+  viewportResizeObserver?.disconnect();
+  viewportResizeObserver = null;
+  if (resizeFrame) {
+    window.cancelAnimationFrame(resizeFrame);
+    resizeFrame = 0;
+  }
   window.removeEventListener('resize', handleResize);
   window.removeEventListener('contextmenu', handleAreaPanContextMenu, true);
   cancelReflow();
@@ -663,6 +678,7 @@ function getScrollbarViewport(): HTMLElement | null {
 function initializeLayout(): boolean {
   compAreaViewport.value = getScrollbarViewport();
   if (!compAreaViewport.value) return false;
+  viewportResizeObserver?.observe(compAreaViewport.value);
 
   updateUnitSize(() => {
     lastColNum = colNum.value;

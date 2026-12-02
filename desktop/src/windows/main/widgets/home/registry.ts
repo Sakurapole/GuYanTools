@@ -132,7 +132,7 @@ export const HOME_WIDGET_DEFINITIONS: HomeWidgetDefinition[] = [
       { preset: '4x3', label: '4 × 3', description: '更多配置', colSpan: 4, rowSpan: 3 },
     ],
     createDefaultConfig: (): FtpProfileGroupWidgetConfig => ({
-      folderId: '',
+      folderIds: [''],
     }),
   },
   {
@@ -168,7 +168,7 @@ export const HOME_WIDGET_DEFINITIONS: HomeWidgetDefinition[] = [
       { preset: '4x3', label: '4 × 3', description: '更多配置', colSpan: 4, rowSpan: 3 },
     ],
     createDefaultConfig: (): TerminalProfileGroupWidgetConfig => ({
-      folderId: '',
+      folderIds: [''],
     }),
   },
   {
@@ -331,9 +331,9 @@ export function normalizeWidgetConfig(
   }
 
   if (widgetType === 'ftp_profile_group') {
-    const raw = (value ?? {}) as Partial<FtpProfileGroupWidgetConfig>;
+    const raw = (value ?? {}) as Partial<FtpProfileGroupWidgetConfig> & { folderId?: string };
     return {
-      folderId: typeof raw.folderId === 'string' ? raw.folderId : '',
+      folderIds: normalizeFolderIds(raw.folderIds, raw.folderId),
     } satisfies FtpProfileGroupWidgetConfig;
   }
 
@@ -345,9 +345,9 @@ export function normalizeWidgetConfig(
   }
 
   if (widgetType === 'terminal_profile_group') {
-    const raw = (value ?? {}) as Partial<TerminalProfileGroupWidgetConfig>;
+    const raw = (value ?? {}) as Partial<TerminalProfileGroupWidgetConfig> & { folderId?: string };
     return {
-      folderId: typeof raw.folderId === 'string' ? raw.folderId : '',
+      folderIds: normalizeFolderIds(raw.folderIds, raw.folderId),
     } satisfies TerminalProfileGroupWidgetConfig;
   }
 
@@ -367,4 +367,11 @@ export function normalizeWidgetConfig(
   }
 
   return value;
+}
+
+function normalizeFolderIds(folderIds: unknown, legacyFolderId: unknown): string[] {
+  const values = Array.isArray(folderIds)
+    ? folderIds.filter((folderId): folderId is string => typeof folderId === 'string')
+    : [typeof legacyFolderId === 'string' ? legacyFolderId : ''];
+  return [...new Set(values)];
 }

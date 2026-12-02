@@ -556,16 +556,17 @@ watch(todoMutationTick, () => {
   display: flex;
   align-items: center;
   gap: 6px;
+  width: 100%;
   flex-shrink: 0;
 }
 
-.todo-widget__input.ui-input {
+:is(gt-input).todo-widget__input {
   flex: 1;
   min-width: 0;
-  background: color-mix(in srgb, var(--widget-text-primary, #fff) 12%, transparent);
-  border: 1px solid color-mix(in srgb, var(--widget-text-primary, #fff) 22%, transparent);
+  --gt-input-background: color-mix(in srgb, var(--widget-text-primary, #fff) 12%, transparent);
+  --gt-input-border-color: color-mix(in srgb, var(--widget-text-primary, #fff) 22%, transparent);
+  --gt-input-color: var(--widget-text-primary, #fff);
   border-radius: 8px;
-  padding: 5px 10px;
   color: var(--widget-text-primary, #fff);
   font-size: 12px;
   outline: none;
@@ -574,17 +575,21 @@ watch(todoMutationTick, () => {
     border-color 0.18s ease;
   box-shadow: none;
 
-  &::placeholder {
+  &::part(control)::placeholder {
     color: var(--widget-text-subtle, rgba(255, 255, 255, 0.4));
   }
 
-  &:focus {
-    background: color-mix(in srgb, var(--widget-text-primary, #fff) 18%, transparent);
-    border-color: color-mix(in srgb, var(--widget-text-primary, #fff) 38%, transparent);
+  &:focus-within {
+    --gt-input-background: color-mix(in srgb, var(--widget-text-primary, #fff) 18%, transparent);
+    --ui-input-focus-border: color-mix(in srgb, var(--widget-text-primary, #fff) 38%, transparent);
   }
 }
 
-.todo-widget__add-btn.ui-button,
+.todo-widget__input::part(control) {
+  padding: 5px 10px;
+}
+
+:is(gt-button).todo-widget__add-btn,
 .todo-widget__add-btn {
   display: flex;
   align-items: center;
@@ -635,6 +640,12 @@ watch(todoMutationTick, () => {
     background: color-mix(in srgb, var(--widget-text-primary, #fff) 20%, transparent);
     color: var(--widget-text-primary, #fff);
   }
+}
+
+:is(gt-button).todo-widget__add-btn:not(.todo-widget__add-btn--confirm) {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
 }
 
 // ── 紧凑模式（2×2）─────────────────────────────────

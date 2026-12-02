@@ -609,7 +609,7 @@ function rejectPromise() {
   gap: 8px;
 }
 
-.devtools-radio.ui-radio {
+:is(gt-radio).devtools-radio {
   display: inline-flex;
   align-items: center;
   gap: 0;
@@ -622,11 +622,15 @@ function rejectPromise() {
   cursor: pointer;
   transition: all 0.16s ease;
 
-  :deep(.ui-radio__mark) {
+  &::part(base) {
+    color: inherit;
+  }
+
+  :is(&, & gt-radio)::part(control) {
     display: none;
   }
 
-  :deep(.ui-radio__label) {
+  :is(&, & gt-radio)::part(label) {
     color: inherit;
     font-size: inherit;
     line-height: inherit;
@@ -649,14 +653,13 @@ function rejectPromise() {
   }
 }
 
-.devtools-input.ui-input,
-.devtools-input.ui-textarea,
-.devtools-input.ui-input-number-wrapper {
+:is(gt-input).devtools-input,
+:is(gt-textarea).devtools-input {
   flex: 1;
-  padding: 8px 12px;
   border-radius: var(--ui-radius-xs);
-  border: var(--ui-border-width-thin) solid var(--ui-input-border);
-  background: var(--ui-input-bg);
+  --gt-input-background: var(--ui-input-bg);
+  --gt-input-border-color: var(--ui-input-border);
+  --gt-input-color: var(--ui-input-text);
   color: var(--ui-input-text);
   font-size: 13px;
   font-family: inherit;
@@ -664,23 +667,29 @@ function rejectPromise() {
   transition: border-color 0.16s ease;
   box-shadow: none;
 
-  &::placeholder {
+  &::part(control)::placeholder {
     color: var(--ui-input-placeholder);
   }
 
-  &:focus,
-  &:focus-within {
-    border-color: var(--ui-input-focus-border);
-    box-shadow: none;
-  }
 }
 
-.devtools-input--short.ui-input,
-.devtools-input--short.ui-input-number-wrapper {
+.devtools-input::part(control) {
+  padding: 8px 12px;
+}
+
+gt-textarea.devtools-input::part(control) {
+  border-radius: var(--ui-radius-xs);
+}
+
+:is(gt-input).devtools-input--short {
   flex: 0 0 120px;
 }
 
-.devtools-textarea.ui-textarea {
+:is(gt-textarea).devtools-textarea {
+  min-height: 60px;
+}
+
+.devtools-textarea::part(control) {
   resize: vertical;
   min-height: 60px;
 }
@@ -696,7 +705,7 @@ function rejectPromise() {
   flex-wrap: wrap;
 }
 
-.devtools-btn.ui-button {
+:is(gt-button).devtools-btn {
   padding: 8px 18px;
   border-radius: var(--ui-radius-sm);
   border: var(--ui-border-width-thin) solid transparent;
@@ -712,7 +721,7 @@ function rejectPromise() {
   }
 }
 
-.devtools-btn--primary.ui-button {
+:is(gt-button).devtools-btn--primary {
   background: var(--ui-button-primary-bg);
   color: var(--ui-button-primary-text);
   border-color: var(--ui-button-primary-border);
@@ -723,7 +732,7 @@ function rejectPromise() {
   }
 }
 
-.devtools-btn--secondary.ui-button {
+:is(gt-button).devtools-btn--secondary {
   background: var(--ui-button-secondary-bg);
   color: var(--ui-button-secondary-text);
   border-color: var(--ui-button-secondary-border);
@@ -734,7 +743,7 @@ function rejectPromise() {
   }
 }
 
-.devtools-btn--success.ui-button {
+:is(gt-button).devtools-btn--success {
   background: rgba(16, 185, 129, 0.12);
   color: #047857;
   border-color: rgba(16, 185, 129, 0.22);
@@ -744,7 +753,7 @@ function rejectPromise() {
   }
 }
 
-.devtools-btn--warning.ui-button {
+:is(gt-button).devtools-btn--warning {
   background: rgba(245, 158, 11, 0.13);
   color: #92400e;
   border-color: rgba(245, 158, 11, 0.24);
@@ -754,7 +763,7 @@ function rejectPromise() {
   }
 }
 
-.devtools-btn--danger.ui-button {
+:is(gt-button).devtools-btn--danger {
   background: var(--ui-button-danger-bg);
   color: var(--ui-button-danger-text);
   border-color: var(--ui-button-danger-border);

@@ -1,5 +1,5 @@
-import { flushPromises, mount } from '@vue/test-utils';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   AndroidDevice,
   AndroidSession,
@@ -9,6 +9,8 @@ import type {
   AndroidToolchainDownloadProgress,
 } from '@/contracts/android-tools';
 import AndroidTools from './AndroidTools.vue';
+import UiStateCard from '../../components/ui/UiStateCard.vue';
+import UiButton from '../../components/ui/UiButton.vue';
 
 const pixel = (overrides: Partial<AndroidDevice> = {}): AndroidDevice => ({
   serial: 'USB-PIXEL-01',
@@ -34,7 +36,8 @@ const runningSession = (overrides: Partial<AndroidSession> = {}): AndroidSession
 
 function createApi(overrides: Partial<AndroidToolsApi> = {}) {
   let devicesListener:
-    ((event: { devices: AndroidDevice[]; timestamp: string }) => void) | undefined;
+    | ((event: { devices: AndroidDevice[]; timestamp: string }) => void)
+    | undefined;
   let sessionListener: ((event: AndroidSessionEvent) => void) | undefined;
   let downloadListener: ((progress: AndroidToolchainDownloadProgress) => void) | undefined;
   const api: AndroidToolsApi = {
@@ -95,20 +98,40 @@ function createApi(overrides: Partial<AndroidToolsApi> = {}) {
   };
 }
 
+const mountedPages: VueWrapper[] = [];
+
 function mountPage(api: AndroidToolsApi) {
   window.androidApi = api;
-  return mount(AndroidTools, {
+  const wrapper = mount(AndroidTools, {
     global: {
       stubs: {
         IconRenderer: { template: '<span />' },
       },
     },
   });
+  mountedPages.push(wrapper);
+  return wrapper;
+}
+
+async function openMirrorWorkbench(wrapper: ReturnType<typeof mountPage>) {
+  await wrapper.get('[data-testid="android-sidebar-pinned-mirror"]').trigger('click');
+  expect(wrapper.find('[data-testid="android-function-content-mirror"]').exists()).toBe(true);
+}
+
+function actionButton(wrapper: ReturnType<typeof mountPage>, testId: string) {
+  return wrapper
+    .findAllComponents(UiButton)
+    .find((button) => button.attributes('data-testid') === testId)!;
 }
 
 describe('AndroidTools', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    localStorage.removeItem('android-tools-pinned-functions');
+  });
+
+  afterEach(() => {
+    mountedPages.splice(0).forEach((wrapper) => wrapper.unmount());
   });
 
   it('shows a toolchain diagnostic when the bundled tools are unavailable', async () => {
@@ -125,6 +148,7 @@ describe('AndroidTools', () => {
 
     const wrapper = mountPage(api);
     await flushPromises();
+    await openMirrorWorkbench(wrapper);
 
     expect(wrapper.text()).toContain('工具链不可用');
     expect(wrapper.text()).toContain('缺少 adb.exe');
@@ -134,6 +158,7 @@ describe('AndroidTools', () => {
   });
 
   it('pins a function from the collection into the sidebar and opens its tab', async () => {
+    localStorage.setItem('android-tools-pinned-functions', '[]');
     const { api } = createApi();
     const wrapper = mountPage(api);
     await flushPromises();
@@ -152,7 +177,7 @@ describe('AndroidTools', () => {
     const { api } = createApi();
     const wrapper = mountPage(api);
     await flushPromises();
-    await wrapper.get('[data-testid="pin-function-mirror"]').trigger('click');
+    await openMirrorWorkbench(wrapper);
 
     await wrapper.get('[data-testid="android-sidebar-devices"]').trigger('click');
     expect(wrapper.find('[data-testid="android-device-information"]').exists()).toBe(true);
@@ -182,6 +207,7 @@ describe('AndroidTools', () => {
     });
     const wrapper = mountPage(api);
     await flushPromises();
+    await openMirrorWorkbench(wrapper);
 
     await wrapper.get('[data-testid="download-android-toolchain"]').trigger('click');
     await flushPromises();
@@ -196,10 +222,15 @@ describe('AndroidTools', () => {
     });
     const wrapper = mountPage(api);
     await flushPromises();
+    await openMirrorWorkbench(wrapper);
 
     expect(wrapper.text()).toContain('请在设备上允许 USB 调试授权');
-    expect(wrapper.get('[data-testid="start-mirror"]').attributes('disabled')).toBeDefined();
-    expect(wrapper.get('[data-testid="start-audio"]').attributes('disabled')).toBeDefined();
+    expect(actionButton(wrapper, 'start-mirror').props('disabled')).toBe(true);
+    expect(actionButton(wrapper, 'start-audio').props('disabled')).toBe(true);
+    await wrapper.get('[data-testid="start-mirror"]').trigger('click');
+    await wrapper.get('[data-testid="start-audio"]').trigger('click');
+    expect(api.startMirror).not.toHaveBeenCalled();
+    expect(api.startAudio).not.toHaveBeenCalled();
   });
 
   it('disables audio on Android 10 and allows it on Android 11+', async () => {
@@ -208,10 +239,12 @@ describe('AndroidTools', () => {
     });
     const wrapper = mountPage(api);
     await flushPromises();
+    await openMirrorWorkbench(wrapper);
 
-    const audioButton = wrapper.get('[data-testid="start-audio"]');
-    expect(audioButton.attributes('disabled')).toBeDefined();
+    expect(actionButton(wrapper, 'start-audio').props('disabled')).toBe(true);
     expect(wrapper.text()).toContain('Android 11 及以上才支持音频回传');
+    await wrapper.get('[data-testid="start-audio"]').trigger('click');
+    expect(api.startAudio).not.toHaveBeenCalled();
   });
 
   it('shows the unlock requirement for Android 11 audio capture', async () => {
@@ -220,18 +253,21 @@ describe('AndroidTools', () => {
     });
     const wrapper = mountPage(api);
     await flushPromises();
+    await openMirrorWorkbench(wrapper);
 
     expect(wrapper.text()).toContain('Android 11 设备需要在启动音频回传时保持解锁');
-    expect(wrapper.get('[data-testid="start-audio"]').attributes('disabled')).toBeUndefined();
+    expect(actionButton(wrapper, 'start-audio').props('disabled')).toBe(false);
   });
 
   it('teaches the user how to recover from an empty device list', async () => {
     const { api } = createApi({ listDevices: vi.fn(async () => []) });
     const wrapper = mountPage(api);
     await flushPromises();
+    await openMirrorWorkbench(wrapper);
 
-    expect(wrapper.text()).toContain('未发现 Android 设备');
-    expect(wrapper.text()).toContain('连接 USB 并开启 USB 调试后');
+    const emptyState = wrapper.getComponent(UiStateCard);
+    expect(emptyState.props('title')).toBe('未发现 Android 设备');
+    expect(emptyState.props('description')).toContain('连接 USB 并开启 USB 调试后');
   });
 
   it('selects a device, starts mirror control, and stops the running session', async () => {
@@ -252,6 +288,7 @@ describe('AndroidTools', () => {
     });
     const wrapper = mountPage(api);
     await flushPromises();
+    await openMirrorWorkbench(wrapper);
 
     await wrapper.get(`[data-testid="device-${second.serial}"]`).trigger('click');
     await wrapper.get('[data-testid="start-mirror"]').trigger('click');
@@ -276,6 +313,7 @@ describe('AndroidTools', () => {
     const { api } = createApi({ listSessions: vi.fn(async () => [failed]) });
     const wrapper = mountPage(api);
     await flushPromises();
+    await openMirrorWorkbench(wrapper);
     expect(wrapper.text()).toContain('音频采集不可用');
   });
 

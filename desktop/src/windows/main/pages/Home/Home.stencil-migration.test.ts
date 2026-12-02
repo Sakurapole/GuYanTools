@@ -6,7 +6,7 @@ const homePath = resolve(process.cwd(), 'src/windows/main/pages/Home/Home.vue');
 
 describe('home category sidebar Stencil migration', () => {
   it('renders category actions with Stencil button elements and keeps the local registration boundary', () => {
-    const homeSource = readFileSync(homePath, 'utf8');
+    const homeSource = readFileSync(homePath, 'utf8').replace(/\s+/g, ' ');
     const sidebarSource =
       homeSource.match(/<aside class="category-sidebar"[\s\S]*?<\/aside>/)?.[0] ?? '';
 
@@ -32,7 +32,7 @@ describe('home category sidebar Stencil migration', () => {
   });
 
   it('maps both home card containers to Stencil card parts', () => {
-    const homeSource = readFileSync(homePath, 'utf8');
+    const homeSource = readFileSync(homePath, 'utf8').replace(/\s+/g, ' ');
     const homeStyles = readFileSync(
       resolve(process.cwd(), 'src/windows/main/pages/Home/home.scss'),
       'utf8'
@@ -47,7 +47,7 @@ describe('home category sidebar Stencil migration', () => {
   });
 
   it('uses Stencil state cards for loading, empty, and error feedback', () => {
-    const homeSource = readFileSync(homePath, 'utf8');
+    const homeSource = readFileSync(homePath, 'utf8').replace(/\s+/g, ' ');
     const stateSource =
       homeSource.match(/<div v-if="isLoading" class="home-state">[\s\S]*?<\/div>/)?.[0] ?? '';
     const emptyStateSource =
@@ -63,7 +63,7 @@ describe('home category sidebar Stencil migration', () => {
   });
 
   it('uses the Stencil dialog contract for adding a category', () => {
-    const homeSource = readFileSync(homePath, 'utf8');
+    const homeSource = readFileSync(homePath, 'utf8').replace(/\s+/g, ' ');
     const dialogSource =
       homeSource.match(/<!-- 添加类别对话框 -->[\s\S]*?<\/gt-dialog>/)?.[0] ?? '';
 

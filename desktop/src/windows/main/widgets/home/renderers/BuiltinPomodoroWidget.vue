@@ -300,8 +300,8 @@ onBeforeUnmount(() => {
   font-variant-numeric: tabular-nums;
 }
 
-.pomodoro-widget__modes .ui-button,
-.pomodoro-widget__actions .ui-button {
+.pomodoro-widget__modes :is(gt-button),
+.pomodoro-widget__actions :is(gt-button) {
   border: none;
   border-radius: 999px;
   padding: 7px 12px;
@@ -312,8 +312,8 @@ onBeforeUnmount(() => {
   transform: none;
 }
 
-.pomodoro-widget__modes .ui-button.active,
-.pomodoro-widget__actions .ui-button.primary {
+.pomodoro-widget__modes :is(gt-button).active,
+.pomodoro-widget__actions :is(gt-button).primary {
   background: color-mix(in srgb, var(--widget-text-primary, #fff7ed) 26%, transparent);
 }
 

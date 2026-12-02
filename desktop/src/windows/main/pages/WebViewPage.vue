@@ -1052,7 +1052,7 @@ watch(targetUrl, () => {
   align-items: center;
   flex-shrink: 0;
 
-  :deep(.ui-checkbox__box) {
+  &::part(control) {
     width: 16px;
     height: 16px;
   }

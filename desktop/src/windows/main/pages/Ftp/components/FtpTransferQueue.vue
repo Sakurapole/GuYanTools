@@ -5,6 +5,7 @@ import UiSelect from '@/windows/main/components/ui/UiSelect.vue';
 import type { TransferTask } from '@/contracts/ftp';
 import { baseName } from '../utils/ftpPaths';
 import { taskDirectionLabel } from '../utils/ftpSort';
+import type { TransferTaskStatusFilter } from '../utils/ftpTransferFilters';
 import FtpTransferTreeNode from './FtpTransferTreeNode.vue';
 
 type RawTransferTreeNode = {
@@ -25,12 +26,13 @@ type FtpTransferTreeNodeView = {
   children: FtpTransferTreeNodeView[];
 };
 
-defineProps<{
+withDefaults(defineProps<{
   collapsed: boolean;
   activeTaskCount: number;
   pausedTaskCount: number;
   completedTaskCount: number;
   failedTaskCount: number;
+  statusFilter: TransferTaskStatusFilter;
   tasks: TransferTask[];
   isTaskExpanded: (taskId: string) => boolean;
   taskPriorityLabel: (priority: string) => string;
@@ -40,7 +42,9 @@ defineProps<{
   canRetryTask: (task: TransferTask) => boolean;
   formatSize: (size: number) => string;
   formatEta: (task: TransferTask) => string;
-}>();
+}>(), {
+  statusFilter: null,
+});
 
 const _emit = defineEmits<{
   'toggle-task-expanded': [taskId: string];
@@ -49,6 +53,8 @@ const _emit = defineEmits<{
   'resume-task': [taskId: string];
   'retry-task': [taskId: string];
   'delete-task': [taskId: string];
+  'filter-status': [filter: Exclude<TransferTaskStatusFilter, null>];
+  'clear-status-filter': [];
 }>();
 
 function parseTransferTree(task: TransferTask): RawTransferTreeNode[] {
@@ -152,22 +158,50 @@ function hasTransferTree(task: TransferTask) {
 <template>
   <section class="ftp-tasks" :class="{ 'ftp-tasks--collapsed': collapsed }">
     <div v-if="!collapsed" class="ftp-tasks__overview">
-      <div class="ftp-tasks__overview-item">
+      <button
+        class="ftp-tasks__overview-item"
+        :class="{ 'ftp-tasks__overview-item--active': statusFilter === 'active' }"
+        type="button"
+        :aria-pressed="statusFilter === 'active'"
+        @click="$emit('filter-status', 'active')"
+        @dblclick="$emit('clear-status-filter')"
+      >
         <span>进行中</span>
         <strong>{{ activeTaskCount }}</strong>
-      </div>
-      <div class="ftp-tasks__overview-item">
+      </button>
+      <button
+        class="ftp-tasks__overview-item"
+        :class="{ 'ftp-tasks__overview-item--active': statusFilter === 'paused' }"
+        type="button"
+        :aria-pressed="statusFilter === 'paused'"
+        @click="$emit('filter-status', 'paused')"
+        @dblclick="$emit('clear-status-filter')"
+      >
         <span>已暂停</span>
         <strong>{{ pausedTaskCount }}</strong>
-      </div>
-      <div class="ftp-tasks__overview-item">
+      </button>
+      <button
+        class="ftp-tasks__overview-item"
+        :class="{ 'ftp-tasks__overview-item--active': statusFilter === 'completed' }"
+        type="button"
+        :aria-pressed="statusFilter === 'completed'"
+        @click="$emit('filter-status', 'completed')"
+        @dblclick="$emit('clear-status-filter')"
+      >
         <span>已完成</span>
         <strong>{{ completedTaskCount }}</strong>
-      </div>
-      <div class="ftp-tasks__overview-item">
+      </button>
+      <button
+        class="ftp-tasks__overview-item"
+        :class="{ 'ftp-tasks__overview-item--active': statusFilter === 'failed' }"
+        type="button"
+        :aria-pressed="statusFilter === 'failed'"
+        @click="$emit('filter-status', 'failed')"
+        @dblclick="$emit('clear-status-filter')"
+      >
         <span>失败</span>
         <strong>{{ failedTaskCount }}</strong>
-      </div>
+      </button>
     </div>
 
     <UiScrollbar v-show="!collapsed" class="ftp-task-scroll" :x="false" :size="6">
@@ -198,26 +232,29 @@ function hasTransferTree(task: TransferTask) {
             </span>
 
             <div class="ftp-task-item__summary-main">
-              <div class="ftp-task-item__summary-top">
-                <div class="ftp-task-item__title">
-                  {{ task.fileName || baseName(task.localPath || task.remotePath) }}
+              <div class="ftp-task-item__identity">
+                <div class="ftp-task-item__summary-top">
+                  <div class="ftp-task-item__title">
+                    {{ task.fileName || baseName(task.localPath || task.remotePath) }}
+                  </div>
+                  <div class="ftp-task-item__status">{{ taskStatusLabel(task.status) }}</div>
                 </div>
-                <div class="ftp-task-item__status">{{ taskStatusLabel(task.status) }}</div>
+                <div class="ftp-task-item__meta">
+                  {{ formatSize(task.transferredSize) }} / {{ formatSize(task.fileSize) }}
+                  <template v-if="formatEta(task)">
+                    <span class="ftp-task-item__meta-separator">|</span>
+                    剩余 {{ formatEta(task) }}
+                  </template>
+                  <span class="ftp-task-item__meta-separator">|</span>
+                  优先级 {{ taskPriorityLabel(task.priority) }}
+                  <template v-if="task.retryCount > 0">
+                    <span class="ftp-task-item__meta-separator">|</span>
+                    已重试 {{ task.retryCount }} 次
+                  </template>
+                </div>
               </div>
-              <div class="ftp-task-item__meta">
-                {{ formatSize(task.transferredSize) }} / {{ formatSize(task.fileSize) }}
-                <span class="ftp-task-item__meta-separator">|</span>
+              <div class="ftp-task-item__speed" :title="`速度 ${formatSize(task.speedBytesPerSec)}/s`">
                 {{ formatSize(task.speedBytesPerSec) }}/s
-                <template v-if="formatEta(task)">
-                  <span class="ftp-task-item__meta-separator">|</span>
-                  剩余 {{ formatEta(task) }}
-                </template>
-                <span class="ftp-task-item__meta-separator">|</span>
-                优先级 {{ taskPriorityLabel(task.priority) }}
-                <template v-if="task.retryCount > 0">
-                  <span class="ftp-task-item__meta-separator">|</span>
-                  已重试 {{ task.retryCount }} 次
-                </template>
               </div>
               <div class="ftp-task-item__progress">
                 <span class="ftp-task-item__percent">{{ Math.round(task.progress) }}%</span>
@@ -301,14 +338,16 @@ function hasTransferTree(task: TransferTask) {
           </div>
         </div>
 
-        <div v-if="!tasks.length" class="ftp-empty-state">还没有传输记录。</div>
+        <div v-if="!tasks.length" class="ftp-empty-state">
+          {{ statusFilter ? '当前状态没有传输任务。' : '还没有传输记录。' }}
+        </div>
       </div>
     </UiScrollbar>
   </section>
 </template>
 
 <style lang="scss" scoped>
-.ftp-task-item__summary.ui-button.ui-button {
+:is(gt-button).ftp-task-item__summary {
   display: flex;
   width: 100%;
   min-height: 0;
@@ -336,7 +375,7 @@ function hasTransferTree(task: TransferTask) {
   }
 }
 
-.ftp-task-item__summary :deep(.ui-button__label) {
+:is(.ftp-task-item__summary, .ftp-task-item__summary gt-button)::part(label) {
   display: flex;
   align-items: center;
   justify-content: flex-start;
@@ -345,17 +384,17 @@ function hasTransferTree(task: TransferTask) {
   min-width: 0;
 }
 
-:global(.ftp-page--dense .ftp-task-item__summary.ui-button.ui-button) {
+:global(.ftp-page--dense :is(gt-button).ftp-task-item__summary) {
   padding: 5px var(--ftp-page-gutter-inline);
 }
 
 @media (max-width: 960px) {
-  .ftp-task-item__summary.ui-button.ui-button {
+  :is(gt-button).ftp-task-item__summary {
     flex-wrap: wrap;
     align-items: flex-start;
   }
 
-  .ftp-task-item__summary :deep(.ui-button__label) {
+  :is(.ftp-task-item__summary, .ftp-task-item__summary gt-button)::part(label) {
     flex-wrap: wrap;
     align-items: flex-start;
   }

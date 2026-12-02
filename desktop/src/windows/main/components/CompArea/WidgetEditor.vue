@@ -1161,7 +1161,7 @@ export default {
   gap: 8px;
   align-items: center;
 
-  .ui-input {
+  :is(gt-input) {
     flex: 1;
   }
 }
@@ -1190,12 +1190,14 @@ export default {
   gap: 10px;
 }
 
-.widget-editor__size-preset.ui-button {
+:is(gt-button).widget-editor__size-preset {
   display: flex;
   flex-direction: column;
   align-items: stretch;
   justify-content: flex-start;
   gap: 4px;
+  height: auto;
+  min-height: 70px;
   padding: 14px;
   border-radius: var(--ui-radius-sm);
   border: var(--ui-border-width-thin) solid var(--ui-border-subtle);
@@ -1207,8 +1209,8 @@ export default {
   cursor: pointer;
   transform: none;
 
-  &:hover:not(:disabled),
-  &:active:not(:disabled) {
+  &:hover:not([disabled]),
+  &:active:not([disabled]) {
     transform: none;
   }
 
@@ -1218,7 +1220,7 @@ export default {
   }
 }
 
-.widget-editor__size-preset :deep(.ui-button__label) {
+:is(.widget-editor__size-preset, .widget-editor__size-preset gt-button)::part(label) {
   display: flex;
   flex-direction: column;
   align-items: stretch;
@@ -1424,7 +1426,7 @@ export default {
   max-width: 160px;
 }
 
-.widget-editor__pos-cell.ui-button {
+:is(gt-button).widget-editor__pos-cell {
   aspect-ratio: 1;
   display: flex;
   align-items: center;
@@ -1440,7 +1442,7 @@ export default {
   transition: all 0.15s ease;
   transform: none;
 
-  &:hover:not(:disabled) {
+  &:hover:not([disabled]) {
     background: var(--ui-select-option-hover-bg);
     color: var(--ui-text-primary);
     transform: none;
@@ -1475,42 +1477,52 @@ export default {
   gap: 10px;
 }
 
-.widget-editor__text-color-swatch.ui-input {
+:is(gt-input).widget-editor__text-color-swatch {
   flex: 0 0 38px;
   width: 38px;
   height: 32px;
   padding: 0;
-  border: var(--ui-border-width-thin) solid var(--ui-border-subtle);
+  --gt-input-background: transparent;
+  --gt-input-border-color: var(--ui-border-subtle);
   border-radius: var(--ui-radius-xs);
   background: transparent;
   cursor: pointer;
 }
 
-.widget-editor__text-color-input.ui-input {
+.widget-editor__text-color-swatch::part(control) {
+  height: 100%;
+  padding: 2px;
+  cursor: pointer;
+}
+
+:is(gt-input).widget-editor__text-color-input {
   flex: 1;
   min-width: 0;
   height: 32px;
-  padding: 5px 10px;
   border-radius: var(--ui-radius-xs);
-  border: var(--ui-border-width-thin) solid var(--ui-border-subtle);
-  background: var(--ui-input-bg, transparent);
+  --gt-input-background: var(--ui-input-bg, transparent);
+  --gt-input-border-color: var(--ui-border-subtle);
+  --gt-input-color: var(--ui-text-primary);
   color: var(--ui-text-primary);
   font-size: 12px;
   font-family: 'Consolas', 'Monaco', monospace;
   outline: none;
 
-  &:focus {
-    border-color: var(--ui-select-focus-border);
+  &:focus-within::part(base) {
     box-shadow: var(--ui-focus-ring);
   }
 
-  &::placeholder {
+  &::part(control)::placeholder {
     color: var(--ui-text-muted);
     opacity: 0.65;
   }
 }
 
-.widget-editor__text-color-reset.ui-button {
+.widget-editor__text-color-input::part(control) {
+  padding: 5px 10px;
+}
+
+:is(gt-button).widget-editor__text-color-reset {
   flex: 0 0 auto;
   height: 32px;
   padding: 0 10px;
@@ -1523,7 +1535,7 @@ export default {
   transition: all 0.18s ease;
   transform: none;
 
-  &:hover:not(:disabled) {
+  &:hover:not([disabled]) {
     border-color: var(--ui-select-focus-border);
     color: var(--ui-text-primary);
     background: var(--ui-select-option-hover-bg);
@@ -1537,52 +1549,12 @@ export default {
   gap: 12px;
 }
 
-.widget-editor__opacity-slider.ui-range {
+:is(gt-range).widget-editor__opacity-slider {
   flex: 1;
-  -webkit-appearance: none;
-  appearance: none;
-  height: 6px;
-  border-radius: 3px;
-  background: var(--ui-border-subtle);
-  outline: none;
-  cursor: pointer;
-  transition: background 0.2s ease;
-
-  &::-webkit-slider-thumb {
-    -webkit-appearance: none;
-    appearance: none;
-    width: 18px;
-    height: 18px;
-    border-radius: 50%;
-    background: var(--primary-color, #667eea);
-    border: 2px solid var(--ui-text-inverse);
-    box-shadow: var(--ui-shadow-sm);
-    cursor: pointer;
-    transition:
-      transform 0.15s ease,
-      box-shadow 0.15s ease;
-  }
-
-  &::-webkit-slider-thumb:hover {
-    transform: scale(1.15);
-    box-shadow: var(--ui-shadow-md);
-  }
-
-  &::-moz-range-thumb {
-    width: 18px;
-    height: 18px;
-    border-radius: 50%;
-    background: var(--primary-color, #667eea);
-    border: 2px solid var(--ui-text-inverse);
-    box-shadow: var(--ui-shadow-sm);
-    cursor: pointer;
-  }
-
-  &::-moz-range-track {
-    height: 6px;
-    border-radius: 3px;
-    background: var(--ui-border-subtle);
-  }
+  --gt-range-track-background: var(--ui-border-subtle);
+  --gt-range-thumb-size: 18px;
+  --gt-range-thumb-border-color: var(--ui-text-inverse);
+  --gt-range-thumb-shadow: var(--ui-shadow-sm);
 }
 
 .widget-editor__opacity-value {
@@ -1600,7 +1572,7 @@ export default {
   gap: 12px;
   padding: 16px 24px;
 
-  .ui-button {
+  :is(gt-button) {
     flex: 1;
   }
 }

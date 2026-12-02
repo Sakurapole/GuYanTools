@@ -86,6 +86,10 @@ import {
   taskStatusLabel,
 } from '@/windows/main/pages/Ftp/utils/ftpSort';
 import {
+  filterTransferTasks,
+  type TransferTaskStatusFilter,
+} from '@/windows/main/pages/Ftp/utils/ftpTransferFilters';
+import {
   buildRecursiveSyncComparisonItems,
   buildSyncComparisonItems,
   determineSyncAction,
@@ -250,6 +254,7 @@ const syncPanelVisible = ref(false);
 const linkNavigationEnabled = ref(false);
 const taskSortKey = ref<TaskSortKey>('createdAt');
 const taskSortDirection = ref<'asc' | 'desc'>('desc');
+const transferTaskStatusFilter = ref<TransferTaskStatusFilter>(null);
 const auxiliaryDockCollapsed = ref(false);
 const expandedTaskIds = ref<string[]>([]);
 const autoExpandedTreeTaskIds = ref<string[]>([]);
@@ -647,6 +652,9 @@ const sortedTransferTasks = computed(() =>
   [...ftpStore.transferTasks].sort((left, right) =>
     compareTaskValues(left, right, taskSortKey.value, taskSortDirection.value)
   )
+);
+const visibleTransferTasks = computed(() =>
+  filterTransferTasks(sortedTransferTasks.value, transferTaskStatusFilter.value)
 );
 const activeTaskCount = computed(
   () =>
@@ -5583,7 +5591,8 @@ onBeforeUnmount(() => {
             :paused-task-count="pausedTaskCount"
             :completed-task-count="completedTaskCount"
             :failed-task-count="failedTaskCount"
-            :tasks="sortedTransferTasks"
+            :tasks="visibleTransferTasks"
+            :status-filter="transferTaskStatusFilter"
             :is-task-expanded="isTaskExpanded"
             :task-priority-label="taskPriorityLabel"
             :task-status-label="taskStatusLabel"
@@ -5598,6 +5607,8 @@ onBeforeUnmount(() => {
             @resume-task="resumeTask"
             @retry-task="retryTask"
             @delete-task="deleteTransferTask"
+            @filter-status="transferTaskStatusFilter = $event"
+            @clear-status-filter="transferTaskStatusFilter = null"
           />
 
           <section
@@ -6029,7 +6040,7 @@ onBeforeUnmount(() => {
 </template>
 <style src="./FtpPage.scss" lang="scss"></style>
 <style lang="scss" scoped>
-.terminal-pane-tab.ui-button {
+:is(gt-button).terminal-pane-tab {
   gap: 6px;
   height: 30px;
   min-width: 0;
@@ -6053,8 +6064,8 @@ onBeforeUnmount(() => {
     color 0.16s ease;
 
   &:hover,
-  &:active,
-  &.ui-button--active {
+&:active,
+&[active] {
     box-shadow: none;
     transform: none;
   }
@@ -6070,7 +6081,7 @@ onBeforeUnmount(() => {
   }
 
   &.terminal-pane-tab--active,
-  &.ui-button--active {
+&[active] {
     background: color-mix(in srgb, var(--ui-tabs-active-bg) 84%, transparent);
     color: var(--ui-text-primary);
   }
@@ -6093,12 +6104,12 @@ onBeforeUnmount(() => {
     color: color-mix(in srgb, var(--ui-text-muted) 72%, transparent);
   }
 
-  :deep(.ui-button__label) {
+  :is(&, & gt-button)::part(label) {
     display: contents;
   }
 }
 
-.ftp-workspace-pane .terminal-pane__close.ui-icon-button {
+.ftp-workspace-pane :is(gt-icon-button).terminal-pane__close {
   width: 22px;
   height: 22px;
   min-width: 0;
@@ -6113,8 +6124,8 @@ onBeforeUnmount(() => {
   transform: none;
 
   &:hover,
-  &:active,
-  &.ui-icon-button--active {
+&:active,
+&[active] {
     box-shadow: none;
     transform: none;
   }
@@ -6124,7 +6135,7 @@ onBeforeUnmount(() => {
     color: #f87171;
   }
 
-  :deep(.ui-icon-button__icon) {
+  :is(&, & gt-icon-button)::part(icon) {
     width: 13px;
     height: 13px;
   }
@@ -6135,7 +6146,7 @@ onBeforeUnmount(() => {
   }
 }
 
-.terminal-pane-resizer.ui-icon-button {
+:is(gt-icon-button).terminal-pane-resizer {
   position: absolute;
   z-index: 8;
   min-width: 0;
@@ -6151,9 +6162,9 @@ onBeforeUnmount(() => {
   transform: none;
 
   &:hover,
-  &:active,
-  &:focus-visible,
-  &.ui-icon-button--active {
+&:active,
+&:focus-visible,
+&[active] {
     outline: none;
     background: transparent;
     box-shadow: none;
@@ -6162,17 +6173,17 @@ onBeforeUnmount(() => {
   }
 }
 
-.terminal-pane-resizer--vertical.ui-icon-button--sm {
+.terminal-pane-resizer--vertical[size='sm'] {
   width: 8px;
   height: 100%;
 }
 
-.terminal-pane-resizer--horizontal.ui-icon-button--sm {
+.terminal-pane-resizer--horizontal[size='sm'] {
   width: 100%;
   height: 8px;
 }
 
-.ftp-aux-dock__tab.ui-button {
+:is(gt-button).ftp-aux-dock__tab {
   position: relative;
   gap: 8px;
   min-height: 36px;
@@ -6192,8 +6203,8 @@ onBeforeUnmount(() => {
     color 0.18s ease;
 
   &:hover,
-  &:active,
-  &.ui-button--active {
+&:active,
+&[active] {
     box-shadow: none;
     transform: none;
   }
@@ -6206,24 +6217,24 @@ onBeforeUnmount(() => {
   }
 
   &.ftp-aux-dock__tab--active,
-  &.ui-button--active {
+&[active] {
     background: transparent;
     color: #0b67d8;
     font-weight: 700;
   }
 
-  :deep(.ui-button__label) {
+  :is(&, & gt-button)::part(label) {
     display: contents;
   }
 }
 
-.ftp-page--dense .ftp-aux-dock__tab.ui-button {
+.ftp-page--dense :is(gt-button).ftp-aux-dock__tab {
   min-height: 34px;
   padding-inline: 8px;
   font-size: 0.74rem;
 }
 
-.ftp-native-input.ui-input-number-wrapper {
+:is(gt-input).ftp-native-input {
   width: 100%;
 }
 </style>

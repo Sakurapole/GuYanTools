@@ -476,7 +476,7 @@ function saveAssistant() {
   padding: 14px;
   border-right: var(--ui-border-width-thin) solid var(--ui-border-subtle);
 
-  .ui-button {
+  :is(gt-button) {
     width: 100%;
     padding: 11px 18px;
     border: var(--ui-border-width-thin) solid transparent;
@@ -488,13 +488,13 @@ function saveAssistant() {
     box-shadow: none;
 
     &:hover,
-    &.ui-button--active {
+    &[active] {
       border-color: var(--ui-border-subtle);
       background: var(--ui-surface-overlay);
       color: var(--ui-text-primary);
     }
 
-    :deep(.ui-button__label) {
+    &::part(label) {
       justify-content: flex-start;
       width: 100%;
     }
@@ -567,13 +567,20 @@ function saveAssistant() {
   flex: 1 1 auto;
   min-height: 0;
 
-  :deep(.ui-field__control) {
+  &::part(base) {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+  }
+
+  &::part(body) {
     display: flex;
     min-height: 0;
     flex: 1 1 auto;
   }
 
-  :deep(.ui-field__label small) {
+  small {
     color: var(--ui-text-muted);
     font-weight: 500;
   }
@@ -589,6 +596,12 @@ function saveAssistant() {
 
 .ai-assistant-settings__prompt {
   flex: 1 1 auto;
+
+  &::part(base),
+  &::part(control) {
+    height: 100%;
+    min-height: 0;
+  }
 }
 
 .ai-assistant-settings__footer-note {
@@ -596,7 +609,8 @@ function saveAssistant() {
   font-size: 0.84rem;
 }
 
-.ai-assistant-settings__choice.ui-button {
+:is(gt-button).ai-assistant-settings__choice {
+  height: auto;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -609,7 +623,7 @@ function saveAssistant() {
   text-align: left;
   box-shadow: none;
 
-  :deep(.ui-button__label) {
+  &::part(label) {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
@@ -621,7 +635,7 @@ function saveAssistant() {
     color: var(--ui-text-muted);
   }
 
-  &.ui-button--active {
+  &[active] {
     border-color: var(--primary-color);
   }
 }

@@ -67,7 +67,6 @@ const homeShellRef = ref<HTMLElement | null>(null);
 const compAreaWrapper = ref<HTMLElement | null>(null);
 const compAreaStageRef = ref<HTMLElement | null>(null);
 const categoryListRef = ref<HTMLElement | null>(null);
-const homeHeaderRef = ref<HTMLElement | null>(null);
 const sidebarPanelRef = ref<HTMLElement | { $el?: Element } | null>(null);
 
 // ─── 分类选中滑块 ───
@@ -88,12 +87,6 @@ const isLoading = ref(true);
 const loadError = ref('');
 
 let mutationQueue = Promise.resolve();
-const categoryDescriptions: Record<string, string> = {
-  'category-tools': '聚合高频工具和日常效率入口。',
-  'category-media': '围绕音视频处理与素材工作流编排。',
-  'category-text': '文本编辑、整理与转换集中区。',
-  'category-dev': '面向开发调试与接口效率能力。',
-};
 
 const slotACategory = computed<CategoryItem | null>(() =>
   slotAIndex.value >= 0 ? (categories[slotAIndex.value] ?? null) : null
@@ -120,27 +113,6 @@ const activeCategoryBackground = computed(() => {
     appConfigStore.config.appearance.theme
   );
 });
-const activeCategoryDescription = computed(() => {
-  if (!activeCategory.value) {
-    return '从左侧选择分类，进入你的桌面工作台。';
-  }
-
-  return (
-    categoryDescriptions[activeCategory.value.icon] ??
-    `聚合「${activeCategory.value.label}」相关能力。`
-  );
-});
-const activeCategoryWidgetCount = computed(
-  () => activeCategory.value?.gridItems.filter((item) => !item.hidden).length ?? 0
-);
-const visibleCategoryCount = computed(() => categories.length);
-const totalWidgetCount = computed(() =>
-  categories.reduce(
-    (sum, category) => sum + category.gridItems.filter((item) => !item.hidden).length,
-    0
-  )
-);
-
 const showAddCategoryDialog = ref(false);
 const showCategoryIconPicker = ref(false);
 const canScrollCategoryUp = ref(false);
@@ -199,9 +171,6 @@ function getMeasuredSize(
 const categoryBgPreviewSize = computed(() =>
   getMeasuredSize(compAreaStageRef.value ?? compAreaWrapper.value, { width: 800, height: 500 })
 );
-const headerBgPreviewSize = computed(() =>
-  getMeasuredSize(homeHeaderRef.value, { width: 800, height: 120 })
-);
 const sidebarBgPreviewSize = computed(() =>
   getMeasuredSize(sidebarPanelRef.value, { width: 200, height: 600 })
 );
@@ -228,117 +197,6 @@ function buildPanelTextStyle(textColor?: string) {
       subtle: ['--ui-text-subtle'],
     },
   });
-}
-
-// ─── 顶栏背景 ───
-const HEADER_BG_STORAGE_KEY = 'home-header-background';
-const headerBg = reactive({
-  color: '',
-  image: '',
-  video: '',
-  style: undefined as import('../../types/grid').BackgroundStyleConfig | undefined,
-});
-const showHeaderBgPicker = ref(false);
-const activeHeaderBg = computed(() =>
-  resolveThemeBackground(
-    {
-      type: headerBg.video ? 'video' : headerBg.image ? 'image' : 'color',
-      color: headerBg.color,
-      image: headerBg.image,
-      video: headerBg.video,
-      backgroundStyle: headerBg.style,
-    },
-    appConfigStore.config.appearance.theme
-  )
-);
-
-const headerBgStyle = computed(() => {
-  const background = activeHeaderBg.value;
-  const s: Record<string, string> = {};
-  if (background.image) {
-    s.backgroundImage = `url(${background.image})`;
-    s.backgroundSize = background.backgroundStyle?.backgroundSize || 'cover';
-    s.backgroundPosition = background.backgroundStyle?.backgroundPosition || 'center';
-    s.backgroundRepeat = background.backgroundStyle?.backgroundRepeat || 'no-repeat';
-  } else if (background.color) {
-    s.background = background.color;
-  }
-  if (background.backgroundStyle?.opacity !== undefined && background.backgroundStyle.opacity < 1) {
-    s.opacity = String(background.backgroundStyle.opacity);
-  }
-  Object.assign(s, buildPanelTextStyle(background.backgroundStyle?.textColor));
-  return s;
-});
-
-const headerBgVideoStyle = computed(() => ({
-  objectFit: toObjectFit(activeHeaderBg.value.backgroundStyle?.backgroundSize),
-  objectPosition: activeHeaderBg.value.backgroundStyle?.backgroundPosition || 'center',
-}));
-
-function handleHeaderContextMenu(e: MouseEvent) {
-  e.preventDefault();
-  const menuItems: ContextMenuItem[] = [
-    {
-      id: 'header-bg',
-      label: '顶栏个性化配置',
-      icon: EditIcon,
-      action: () => {
-        showHeaderBgPicker.value = true;
-      },
-    },
-  ];
-  contextMenu.open(e.clientX, e.clientY, menuItems);
-}
-
-function handleHeaderBgConfirm(payload: BackgroundConfirmPayload) {
-  const background = withThemeBackground(
-    {
-      type: headerBg.video ? 'video' : headerBg.image ? 'image' : 'color',
-      color: headerBg.color,
-      image: headerBg.image,
-      video: headerBg.video,
-      backgroundStyle: headerBg.style,
-    },
-    appConfigStore.config.appearance.theme,
-    {
-      type: payload.type,
-      color: payload.color ?? '',
-      image: payload.image ?? '',
-      video: payload.video ?? '',
-      backgroundStyle: payload.backgroundStyle ?? {},
-    }
-  );
-
-  headerBg.color = background.color;
-  headerBg.image = background.image;
-  headerBg.video = background.video;
-  headerBg.style = background.backgroundStyle;
-
-  try {
-    window.homeWorkspaceApi
-      ?.updateBackground({
-        header: {
-          color: headerBg.color,
-          image: headerBg.image,
-          video: headerBg.video,
-          style: background.backgroundStyle as Record<string, unknown>,
-        },
-      })
-      .catch(() => {
-        // fallback: 写 localStorage
-        localStorage.setItem(
-          HEADER_BG_STORAGE_KEY,
-          JSON.stringify({
-            color: headerBg.color,
-            image: headerBg.image,
-            video: headerBg.video,
-            style: headerBg.style,
-          })
-        );
-      });
-  } catch {
-    /* ignore */
-  }
 }
 
 // ─── 侧边栏背景 ───
@@ -565,10 +423,6 @@ function enqueueMutation(task: () => Promise<void>) {
 }
 
 async function loadWorkspaceBackgrounds() {
-  headerBg.color = '';
-  headerBg.image = '';
-  headerBg.video = '';
-  headerBg.style = undefined;
   sidebarBg.color = '';
   sidebarBg.image = '';
   sidebarBg.video = '';
@@ -580,26 +434,12 @@ async function loadWorkspaceBackgrounds() {
 
   try {
     const bgState = await window.homeWorkspaceApi.getBackground();
-    const h = bgState.header;
     const s = bgState.sidebar;
 
     // 旧版 localStorage 迁移只归入 default 配置，避免新配置被旧数据污染。
     if (homeProfileStore.activeProfileKey === 'default') {
-      const hasDbHeader = h.color || h.image || h.video;
       const hasDbSidebar = s.color || s.image || s.video;
 
-      if (!hasDbHeader) {
-        const raw = localStorage.getItem(HEADER_BG_STORAGE_KEY);
-        if (raw) {
-          const saved = JSON.parse(raw);
-          h.color = saved.color || '';
-          h.image = saved.image || '';
-          h.video = saved.video || '';
-          h.style = saved.style;
-          await window.homeWorkspaceApi.updateBackground({ header: h });
-          localStorage.removeItem(HEADER_BG_STORAGE_KEY);
-        }
-      }
       if (!hasDbSidebar) {
         const raw = localStorage.getItem(SIDEBAR_BG_STORAGE_KEY);
         if (raw) {
@@ -613,11 +453,6 @@ async function loadWorkspaceBackgrounds() {
         }
       }
     }
-
-    headerBg.color = h.color || '';
-    headerBg.image = h.image || '';
-    headerBg.video = h.video || '';
-    headerBg.style = h.style as import('../../types/grid').BackgroundStyleConfig | undefined;
 
     sidebarBg.color = s.color || '';
     sidebarBg.image = s.image || '';
@@ -1034,7 +869,7 @@ watch(
           variant="elevated"
           :bordered="false"
           padding="none"
-          radius="lg"
+          radius="none"
           :style="sidebarBgStyle"
         >
           <video
@@ -1111,55 +946,13 @@ watch(
       </aside>
 
       <section class="home-stage">
-        <header
-          ref="homeHeaderRef"
-          class="home-stage__header"
-          :style="headerBgStyle"
-          @contextmenu="handleHeaderContextMenu"
-        >
-          <video
-            v-if="activeHeaderBg.video"
-            class="home-stage__header-video"
-            :src="activeHeaderBg.video"
-            :style="headerBgVideoStyle"
-            autoplay
-            loop
-            muted
-            playsinline
-          />
-          <div class="home-stage__header-inner">
-            <div class="home-stage__title-group">
-              <h1>{{ activeCategory?.label || '首页工作台' }}</h1>
-              <p>{{ activeCategoryDescription }}</p>
-            </div>
-
-            <div class="home-stage__summary" aria-label="工作台概览">
-              <div class="home-summary-item">
-                <span class="home-summary-item__label">当前分类</span>
-                <strong>{{ activeCategoryWidgetCount }}</strong>
-                <span class="home-summary-item__unit">组件</span>
-              </div>
-              <div class="home-summary-item">
-                <span class="home-summary-item__label">分类总数</span>
-                <strong>{{ visibleCategoryCount }}</strong>
-                <span class="home-summary-item__unit">分组</span>
-              </div>
-              <div class="home-summary-item">
-                <span class="home-summary-item__label">全部组件</span>
-                <strong>{{ totalWidgetCount }}</strong>
-                <span class="home-summary-item__unit">入口</span>
-              </div>
-            </div>
-          </div>
-        </header>
-
         <div class="comp-area-wrapper" ref="compAreaWrapper">
           <gt-card
             class="comp-area-panel"
             variant="elevated"
             :bordered="false"
             padding="none"
-            radius="lg"
+            radius="none"
           >
             <div v-if="isLoading" class="home-state">
               <gt-state-card
@@ -1299,19 +1092,6 @@ watch(
       :preview-height="categoryBgPreviewSize.height"
       @close="closeCategoryBgPicker"
       @confirm="handleCategoryBgConfirm"
-    />
-
-    <!-- 顶栏个性化配置 -->
-    <UiPersonalizationConfig
-      :visible="showHeaderBgPicker"
-      :currentBackground="activeHeaderBg.color"
-      :currentBackgroundImage="activeHeaderBg.image"
-      :currentBackgroundVideo="activeHeaderBg.video"
-      :currentBackgroundStyle="activeHeaderBg.backgroundStyle"
-      :preview-width="headerBgPreviewSize.width"
-      :preview-height="headerBgPreviewSize.height"
-      @close="showHeaderBgPicker = false"
-      @confirm="handleHeaderBgConfirm"
     />
 
     <!-- 侧边栏个性化配置 -->

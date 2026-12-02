@@ -490,14 +490,14 @@ function previewText(value: string) {
   background: var(--ui-surface-muted, #eef4f8);
 }
 
-.ai-canvas-panel__file.ui-button {
+:is(gt-button).ai-canvas-panel__file {
   justify-content: flex-start;
   gap: 2px;
   min-height: 48px;
   padding: 8px;
   text-align: left;
 
-  .ui-button__label {
+  &::part(label) {
     display: flex;
     min-width: 0;
     align-items: flex-start;
@@ -538,13 +538,23 @@ function previewText(value: string) {
   font-weight: 700;
 }
 
-.ai-canvas-panel__editor.ui-textarea {
+:is(gt-textarea).ai-canvas-panel__editor {
   width: 100%;
   height: 100%;
   min-height: 0;
   font-family: var(--ui-font-family-mono, ui-monospace, SFMono-Regular, Consolas, monospace);
   font-size: 0.78rem;
   line-height: 1.55;
+
+  &::part(base),
+  &::part(control) {
+    height: 100%;
+    min-height: 0;
+  }
+
+  &::part(control) {
+    line-height: 1.55;
+  }
 }
 
 .ai-canvas-panel__empty {

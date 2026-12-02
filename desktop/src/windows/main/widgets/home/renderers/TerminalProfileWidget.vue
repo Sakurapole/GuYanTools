@@ -248,7 +248,7 @@ onMounted(() => {
   font-size: 0.68rem;
 }
 
-.terminal-profile-widget__action.ui-button {
+:is(gt-button).terminal-profile-widget__action {
   flex: 0 0 auto;
   box-sizing: border-box;
   width: 100%;
@@ -263,12 +263,12 @@ onMounted(() => {
   transform: none;
 }
 
-.terminal-profile-widget__action.ui-button:hover:not(:disabled) {
+:is(gt-button).terminal-profile-widget__action:hover:not([disabled]) {
   background: color-mix(in srgb, var(--widget-text-primary, white) 22%, transparent);
   transform: none;
 }
 
-.terminal-profile-widget__action.ui-button:disabled {
+:is(gt-button).terminal-profile-widget__action[disabled] {
   cursor: not-allowed;
   opacity: 0.55;
 }

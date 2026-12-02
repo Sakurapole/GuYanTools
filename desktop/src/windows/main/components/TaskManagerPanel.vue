@@ -243,7 +243,7 @@ onBeforeUnmount(() => {
   max-width: calc(100vw - 32px);
   max-height: 520px;
   border: var(--ui-border-width-thin) solid var(--ui-border-subtle);
-  border-radius: var(--ui-radius-md);
+  border-radius: 0 0 var(--ui-radius-md) var(--ui-radius-md);
   background: var(--ui-surface-glass-strong);
   box-shadow: var(--ui-shadow-xl);
   color: var(--ui-text-primary);

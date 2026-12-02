@@ -421,7 +421,7 @@ function handleListContextMenu(e: MouseEvent, list: TodoList) {
   justify-content: space-between;
 }
 
-.collapse-btn.ui-icon-button {
+:is(gt-icon-button).collapse-btn {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -437,12 +437,12 @@ function handleListContextMenu(e: MouseEvent, list: TodoList) {
   flex-shrink: 0;
   transform: none;
 }
-.collapse-btn.ui-icon-button:hover:not(:disabled) {
+:is(gt-icon-button).collapse-btn:hover:not([disabled]) {
   background: var(--ui-button-ghost-hover-bg);
   color: var(--ui-text-primary);
   transform: scale(1.08);
 }
-.collapse-btn.ui-icon-button:active:not(:disabled) {
+:is(gt-icon-button).collapse-btn:active:not([disabled]) {
   transform: scale(0.95);
 }
 .collapse-icon {
@@ -478,7 +478,7 @@ function handleListContextMenu(e: MouseEvent, list: TodoList) {
   overflow: hidden;
 }
 
-.nav-item.ui-button {
+:is(gt-button).nav-item {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -517,7 +517,7 @@ function handleListContextMenu(e: MouseEvent, list: TodoList) {
     backdrop-filter 0.22s ease;
 }
 
-.nav-item.ui-button:hover:not(:disabled) {
+:is(gt-button).nav-item:hover:not([disabled]) {
   background: var(--ui-button-ghost-hover-bg);
   transform: none;
 }
@@ -534,8 +534,8 @@ function handleListContextMenu(e: MouseEvent, list: TodoList) {
   z-index: 1;
 }
 
-.nav-item :deep(.ui-button__label),
-.add-list-btn :deep(.ui-button__label) {
+.nav-item::part(label),
+.add-list-btn::part(label) {
   display: flex;
   align-items: center;
   justify-content: flex-start;
@@ -593,7 +593,7 @@ function handleListContextMenu(e: MouseEvent, list: TodoList) {
   margin-top: auto;
 }
 
-.add-list-btn.ui-button {
+:is(gt-button).add-list-btn {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -610,7 +610,7 @@ function handleListContextMenu(e: MouseEvent, list: TodoList) {
   transform: none;
 }
 
-.add-list-btn.ui-button:hover:not(:disabled) {
+:is(gt-button).add-list-btn:hover:not([disabled]) {
   background: var(--todo-accent-bg-soft);
   border-color: var(--ui-border-accent-soft);
   transform: none;

@@ -30,7 +30,6 @@ type ClipboardWindowToggle = () => void;
 type QuickNoteWindowToggle = () => void;
 type QuickNoteClipboardCapture = () => void;
 type QuickLaunchWindowToggle = () => void;
-type CheatSheetWindowToggle = () => void;
 type ScreenshotCaptureOpener = () => void;
 type WorkspaceDetachedWindowOpener = (key: WorkspaceWindowKey) => void;
 export interface FeatureShortcutBinding { id: string; accelerator: string; action: () => void }
@@ -43,7 +42,6 @@ type RegisteredShortcutField =
   | 'captureScreenshotRegionShortcut'
   | 'captureScreenshotAnnotateShortcut'
   | 'toggleQuickLaunchShortcut'
-  | 'toggleCheatSheetShortcut'
   | 'openDetachedTerminalShortcut'
   | 'openDetachedFtpShortcut'
   | 'openDetachedTodoShortcut'
@@ -82,7 +80,6 @@ const SYSTEM_SHORTCUT_ACTIONS: SystemShortcutActionDefinition[] = [
     label: '截图标注',
   },
   { key: 'toggleQuickLaunch', field: 'toggleQuickLaunchShortcut', label: '快速启动' },
-  { key: 'toggleCheatSheet', field: 'toggleCheatSheetShortcut', label: 'Windows 小抄' },
   { key: 'openDetachedTerminal', field: 'openDetachedTerminalShortcut', label: '独立窗口：终端' },
   { key: 'openDetachedFtp', field: 'openDetachedFtpShortcut', label: '独立窗口：传输' },
   { key: 'openDetachedTodo', field: 'openDetachedTodoShortcut', label: '独立窗口：待办' },
@@ -137,7 +134,6 @@ export class ShortcutService {
   private captureScreenshotRegionShortcut = '';
   private captureScreenshotAnnotateShortcut = '';
   private toggleQuickLaunchShortcut = '';
-  private toggleCheatSheetShortcut = '';
   private openDetachedTerminalShortcut = '';
   private openDetachedFtpShortcut = '';
   private openDetachedTodoShortcut = '';
@@ -152,7 +148,6 @@ export class ShortcutService {
   private captureScreenshotRegion?: ScreenshotCaptureOpener;
   private captureScreenshotAnnotate?: ScreenshotCaptureOpener;
   private toggleQuickLaunchWindow?: QuickLaunchWindowToggle;
-  private toggleCheatSheetWindow?: CheatSheetWindowToggle;
   private openWorkspaceDetachedWindow?: WorkspaceDetachedWindowOpener;
   private readonly pluginShortcuts = new Map<string, string>();
   private readonly featureShortcuts = new Map<string, Map<string, string>>();
@@ -167,8 +162,7 @@ export class ShortcutService {
     toggleQuickLaunchWindow?: QuickLaunchWindowToggle,
     captureScreenshotRegion?: ScreenshotCaptureOpener,
     captureScreenshotAnnotate?: ScreenshotCaptureOpener,
-    openWorkspaceDetachedWindow?: WorkspaceDetachedWindowOpener,
-    toggleCheatSheetWindow?: CheatSheetWindowToggle
+    openWorkspaceDetachedWindow?: WorkspaceDetachedWindowOpener
   ) {
     if (this.initialized) {
       return;
@@ -182,7 +176,6 @@ export class ShortcutService {
     this.captureScreenshotAnnotate = captureScreenshotAnnotate;
     this.toggleQuickLaunchWindow = toggleQuickLaunchWindow;
     this.openWorkspaceDetachedWindow = openWorkspaceDetachedWindow;
-    this.toggleCheatSheetWindow = toggleCheatSheetWindow;
 
     await this.refresh(
       await appConfigManager.getConfig(),
@@ -193,8 +186,7 @@ export class ShortcutService {
       toggleQuickLaunchWindow,
       captureScreenshotRegion,
       captureScreenshotAnnotate,
-      openWorkspaceDetachedWindow,
-      toggleCheatSheetWindow
+      openWorkspaceDetachedWindow
     );
     this.unsubscribeConfig = appConfigManager.subscribe((config, patch) => {
       if (!patch?.shortcuts) {
@@ -211,8 +203,7 @@ export class ShortcutService {
         toggleQuickLaunchWindow,
         captureScreenshotRegion,
         captureScreenshotAnnotate,
-        openWorkspaceDetachedWindow,
-        toggleCheatSheetWindow
+        openWorkspaceDetachedWindow
       )
         .then(() => this.syncPluginShortcuts(pluginHost.listContributions().shortcuts))
         .catch((error) => {
@@ -235,7 +226,6 @@ export class ShortcutService {
     this.captureScreenshotAnnotate = undefined;
     this.toggleQuickLaunchWindow = undefined;
     this.openWorkspaceDetachedWindow = undefined;
-    this.toggleCheatSheetWindow = undefined;
 
     if (this.toggleVisibilityShortcut) {
       globalShortcut.unregister(this.toggleVisibilityShortcut);
@@ -270,11 +260,6 @@ export class ShortcutService {
     if (this.toggleQuickLaunchShortcut) {
       globalShortcut.unregister(this.toggleQuickLaunchShortcut);
       this.toggleQuickLaunchShortcut = '';
-    }
-
-    if (this.toggleCheatSheetShortcut) {
-      globalShortcut.unregister(this.toggleCheatSheetShortcut);
-      this.toggleCheatSheetShortcut = '';
     }
 
     for (const field of [
@@ -549,8 +534,7 @@ export class ShortcutService {
     toggleQuickLaunchWindow?: QuickLaunchWindowToggle,
     captureScreenshotRegion?: ScreenshotCaptureOpener,
     captureScreenshotAnnotate?: ScreenshotCaptureOpener,
-    openWorkspaceDetachedWindow?: WorkspaceDetachedWindowOpener,
-    toggleCheatSheetWindow?: CheatSheetWindowToggle
+    openWorkspaceDetachedWindow?: WorkspaceDetachedWindowOpener
   ) {
     const accelerator = normalizeAccelerator(config.shortcuts.system.toggleAppVisibility);
     await this.registerToggleVisibilityShortcut(accelerator, getMainWindow);
@@ -599,14 +583,6 @@ export class ShortcutService {
       toggleQuickLaunchWindow,
       'quick launch toggle'
     );
-    if (process.platform === 'win32') {
-      await this.registerSimpleShortcut(
-        'toggleCheatSheetShortcut',
-        normalizeAccelerator(config.shortcuts.system.toggleCheatSheet),
-        toggleCheatSheetWindow,
-        'Windows cheat sheet toggle'
-      );
-    }
     await this.registerDetachedWindowShortcut(
       'openDetachedTerminalShortcut',
       config.shortcuts.system.openDetachedTerminal,
@@ -684,13 +660,6 @@ export class ShortcutService {
           accelerator,
           this.toggleQuickLaunchWindow,
           'quick launch toggle'
-        );
-      case 'toggleCheatSheet':
-        return this.registerSimpleShortcut(
-          'toggleCheatSheetShortcut',
-          accelerator,
-          this.toggleCheatSheetWindow,
-          'Windows cheat sheet toggle'
         );
       case 'openDetachedTerminal':
         return this.registerDetachedWindowShortcut(

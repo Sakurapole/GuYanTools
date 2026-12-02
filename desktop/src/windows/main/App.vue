@@ -3,7 +3,6 @@ import { useElementSize } from '@vueuse/core';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import AppNotificationHost from './components/AppNotificationHost.vue';
-import bottombar from './components/bottombar/bottombar.vue';
 import ConfirmDialog from './components/ui/ConfirmDialog.vue';
 import GlobalContextMenu from './components/ui/GlobalContextMenu.vue';
 import ScreenshotCapturePanel from './components/screenshot/ScreenshotCapturePanel.vue';
@@ -13,8 +12,13 @@ import Sidebar from './components/sidebar/sidebar.vue';
 import Topbar from './components/topbar/topbar.vue';
 import TrayContextMenu from './components/TrayContextMenu.vue';
 import WebViewKeepAlive from './components/webview/WebViewKeepAlive.vue';
-import { schedulePageSnapshot } from './composables/useTabSnapshot';
+import {
+  cancelScheduledPageSnapshot,
+  captureMissingPageSnapshot,
+  schedulePageSnapshot,
+} from './composables/useTabSnapshot';
 import { useWebviewStore } from './stores/webview_store';
+import { getRouteLoadingProgress } from './route_loading_progress';
 import {
   WORKSPACE_WINDOW_DEFINITIONS,
   type WorkspaceDetachedWindowState,
@@ -29,16 +33,16 @@ const pageContainerRef = ref<HTMLElement | null>(null);
 const { width: containerWidth, height: containerHeight } = useElementSize(pageContainerRef);
 let removeNavigationListener: (() => void) | undefined;
 const webviewStore = useWebviewStore();
-// 页面路由切换必须立即交互。首页内部仍保留分类切换动画，但跨页面使用
-// out-in 会先等待旧页面离场；复杂页面（首页、知识库、终端）在这段时间内
-// 会表现为整个渲染进程无响应。
-const pageTransitionName = ref('ui-page-instant');
+const pageTransitionName = 'ui-page-transition';
 const firstVisitProgressVisible = ref(false);
+const firstVisitProgress = ref(0);
 const workspaceWindowState = ref<WorkspaceDetachedWindowState>({ detached: {} });
 const workspaceWindowContext = ref<WorkspaceWindowContext>({ role: 'main' });
 let routeRenderTimer: number | undefined;
 let routeFirstVisitTimer: number | undefined;
+let routeProgressInterval: number | undefined;
 let overnightSnapshotTimer: number | undefined;
+let initialSnapshotTimer: number | undefined;
 let removeWorkspaceWindowStateListener: (() => void) | undefined;
 let routeFirstVisitStartedAt = 0;
 const visitedPagePaths = new Set<string>();
@@ -77,24 +81,38 @@ function markRouteRenderBusy() {
 
 function beginFirstVisitLoad() {
   routeFirstVisitStartedAt = window.performance.now();
+  firstVisitProgress.value = 0;
   firstVisitProgressVisible.value = true;
   window.clearTimeout(routeFirstVisitTimer);
+  window.clearInterval(routeProgressInterval);
+  routeProgressInterval = window.setInterval(() => {
+    const elapsed = window.performance.now() - routeFirstVisitStartedAt;
+    firstVisitProgress.value = getRouteLoadingProgress(elapsed);
+  }, 50);
 }
 
 function endFirstVisitLoad() {
   if (!firstVisitProgressVisible.value) return;
 
+  window.clearInterval(routeProgressInterval);
+  routeProgressInterval = undefined;
+  firstVisitProgress.value = 100;
+
   const elapsed = window.performance.now() - routeFirstVisitStartedAt;
-  const remainingVisibleTime = Math.max(0, 220 - elapsed);
+  const remainingVisibleTime = Math.max(180, 220 - elapsed);
   window.clearTimeout(routeFirstVisitTimer);
   routeFirstVisitTimer = window.setTimeout(() => {
     firstVisitProgressVisible.value = false;
+    firstVisitProgress.value = 0;
   }, remainingVisibleTime);
 }
 
 function resetFirstVisitLoad() {
   window.clearTimeout(routeFirstVisitTimer);
+  window.clearInterval(routeProgressInterval);
+  routeProgressInterval = undefined;
   firstVisitProgressVisible.value = false;
+  firstVisitProgress.value = 0;
 }
 
 async function openCurrentPageDetached() {
@@ -121,21 +139,7 @@ async function returnDetachedPageToMain() {
 let removeBeforeEach: (() => void) | undefined;
 let removeAfterEach: (() => void) | undefined;
 let removeRouterError: (() => void) | undefined;
-removeBeforeEach = router.beforeEach((to, from, next) => {
-  markRouteRenderBusy();
-
-  const isFirstPageVisit =
-    to.path !== from.path && to.path !== '/' && !visitedPagePaths.has(to.path);
-  if (isFirstPageVisit) {
-    beginFirstVisitLoad();
-  } else {
-    resetFirstVisitLoad();
-  }
-
-  // 跨页面导航不等待 CSS leave 动画，避免 router-view 在 out-in 期间
-  // 暂时没有可交互页面。局部组件仍可自行使用过渡效果。
-  pageTransitionName.value = 'ui-page-instant';
-
+removeBeforeEach = router.beforeEach(async (to, from) => {
   if (workspaceWindowContext.value.role === 'detached' && from.query.detached) {
     const targetDefinition = Object.values(WORKSPACE_WINDOW_DEFINITIONS).find(
       (definition) => definition.route === to.path
@@ -143,11 +147,24 @@ removeBeforeEach = router.beforeEach((to, from, next) => {
     if (targetDefinition) {
       void openDetachedRouteFromDetachedWindow(targetDefinition.key, to.fullPath);
     }
-    next(false);
-    return;
+    return false;
   }
 
-  next();
+  if (to.fullPath !== from.fullPath) {
+    await captureMissingPageSnapshot(
+      from.fullPath,
+      () => router.currentRoute.value.fullPath === from.fullPath
+    );
+  }
+
+  markRouteRenderBusy();
+  const isFirstPageVisit =
+    to.path !== from.path && to.path !== '/' && !visitedPagePaths.has(to.path);
+  if (isFirstPageVisit) {
+    beginFirstVisitLoad();
+  } else {
+    resetFirstVisitLoad();
+  }
 });
 
 removeAfterEach = router.afterEach((to, _from, failure) => {
@@ -159,13 +176,26 @@ removeAfterEach = router.afterEach((to, _from, failure) => {
     resetFirstVisitLoad();
   } else {
     endFirstVisitLoad();
-    schedulePageSnapshot(to.path, 1800);
+    schedulePageSnapshot(
+      to.fullPath,
+      650,
+      () => router.currentRoute.value.fullPath === to.fullPath
+    );
   }
 });
 
 removeRouterError = router.onError(() => {
   resetFirstVisitLoad();
 });
+
+function scheduleCurrentPageSnapshot() {
+  const current = router.currentRoute.value;
+  schedulePageSnapshot(
+    current.fullPath,
+    0,
+    () => router.currentRoute.value.fullPath === current.fullPath
+  );
+}
 
 onMounted(() => {
   removeNavigationListener = ipcRenderer?.on('plugin-host:navigate', (route: string) => {
@@ -174,13 +204,13 @@ onMounted(() => {
   });
 
   // 保留页面预览快照，但只在首屏稳定后的浏览器空闲期生成，避免参与启动和路由切换。
-  window.setTimeout(() => schedulePageSnapshot(router.currentRoute.value.path, 0), 2200);
+  initialSnapshotTimer = window.setTimeout(scheduleCurrentPageSnapshot, 2200);
   // 夜间保留快照更新，但仅在 00:00-06:00 且页面空闲时排队，不参与白天交互。
   overnightSnapshotTimer = window.setInterval(
     () => {
       const hour = new Date().getHours();
       if (hour >= 0 && hour < 6) {
-        schedulePageSnapshot(router.currentRoute.value.path, 0);
+        scheduleCurrentPageSnapshot();
       }
     },
     10 * 60 * 1000
@@ -205,7 +235,10 @@ onBeforeUnmount(() => {
   removeRouterError?.();
   window.clearTimeout(routeRenderTimer);
   window.clearTimeout(routeFirstVisitTimer);
+  window.clearInterval(routeProgressInterval);
   window.clearInterval(overnightSnapshotTimer);
+  window.clearTimeout(initialSnapshotTimer);
+  cancelScheduledPageSnapshot();
   document.documentElement.classList.remove('app-rendering-busy');
 });
 </script>
@@ -301,9 +334,16 @@ onBeforeUnmount(() => {
         <div
           v-show="firstVisitProgressVisible"
           class="page-first-visit-progress"
-          aria-hidden="true"
+          role="progressbar"
+          aria-label="页面加载进度"
+          :aria-valuenow="firstVisitProgress"
+          aria-valuemin="0"
+          aria-valuemax="100"
         >
-          <div class="page-first-visit-progress__bar" />
+          <div
+            class="page-first-visit-progress__bar"
+            :style="{ width: firstVisitProgress + '%' }"
+          />
         </div>
         <section
           v-if="isCurrentPageDetached && currentDetachedDefinition"
@@ -345,7 +385,6 @@ onBeforeUnmount(() => {
       <!-- WebView 保活容器：与 router-view 平级 -->
       <WebViewKeepAlive v-if="!isPopupMode" />
     </div>
-    <bottombar v-if="!isPopupMode" />
     <GlobalContextMenu />
     <ConfirmDialog />
     <TextPromptDialog />
@@ -415,7 +454,7 @@ onBeforeUnmount(() => {
   -webkit-app-region: no-drag;
 }
 
-.popup-titlebar__btn.ui-icon-button {
+:is(gt-icon-button).popup-titlebar__btn {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -464,16 +503,11 @@ onBeforeUnmount(() => {
 }
 
 .page-first-visit-progress__bar {
-  width: 42%;
+  width: 0;
   height: 100%;
   border-radius: var(--ui-radius-full);
-  background: linear-gradient(
-    90deg,
-    transparent,
-    color-mix(in srgb, var(--primary-color) 72%, white 12%),
-    transparent
-  );
-  animation: page-first-visit-progress-slide 980ms var(--ui-motion-ease-emphasized, ease) infinite;
+  background: var(--primary-color);
+  transition: width 70ms linear;
 }
 
 .workspace-detached-placeholder__button {
@@ -538,13 +572,24 @@ onBeforeUnmount(() => {
   line-height: 1.6;
 }
 
-@keyframes page-first-visit-progress-slide {
-  0% {
-    transform: translateX(-110%);
-  }
+.ui-page-transition-enter-active,
+.ui-page-transition-leave-active {
+  transition:
+    opacity 180ms var(--ui-motion-ease-standard),
+    transform 180ms var(--ui-motion-ease-standard);
+}
 
-  100% {
-    transform: translateX(260%);
-  }
+.ui-page-transition-leave-active {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.ui-page-transition-enter-from,
+.ui-page-transition-leave-to {
+  opacity: 0;
+  transform: translateY(6px);
 }
 </style>

@@ -15,8 +15,9 @@
 import { bottombarHeight, sidebarBtnSize, topbarHeight } from '@/windows/main/constants/layout';
 import { useBarStore } from '@/windows/main/stores/bar_store';
 import { useDraggable, useElementSize } from '@vueuse/core';
-import { onMounted, toRefs, useTemplateRef } from 'vue';
+import { onMounted, onUnmounted, toRefs, useTemplateRef } from 'vue';
 import { useTheme } from '../../composables/theme';
+import { shouldCloseSidebarOnDocumentMouseDown } from './sidebar_document_interaction';
 
 const props = withDefaults(
   defineProps<{
@@ -49,16 +50,21 @@ const { y } = useDraggable(smallSidebarBtn, {
 
 useTheme();
 
+function handleDocumentMouseDown(event: MouseEvent) {
+  const container = document.querySelector('.sidebar-container');
+  const switchSidebarBtn = document.querySelector('.switch-sidebar-btn');
+  if (shouldCloseSidebarOnDocumentMouseDown(event.target as Node | null, container, switchSidebarBtn)) {
+    setSidebarVisible(false);
+  }
+}
+
 onMounted(() => {
   y.value = window.innerHeight - bottombarHeight - topbarHeight - sidebarBtnSize;
-  document.addEventListener('mousedown', (e) => {
-    const container = document.querySelector('.sidebar-container');
-    document.querySelector('.bottombar-container');
-    const switchSidebarBtn = document.querySelector('.switch-sidebar-btn');
-    if (!container.contains(e.target as Node) && !switchSidebarBtn.contains(e.target as Node)) {
-      setSidebarVisible(false);
-    }
-  });
+  document.addEventListener('mousedown', handleDocumentMouseDown);
+});
+
+onUnmounted(() => {
+  document.removeEventListener('mousedown', handleDocumentMouseDown);
 });
 </script>
 

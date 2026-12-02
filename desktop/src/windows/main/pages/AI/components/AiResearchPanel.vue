@@ -347,11 +347,11 @@ function statusIcon(job: AiResearchJob) {
   gap: 8px;
 }
 
-.ai-research-panel__controls :deep(.ui-select) {
+.ai-research-panel__controls :is(gt-select) {
   width: 118px;
 }
 
-.ai-research-panel__controls :deep(.ui-input) {
+.ai-research-panel__controls :is(gt-input) {
   width: 96px;
 }
 

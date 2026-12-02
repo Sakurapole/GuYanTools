@@ -1053,7 +1053,12 @@ async function deleteAssistant(assistantId: string) {
   min-width: 0;
 }
 
-.ai-chat-workspace__header-actions :deep(.ui-tabs--segmented) {
+.ai-chat-workspace__header-actions gt-tabs[variant='segmented'] {
+  --gt-tabs-segmented-padding: 3px;
+  --gt-tabs-segmented-radius: var(--ui-radius-sm);
+}
+
+.ai-chat-workspace__header-actions gt-tabs[variant='segmented']::part(base) {
   min-height: 34px;
   padding: 3px;
   border-color: color-mix(in srgb, var(--ui-border-subtle) 76%, transparent);
@@ -1061,7 +1066,7 @@ async function deleteAssistant(assistantId: string) {
   background: color-mix(in srgb, var(--ui-surface-muted) 76%, transparent);
 }
 
-.ai-chat-workspace__header-actions :deep(.ui-tabs--segmented .ui-tabs__item) {
+.ai-chat-workspace__header-actions gt-tabs[variant='segmented']::part(tab) {
   min-height: 28px;
   padding: 4px 10px;
   border-radius: calc(var(--ui-radius-sm) - 3px);
@@ -1070,7 +1075,7 @@ async function deleteAssistant(assistantId: string) {
   font-weight: 700;
 }
 
-.ai-chat-workspace__header-actions :deep(.ui-tabs--segmented .ui-tabs__active-indicator) {
+.ai-chat-workspace__header-actions gt-tabs[variant='segmented']::part(indicator) {
   top: 3px;
   bottom: 3px;
   border-radius: calc(var(--ui-radius-sm) - 3px);
@@ -1078,7 +1083,7 @@ async function deleteAssistant(assistantId: string) {
   box-shadow: 0 1px 3px color-mix(in srgb, var(--ui-primary-color) 12%, transparent);
 }
 
-.ai-chat-workspace__header-actions :deep(.ui-icon-button:not(.ui-icon-button--labeled)) {
+.ai-chat-workspace__header-actions :is(gt-icon-button):not([label]:not([label=''])) {
   width: 34px;
   min-width: 34px;
   height: 34px;
@@ -1088,7 +1093,7 @@ async function deleteAssistant(assistantId: string) {
   background: color-mix(in srgb, var(--ui-surface-overlay) 72%, transparent);
 }
 
-.ai-chat-workspace__header-actions :deep(.ui-icon-button--labeled) {
+.ai-chat-workspace__header-actions gt-icon-button[label]:not([label='']) {
   min-height: 34px;
   padding: 5px 10px;
   border-color: color-mix(in srgb, var(--ui-border-subtle) 68%, transparent);
@@ -1097,16 +1102,17 @@ async function deleteAssistant(assistantId: string) {
   font-size: 0.78rem;
 }
 
-.ai-chat-workspace__header-actions :deep(.ui-icon-button:hover:not(:disabled)),
-.ai-chat-workspace__header-actions :deep(.ui-icon-button--active) {
+.ai-chat-workspace__header-actions :is(gt-icon-button):hover:not([disabled]),
+.ai-chat-workspace__header-actions gt-icon-button[active] {
   border-color: color-mix(in srgb, var(--ui-primary-color) 28%, var(--ui-border-subtle));
   background: color-mix(in srgb, var(--ui-primary-color) 10%, var(--ui-surface-overlay));
 }
 
-.ai-chat-workspace__advanced :deep(.ui-input) {
+.ai-chat-workspace__advanced gt-input {
+  --gt-input-background: color-mix(in srgb, var(--ui-surface-overlay) 72%, transparent);
+  height: 34px;
   min-height: 34px;
   border-radius: var(--ui-radius-sm);
-  background: color-mix(in srgb, var(--ui-surface-overlay) 72%, transparent);
   font-size: 0.78rem;
 }
 

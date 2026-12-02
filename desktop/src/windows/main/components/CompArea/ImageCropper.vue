@@ -609,7 +609,7 @@ const handleDialogModelValueChange = (value: boolean) => {
   border-top: var(--ui-border-width-thin) solid var(--modal-header-border-color);
   transition: border 0.3s ease;
 
-  .ui-button {
+  :is(gt-button) {
     flex: 1;
   }
 }

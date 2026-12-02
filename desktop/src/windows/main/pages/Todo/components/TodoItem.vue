@@ -192,7 +192,7 @@ function handleContextMenu(e: MouseEvent) {
   opacity: 0.5;
 }
 
-.checkbox.ui-icon-button {
+:is(gt-icon-button).checkbox {
   width: 22px;
   height: 22px;
   border-radius: 50%;
@@ -209,7 +209,7 @@ function handleContextMenu(e: MouseEvent) {
   padding: 0;
   transform: none;
 }
-.checkbox.ui-icon-button:hover:not(:disabled) {
+:is(gt-icon-button).checkbox:hover:not([disabled]) {
   border-color: var(--ui-input-focus-border);
   transform: none;
 }
@@ -254,7 +254,7 @@ function handleContextMenu(e: MouseEvent) {
   color: #f7a93b;
 }
 
-.important-btn.ui-icon-button {
+:is(gt-icon-button).important-btn {
   background: none;
   border: none;
   cursor: pointer;
@@ -269,7 +269,7 @@ function handleContextMenu(e: MouseEvent) {
   color: #e8553d;
   fill: currentColor;
 }
-.important-btn.ui-icon-button:hover:not(:disabled) {
+:is(gt-icon-button).important-btn:hover:not([disabled]) {
   transform: scale(1.2);
 }
 

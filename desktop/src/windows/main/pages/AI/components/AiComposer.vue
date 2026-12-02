@@ -480,23 +480,27 @@ defineExpose({
   gap: 6px 10px;
 }
 
-.ai-composer__select-field.ui-field {
-  display: inline-grid;
-  grid-template-columns: auto minmax(76px, 90px);
-  align-items: center;
-  gap: 5px;
+:is(gt-field).ai-composer__select-field {
+  display: inline-block;
   min-width: 0;
   color: var(--ui-text-muted);
   font-size: 0.78rem;
 
-  :deep(.ui-field__label) {
+  &::part(base) {
+    display: inline-grid;
+    grid-template-columns: auto minmax(76px, 90px);
+    align-items: center;
+    gap: 5px;
+  }
+
+  &::part(label) {
     color: var(--ui-text-muted);
     font-size: 0.78rem;
     font-weight: 500;
     white-space: nowrap;
   }
 
-  :deep(.ui-field__control) {
+  &::part(body) {
     min-width: 0;
   }
 }
@@ -514,7 +518,7 @@ defineExpose({
   display: none;
 }
 
-.ai-composer__phrases :deep(.ui-button) {
+.ai-composer__phrases :is(gt-button) {
   max-width: 220px;
 }
 

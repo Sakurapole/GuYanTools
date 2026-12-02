@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import type { SshProfile, SshProfileFolder } from '@/contracts/ssh';
 import type { GridItem, TerminalProfileGroupWidgetConfig } from '../../../types/grid';
 import { useSshStore } from '../../../stores/ssh_store';
@@ -25,14 +25,27 @@ const config = computed(
       props.item.widgetConfig
     ) as TerminalProfileGroupWidgetConfig
 );
-const selectedFolder = computed(() =>
-  config.value.folderId
-    ? (sshStore.folders.find((folder) => folder.id === config.value.folderId) ?? null)
-    : null
+const groupTabs = computed(() =>
+  config.value.folderIds
+    .map((folderId) =>
+      folderId
+        ? sshStore.folders.find((folder) => folder.id === folderId)
+        : { id: '', label: '未分组' }
+    )
+    .filter((folder): folder is { id: string; label: string } => Boolean(folder))
 );
-const title = computed(() => selectedFolder.value?.label || '未分组');
+const activeFolderId = ref('');
+watch(
+  () => groupTabs.value.map((folder) => folder.id).join('\0'),
+  () => {
+    if (!groupTabs.value.some((folder) => folder.id === activeFolderId.value)) {
+      activeFolderId.value = groupTabs.value[0]?.id ?? '';
+    }
+  },
+  { immediate: true }
+);
 const profiles = computed(() => {
-  const folderId = config.value.folderId;
+  const folderId = activeFolderId.value;
   const profileList = folderId
     ? sshStore.profiles.filter((profile) => isProfileInsideFolder(profile, folderId))
     : sshStore.profiles.filter((profile) => !profile.folderId);
@@ -87,14 +100,33 @@ onMounted(() => {
 <template>
   <div class="terminal-group-widget" :class="{ 'terminal-group-widget--compact': isCompact }">
     <header class="terminal-group-widget__header">
-      <div>
+      <div class="terminal-group-widget__header-main">
         <div class="terminal-group-widget__eyebrow">SSH 分组</div>
-        <div class="terminal-group-widget__title" :title="title">{{ title }}</div>
+        <div
+          v-if="groupTabs.length"
+          class="terminal-group-widget__tabs"
+          role="tablist"
+          aria-label="SSH 分组"
+        >
+          <button
+            v-for="folder in groupTabs"
+            :key="folder.id || 'ungrouped'"
+            type="button"
+            class="terminal-group-widget__tab"
+            role="tab"
+            :aria-selected="folder.id === activeFolderId"
+            :title="folder.label"
+            @click="activeFolderId = folder.id"
+          >
+            {{ folder.label }}
+          </button>
+        </div>
       </div>
       <span class="terminal-group-widget__count">{{ profiles.length }}</span>
     </header>
 
     <div v-if="loading && !profiles.length" class="terminal-group-widget__state">读取配置中...</div>
+    <div v-else-if="!groupTabs.length" class="terminal-group-widget__state">尚未选择分组。</div>
     <div v-else-if="!profiles.length" class="terminal-group-widget__state">
       这个分组还没有配置。
     </div>
@@ -148,6 +180,45 @@ onMounted(() => {
 
 .terminal-group-widget__header > div {
   min-width: 0;
+}
+
+.terminal-group-widget__header-main {
+  flex: 1 1 auto;
+}
+
+.terminal-group-widget__tabs {
+  display: flex;
+  gap: 4px;
+  max-width: 100%;
+  margin-top: 5px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.terminal-group-widget__tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.terminal-group-widget__tab {
+  flex: 0 0 auto;
+  max-width: 140px;
+  overflow: hidden;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--widget-text-muted, rgba(255, 255, 255, 0.7));
+  font: inherit;
+  font-size: 0.7rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.terminal-group-widget__tab[aria-selected='true'] {
+  border-color: color-mix(in srgb, var(--widget-text-primary, white) 20%, transparent);
+  background: color-mix(in srgb, var(--widget-text-primary, white) 13%, transparent);
+  color: var(--widget-text-primary, white);
 }
 
 .terminal-group-widget__eyebrow {

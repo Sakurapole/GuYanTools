@@ -13,6 +13,10 @@ export function registerShellIpcHandlers() {
     return shell.openPath(targetPath);
   });
 
+  ipcMain.handle('shell:show-item-in-folder', (_event, targetPath: string) => {
+    shell.showItemInFolder(targetPath);
+  });
+
   ipcMain.handle('shell:open-external', async (_event, url: string) => {
     await shell.openExternal(url);
   });

@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import type { FtpProfile, FtpSessionFolder } from '@/contracts/ftp';
 import type { FtpProfileGroupWidgetConfig, GridItem } from '../../../types/grid';
 import { useFtpStore } from '../../../stores/ftp_store';
@@ -25,14 +25,27 @@ const config = computed(
       props.item.widgetConfig
     ) as FtpProfileGroupWidgetConfig
 );
-const selectedFolder = computed(() =>
-  config.value.folderId
-    ? (ftpStore.folders.find((folder) => folder.id === config.value.folderId) ?? null)
-    : null
+const groupTabs = computed(() =>
+  config.value.folderIds
+    .map((folderId) =>
+      folderId
+        ? ftpStore.folders.find((folder) => folder.id === folderId)
+        : { id: '', label: '未分组' }
+    )
+    .filter((folder): folder is { id: string; label: string } => Boolean(folder))
 );
-const title = computed(() => selectedFolder.value?.label || '未分组');
+const activeFolderId = ref('');
+watch(
+  () => groupTabs.value.map((folder) => folder.id).join('\0'),
+  () => {
+    if (!groupTabs.value.some((folder) => folder.id === activeFolderId.value)) {
+      activeFolderId.value = groupTabs.value[0]?.id ?? '';
+    }
+  },
+  { immediate: true }
+);
 const profiles = computed(() => {
-  const folderId = config.value.folderId;
+  const folderId = activeFolderId.value;
   const profileList = folderId
     ? ftpStore.profiles.filter((profile) => isProfileInsideFolder(profile, folderId))
     : ftpStore.profiles.filter((profile) => !profile.folderId);
@@ -86,14 +99,33 @@ onMounted(() => {
 <template>
   <div class="ftp-group-widget" :class="{ 'ftp-group-widget--compact': isCompact }">
     <header class="ftp-group-widget__header">
-      <div>
+      <div class="ftp-group-widget__header-main">
         <div class="ftp-group-widget__eyebrow">FTP 分组</div>
-        <div class="ftp-group-widget__title" :title="title">{{ title }}</div>
+        <div
+          v-if="groupTabs.length"
+          class="ftp-group-widget__tabs"
+          role="tablist"
+          aria-label="FTP 分组"
+        >
+          <button
+            v-for="folder in groupTabs"
+            :key="folder.id || 'ungrouped'"
+            type="button"
+            class="ftp-group-widget__tab"
+            role="tab"
+            :aria-selected="folder.id === activeFolderId"
+            :title="folder.label"
+            @click="activeFolderId = folder.id"
+          >
+            {{ folder.label }}
+          </button>
+        </div>
       </div>
       <span class="ftp-group-widget__count">{{ profiles.length }}</span>
     </header>
 
     <div v-if="loading && !profiles.length" class="ftp-group-widget__state">读取配置中...</div>
+    <div v-else-if="!groupTabs.length" class="ftp-group-widget__state">尚未选择分组。</div>
     <div v-else-if="!profiles.length" class="ftp-group-widget__state">这个分组还没有配置。</div>
     <div v-else class="ftp-group-widget__list">
       <div
@@ -145,6 +177,45 @@ onMounted(() => {
 
 .ftp-group-widget__header > div {
   min-width: 0;
+}
+
+.ftp-group-widget__header-main {
+  flex: 1 1 auto;
+}
+
+.ftp-group-widget__tabs {
+  display: flex;
+  gap: 4px;
+  max-width: 100%;
+  margin-top: 5px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.ftp-group-widget__tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.ftp-group-widget__tab {
+  flex: 0 0 auto;
+  max-width: 140px;
+  overflow: hidden;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--widget-text-muted, rgba(255, 255, 255, 0.7));
+  font: inherit;
+  font-size: 0.7rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ftp-group-widget__tab[aria-selected='true'] {
+  border-color: color-mix(in srgb, var(--widget-text-primary, white) 20%, transparent);
+  background: color-mix(in srgb, var(--widget-text-primary, white) 13%, transparent);
+  color: var(--widget-text-primary, white);
 }
 
 .ftp-group-widget__eyebrow {

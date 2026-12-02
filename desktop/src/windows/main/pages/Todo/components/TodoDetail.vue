@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, watch, nextTick, inject, computed, onBeforeUnmount } from 'vue';
 import { useRouter } from 'vue-router';
+import { findUiControl } from '@/windows/main/components/ui/ui_control';
 import { useTodoStore } from '@/windows/main/stores/todo_store';
 import { useKnowledgeStore } from '@/windows/main/stores/knowledge_store';
 import { useContextMenu } from '@/windows/main/composables/useContextMenu';
@@ -279,7 +280,7 @@ async function saveStepTitle(step: TodoStep) {
 function handleStepTitleKeydown(e: KeyboardEvent) {
   if (e.key !== 'Enter' || e.shiftKey) return;
   e.preventDefault();
-  (e.currentTarget as HTMLTextAreaElement).blur();
+  findUiControl(e)?.blur();
 }
 
 function handleNewStepKeydown(e: KeyboardEvent) {
@@ -528,9 +529,10 @@ function readPastedImageDataUrl(e: ClipboardEvent): Promise<string | null> {
 }
 
 function resizeStepTextarea(e: Event) {
-  const textarea = e.currentTarget as HTMLTextAreaElement;
+  const textarea = findUiControl(e);
+  if (!(textarea instanceof HTMLTextAreaElement)) return;
   resizeTextarea(textarea);
-  const stepId = textarea.dataset.stepId;
+  const stepId = (e.currentTarget as HTMLElement | null)?.dataset.stepId;
   const step = todoStore.selectedTodo?.steps.find((item) => item.id === stepId);
   if (step?.isCompleted && stepId) {
     updateStepStrikeLines(stepId);
@@ -554,12 +556,12 @@ function scheduleTextareaResize() {
 function resizeAllStepTextareas() {
   nextTick(() => {
     document
-      .querySelectorAll<HTMLTextAreaElement>('.step-title-input, .step-add-input')
-      .forEach(resizeTextarea);
+      .querySelectorAll<HTMLElement>('.step-title-input, .step-add-input')
+      .forEach((host) => { const control = findUiControl(host); if (control instanceof HTMLTextAreaElement) resizeTextarea(control); });
     requestAnimationFrame(() => {
       document
-        .querySelectorAll<HTMLTextAreaElement>('.step-title-input, .step-add-input')
-        .forEach(resizeTextarea);
+        .querySelectorAll<HTMLElement>('.step-title-input, .step-add-input')
+        .forEach((host) => { const control = findUiControl(host); if (control instanceof HTMLTextAreaElement) resizeTextarea(control); });
       updateCompletedStepStrikeLines(todoStore.selectedTodo?.steps ?? []);
     });
   });
@@ -621,10 +623,10 @@ function updateStepStrikeLines(stepId: string) {
 
 function measureStepStrikeLines(stepId: string, text: string) {
   if (typeof document === 'undefined') return [];
-  const textarea = document.querySelector<HTMLTextAreaElement>(
+  const textarea = findUiControl(document.querySelector<HTMLElement>(
     `.step-title-input[data-step-id="${stepId}"]`
-  );
-  if (!textarea) return [];
+  ));
+  if (!(textarea instanceof HTMLTextAreaElement)) return [];
 
   const style = window.getComputedStyle(textarea);
   const lineHeight = Number.parseFloat(style.lineHeight) || 22;
@@ -724,7 +726,7 @@ async function onDueDateChange(val: string | number | undefined) {
           v-model="editingTitle"
           class="detail-title"
           @blur="saveTitle"
-          @keydown.enter="($event.target as HTMLInputElement)?.blur()"
+          @keydown.enter="findUiControl($event)?.blur()"
         />
         <UiIconButton class="close-btn" size="md" variant="ghost" title="关闭" @click="close">
           <IconRenderer icon="iconify:lucide:x" :size="18" />
@@ -1035,7 +1037,7 @@ async function onDueDateChange(val: string | number | undefined) {
   padding: 18px 16px 8px;
   flex-shrink: 0;
 }
-.close-btn.ui-icon-button {
+:is(gt-icon-button).close-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1052,7 +1054,7 @@ async function onDueDateChange(val: string | number | undefined) {
   transition: all 0.15s ease;
   transform: none;
 }
-.close-btn.ui-icon-button:hover:not(:disabled) {
+:is(gt-icon-button).close-btn:hover:not([disabled]) {
   background: var(--todo-accent-bg-soft);
   color: var(--ui-text-primary);
   transform: none;
@@ -1065,7 +1067,12 @@ async function onDueDateChange(val: string | number | undefined) {
   flex-direction: column;
   gap: 12px;
 }
-.detail-title.ui-input {
+:is(gt-input).detail-title {
+  --gt-input-background: transparent;
+  --gt-input-border-color: transparent;
+  --gt-input-color: var(--ui-text-primary);
+  height: auto;
+  min-height: 0;
   flex: 1;
   min-width: 0;
   align-self: flex-end;
@@ -1075,14 +1082,18 @@ async function onDueDateChange(val: string | number | undefined) {
   outline: none;
   background: transparent;
   width: auto;
-  padding: 0 0 2px;
+  padding: 0;
   color: var(--ui-text-primary);
   line-height: 1.35;
   box-shadow: none;
 }
-.detail-title.ui-input:focus {
-  border-color: transparent;
+.detail-title::part(base),
+.detail-title:focus-within::part(base) {
   box-shadow: none;
+}
+.detail-title::part(control) {
+  padding: 0 0 2px;
+  line-height: 1.35;
 }
 
 .detail-section {
@@ -1108,19 +1119,19 @@ async function onDueDateChange(val: string | number | undefined) {
   gap: 6px;
   min-width: 0;
 }
-.copy-steps-btn.ui-icon-button {
+:is(gt-icon-button).copy-steps-btn {
   width: 24px;
   height: 24px;
   color: var(--ui-text-muted);
   transform: none;
 }
-.copy-steps-btn.ui-icon-button:hover:not(:disabled) {
+:is(gt-icon-button).copy-steps-btn:hover:not([disabled]) {
   color: var(--ui-input-focus-border);
   background: var(--todo-accent-bg-soft);
   transform: none;
 }
 
-.knowledge-source-card__button.ui-button {
+:is(gt-button).knowledge-source-card__button {
   display: grid;
   gap: 3px;
   width: 100%;
@@ -1137,12 +1148,12 @@ async function onDueDateChange(val: string | number | undefined) {
   transform: none;
 }
 
-.knowledge-source-card__button.ui-button:hover:not(:disabled) {
+:is(gt-button).knowledge-source-card__button:hover:not([disabled]) {
   border-color: color-mix(in srgb, var(--primary-color) 45%, var(--ui-border-subtle));
   transform: none;
 }
 
-.knowledge-source-card__button :deep(.ui-button__label) {
+.knowledge-source-card__button::part(label) {
   display: grid;
   justify-content: stretch;
   gap: 3px;
@@ -1176,10 +1187,10 @@ async function onDueDateChange(val: string | number | undefined) {
   max-height: min(34vh, 320px);
   min-height: 34px;
 }
-.steps-scroll-area :deep(.ui-scrollbar__viewport) {
+.steps-scroll-area::part(viewport) {
   max-height: min(34vh, 320px);
 }
-.steps-scroll-area :deep(.ui-scrollbar__content) {
+.steps-scroll-area::part(content) {
   min-height: 0;
 }
 .step-item {
@@ -1216,7 +1227,7 @@ async function onDueDateChange(val: string | number | undefined) {
 .step-reorder-leave-active {
   position: absolute;
 }
-.step-check.ui-icon-button {
+:is(gt-icon-button).step-check {
   width: 18px;
   height: 18px;
   border-radius: 50%;
@@ -1237,7 +1248,7 @@ async function onDueDateChange(val: string | number | undefined) {
     border-color 0.18s cubic-bezier(0.4, 0, 0.2, 1),
     transform 0.14s cubic-bezier(0.4, 0, 0.2, 1);
 }
-.step-check.ui-icon-button:hover:not(:disabled) {
+:is(gt-icon-button).step-check:hover:not([disabled]) {
   transform: scale(1.06);
   border-color: var(--ui-input-focus-border);
 }
@@ -1278,7 +1289,7 @@ async function onDueDateChange(val: string | number | undefined) {
   animation-duration: 0.42s;
   animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
 }
-.step-title-input.ui-textarea {
+:is(gt-textarea).step-title-input::part(control) {
   display: block;
   box-sizing: border-box;
   width: 100%;
@@ -1303,14 +1314,14 @@ async function onDueDateChange(val: string | number | undefined) {
     text-decoration-color 0.22s ease;
   box-shadow: none;
 }
-.step-title-input.ui-textarea:focus {
+:is(gt-textarea).step-title-input::part(control):focus {
   border-color: transparent;
   box-shadow: none;
 }
 .step-title-wrap.done .step-title-input {
   opacity: 0.5;
 }
-.step-delete.ui-icon-button {
+:is(gt-icon-button).step-delete {
   background: none;
   border: none;
   cursor: pointer;
@@ -1325,7 +1336,7 @@ async function onDueDateChange(val: string | number | undefined) {
   opacity: 1;
 }
 
-.step-add-input.ui-textarea {
+:is(gt-textarea).step-add-input::part(control) {
   display: block;
   box-sizing: border-box;
   width: 100%;
@@ -1346,7 +1357,7 @@ async function onDueDateChange(val: string | number | undefined) {
   word-break: break-word;
   box-shadow: none;
 }
-.step-add-input.ui-textarea:focus {
+:is(gt-textarea).step-add-input::part(control):focus {
   border-color: var(--ui-border-subtle);
   box-shadow: none;
 }
@@ -1379,7 +1390,7 @@ async function onDueDateChange(val: string | number | undefined) {
     -6px 0;
   background-size: 12px 12px;
 }
-.step-image-open.ui-button {
+:is(gt-button).step-image-open {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1392,10 +1403,10 @@ async function onDueDateChange(val: string | number | undefined) {
   min-height: auto;
   transform: none;
 }
-.step-image-open.ui-button:hover:not(:disabled) {
+:is(gt-button).step-image-open:hover:not([disabled]) {
   transform: none;
 }
-.step-image-open :deep(.ui-button__label) {
+.step-image-open::part(label) {
   width: 100%;
   height: 100%;
 }
@@ -1412,7 +1423,7 @@ async function onDueDateChange(val: string | number | undefined) {
   max-width: 120px;
   max-height: 80px;
 }
-.step-image-remove.ui-icon-button {
+:is(gt-icon-button).step-image-remove {
   position: absolute;
   top: 4px;
   right: 4px;
@@ -1431,7 +1442,7 @@ async function onDueDateChange(val: string | number | undefined) {
   transform: none;
 }
 
-.detail-action.ui-button {
+:is(gt-button).detail-action {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -1448,16 +1459,17 @@ async function onDueDateChange(val: string | number | undefined) {
   white-space: normal;
   transform: none;
 }
-.detail-action.ui-button:hover:not(:disabled) {
+:is(gt-button).detail-action:hover:not([disabled]) {
   color: var(--ui-input-focus-border);
   transform: none;
 }
-.detail-action :deep(.ui-button__label) {
+.detail-action::part(label) {
   justify-content: flex-start;
   width: 100%;
 }
 
-.note-area {
+.note-area--rendered,
+.note-area--editing::part(control) {
   width: 100%;
   min-height: 80px;
   border: 1px solid var(--ui-border-subtle);
@@ -1474,7 +1486,7 @@ async function onDueDateChange(val: string | number | undefined) {
     box-shadow 0.18s ease;
 }
 
-.note-area--editing.ui-textarea {
+:is(gt-textarea).note-area--editing::part(control) {
   resize: vertical;
   border-color: var(--ui-input-focus-border);
   box-shadow: 0 0 0 2px var(--ui-focus-ring-color, rgba(92, 157, 237, 0.16));
@@ -1623,7 +1635,7 @@ async function onDueDateChange(val: string | number | undefined) {
   font-size: 0.8em;
   color: var(--ui-text-subtle);
 }
-.delete-btn.ui-button {
+:is(gt-button).delete-btn {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -1635,7 +1647,7 @@ async function onDueDateChange(val: string | number | undefined) {
   font-weight: inherit;
   transform: none;
 }
-.delete-btn.ui-button:hover:not(:disabled) {
+:is(gt-button).delete-btn:hover:not([disabled]) {
   text-decoration: underline;
   transform: none;
 }

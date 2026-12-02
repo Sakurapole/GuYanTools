@@ -64,6 +64,18 @@ export function createAppConfigPatchFromSyncProfile(
   return profile.payload;
 }
 
+function sanitizeLocalTerminalProfile(profile: AppConfig['features']['terminal']['localProfiles'][number]) {
+  const background = profile.appearance?.background ?? profile.background;
+  const sanitizedBackground = { ...background, image: '', video: '' };
+  return {
+    ...profile,
+    cwd: '',
+    background: sanitizedBackground,
+    appearance: profile.appearance
+      ? { ...profile.appearance, background: sanitizedBackground }
+      : profile.appearance,
+  };
+}
 export function sanitizeAppConfigForSync(config: AppConfig): AppConfig {
   return {
     ...config,
@@ -72,10 +84,8 @@ export function sanitizeAppConfigForSync(config: AppConfig): AppConfig {
       terminal: {
         ...config.features.terminal,
         defaultCwd: '',
-        localProfiles: config.features.terminal.localProfiles.map((profile) => ({
-          ...profile,
-          cwd: '',
-        })),
+        localProfiles: config.features.terminal.localProfiles.map((profile) => sanitizeLocalTerminalProfile(profile)),
+        systemProfileOverrides: (config.features.terminal.systemProfileOverrides ?? []).map((profile) => sanitizeLocalTerminalProfile(profile)),
       },
       knowledge: {
         ...config.features.knowledge,

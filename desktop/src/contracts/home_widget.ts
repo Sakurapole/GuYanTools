@@ -52,7 +52,7 @@ export type TodoWidgetConfig = {
 };
 
 export type FtpProfileGroupWidgetConfig = {
-  folderId: string;
+  folderIds: string[];
 };
 
 export type FtpProfileWidgetConfig = {
@@ -60,7 +60,7 @@ export type FtpProfileWidgetConfig = {
 };
 
 export type TerminalProfileGroupWidgetConfig = {
-  folderId: string;
+  folderIds: string[];
 };
 
 export type TerminalProfileWidgetConfig = {

@@ -663,17 +663,17 @@ const editorPlaceholder = computed(() => {
   flex-direction: column;
   min-width: 0;
 
-  :deep(.ui-card__header) {
+  :is(&, & gt-card)::part(header) {
     padding: 0;
   }
 
-  :deep(.ui-card__body) {
+  :is(&, & gt-card)::part(body) {
     flex: 1;
     display: flex;
     min-height: 0;
   }
 
-  :deep(.ui-card__footer) {
+  :is(&, & gt-card)::part(footer) {
     padding: 0;
   }
 }
@@ -722,9 +722,23 @@ const editorPlaceholder = computed(() => {
   letter-spacing: 0.05em;
 }
 
-.se-editor-pane__textarea.ui-textarea {
+:is(gt-textarea).se-editor-pane__textarea {
   flex: 1;
+  min-height: 0;
+  display: flex;
   width: 100%;
+}
+
+.se-editor-pane__textarea::part(base) {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+}
+
+.se-editor-pane__textarea::part(control) {
+  flex: 1;
+  height: 100%;
+  min-height: 0;
   padding: 16px 20px;
   border: none;
   border-radius: 0;
@@ -788,7 +802,7 @@ const editorPlaceholder = computed(() => {
   gap: 12px;
 }
 
-.se-editor-pane__toggle.ui-button {
+:is(gt-button).se-editor-pane__toggle {
   cursor: pointer;
   font-weight: 600;
   font-size: 10px;
@@ -801,8 +815,8 @@ const editorPlaceholder = computed(() => {
   padding: 0;
   transform: none;
 
-  &:hover:not(:disabled),
-  &:active:not(:disabled) {
+  &:hover:not([disabled]),
+  &:active:not([disabled]) {
     background: none;
     transform: none;
   }
@@ -840,7 +854,7 @@ const editorPlaceholder = computed(() => {
   gap: 6px;
 }
 
-.se-perms-panel__item.ui-checkbox {
+:is(gt-checkbox).se-perms-panel__item {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -863,13 +877,17 @@ const editorPlaceholder = computed(() => {
   }
 }
 
-.se-perms-panel__item :deep(.ui-checkbox__label) {
+:is(.se-perms-panel__item, .se-perms-panel__item gt-checkbox)::part(label) {
   order: 1;
   flex: 1 1 auto;
   min-width: 0;
 }
 
-.se-perms-panel__item :deep(.ui-checkbox__box) {
+.se-perms-panel__item::part(base) {
+  width: 100%;
+}
+
+:is(.se-perms-panel__item, .se-perms-panel__item gt-checkbox)::part(control) {
   order: 2;
 }
 

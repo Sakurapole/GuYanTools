@@ -225,7 +225,7 @@
   gap: 8px;
 }
 
-.ftp-sidebar__section--actions .ui-button:only-child {
+.ftp-sidebar__section--actions :is(gt-button):only-child {
   grid-column: 1 / -1;
 }
 
@@ -287,17 +287,17 @@
   min-height: 0;
 }
 
-.ftp-config-tree.ui-tree {
+:is(gt-tree).ftp-config-tree {
   gap: 1px;
 }
 
 .ftp-config-tree {
-  .ui-tree-node {
+  &::part(node) {
     gap: 1px;
   }
 
-  .ui-tree-node--folder,
-  .ui-tree-node--group {
+  &::part(node-folder),
+  &::part(node-group) {
     gap: 2px;
     margin-bottom: 3px;
     padding: 2px;
@@ -305,28 +305,28 @@
     background: color-mix(in srgb, var(--primary-color) 5%, var(--ui-surface-panel));
   }
 
-  .ui-tree-node--folder .ui-tree-node--folder,
-  .ui-tree-node--folder .ui-tree-node--group,
-  .ui-tree-node--group .ui-tree-node--folder,
-  .ui-tree-node--group .ui-tree-node--group {
+  &::part(nested-node-folder),
+  &::part(nested-node-group),
+  &::part(nested-node-folder),
+  &::part(nested-node-group) {
     background: color-mix(in srgb, var(--ui-surface-overlay) 82%, transparent);
   }
 
-  .ui-tree-node--folder > .ui-tree-node__row,
-  .ui-tree-node--group > .ui-tree-node__row {
+  &::part(row-folder),
+  &::part(row-group) {
     background: color-mix(in srgb, var(--ui-surface-overlay) 70%, transparent);
   }
 
-  .ui-tree-node--folder > .ui-tree-node__row:hover,
-  .ui-tree-node--group > .ui-tree-node__row:hover {
+  &::part(row-folder):hover,
+  &::part(row-group):hover {
     background: color-mix(in srgb, var(--primary-color) 9%, var(--ui-surface-overlay));
   }
 
-  .ui-tree-node__children {
+  &::part(children) {
     gap: 1px;
   }
 
-  .ui-tree-node__row {
+  &::part(row) {
     min-height: 30px;
     gap: 5px;
     padding-top: 3px;
@@ -335,7 +335,7 @@
     border-radius: var(--ui-radius-sm);
   }
 
-  .ui-tree-node__toggle {
+  &::part(toggle) {
     width: 14px;
     height: 14px;
 
@@ -345,7 +345,7 @@
     }
   }
 
-  .ui-tree-node__icon {
+  &::part(icon) {
     min-width: 34px;
     height: 18px;
     padding: 0 6px;
@@ -354,22 +354,22 @@
     letter-spacing: 0.03em;
   }
 
-  .ui-tree-node__content {
+  &::part(content) {
     flex-direction: row;
     align-items: center;
     gap: 6px;
   }
 
-  .ui-tree-node__label {
+  &::part(label) {
     font-size: 0.78rem;
     line-height: 1.2;
   }
 
-  .ui-tree-node__meta {
+  &::part(meta) {
     display: none;
   }
 
-  .ui-tree-node__badge {
+  &::part(badge) {
     min-width: 18px;
     height: 18px;
     padding: 0 6px;
@@ -522,7 +522,7 @@
   cursor: pointer;
 }
 
-.ftp-session-item > .ui-icon-button {
+.ftp-session-item > :is(gt-icon-button) {
   opacity: 0;
   transition:
     opacity 0.15s ease,
@@ -530,8 +530,8 @@
     color 0.15s ease;
 }
 
-.ftp-session-item:hover > .ui-icon-button,
-.ftp-session-item--active > .ui-icon-button {
+.ftp-session-item:hover > :is(gt-icon-button),
+.ftp-session-item--active > :is(gt-icon-button) {
   opacity: 1;
 }
 
@@ -611,7 +611,7 @@
   flex: 0 1 auto;
 }
 
-.ftp-sidebar--collapsed .ftp-session-item > .ui-icon-button {
+.ftp-sidebar--collapsed .ftp-session-item > :is(gt-icon-button) {
   display: none;
 }
 
@@ -659,7 +659,7 @@
   }
 }
 
-.ftp-sidebar .ui-icon-button svg {
+.ftp-sidebar :is(gt-icon-button) svg {
   width: 15px;
   height: 15px;
   fill: none;
@@ -791,7 +791,7 @@
   overflow: hidden;
 }
 
-.ftp-toolbar .ui-icon-button svg {
+.ftp-toolbar :is(gt-icon-button) svg {
   fill: none !important;
 }
 
@@ -877,7 +877,7 @@
   background: color-mix(in srgb, var(--ui-surface-panel-muted) 84%, transparent);
 }
 
-.ftp-sync-panel__toolbar .ui-select-wrap {
+.ftp-sync-panel__toolbar :is(gt-select) {
   min-width: 0;
   flex: 1 1 220px;
 }
@@ -887,7 +887,7 @@
   min-height: 0;
 }
 
-.ftp-sync-panel__scroll .ui-scrollbar__content {
+:is(.ftp-sync-panel__scroll, .ftp-sync-panel__scroll gt-scrollbar)::part(content) {
   display: flex;
   min-height: 100%;
 }
@@ -1570,8 +1570,8 @@ body.terminal-pane-dragging-active .terminal-pane-tab {
   flex-wrap: wrap;
 }
 
-.ftp-aux-dock__toolbar .ui-icon-button svg,
-.ftp-aux-dock__toolbar .ui-button svg {
+.ftp-aux-dock__toolbar :is(gt-icon-button) svg,
+.ftp-aux-dock__toolbar :is(gt-button) svg {
   display: block;
   width: 16px;
   height: 16px;
@@ -1582,8 +1582,8 @@ body.terminal-pane-dragging-active .terminal-pane-tab {
   stroke-width: 1.8;
 }
 
-.ftp-aux-dock__toolbar .ui-icon-button__icon,
-.ftp-aux-dock__toolbar .ui-button__prefix {
+:is(.ftp-aux-dock__toolbar, .ftp-aux-dock__toolbar gt-icon-button)::part(icon),
+:is(.ftp-aux-dock__toolbar, .ftp-aux-dock__toolbar gt-button)::part(icon) {
   display: inline-flex;
   width: 16px;
   height: 16px;
@@ -1599,14 +1599,14 @@ body.terminal-pane-dragging-active .terminal-pane-tab {
   flex: 0 0 118px;
 }
 
-.ftp-aux-dock__toolbar .ftp-aux-dock__sort-select .ui-select-trigger--sm {
+:is(.ftp-aux-dock__toolbar .ftp-aux-dock__sort-select, .ftp-aux-dock__toolbar .ftp-aux-dock__sort-select gt-select)::part(trigger) {
   min-height: 26px;
   padding: 3px 28px 3px 8px;
   font-size: 0.76rem;
   line-height: 1.1;
 }
 
-.ftp-aux-dock__toolbar .ftp-aux-dock__sort-select .ui-select-trigger__arrow {
+:is(.ftp-aux-dock__toolbar .ftp-aux-dock__sort-select, .ftp-aux-dock__toolbar .ftp-aux-dock__sort-select gt-select)::part(arrow) {
   right: 10px;
   width: 6px;
   height: 6px;
@@ -1990,11 +1990,11 @@ body.terminal-pane-dragging-active .terminal-pane-tab {
   min-height: 0;
 }
 
-.ftp-panel__breadcrumb.ui-icon-button.ui-icon-button--square {
+:is(gt-icon-button).ftp-panel__breadcrumb[shape='square'] {
   border-radius: 4px;
 }
 
-.ftp-panel__breadcrumb.ui-icon-button--labeled.ui-icon-button--sm {
+.ftp-panel__breadcrumb[label]:not([label=''])[size='sm'] {
   min-height: 20px;
   padding: 0 5px;
   font-size: 0.62rem;
@@ -2089,7 +2089,7 @@ body.terminal-pane-dragging-active .terminal-pane-tab {
   gap: 6px;
 }
 
-.ftp-panel__bookmark-manager.ui-icon-button {
+:is(gt-icon-button).ftp-panel__bookmark-manager {
   align-self: center;
   flex: 0 0 auto;
   width: var(--ui-control-height-sm);
@@ -2131,7 +2131,7 @@ body.terminal-pane-dragging-active .terminal-pane-tab {
   color: var(--ui-text-muted);
 }
 
-.ftp-panel__floating-search-input.ui-input-affix-wrapper {
+:is(gt-input).ftp-panel__floating-search-input {
   flex: 1 1 auto;
   min-width: 0;
 }
@@ -2160,7 +2160,7 @@ body.terminal-pane-dragging-active .terminal-pane-tab {
   }
 }
 
-.ftp-panel__floating-search-input .ui-input {
+.ftp-panel__floating-search-input:is(gt-input) {
   width: 100%;
 }
 
@@ -2198,10 +2198,10 @@ body.terminal-pane-dragging-active .terminal-pane-tab {
   transform: translateX(0);
 }
 
-.ftp-panel__path-input-wrap .ui-input,
-.ftp-panel__path-input-wrap .ui-suggest-input,
-.ftp-panel__path-input-wrap .ui-select-wrap,
-.ftp-panel__search-wrap .ui-input {
+.ftp-panel__path-input-wrap :is(gt-input),
+.ftp-panel__path-input-wrap gt-suggest-input,
+.ftp-panel__path-input-wrap :is(gt-select),
+.ftp-panel__search-wrap :is(gt-input) {
   width: 100%;
   min-width: 0;
 }
@@ -2229,9 +2229,9 @@ body.terminal-pane-dragging-active .terminal-pane-tab {
   stroke-width: 1.7;
 }
 
-.ftp-panel__tools .ui-input,
-.ftp-panel__tools .ui-select-wrap,
-.ftp-panel__tools--queue .ui-select-wrap {
+.ftp-panel__tools :is(gt-input),
+.ftp-panel__tools :is(gt-select),
+.ftp-panel__tools--queue :is(gt-select) {
   min-width: 0;
   flex: 1;
 }
@@ -2260,9 +2260,9 @@ body.terminal-pane-dragging-active .terminal-pane-tab {
   color: var(--ui-text-primary);
 }
 
-.ftp-workspace-dialog .ui-dialog__header,
-.ftp-workspace-dialog .ui-dialog__footer {
-  background: color-mix(in srgb, var(--ui-surface-panel-muted) 88%, transparent);
+.ftp-workspace-dialog {
+  --gt-dialog-header-background: color-mix(in srgb, var(--ui-surface-panel-muted) 88%, transparent);
+  --gt-dialog-footer-background: color-mix(in srgb, var(--ui-surface-panel-muted) 88%, transparent);
 }
 
 .ftp-workspace-dialog__header {
@@ -2396,9 +2396,9 @@ body.terminal-pane-dragging-active .terminal-pane-tab {
   padding: 10px 16px;
 }
 
-.ftp-filter-dialog .ui-dialog__header,
-.ftp-filter-dialog .ui-dialog__footer {
-  background: color-mix(in srgb, var(--ui-surface-panel-muted) 88%, transparent);
+.ftp-filter-dialog {
+  --gt-dialog-header-background: color-mix(in srgb, var(--ui-surface-panel-muted) 88%, transparent);
+  --gt-dialog-footer-background: color-mix(in srgb, var(--ui-surface-panel-muted) 88%, transparent);
 }
 
 .ftp-filter-dialog__header {
@@ -2483,7 +2483,7 @@ body.terminal-pane-dragging-active .terminal-pane-tab {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
 
-  .ui-button {
+  :is(gt-button) {
     min-width: 0;
   }
 }
@@ -2504,8 +2504,8 @@ body.terminal-pane-dragging-active .terminal-pane-tab {
   gap: 6px;
   min-width: 0;
 
-  .ui-input,
-  .ui-select-wrap {
+  :is(gt-input),
+:is(gt-select) {
     width: 100%;
     min-width: 0;
   }
@@ -2557,8 +2557,8 @@ body.terminal-pane-dragging-active .terminal-pane-tab {
     flex-wrap: wrap;
   }
 
-  .ftp-workspace-dialog__item-actions .ui-button,
-  .ftp-workspace-dialog__footer .ui-button {
+  .ftp-workspace-dialog__item-actions :is(gt-button),
+.ftp-workspace-dialog__footer :is(gt-button) {
     flex: 1 1 auto;
   }
 
@@ -2591,7 +2591,7 @@ body.terminal-pane-dragging-active .terminal-pane-tab {
     width: 100%;
   }
 
-  .ftp-filter-dialog__footer-actions .ui-button {
+  .ftp-filter-dialog__footer-actions :is(gt-button) {
     flex: 1 1 auto;
   }
 }
@@ -2612,7 +2612,7 @@ body.terminal-pane-dragging-active .terminal-pane-tab {
   min-height: 0;
 }
 
-.ftp-table__scroll .ui-scrollbar__content {
+:is(.ftp-table__scroll, .ftp-table__scroll gt-scrollbar)::part(content) {
   display: block;
   min-height: 100%;
 }
@@ -2890,7 +2890,7 @@ body.terminal-pane-dragging-active .terminal-pane-tab {
 }
 
 // tooltip block 触发区域占满剩余宽度
-.ftp-entry__name .ui-tooltip-trigger--block {
+.ftp-entry__name [data-gt-tooltip-block] {
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -3067,13 +3067,28 @@ body.terminal-pane-dragging-active .terminal-pane-tab {
   display: flex;
   align-items: center;
   justify-content: center;
+  width: 100%;
   gap: 8px;
   min-height: 28px;
   padding: 4px 12px;
+  border: 0;
   border-right: 1px solid var(--ui-border-subtle);
   border-radius: 0;
   background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
   white-space: nowrap;
+}
+
+.ftp-tasks__overview-item:hover,
+.ftp-tasks__overview-item--active {
+  background: color-mix(in srgb, var(--primary-color) 7%, transparent);
+}
+
+.ftp-tasks__overview-item:focus-visible {
+  outline: 2px solid var(--ui-focus-ring-color, var(--primary-color));
+  outline-offset: -2px;
 }
 
 .ftp-tasks__overview-item:last-child {
@@ -3118,7 +3133,7 @@ body.terminal-pane-dragging-active .terminal-pane-tab {
   min-height: 0;
 }
 
-.ftp-task-scroll .ui-scrollbar__content {
+:is(.ftp-task-scroll, .ftp-task-scroll gt-scrollbar)::part(content) {
   display: flex;
   min-height: 100%;
   flex-direction: column;
@@ -3183,23 +3198,43 @@ body.terminal-pane-dragging-active .terminal-pane-tab {
 
 .ftp-task-item__summary-main {
   display: grid;
-  grid-template-columns: minmax(140px, 1fr) minmax(240px, 1.35fr) 156px;
+  grid-template-columns: minmax(0, 1fr) 120px 156px;
   align-items: center;
   column-gap: 14px;
   flex: 1;
 }
 
+.ftp-task-item__identity {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+}
+
 .ftp-task-item__summary-top {
   align-items: center;
-  gap: 8px;
+  gap: 12px;
   overflow: hidden;
 }
 
 .ftp-task-item__status {
   flex: 0 0 auto;
+  padding: 2px 7px;
+  border-radius: var(--ui-radius-sm);
+  background: color-mix(in srgb, var(--ui-surface-overlay) 92%, transparent);
   color: var(--ui-text-muted);
   font-size: 0.74rem;
   font-weight: 600;
+  white-space: nowrap;
+}
+
+.ftp-task-item__speed {
+  min-width: 0;
+  color: var(--ui-text-muted);
+  font-size: 0.74rem;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  white-space: nowrap;
 }
 
 .ftp-task-item__direction {
@@ -3296,11 +3331,11 @@ body.terminal-pane-dragging-active .terminal-pane-tab {
   );
 }
 
-.ftp-task-item__actions .ui-select-wrap {
+.ftp-task-item__actions :is(gt-select) {
   width: 130px;
 }
 
-.ftp-task-item__actions .ui-button--danger {
+.ftp-task-item__actions [variant='danger'] {
   margin-left: auto;
 }
 
@@ -4042,11 +4077,11 @@ body.terminal-pane-dragging-active .terminal-pane-tab {
   gap: 4px;
 }
 
-.ftp-page--dense .ftp-hero__actions .ui-button,
-.ftp-page--dense .ftp-panel__commandrow .ui-button,
-.ftp-page--dense .ftp-panel__commandrow .ui-select-wrap,
-.ftp-page--dense .ftp-panel__toolrow .ui-button,
-.ftp-page--dense .ftp-panel__toolrow .ui-select-wrap {
+.ftp-page--dense .ftp-hero__actions :is(gt-button),
+.ftp-page--dense .ftp-panel__commandrow :is(gt-button),
+.ftp-page--dense .ftp-panel__commandrow :is(gt-select),
+.ftp-page--dense .ftp-panel__toolrow :is(gt-button),
+.ftp-page--dense .ftp-panel__toolrow :is(gt-select) {
   min-height: 28px;
 }
 
@@ -4155,7 +4190,12 @@ body.terminal-pane-dragging-active .terminal-pane-tab {
 }
 
 .ftp-page--dense .ftp-tasks__overview {
-  display: none;
+  padding-inline: 4px;
+}
+
+.ftp-page--dense .ftp-tasks__overview-item {
+  min-height: 26px;
+  padding: 3px 6px;
 }
 
 .ftp-page--dense .ftp-task-list {
@@ -4168,7 +4208,7 @@ body.terminal-pane-dragging-active .terminal-pane-tab {
 }
 
 .ftp-page--dense .ftp-task-item__summary-main {
-  grid-template-columns: minmax(140px, 1fr) minmax(220px, 1.2fr) 156px;
+  grid-template-columns: minmax(0, 1fr) 112px 156px;
 }
 
 .ftp-page--dense .ftp-log-panel__header {
@@ -4315,8 +4355,8 @@ body.terminal-pane-dragging-active .terminal-pane-tab {
     max-width: 100%;
   }
 
-  .ftp-panel__commandrow > .ui-button,
-  .ftp-panel__commandrow > .ui-select-wrap {
+  .ftp-panel__commandrow > :is(gt-button),
+.ftp-panel__commandrow > :is(gt-select) {
     min-width: 0;
     flex: 1 1 calc(50% - 8px);
   }
@@ -4455,13 +4495,13 @@ body.terminal-pane-dragging-active .terminal-pane-tab {
     align-items: stretch;
   }
 
-  .ftp-task-item__actions .ui-select-wrap,
-  .ftp-task-item__actions .ui-button,
-  .ftp-log-panel__actions .ui-button {
+  .ftp-task-item__actions :is(gt-select),
+.ftp-task-item__actions :is(gt-button),
+.ftp-log-panel__actions :is(gt-button) {
     width: 100%;
   }
 
-  .ftp-task-item__actions .ui-button--danger {
+  .ftp-task-item__actions [variant='danger'] {
     margin-left: 0;
   }
 
@@ -4577,7 +4617,7 @@ body.terminal-pane-dragging-active .terminal-pane-tab {
 
   /* 超小窗口：隐藏低优先级面板工作区控件 */
   .ftp-panel__commandrow
-    > .ui-button:is([title='收藏当前'], [title='添加目录'], [title='移除书签']) {
+    > :is(gt-button):is([title='收藏当前'], [title='添加目录'], [title='移除书签']) {
     display: none;
   }
 }
@@ -4591,11 +4631,10 @@ body.terminal-pane-dragging-active .terminal-pane-tab {
   }
 }
 
-/* 传输队列从普通布局流中独立出来，目录区域和队列共用同一个工作区高度。 */
+/* 底部队列参与工作区布局，按自身高度为文件列表保留空间。 */
 .ftp-workspace-shell,
 .ftp-workspace-shell--aux-right {
   position: relative;
-  flex-direction: column;
 }
 
 .ftp-workspace {
@@ -4606,8 +4645,6 @@ body.terminal-pane-dragging-active .terminal-pane-tab {
 .ftp-aux-dock,
 .ftp-aux-dock--right,
 .ftp-aux-dock--bottom {
-  position: absolute;
-  z-index: 16;
   min-width: 0;
   min-height: 0;
   max-width: none;
@@ -4616,9 +4653,10 @@ body.terminal-pane-dragging-active .terminal-pane-tab {
 }
 
 .ftp-aux-dock--bottom {
-  left: 0;
-  right: 0;
-  bottom: 0;
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  flex: 0 0 max(37px, var(--ftp-aux-dock-size));
   height: max(37px, var(--ftp-aux-dock-size));
   flex-direction: column;
   border-top: 1px solid var(--ui-border-subtle);
@@ -4634,18 +4672,22 @@ body.terminal-pane-dragging-active .terminal-pane-tab {
 }
 
 .ftp-aux-dock--bottom.ftp-aux-dock--collapsed {
+  flex-basis: 37px;
   height: 37px;
   min-height: 37px;
   max-height: none;
 }
 
 .ftp-page--dense .ftp-aux-dock--bottom.ftp-aux-dock--collapsed {
+  flex-basis: 37px;
   height: 37px;
   min-height: 37px;
   max-height: none;
 }
 
 .ftp-aux-dock--right {
+  position: absolute;
+  z-index: 16;
   top: 0;
   right: 0;
   bottom: 0;
@@ -4664,6 +4706,28 @@ body.terminal-pane-dragging-active .terminal-pane-tab {
 .ftp-aux-dock--right.ftp-aux-dock--collapsed {
   width: 37px;
   min-height: 0;
+}
+
+@media (max-width: 960px) {
+  .ftp-task-item__summary-main {
+    grid-template-columns: minmax(0, 1fr) 96px 156px;
+    column-gap: 8px;
+  }
+}
+
+@media (max-width: 720px) {
+  .ftp-task-item__summary-main {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 6px;
+  }
+
+  .ftp-task-item__speed {
+    text-align: left;
+  }
+
+  .ftp-task-item__progress {
+    justify-self: start;
+  }
 }
 
 .ftp-aux-dock .ftp-tasks,

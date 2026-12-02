@@ -78,7 +78,11 @@ async function handleSubmit() {
   background: var(--todo-accent-bg);
 }
 
-.add-input.ui-input {
+:is(gt-input).add-input {
+  --gt-input-background: transparent;
+  --gt-input-border-color: transparent;
+  --gt-input-color: var(--ui-text-primary);
+  height: auto;
   flex: 1;
   border: none;
   outline: none;
@@ -90,11 +94,14 @@ async function handleSubmit() {
   font-weight: 400;
   box-shadow: none;
 }
-.add-input.ui-input:focus {
-  border-color: transparent;
+.add-input::part(base),
+.add-input:focus-within::part(base) {
   box-shadow: none;
 }
-.add-input::placeholder {
+.add-input::part(control) {
+  padding: 0;
+}
+.add-input::part(control)::placeholder {
   color: var(--ui-input-placeholder);
   font-weight: 400;
 }

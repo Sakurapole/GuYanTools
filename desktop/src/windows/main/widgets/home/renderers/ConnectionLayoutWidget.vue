@@ -215,7 +215,7 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 
-.connection-layout-widget__action.ui-button {
+:is(gt-button).connection-layout-widget__action {
   box-sizing: border-box;
   width: 100%;
   min-height: 30px;
@@ -229,12 +229,12 @@ onBeforeUnmount(() => {
   transform: none;
 }
 
-.connection-layout-widget__action.ui-button:hover:not(:disabled) {
+:is(gt-button).connection-layout-widget__action:hover:not([disabled]) {
   background: color-mix(in srgb, var(--widget-text-primary, white) 22%, transparent);
   transform: none;
 }
 
-.connection-layout-widget__action.ui-button:disabled {
+:is(gt-button).connection-layout-widget__action[disabled] {
   cursor: not-allowed;
   opacity: 0.55;
 }

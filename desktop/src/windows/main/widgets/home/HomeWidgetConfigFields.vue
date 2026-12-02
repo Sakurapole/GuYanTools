@@ -4,6 +4,7 @@ import type { HomeWidgetType, WidgetConfig } from '../../types/grid';
 import UiField from '../../components/ui/UiField.vue';
 import UiInput from '../../components/ui/UiInput.vue';
 import UiSelect from '../../components/ui/UiSelect.vue';
+import UiCheckbox from '../../components/ui/UiCheckbox.vue';
 import { useFtpStore } from '../../stores/ftp_store';
 import { useSshStore } from '../../stores/ssh_store';
 import { useTerminalStore } from '../../stores/terminal_store';
@@ -110,6 +111,15 @@ function updateConfigField(key: string, value: unknown) {
     [key]: value,
   };
   emit('update:modelValue', normalizeWidgetConfig(props.widgetType, next));
+}
+
+function updateFolderSelection(key: 'folderIds', folderId: string, checked: boolean) {
+  const current = ((normalizedConfig.value as Record<string, unknown> | undefined)?.[key] ??
+    []) as string[];
+  const next = new Set(current);
+  if (checked) next.add(folderId);
+  else next.delete(folderId);
+  updateConfigField(key, [...next]);
 }
 
 function updateTerminalProfileKind(value: string | number) {
@@ -380,14 +390,24 @@ watch(
   </div>
 
   <div v-else-if="props.widgetType === 'ftp_profile_group'" class="home-widget-config-fields">
-    <UiField label="配置分组">
-      <UiSelect
-        :model-value="(normalizedConfig as any)?.folderId ?? ''"
-        size="md"
-        :options="ftpFolderOptions"
-        :placeholder="ftpConfigLoading ? '正在读取分组...' : '请选择分组'"
-        @update:modelValue="updateConfigField('folderId', $event)"
-      />
+    <UiField label="配置分组（可多选）">
+      <div class="home-widget-config-fields__folder-list">
+        <div
+          v-for="folder in ftpFolderOptions"
+          :key="folder.value"
+          class="home-widget-config-fields__folder-option"
+        >
+          <UiCheckbox
+            :model-value="((normalizedConfig as any)?.folderIds ?? []).includes(folder.value)"
+            size="sm"
+            @update:modelValue="updateFolderSelection('folderIds', String(folder.value), $event)"
+            >{{ folder.label }}</UiCheckbox
+          >
+        </div>
+        <span v-if="ftpConfigLoading" class="home-widget-config-fields__loading"
+          >正在读取分组...</span
+        >
+      </div>
     </UiField>
   </div>
 
@@ -404,14 +424,24 @@ watch(
   </div>
 
   <div v-else-if="props.widgetType === 'terminal_profile_group'" class="home-widget-config-fields">
-    <UiField label="SSH 分组">
-      <UiSelect
-        :model-value="(normalizedConfig as any)?.folderId ?? ''"
-        size="md"
-        :options="sshFolderOptions"
-        :placeholder="terminalConfigLoading ? '正在读取分组...' : '请选择 SSH 分组'"
-        @update:modelValue="updateConfigField('folderId', $event)"
-      />
+    <UiField label="SSH 分组（可多选）">
+      <div class="home-widget-config-fields__folder-list">
+        <div
+          v-for="folder in sshFolderOptions"
+          :key="folder.value"
+          class="home-widget-config-fields__folder-option"
+        >
+          <UiCheckbox
+            :model-value="((normalizedConfig as any)?.folderIds ?? []).includes(folder.value)"
+            size="sm"
+            @update:modelValue="updateFolderSelection('folderIds', String(folder.value), $event)"
+            >{{ folder.label }}</UiCheckbox
+          >
+        </div>
+        <span v-if="terminalConfigLoading" class="home-widget-config-fields__loading"
+          >正在读取分组...</span
+        >
+      </div>
     </UiField>
   </div>
 
@@ -453,5 +483,22 @@ watch(
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+
+.home-widget-config-fields__folder-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.home-widget-config-fields__folder-option {
+  min-width: 0;
+}
+
+.home-widget-config-fields__loading {
+  color: var(--ui-text-muted);
+  font-size: 12px;
 }
 </style>

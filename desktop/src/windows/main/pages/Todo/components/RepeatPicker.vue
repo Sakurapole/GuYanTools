@@ -254,7 +254,7 @@ onBeforeUnmount(() => {
 .repeat-trigger-wrap {
   display: block;
 }
-.repeat-trigger.ui-button {
+:is(gt-button).repeat-trigger {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -270,12 +270,12 @@ onBeforeUnmount(() => {
   white-space: normal;
   transform: none;
 }
-.repeat-trigger.ui-button:hover:not(:disabled) {
+:is(gt-button).repeat-trigger:hover:not([disabled]) {
   color: var(--ui-input-focus-border);
   transform: none;
 }
-.repeat-trigger :deep(.ui-button__label),
-.panel-option :deep(.ui-button__label) {
+.repeat-trigger::part(label),
+.panel-option::part(label) {
   justify-content: flex-start;
   width: 100%;
 }
@@ -303,7 +303,7 @@ onBeforeUnmount(() => {
   text-transform: uppercase;
   letter-spacing: 0.5px;
 }
-.panel-option.ui-button {
+:is(gt-button).panel-option {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -320,7 +320,7 @@ onBeforeUnmount(() => {
   white-space: normal;
   transform: none;
 }
-.panel-option.ui-button:hover:not(:disabled) {
+:is(gt-button).panel-option:hover:not([disabled]) {
   background: var(--ui-button-ghost-hover-bg);
   transform: none;
 }
@@ -331,7 +331,7 @@ onBeforeUnmount(() => {
 .panel-option--danger {
   color: #ef4444;
 }
-.panel-option--danger.ui-button:hover:not(:disabled) {
+:is(gt-button).panel-option--danger:hover:not([disabled]) {
   background: var(--todo-danger-bg);
 }
 .panel-divider {
@@ -355,10 +355,10 @@ onBeforeUnmount(() => {
 .custom-select {
   min-width: 0;
 }
-.custom-number :deep(.ui-input-number-controls) {
+.custom-number::part(stepper) {
   display: none;
 }
-.custom-number :deep(.ui-input--number) {
+.custom-number::part(control) {
   padding-right: var(--ui-control-padding-x-sm);
   text-align: center;
 }

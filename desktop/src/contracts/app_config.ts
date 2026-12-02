@@ -141,7 +141,7 @@ export const APP_INTERNAL_FUNCTIONS: AppInternalFunctionDefinition[] = [
     label: '组件对比',
     route: '/devtools/ui-migration',
     icon: 'devtools',
-    description: 'Vue legacy 与 Stencil 组件的迁移对比。',
+    description: 'Vue 兼容适配器与原生 Custom Element 的交互和外观对比。',
     devOnly: true,
   },
 ];
@@ -171,7 +171,6 @@ export interface AppSystemShortcutsConfig {
   captureScreenshotRegion: string;
   captureScreenshotAnnotate: string;
   toggleQuickLaunch: string;
-  toggleCheatSheet: string;
   openDetachedTerminal: string;
   openDetachedFtp: string;
   openDetachedTodo: string;
@@ -452,6 +451,7 @@ export function createDefaultAppConfig(): AppConfig {
         defaultCwd: '',
         env: {},
         localProfiles: [],
+        systemProfileOverrides: [],
         sshProfileGroups: [],
         sshProfileGroupMap: {},
         rendererMode: 'auto',
@@ -531,7 +531,6 @@ export function createDefaultAppConfig(): AppConfig {
         captureScreenshotRegion: 'CommandOrControl+Alt+Shift+S',
         captureScreenshotAnnotate: 'CommandOrControl+Alt+Shift+A',
         toggleQuickLaunch: 'Alt+Space',
-        toggleCheatSheet: 'CommandOrControl+Alt+Q',
         openDetachedTerminal: 'CommandOrControl+Shift+T',
         openDetachedFtp: '',
         openDetachedTodo: '',

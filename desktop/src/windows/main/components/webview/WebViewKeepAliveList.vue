@@ -155,6 +155,7 @@ function closeInstance(instance: WebviewInstance) {
 }
 
 .webview-keepalive-list__main {
+  height: auto;
   justify-content: flex-start;
   min-width: 0;
   min-height: 0;
@@ -165,12 +166,12 @@ function closeInstance(instance: WebviewInstance) {
   background: transparent;
   box-shadow: none;
 
-  &:hover:not(:disabled) {
+  &:hover:not([disabled]) {
     background: transparent;
     transform: none;
   }
 
-  :deep(.ui-button__label) {
+  &::part(label) {
     display: flex;
     flex-direction: column;
     align-items: flex-start;

@@ -643,13 +643,14 @@ watch(
   gap: 14px;
 }
 
-.widget-size-picker__size-card.ui-button {
+:is(gt-button).widget-size-picker__size-card {
   display: flex;
   flex-direction: column;
   align-items: stretch;
   justify-content: flex-start;
   gap: 5px;
   min-height: 70px;
+  height: auto;
   padding: 12px;
   border: var(--ui-border-width-thin) solid var(--ui-border-subtle);
   border-radius: var(--ui-radius-sm);
@@ -661,8 +662,8 @@ watch(
   cursor: pointer;
   transform: none;
 
-  &:hover:not(:disabled),
-  &:active:not(:disabled) {
+  &:hover:not([disabled]),
+  &:active:not([disabled]) {
     transform: none;
   }
 
@@ -679,7 +680,7 @@ watch(
   }
 }
 
-.widget-size-picker__size-card :deep(.ui-button__label) {
+:is(.widget-size-picker__size-card, .widget-size-picker__size-card gt-button)::part(label) {
   display: flex;
   flex-direction: column;
   align-items: stretch;
@@ -728,8 +729,8 @@ watch(
     color: inherit;
   }
 
-  &:hover:not(:disabled),
-  &:active:not(:disabled) {
+  &:hover:not([disabled]),
+  &:active:not([disabled]) {
     transform: none;
   }
 }

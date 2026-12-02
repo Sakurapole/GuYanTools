@@ -602,10 +602,10 @@ function activateAssistant(assistantId: string) {
   transition: opacity 0.16s ease;
 }
 
-.ai-workspace-sidebar__topic-actions .ui-icon-button,
-.ai-workspace-sidebar__topic-actions .ui-icon-button:hover,
-.ai-workspace-sidebar__topic-actions .ui-icon-button:focus-visible,
-.ai-workspace-sidebar__topic-actions .ui-icon-button.ui-icon-button--active {
+.ai-workspace-sidebar__topic-actions :is(gt-icon-button),
+.ai-workspace-sidebar__topic-actions :is(gt-icon-button):hover,
+.ai-workspace-sidebar__topic-actions :is(gt-icon-button):focus-visible,
+.ai-workspace-sidebar__topic-actions :is(gt-icon-button)[active] {
   border-color: transparent;
   background: transparent;
   box-shadow: none;

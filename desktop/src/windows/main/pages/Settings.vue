@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+import { findUiControl } from '@/windows/main/components/ui/ui_control';
 import type { AiAgentMode, AiInteractionMode } from '@/contracts/ai';
 import type {
   AppBottomBarTabId,
@@ -34,8 +35,6 @@ import type {
   ShortcutProbeStatus,
 } from '@/contracts/shortcuts';
 import type {
-  LocalTerminalProfileConfig,
-  TerminalBackgroundConfig,
   TerminalProfile,
   TerminalRendererMode,
 } from '@/contracts/terminal';
@@ -166,17 +165,6 @@ const networkInterfacesLoading = ref(false);
 const draggedNetworkInterfaceKey = ref('');
 const multiDeviceClipboardDevices = ref<MultiDeviceClipboardDeviceStatus[]>([]);
 const multiDeviceClipboardDevicesLoading = ref(false);
-const localTerminalBaseProfileId = ref('');
-const localTerminalEditingId = ref('');
-const localTerminalProfileError = ref('');
-const localTerminalProfileForm = ref({
-  label: '',
-  command: '',
-  argsText: '',
-  cwd: '',
-  envText: '{}',
-  configFilePath: '',
-});
 const sshReconnectMaxAttemptsInput = ref(
   String(appConfigStore.config.features.terminal.sshReconnectMaxAttempts || 3)
 );
@@ -521,11 +509,6 @@ const aiAgentModeOptions: Array<{ label: string; value: AiAgentMode }> = [
   { label: '通用 Agent', value: 'general-agent' },
   { label: 'Code Agent', value: 'code-agent' },
 ];
-const knowledgeIndexingSummary = computed(() =>
-  appConfigStore.config.features.knowledge.indexingEnabled
-    ? '导入时会抽取文本并写入搜索索引'
-    : '导入只保存文件和元数据，不抽取全文'
-);
 const syncPendingCollectionCounts = computed(() => {
   const counts = new Map<string, number>();
   for (const item of syncStore.pendingItems) {
@@ -649,11 +632,6 @@ const detachedWindowShortcutRows: Array<{
   label: string;
   description: string;
 }> = [
-  {
-    key: 'toggleCheatSheet',
-    label: 'Windows 小抄',
-    description: '系统级快捷键，默认 Ctrl+Alt+Q 显示或隐藏受保护题库窗口。',
-  },
   {
     key: 'openDetachedTerminal',
     label: '独立窗口：终端',
@@ -802,13 +780,13 @@ function isSettingsTabRendered(tab: SettingsTabKey) {
 function isSearchContainerCard(element: HTMLElement) {
   return (
     element.classList.contains('settings-card') &&
-    Boolean(element.querySelector('.settings-row, .ui-field'))
+    Boolean(element.querySelector('.settings-row, gt-field'))
   );
 }
 
 function getSearchableSettingItems(root: HTMLElement) {
   return Array.from(
-    root.querySelectorAll<HTMLElement>('.settings-row, .ui-field, .settings-card')
+    root.querySelectorAll<HTMLElement>('.settings-row, gt-field, .settings-card')
   ).filter((item) => !isSearchContainerCard(item));
 }
 
@@ -912,7 +890,7 @@ function applySettingsSearchFilter() {
   );
   for (const card of containerCards) {
     const hasVisibleItem = Array.from(
-      card.querySelectorAll<HTMLElement>('.settings-row, .ui-field')
+      card.querySelectorAll<HTMLElement>('.settings-row, gt-field')
     ).some((item) => !item.classList.contains('is-search-hidden'));
     card.classList.toggle('is-search-hidden', Boolean(query) && !hasVisibleItem);
   }
@@ -1043,7 +1021,7 @@ async function handlePinnedWebviewTitleChange(pinnedId: string, title: string) {
 }
 
 async function handlePinnedWebviewTitleBlur(pinnedId: string, event: FocusEvent) {
-  const title = (event.target as HTMLInputElement | null)?.value ?? '';
+  const title = findUiControl(event)?.value ?? '';
   await handlePinnedWebviewTitleChange(pinnedId, title);
 }
 
@@ -1064,7 +1042,7 @@ async function handleCollectionNameChange(collectionId: string, name: string) {
 }
 
 async function handleCollectionNameBlur(collectionId: string, event: FocusEvent) {
-  const name = (event.target as HTMLInputElement | null)?.value ?? '';
+  const name = findUiControl(event)?.value ?? '';
   await handleCollectionNameChange(collectionId, name);
 }
 
@@ -1404,10 +1382,6 @@ async function handleCodeFontChange(value: string) {
 
 async function loadTerminalProfiles() {
   terminalProfiles.value = await window.terminalApi.listProfiles();
-  if (!localTerminalBaseProfileId.value && terminalProfiles.value.length > 0) {
-    localTerminalBaseProfileId.value = terminalProfiles.value[0].id;
-    fillLocalTerminalProfileFromBase(localTerminalBaseProfileId.value);
-  }
 }
 
 async function handleTerminalProfileChange(value: string) {
@@ -1438,211 +1412,6 @@ async function commitTerminalDefaultCwd() {
       },
     },
   });
-}
-
-function fillLocalTerminalProfileFromBase(profileId: string) {
-  localTerminalBaseProfileId.value = profileId;
-  if (localTerminalEditingId.value) {
-    return;
-  }
-
-  const profile = terminalProfiles.value.find((item) => item.id === profileId);
-  if (!profile) {
-    return;
-  }
-
-  localTerminalProfileForm.value = {
-    ...localTerminalProfileForm.value,
-    label: `${profile.label} 自定义`,
-    command: profile.command,
-    argsText: profile.args.join(' '),
-  };
-}
-
-function createDefaultTerminalBackground(): TerminalBackgroundConfig {
-  const background = resolveThemeBackground(
-    {
-      type: appConfigStore.config.features.terminal.viewportBgType ?? 'color',
-      color: appConfigStore.config.features.terminal.viewportBgColor ?? '',
-      image: appConfigStore.config.features.terminal.viewportBgImage ?? '',
-      video: appConfigStore.config.features.terminal.viewportBgVideo ?? '',
-      backgroundStyle: appConfigStore.config.features.terminal.viewportBgStyle ?? {},
-    },
-    appConfigStore.config.appearance.theme
-  );
-  return {
-    type: background.type,
-    color: background.color,
-    image: background.image,
-    video: background.video,
-    style: background.backgroundStyle,
-  };
-}
-
-function resetLocalTerminalProfileForm() {
-  localTerminalEditingId.value = '';
-  localTerminalProfileError.value = '';
-  const profile =
-    terminalProfiles.value.find((item) => item.id === localTerminalBaseProfileId.value) ??
-    terminalProfiles.value[0];
-  localTerminalProfileForm.value = {
-    label: profile ? `${profile.label} 自定义` : '',
-    command: profile?.command ?? '',
-    argsText: profile?.args.join(' ') ?? '',
-    cwd: '',
-    envText: '{}',
-    configFilePath: '',
-  };
-}
-
-function parseTerminalArgs(value: string) {
-  const args: string[] = [];
-  let current = '';
-  let quote: '"' | "'" | '' = '';
-  let escaping = false;
-
-  for (const char of value) {
-    if (escaping) {
-      current += char;
-      escaping = false;
-      continue;
-    }
-
-    if (quote && char === '\\') {
-      escaping = true;
-      continue;
-    }
-
-    if ((char === '"' || char === "'") && (!quote || quote === char)) {
-      quote = quote ? '' : char;
-      continue;
-    }
-
-    if (!quote && /\s/.test(char)) {
-      if (current) {
-        args.push(current);
-        current = '';
-      }
-      continue;
-    }
-
-    current += char;
-  }
-
-  if (escaping) {
-    current += '\\';
-  }
-  if (current) {
-    args.push(current);
-  }
-
-  return args;
-}
-
-function parseTerminalEnv(value: string) {
-  const trimmed = value.trim();
-  if (!trimmed) {
-    return {};
-  }
-
-  const parsed = JSON.parse(trimmed) as unknown;
-  if (!isRecord(parsed)) {
-    throw new Error('环境变量必须是 JSON 对象');
-  }
-
-  return Object.fromEntries(
-    Object.entries(parsed).filter(
-      (entry): entry is [string, string] =>
-        typeof entry[1] === 'string' && entry[0].trim().length > 0
-    )
-  );
-}
-
-async function saveLocalTerminalProfile() {
-  const label = localTerminalProfileForm.value.label.trim();
-  const command = localTerminalProfileForm.value.command.trim();
-  if (!label || !command) {
-    localTerminalProfileError.value = '名称和命令不能为空。';
-    return;
-  }
-
-  let env: Record<string, string>;
-  try {
-    env = parseTerminalEnv(localTerminalProfileForm.value.envText);
-  } catch (error) {
-    localTerminalProfileError.value =
-      error instanceof Error ? error.message : '环境变量格式不正确。';
-    return;
-  }
-
-  const id = localTerminalEditingId.value || `local:${Date.now().toString(36)}`;
-  const nextProfile: LocalTerminalProfileConfig = {
-    id,
-    label,
-    command,
-    args: parseTerminalArgs(localTerminalProfileForm.value.argsText),
-    cwd: localTerminalProfileForm.value.cwd.trim(),
-    env,
-    configFilePath: localTerminalProfileForm.value.configFilePath.trim(),
-    background: localTerminalEditingId.value
-      ? (customTerminalProfiles.value.find((profile) => profile.id === localTerminalEditingId.value)
-          ?.background ?? createDefaultTerminalBackground())
-      : createDefaultTerminalBackground(),
-  };
-  const nextProfiles = localTerminalEditingId.value
-    ? customTerminalProfiles.value.map((profile) =>
-        profile.id === localTerminalEditingId.value ? nextProfile : profile
-      )
-    : [...customTerminalProfiles.value, nextProfile];
-
-  await appConfigStore.updateConfig({
-    features: {
-      terminal: {
-        localProfiles: nextProfiles,
-      },
-    },
-  });
-  resetLocalTerminalProfileForm();
-}
-
-function editLocalTerminalProfile(profile: LocalTerminalProfileConfig) {
-  localTerminalEditingId.value = profile.id;
-  localTerminalProfileError.value = '';
-  localTerminalProfileForm.value = {
-    label: profile.label,
-    command: profile.command,
-    argsText: profile.args.join(' '),
-    cwd: profile.cwd ?? '',
-    envText: JSON.stringify(profile.env ?? {}, null, 2),
-    configFilePath: profile.configFilePath ?? '',
-  };
-}
-
-async function deleteLocalTerminalProfile(profile: LocalTerminalProfileConfig) {
-  const confirmed = await showConfirm({
-    title: '删除本地终端类型',
-    message: `删除 ${profile.label} 后，新建会话列表中将不再显示这个类型。是否继续？`,
-    confirmText: '删除',
-    danger: true,
-  });
-  if (!confirmed) return;
-
-  const nextProfiles = customTerminalProfiles.value.filter((item) => item.id !== profile.id);
-  const fallbackProfileId =
-    appConfigStore.config.features.terminal.defaultProfileId === profile.id
-      ? (terminalProfiles.value[0]?.id ?? '')
-      : appConfigStore.config.features.terminal.defaultProfileId;
-  await appConfigStore.updateConfig({
-    features: {
-      terminal: {
-        localProfiles: nextProfiles,
-        defaultProfileId: fallbackProfileId,
-      },
-    },
-  });
-  if (localTerminalEditingId.value === profile.id) {
-    resetLocalTerminalProfileForm();
-  }
 }
 
 async function handleTerminalSixelChange(enabled: boolean) {
@@ -2275,16 +2044,6 @@ async function commitKnowledgeLibreOfficePath() {
     features: {
       knowledge: {
         libreOfficePath: knowledgeLibreOfficePathInput.value.trim(),
-      },
-    },
-  });
-}
-
-async function toggleKnowledgeIndexing(enabled: boolean) {
-  await appConfigStore.updateConfig({
-    features: {
-      knowledge: {
-        indexingEnabled: enabled,
       },
     },
   });
@@ -3215,9 +2974,6 @@ function scriptTypeLabel(type: string) {
             </div>
 
             <div class="settings-form">
-              <div class="settings-row">
-                <div class="settings-row__label"><span>Windows 小抄</span><small>独立的 Markdown 题库窗口；全局快捷键默认 Ctrl+Alt+Q。</small></div>
-              </div>
               <section class="settings-group">
                 <h3>常规</h3>
                 <div class="settings-row">
@@ -4129,112 +3885,6 @@ function scriptTypeLabel(type: string) {
                     />
                   </div>
                 </div>
-                <div class="settings-row settings-row--wide">
-                  <div class="settings-row__label">
-                    <span>本地终端类型</span>
-                    <small
-                      >为不同本地终端保存独立命令、参数、工作目录、环境变量、启动配置文件和背景配置。</small
-                    >
-                  </div>
-                  <div class="settings-row__control settings-row__control--wide">
-                    <div class="terminal-profile-editor">
-                      <div class="terminal-profile-editor__grid">
-                        <UiSelect
-                          :model-value="localTerminalBaseProfileId"
-                          :options="
-                            terminalProfiles.map((profile) => ({
-                              label: profile.label,
-                              value: profile.id,
-                            }))
-                          "
-                          placeholder="从系统终端复制"
-                          @update:modelValue="fillLocalTerminalProfileFromBase(String($event))"
-                        />
-                        <UiInput
-                          v-model="localTerminalProfileForm.label"
-                          placeholder="类型名称，例如：项目 PowerShell"
-                        />
-                        <UiInput
-                          v-model="localTerminalProfileForm.command"
-                          placeholder="命令，例如：pwsh.exe"
-                        />
-                        <UiInput
-                          v-model="localTerminalProfileForm.argsText"
-                          placeholder="启动参数，例如：-NoLogo"
-                        />
-                        <UiInput
-                          v-model="localTerminalProfileForm.cwd"
-                          placeholder="工作目录，可留空"
-                        />
-                        <UiInput
-                          v-model="localTerminalProfileForm.configFilePath"
-                          placeholder="启动配置文件路径，例如：D:\\profiles\\project.ps1"
-                        />
-                      </div>
-                      <UiTextarea
-                        v-model="localTerminalProfileForm.envText"
-                        class="terminal-profile-editor__env"
-                        :rows="4"
-                        placeholder='环境变量 JSON，例如：{"NODE_ENV":"development"}'
-                      />
-                      <p v-if="localTerminalProfileError" class="settings-error">
-                        {{ localTerminalProfileError }}
-                      </p>
-                      <div class="terminal-profile-editor__actions">
-                        <UiButton size="sm" variant="primary" @click="saveLocalTerminalProfile">
-                          {{ localTerminalEditingId ? '保存类型' : '添加类型' }}
-                        </UiButton>
-                        <UiButton size="sm" variant="ghost" @click="resetLocalTerminalProfileForm"
-                          >重置</UiButton
-                        >
-                      </div>
-                    </div>
-                    <div v-if="customTerminalProfiles.length" class="terminal-profile-list">
-                      <div
-                        v-for="profile in customTerminalProfiles"
-                        :key="profile.id"
-                        class="terminal-profile-list__item"
-                      >
-                        <div class="terminal-profile-list__main">
-                          <strong>{{ profile.label }}</strong>
-                          <span>{{ profile.command }} {{ profile.args.join(' ') }}</span>
-                          <small v-if="profile.configFilePath"
-                            >启动配置文件：{{ profile.configFilePath }}</small
-                          >
-                          <small
-                            >背景：{{
-                              profile.background.type === 'image'
-                                ? '图片'
-                                : profile.background.type === 'video'
-                                  ? '视频'
-                                  : '颜色'
-                            }}</small
-                          >
-                        </div>
-                        <div class="terminal-profile-list__actions">
-                          <UiButton
-                            size="sm"
-                            variant="ghost"
-                            @click="handleTerminalProfileChange(profile.id)"
-                            >设为默认
-                          </UiButton>
-                          <UiButton
-                            size="sm"
-                            variant="ghost"
-                            @click="editLocalTerminalProfile(profile)"
-                            >编辑</UiButton
-                          >
-                          <UiButton
-                            size="sm"
-                            variant="danger"
-                            @click="deleteLocalTerminalProfile(profile)"
-                            >删除
-                          </UiButton>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
               </section>
 
               <section class="settings-group">
@@ -4992,7 +4642,7 @@ function scriptTypeLabel(type: string) {
           >
             <div class="section-head section-head--standalone">
               <h2>知识库</h2>
-              <p>配置默认库、附件保存策略、索引和预览缓存。</p>
+              <p>配置默认库、附件保存策略和预览缓存。</p>
             </div>
 
             <div class="settings-form">
@@ -5008,19 +4658,6 @@ function scriptTypeLabel(type: string) {
                       :model-value="appConfigStore.config.features.knowledge.defaultLibraryId"
                       :options="knowledgeLibraryOptions"
                       @update:modelValue="updateKnowledgeDefaultLibrary"
-                    />
-                  </div>
-                </div>
-                <div class="settings-row">
-                  <div class="settings-row__label">
-                    <span>全文索引</span>
-                    <small>{{ knowledgeIndexingSummary }}</small>
-                  </div>
-                  <div class="settings-row__control settings-row__control--switch">
-                    <UiCheckbox
-                      size="sm"
-                      :checked="appConfigStore.config.features.knowledge.indexingEnabled"
-                      @change="toggleKnowledgeIndexing"
                     />
                   </div>
                 </div>
@@ -5445,10 +5082,6 @@ function scriptTypeLabel(type: string) {
             </div>
 
             <div class="settings-form">
-              <div class="settings-row">
-                <div class="settings-row__label"><span>Windows 小抄</span><small>独立的 Markdown 题库窗口；全局快捷键默认 Ctrl+Alt+Q。</small></div>
-                <div class="settings-row__control"><UiButton type="button" variant="ghost" size="sm" @click="window.cheatSheetApi?.open()">打开 Windows 小抄</UiButton></div>
-              </div>
               <section class="settings-group">
                 <h3>终端</h3>
                 <div class="settings-row">
@@ -6684,7 +6317,7 @@ function scriptTypeLabel(type: string) {
   justify-content: flex-end;
   gap: 8px;
 
-  .ui-select {
+  :is(gt-select) {
     min-width: 140px;
   }
 }
@@ -6726,9 +6359,11 @@ function scriptTypeLabel(type: string) {
     width: 100%;
     min-height: 36px;
     box-sizing: border-box;
-    border: 1px solid color-mix(in srgb, var(--ui-border-subtle) 70%, rgba(80, 96, 118, 0.25));
+    border: 0;
     border-radius: 6px;
-    background: color-mix(in srgb, var(--ui-input-bg) 88%, transparent);
+    background: transparent;
+    --gt-input-border-color: color-mix(in srgb, var(--ui-border-subtle) 70%, rgba(80, 96, 118, 0.25));
+    --gt-input-background: color-mix(in srgb, var(--ui-input-bg) 88%, transparent);
     color: var(--ui-input-text);
     font: inherit;
     font-size: var(--ui-font-size-md);
@@ -6738,22 +6373,11 @@ function scriptTypeLabel(type: string) {
       box-shadow 0.16s ease,
       background-color 0.16s ease;
 
-    &:focus {
-      border-color: var(--ui-input-focus-border);
-      box-shadow: var(--ui-focus-ring);
-    }
-
-    &::placeholder {
-      color: var(--ui-input-placeholder);
-    }
-  }
-
-  :deep(.settings-search__input .ui-input) {
-    font-size: var(--ui-font-size-md);
   }
 }
 
 .settings-search__icon {
+  display: block;
   position: relative;
   width: 14px;
   height: 14px;
@@ -6780,13 +6404,13 @@ function scriptTypeLabel(type: string) {
   margin: 8px auto 0;
   border-bottom: 1px solid var(--ui-border-subtle);
 
-  :deep(.ui-tabs) {
+  :is(gt-tabs) {
     display: flex;
     gap: 10px;
     border-bottom: 0;
   }
 
-  :deep(.ui-tabs__item) {
+  :is(&, & gt-tabs)::part(tab) {
     min-height: 34px;
     padding: 0 8px;
     color: color-mix(in srgb, var(--ui-text-primary) 70%, transparent);
@@ -6797,16 +6421,16 @@ function scriptTypeLabel(type: string) {
       background-color 0.18s ease;
   }
 
-  :deep(.ui-tabs__item.is-active) {
+  :is(&, & gt-tabs)::part(selected-tab) {
     color: #0b67d8;
     font-weight: 700;
   }
 
-  :deep(.ui-tabs--line .ui-tabs__item.is-active) {
+  :is([variant='line'], [variant='line'] gt-tabs)::part(selected-tab) {
     background: transparent;
   }
 
-  :deep(.ui-tabs--line .ui-tabs__active-indicator) {
+  :is([variant='line'], [variant='line'] gt-tabs)::part(indicator) {
     height: 3px;
     border-radius: 3px 3px 0 0;
     background: #0b67d8;
@@ -6885,17 +6509,15 @@ function scriptTypeLabel(type: string) {
   flex-direction: column;
   gap: 0;
 
-  :deep(.ui-input),
-  :deep(.ui-input-number-wrapper),
-  :deep(.ui-select-trigger),
-  :deep(.shortcut-recorder__display),
-  :deep(.shortcut-recorder__action) {
+  :is(gt-input),
+:is(&, & gt-select)::part(trigger),
+.shortcut-recorder__display,
+.shortcut-recorder__action {
     border-radius: 6px;
   }
 
-  :deep(.ui-input),
-  :deep(.ui-input-number-wrapper),
-  :deep(.ui-select-trigger) {
+  :is(gt-input),
+:is(&, & gt-select)::part(trigger) {
     min-height: 36px;
     background: color-mix(in srgb, var(--ui-input-bg) 94%, transparent);
   }
@@ -7354,89 +6976,6 @@ function scriptTypeLabel(type: string) {
     flex: 1 1 auto;
     min-width: 0;
     margin: 0;
-  }
-}
-
-.terminal-profile-editor {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.terminal-profile-editor__grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.terminal-profile-editor__env {
-  width: 100%;
-  min-height: 92px;
-  padding: 10px 12px;
-  border: var(--ui-border-width-thin) solid var(--ui-input-border);
-  border-radius: 6px;
-  background: var(--ui-input-bg);
-  color: var(--ui-input-text);
-  resize: vertical;
-  box-sizing: border-box;
-  font: inherit;
-  line-height: 1.5;
-}
-
-.terminal-profile-editor__env:focus {
-  outline: none;
-  border-color: var(--ui-input-focus-border);
-  box-shadow: var(--ui-focus-ring);
-}
-
-.terminal-profile-editor__actions,
-.terminal-profile-list__actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.terminal-profile-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-top: 12px;
-}
-
-.terminal-profile-list__item {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 12px;
-  border: 1px solid var(--ui-border-subtle);
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--ui-surface-muted, var(--ui-input-bg)) 70%, transparent);
-}
-
-.terminal-profile-list__main {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-
-  strong,
-  span,
-  small {
-    overflow-wrap: anywhere;
-  }
-
-  strong {
-    color: var(--ui-text-primary);
-    font-size: var(--ui-font-size-sm);
-  }
-
-  span,
-  small {
-    color: var(--ui-text-muted);
-    font-size: var(--ui-font-size-xs);
   }
 }
 
@@ -8009,7 +7548,7 @@ function scriptTypeLabel(type: string) {
   color: var(--ui-text-primary);
   font-size: var(--ui-font-size-sm);
 
-  :deep(.ui-checkbox__label) {
+  :is(&, & gt-checkbox)::part(label) {
     color: var(--ui-text-primary);
     font-size: var(--ui-font-size-sm);
   }
@@ -8383,7 +7922,7 @@ function scriptTypeLabel(type: string) {
   gap: 8px;
   align-items: center;
 
-  .ui-input {
+  :is(gt-input) {
     flex: 1;
   }
 }
@@ -8449,7 +7988,7 @@ function scriptTypeLabel(type: string) {
   font-size: var(--ui-font-size-xs);
   color: var(--ui-text-muted);
 
-  :deep(.ui-checkbox__label) {
+  :is(&, & gt-checkbox)::part(label) {
     color: var(--ui-text-muted);
     font-size: var(--ui-font-size-xs);
   }
@@ -8487,7 +8026,7 @@ function scriptTypeLabel(type: string) {
   font-size: var(--ui-font-size-xs);
   color: var(--ui-text-secondary);
 
-  :deep(.ui-checkbox__label) {
+  :is(&, & gt-checkbox)::part(label) {
     color: var(--ui-text-secondary);
     font-size: var(--ui-font-size-xs);
   }
@@ -8576,20 +8115,12 @@ function scriptTypeLabel(type: string) {
   font-size: var(--ui-font-size-xs);
   color: var(--ui-text-secondary);
 
-  :deep(.ui-checkbox__label) {
+  :is(&, & gt-checkbox)::part(label) {
     color: var(--ui-text-secondary);
     font-size: var(--ui-font-size-xs);
   }
 }
 
 @media (max-width: 760px) {
-  .terminal-profile-editor__grid,
-  .terminal-profile-list__item {
-    grid-template-columns: 1fr;
-  }
-
-  .terminal-profile-list__actions {
-    justify-content: flex-start;
-  }
 }
 </style>

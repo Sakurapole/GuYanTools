@@ -9,6 +9,7 @@ import {
 } from '@/contracts/app_config';
 import { useAppConfigStore } from './app_config_store';
 import { choosePreviousTab } from '../tab_history';
+import { getOpenedTaskTabs, initialOpenedTabIds } from './opened_tabs';
 
 export type AppTabKind = 'internal' | 'pinned-webview' | 'runtime';
 
@@ -193,6 +194,7 @@ export const useBarStore = defineStore('bar', () => {
     );
 
   const tabPages = ref<AppTabDefinition[]>(orderTabs(getConfiguredTabs()));
+  const openedTabIds = ref(initialOpenedTabIds(tabPages.value));
   const activationHistory = ref<string[]>(
     tabPages.value.filter((tab) => tab.active).map((tab) => tab.id)
   );
@@ -247,6 +249,9 @@ export const useBarStore = defineStore('bar', () => {
   );
 
   const ungroupedTabPages = computed(() => tabPages.value.filter((tab) => !tab.collectionId));
+  const openedTaskTabs = computed(() =>
+    getOpenedTaskTabs(tabPages.value, openedTabIds.value, activationHistory.value)
+  );
 
   const recordActivation = (tabId: string) => {
     activationHistory.value = activationHistory.value.filter((id) => id !== tabId);
@@ -265,7 +270,10 @@ export const useBarStore = defineStore('bar', () => {
         active: tab.url === url,
       }));
       const active = tabPages.value.find((tab) => tab.url === url);
-      if (active) recordActivation(active.id);
+      if (active) {
+        openedTabIds.value.add(active.id);
+        recordActivation(active.id);
+      }
       return;
     }
 
@@ -290,7 +298,10 @@ export const useBarStore = defineStore('bar', () => {
         return { ...tab, active: shouldActivate };
       });
       const active = tabPages.value.find((tab) => tab.active);
-      if (active) recordActivation(active.id);
+      if (active) {
+        openedTabIds.value.add(active.id);
+        recordActivation(active.id);
+      }
       return;
     }
 
@@ -309,18 +320,19 @@ export const useBarStore = defineStore('bar', () => {
 
     const wasActive = target.active;
     tabPages.value = tabPages.value.filter((tab) => tab.id !== id);
+    openedTabIds.value.delete(id);
     activationHistory.value = activationHistory.value.filter((tabId) => tabId !== id);
     delete runtimeTabCollections.value[id];
     persistTabOrder(tabPages.value);
 
     if (wasActive) {
-      const survivingIds = new Set(tabPages.value.map((tab) => tab.id));
+      const survivingIds = new Set(openedTaskTabs.value.map((tab) => tab.id));
       const previousId = choosePreviousTab(
-        tabPages.value.map((tab) => tab.id),
+        openedTaskTabs.value.map((tab) => tab.id),
         activationHistory.value,
         survivingIds
       );
-      const fallback = tabPages.value.find((tab) => tab.id === previousId) ?? tabPages.value[0];
+      const fallback = openedTaskTabs.value.find((tab) => tab.id === previousId);
       if (fallback) {
         activateTabByUrl(fallback.url);
         return fallback.url;
@@ -328,6 +340,29 @@ export const useBarStore = defineStore('bar', () => {
     }
 
     return null;
+  };
+
+  const closeTaskTab = (id: string) => {
+    const target = tabPages.value.find((tab) => tab.id === id);
+    if (!target || !openedTabIds.value.has(id)) return null;
+    if (target.kind === 'runtime') return closeTab(id);
+
+    const wasActive = target.active;
+    openedTabIds.value.delete(id);
+    activationHistory.value = activationHistory.value.filter((tabId) => tabId !== id);
+    tabPages.value = tabPages.value.map((tab) => (tab.id === id ? { ...tab, active: false } : tab));
+
+    if (!wasActive) return null;
+    const survivingIds = new Set(openedTaskTabs.value.map((tab) => tab.id));
+    const previousId = choosePreviousTab(
+      openedTaskTabs.value.map((tab) => tab.id),
+      activationHistory.value,
+      survivingIds
+    );
+    const fallback = openedTaskTabs.value.find((tab) => tab.id === previousId);
+    if (!fallback) return '/home';
+    activateTabByUrl(fallback.url);
+    return fallback.url;
   };
 
   const getActiveTab = () => {
@@ -713,6 +748,8 @@ export const useBarStore = defineStore('bar', () => {
     toggleSidebar,
     setSidebarVisible,
     tabPages,
+    openedTabIds,
+    openedTaskTabs,
     ungroupedTabPages,
     collections,
     ensureFixedTabs,
@@ -733,6 +770,7 @@ export const useBarStore = defineStore('bar', () => {
     unpinWebviewTab,
     isWebviewPinned,
     closeTab,
+    closeTaskTab,
     getActiveTab,
   };
 });

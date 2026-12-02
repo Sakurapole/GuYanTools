@@ -849,7 +849,7 @@
     margin-left: 39px;
   }
 
-  .android-session-row .ui-button {
+  .android-session-row :is(gt-button) {
     margin-left: auto;
   }
 }

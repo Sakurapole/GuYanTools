@@ -6,6 +6,7 @@ import UiDialog from '@/windows/main/components/ui/UiDialog.vue';
 import UiIconButton from '@/windows/main/components/ui/UiIconButton.vue';
 import UiFileIcon from '@/windows/main/components/ui/UiFileIcon.vue';
 import UiInput from '@/windows/main/components/ui/UiInput.vue';
+import { findUiControl } from '@/windows/main/components/ui/ui_control';
 import UiScrollbar from '@/windows/main/components/ui/UiScrollbar.vue';
 import UiSelect from '@/windows/main/components/ui/UiSelect.vue';
 import UiSuggestInput from '@/windows/main/components/ui/UiSuggestInput.vue';
@@ -388,7 +389,7 @@ watch(
   async (expanded) => {
     if (!expanded) return;
     await nextTick();
-    floatingSearchRef.value?.querySelector<HTMLInputElement>('input')?.focus();
+    findUiControl(floatingSearchRef.value?.querySelector('gt-input'))?.focus();
   }
 );
 
@@ -1573,7 +1574,7 @@ onBeforeUnmount(() => {
 </template>
 
 <style lang="scss" scoped>
-:deep(.ftp-col-sort-button.ui-button) {
+:is(gt-button).ftp-col-sort-button {
   gap: 0;
   min-height: 0;
   padding: 0;
@@ -1583,9 +1584,9 @@ onBeforeUnmount(() => {
   color: inherit;
   box-shadow: none;
 
-  &:hover:not(:disabled),
-  &.ftp-col-sort-button--active:not(:disabled),
-  &.ui-button--active:not(:disabled) {
+  &:hover:not([disabled]),
+&.ftp-col-sort-button--active:not([disabled]),
+&[active]:not([disabled]) {
     background: transparent;
     color: var(--ui-text-primary);
     box-shadow: none;
@@ -1600,14 +1601,14 @@ onBeforeUnmount(() => {
   }
 }
 
-:deep(.ftp-col-sort-button .ui-button__label) {
+:is(.ftp-col-sort-button, .ftp-col-sort-button gt-button)::part(label) {
   justify-content: flex-start;
   gap: 6px;
   max-width: 100%;
   min-width: 0;
 }
 
-:deep(.ftp-col-sort-button .ui-button__label > span:first-child) {
+.ftp-col-sort-button > span:first-child {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

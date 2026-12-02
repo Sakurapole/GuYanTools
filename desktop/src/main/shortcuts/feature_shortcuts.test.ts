@@ -17,17 +17,17 @@ describe('owned feature shortcuts', () => {
     const service = new ShortcutService();
     const action = vi.fn();
     registered.set('Alt+X', () => undefined);
-    expect((await service.syncFeatureShortcuts('cheat-sheet', [{ id: 'next', accelerator: 'Ctrl+Alt+Right', action }]))[0].status).toBe('registered');
+    expect((await service.syncFeatureShortcuts('test-feature', [{ id: 'next', accelerator: 'Ctrl+Alt+Right', action }]))[0].status).toBe('registered');
     registered.get('CommandOrControl+Alt+Right')?.();
     expect(action).toHaveBeenCalledOnce();
-    service.clearFeatureShortcuts('cheat-sheet');
+    service.clearFeatureShortcuts('test-feature');
     expect([...registered.keys()]).toEqual(['Alt+X']);
   });
   it('reports configured and occupied conflicts without overriding their callbacks', async () => {
     const service = new ShortcutService();
     const existing = vi.fn();
     registered.set('CommandOrControl+Alt+Right', existing);
-    const results = await service.syncFeatureShortcuts('cheat-sheet', [
+    const results = await service.syncFeatureShortcuts('test-feature', [
       { id: 'one', accelerator: 'Alt+Space', action: vi.fn() },
       { id: 'two', accelerator: 'Ctrl+Alt+Right', action: vi.fn() },
     ]);
@@ -36,11 +36,11 @@ describe('owned feature shortcuts', () => {
   });
   it('invalidates pending registration on hide and dispose', async () => {
     const service = new ShortcutService();
-    const pending = service.syncFeatureShortcuts('cheat-sheet', [{ id: 'next', accelerator: 'Ctrl+Alt+Right', action: vi.fn() }]);
-    service.clearFeatureShortcuts('cheat-sheet');
+    const pending = service.syncFeatureShortcuts('test-feature', [{ id: 'next', accelerator: 'Ctrl+Alt+Right', action: vi.fn() }]);
+    service.clearFeatureShortcuts('test-feature');
     await pending;
     expect(registered.size).toBe(0);
-    await service.syncFeatureShortcuts('cheat-sheet', [{ id: 'next', accelerator: 'Ctrl+Alt+Right', action: vi.fn() }]);
+    await service.syncFeatureShortcuts('test-feature', [{ id: 'next', accelerator: 'Ctrl+Alt+Right', action: vi.fn() }]);
     service.dispose();
     expect(registered.size).toBe(0);
   });

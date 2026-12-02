@@ -233,7 +233,7 @@ onBeforeUnmount(() => {
 .reminder-trigger-wrap {
   display: block;
 }
-.reminder-trigger.ui-button {
+:is(gt-button).reminder-trigger {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -249,12 +249,12 @@ onBeforeUnmount(() => {
   white-space: normal;
   transform: none;
 }
-.reminder-trigger.ui-button:hover:not(:disabled) {
+:is(gt-button).reminder-trigger:hover:not([disabled]) {
   color: var(--ui-input-focus-border);
   transform: none;
 }
-.reminder-trigger :deep(.ui-button__label),
-.panel-option :deep(.ui-button__label) {
+.reminder-trigger::part(label),
+.panel-option::part(label) {
   justify-content: flex-start;
   width: 100%;
 }
@@ -280,7 +280,7 @@ onBeforeUnmount(() => {
   opacity: 0.5;
   text-decoration: line-through;
 }
-.reminder-remove.ui-icon-button {
+:is(gt-icon-button).reminder-remove {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -294,7 +294,7 @@ onBeforeUnmount(() => {
   border-radius: 50%;
   transform: none;
 }
-.reminder-remove.ui-icon-button:hover:not(:disabled) {
+:is(gt-icon-button).reminder-remove:hover:not([disabled]) {
   background: var(--todo-danger-bg);
   color: var(--ui-button-danger-text);
   transform: none;
@@ -319,7 +319,7 @@ onBeforeUnmount(() => {
   text-transform: uppercase;
   letter-spacing: 0.5px;
 }
-.panel-option.ui-button {
+:is(gt-button).panel-option {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -336,7 +336,7 @@ onBeforeUnmount(() => {
   white-space: normal;
   transform: none;
 }
-.panel-option.ui-button:hover:not(:disabled) {
+:is(gt-button).panel-option:hover:not([disabled]) {
   background: var(--ui-button-ghost-hover-bg);
   transform: none;
 }

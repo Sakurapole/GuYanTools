@@ -13,6 +13,7 @@ export interface SaveFileOptions {
 
 export interface ShellApi {
   openPath: (path: string) => Promise<string>;
+  showItemInFolder: (path: string) => Promise<void>;
   openExternal: (url: string) => Promise<void>;
   listLocalRoots: () => Promise<string[]>;
   selectFile: (options?: SelectFileOptions) => Promise<string | null>;

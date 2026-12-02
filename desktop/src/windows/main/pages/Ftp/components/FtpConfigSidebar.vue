@@ -319,7 +319,7 @@ const emit = defineEmits<{
 </template>
 
 <style lang="scss" scoped>
-.ftp-sidebar__menu-icon.ui-icon-button.ui-icon-button {
+:is(gt-icon-button).ftp-sidebar__menu-icon {
   width: 32px;
   height: 32px;
 
@@ -329,13 +329,13 @@ const emit = defineEmits<{
   }
 }
 
-.ftp-sidebar__menu-icon.ui-icon-button.ui-icon-button :deep(svg),
-.ftp-sidebar__collapsed-configs.ui-icon-button.ui-icon-button :deep(svg) {
+:is(gt-icon-button).ftp-sidebar__menu-icon svg,
+:is(gt-icon-button).ftp-sidebar__collapsed-configs svg {
   fill: none;
   stroke: currentColor;
 }
 
-.ftp-sidebar-tab.ui-button.ui-button {
+:is(gt-button).ftp-sidebar-tab {
   display: flex;
   flex: 1;
   align-items: center;
@@ -362,14 +362,14 @@ const emit = defineEmits<{
   }
 }
 
-.ftp-sidebar-tab--active.ui-button.ui-button,
-.ftp-sidebar-tab--active.ui-button.ui-button:hover:not(:disabled) {
+:is(gt-button).ftp-sidebar-tab--active,
+:is(gt-button).ftp-sidebar-tab--active:hover:not([disabled]) {
   background: var(--ui-surface-panel);
   color: var(--ui-text-primary);
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
 }
 
-.ftp-sidebar-tab :deep(.ui-button__label) {
+:is(.ftp-sidebar-tab, .ftp-sidebar-tab gt-button)::part(label) {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -377,7 +377,7 @@ const emit = defineEmits<{
   min-width: 0;
 }
 
-.ftp-sidebar__collapsed-configs.ui-icon-button.ui-icon-button {
+:is(gt-icon-button).ftp-sidebar__collapsed-configs {
   width: 100%;
   min-height: 34px;
 
