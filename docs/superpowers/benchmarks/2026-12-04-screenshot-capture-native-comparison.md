@@ -7,8 +7,8 @@ Implementation commit base: `cf022b4` plus native capture worktree changes
 ## Implementation delivered
 
 - Added `multi_platform_core::screenshot::native_capture`.
-- Added a Windows Win32 GDI capture path using `GetDC`, `CreateDIBSection`, `BitBlt`, and native PNG encoding. One physical BGRA frame for the selected display is captured before the overlay is shown, kept only for the current capture session, and cropped in native memory after selection.
-- Exposed `captureScreenshotRegionNative(x, y, width, height, scaleFactor)` through napi-rs and `@guyantools/core`.
+- Added a Windows Win32 GDI capture path using `GetDC`, `CreateDIBSection`, `BitBlt`, and native PNG encoding. One physical BGRA frame for the selected display is captured immediately before the overlay is shown, kept only for the current capture session, and cropped in native memory after selection. Application startup only prewarms the hidden renderer window; it does not cache an old display frame.
+- Exposed `captureScreenshotFrameNative(x, y, width, height, scaleFactor)`, `clearScreenshotFrameNative()`, and `captureScreenshotRegionNative(..., allowFreshCapture?)` through napi-rs and `@guyantools/core`.
 - Removed full-resolution `desktopCapturer` screen capture from the screenshot-open path.
 - Kept Electron `desktopCapturer` only as an explicit fallback when native capture is unavailable or fails.
 - Deferred approximate window enumeration until the user moves the pointer in the selection overlay.
