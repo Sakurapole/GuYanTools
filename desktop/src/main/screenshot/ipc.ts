@@ -20,7 +20,7 @@ import type {
 import type { AiChatAttachment } from '@/contracts/ai';
 import type { CreateKnowledgeAssetPayload, KnowledgeAsset } from '@/contracts/knowledge';
 import { dbManager } from '@/core/database';
-import { captureScreenshotRegion, captureRegionFromPreloaded } from './capture';
+import { captureScreenshotRegion, captureScreenshotRegionNative } from './capture';
 import { recognizeScreenshotUiBlocksNative } from './native_recognition';
 import {
   closeScreenshotWindow,
@@ -43,16 +43,39 @@ export function registerScreenshotIpcHandlers() {
   );
 
   ipcMain.handle('screenshot:capture-region', async (event, region, displayId: number) => {
-    // 优先使用预截取缓存，避免隐藏窗口→等待→desktopCapturer→恢复窗口的链路延迟
+    const sourceWindow = BrowserWindow.fromWebContents(event.sender);
+    const nativeStartedAt = Date.now();
     try {
-      return captureRegionFromPreloaded(region, displayId);
-    } catch {
-      // 预截取不可用时回退到原始方式
-      return captureRegionWithoutOverlay(
+      const result = await captureRegionWithoutOverlay(
         region,
         displayId,
-        BrowserWindow.fromWebContents(event.sender)
+        sourceWindow,
+        () => captureScreenshotRegionNative(region, displayId),
+        16,
+        true
       );
+      console.info('[screenshot] native region captured', {
+        elapsedMs: Date.now() - nativeStartedAt,
+      });
+      return result;
+    } catch (nativeError) {
+      console.warn(
+        '[screenshot] native region capture failed; using Electron fallback',
+        nativeError
+      );
+      const fallbackStartedAt = Date.now();
+      const result = await captureRegionWithoutOverlay(
+        region,
+        displayId,
+        sourceWindow,
+        () => captureScreenshotRegion(region, displayId),
+        80,
+        true
+      );
+      console.info('[screenshot] Electron fallback region captured', {
+        elapsedMs: Date.now() - fallbackStartedAt,
+      });
+      return result;
     }
   });
 
@@ -113,32 +136,41 @@ async function recognizeImage(
   };
 }
 
-async function captureRegionWithoutOverlay(
+async function captureRegionWithoutOverlay<T>(
   region: ScreenshotCaptureImage['region'],
   displayId: number,
-  sourceWindow: BrowserWindow | null
-) {
+  sourceWindow: BrowserWindow | null,
+  capture: () => Promise<T>,
+  compositorWaitMs: number,
+  hideOverlay: boolean
+): Promise<T> {
   const shouldRestoreWindow = Boolean(
     isScreenshotWindow(sourceWindow) && sourceWindow?.isVisible()
   );
-  if (sourceWindow && shouldRestoreWindow) {
+  if (sourceWindow && shouldRestoreWindow && hideOverlay) {
     sourceWindow.hide();
-    await waitForWindowCompositor();
+    await waitForWindowCompositor(compositorWaitMs);
   }
 
+  const captureStartedAt = Date.now();
   try {
-    return await captureScreenshotRegion(region, displayId);
+    const result = await capture();
+    console.info('[screenshot] region capture callback completed', {
+      elapsedMs: Date.now() - captureStartedAt,
+      overlayHidden: hideOverlay && shouldRestoreWindow,
+    });
+    return result;
   } finally {
-    if (sourceWindow && shouldRestoreWindow && !sourceWindow.isDestroyed()) {
+    if (sourceWindow && shouldRestoreWindow && hideOverlay && !sourceWindow.isDestroyed()) {
       sourceWindow.show();
       sourceWindow.focus();
     }
   }
 }
 
-function waitForWindowCompositor() {
+function waitForWindowCompositor(delayMs: number) {
   return new Promise<void>((resolve) => {
-    setTimeout(resolve, 80);
+    setTimeout(resolve, delayMs);
   });
 }
 

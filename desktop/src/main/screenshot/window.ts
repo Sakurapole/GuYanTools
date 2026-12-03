@@ -7,7 +7,6 @@ import type {
   ScreenshotOverlayPayload,
 } from '@/contracts/screenshot';
 import { waitForDevServer } from '@/main/windows/wait_for_dev_server';
-import { preloadScreenCaptures, clearPreloadedScreens } from './capture';
 
 let screenshotWindow: BrowserWindow | null = null;
 let screenshotWindowReady: Promise<BrowserWindow> | null = null;
@@ -50,9 +49,6 @@ export async function showScreenshotWindow(
   currentCaptureOptions = { request: input, displays: getDisplays(targetDisplay.id), bounds };
   win.setBounds({ x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height });
 
-  void preloadScreenCaptures(targetDisplay.id).catch((error) => {
-    console.warn('[screenshot] screen preload failed; region capture will use the fallback', error);
-  });
   win.webContents.send('screenshot:capture-options', currentCaptureOptions);
   win.show();
   win.focus();
@@ -68,10 +64,10 @@ export async function showScreenshotWindow(
   ) {
     win.setBounds({ x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height });
   }
-  console.info(
-    '[screenshot] capture overlay shown',
-    { elapsedMs: Date.now() - requestedAt, prewarmed: usedPrewarmedWindow }
-  );
+  console.info('[screenshot] capture overlay shown', {
+    elapsedMs: Date.now() - requestedAt,
+    prewarmed: usedPrewarmedWindow,
+  });
 
   return { accepted: true };
 }
@@ -121,7 +117,6 @@ async function ensureScreenshotWindow(): Promise<BrowserWindow> {
       screenshotWindowLoaded = false;
       currentCaptureOptions = null;
     }
-    clearPreloadedScreens();
   });
 
   const loadPage = async () => {
@@ -130,7 +125,9 @@ async function ensureScreenshotWindow(): Promise<BrowserWindow> {
       await waitForDevServer(url);
       await win.loadURL(url);
     } else {
-      await win.loadFile(path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/screenshot.html`));
+      await win.loadFile(
+        path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/screenshot.html`)
+      );
     }
   };
 
@@ -156,7 +153,6 @@ export function closeScreenshotWindow() {
     screenshotWindow.hide();
   }
   currentCaptureOptions = null;
-  clearPreloadedScreens();
 }
 
 export function isScreenshotWindow(window: BrowserWindow | null) {

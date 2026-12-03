@@ -12,15 +12,36 @@ describe('screenshot interaction behavior', () => {
     expect(source).toContain('screenshotWindow && !screenshotWindow.isDestroyed()');
     expect(source).toContain('screenshotWindow.hide()');
     expect(source).not.toContain('win.close()');
-    expect(source).toContain('win.webContents.send(\'screenshot:capture-options\', currentCaptureOptions)');
+    expect(source).toContain(
+      "win.webContents.send('screenshot:capture-options', currentCaptureOptions)"
+    );
   });
 
-  it('discards an in-flight screen preload after the capture window is closed', () => {
+  it('keeps Electron desktop capture only as an explicit fallback', () => {
     const source = readFileSync(resolve(sourceRoot, 'main/screenshot/capture.ts'), 'utf8');
 
-    expect(source).toContain('let preloadGeneration = 0');
-    expect(source).toContain('if (generation !== preloadGeneration) return');
-    expect(source).toContain('preloadGeneration += 1');
+    expect(source).toContain('captureScreenshotRegionNative');
+    expect(source).toContain('desktopCapturer.getSources');
+    expect(source).toContain('captureScreenshotRegion');
+  });
+
+  it('routes selected regions through Rust native capture before the Electron fallback', () => {
+    const ipcSource = readFileSync(resolve(sourceRoot, 'main/screenshot/ipc.ts'), 'utf8');
+    const captureSource = readFileSync(resolve(sourceRoot, 'main/screenshot/capture.ts'), 'utf8');
+
+    expect(ipcSource).toContain('captureScreenshotRegionNative(region, displayId)');
+    expect(ipcSource).toContain('native region captured');
+    expect(ipcSource).toContain('16,\n        true');
+    expect(ipcSource).toContain('native region capture failed; using Electron fallback');
+    expect(captureSource).toContain('nativeCapture.captureScreenshotRegionNative');
+  });
+
+  it('defers approximate window enumeration until the user moves the selection pointer', () => {
+    const source = readFileSync(resolve(sourceRoot, 'windows/screenshot/App.vue'), 'utf8');
+
+    expect(source).toContain('let windowDetectionRequested = false');
+    expect(source).toContain('if (!windowDetectionRequested)');
+    expect(source).not.toContain('if (nextPayload) windowDetection.loadWindows()');
   });
 
   it('resets prior edit state when a reused screenshot window receives a new capture request', () => {
@@ -33,7 +54,7 @@ describe('screenshot interaction behavior', () => {
   it('starts displaying the overlay without waiting for the screen preload', () => {
     const source = readFileSync(resolve(sourceRoot, 'main/screenshot/window.ts'), 'utf8');
 
-    expect(source).toContain('void preloadScreenCaptures(targetDisplay.id).catch');
+    expect(source).not.toContain('preloadScreenCaptures');
     expect(source).toContain('await win.loadURL(url)');
     expect(source).toContain('await ensureScreenshotWindow()');
     expect(source).toContain('win.show();');

@@ -11,12 +11,21 @@ if (!fs.existsSync(target)) {
 let source = fs.readFileSync(target, 'utf8');
 
 source = source.replace(
-  'const { JsTerminalHost, JsDatabase, JsSshHost, JsFtpHost, JsMultiDeviceClipboardHost } = nativeBinding',
-  'const { JsTerminalHost, JsDatabase, JsSshHost, JsFtpHost, JsMultiDeviceClipboardHost, recognizeScreenshotUiBlocks } = nativeBinding',
+  /const \{ ([^}]+) \} = nativeBinding/,
+  (_match, names) =>
+    'const { ' +
+    (names.includes('captureScreenshotRegionNative')
+      ? names
+      : names + ', captureScreenshotRegionNative') +
+    ' } = nativeBinding',
 );
 
 if (!source.includes('module.exports.recognizeScreenshotUiBlocks = recognizeScreenshotUiBlocks')) {
   source += '\nmodule.exports.recognizeScreenshotUiBlocks = recognizeScreenshotUiBlocks\n';
+}
+
+if (!source.includes('module.exports.captureScreenshotRegionNative = captureScreenshotRegionNative')) {
+  source += '\nmodule.exports.captureScreenshotRegionNative = captureScreenshotRegionNative\n';
 }
 
 fs.writeFileSync(target, source);

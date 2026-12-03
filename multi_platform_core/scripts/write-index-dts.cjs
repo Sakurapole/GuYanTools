@@ -5,6 +5,7 @@ const packageRoot = path.resolve(__dirname, '..');
 const target = path.join(packageRoot, 'index.d.ts');
 
 const content = `export function recognizeScreenshotUiBlocks(pngBytes: Buffer, optionsJson?: string): Promise<string>;
+export function captureScreenshotRegionNative(x: number, y: number, width: number, height: number, scaleFactor: number): Promise<Buffer>;
 
 export class JsTerminalHost {
   constructor(...args: unknown[]);

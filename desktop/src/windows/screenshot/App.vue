@@ -29,6 +29,7 @@ const busy = ref(false);
 const error = ref('');
 let unsubscribeCaptureOptions: (() => void) | undefined;
 let unsubscribeCaptureClosed: (() => void) | undefined;
+let windowDetectionRequested = false;
 
 // ── 选区拖拽/调整 ──────────────────────────────────
 type DragMode =
@@ -266,6 +267,10 @@ function onPointerDown(event: PointerEvent) {
 
 function onPointerMove(event: PointerEvent) {
   if (phase.value !== 'select' && phase.value !== 'annotate') return;
+  if (!windowDetectionRequested) {
+    windowDetectionRequested = true;
+    void windowDetection.loadWindows();
+  }
 
   const x = event.screenX;
   const y = event.screenY;
@@ -596,7 +601,6 @@ function resetCaptureState(nextPayload: ScreenshotOverlayPayload | null = null) 
   busy.value = false;
   error.value = '';
   windowDetection.reset();
-  if (nextPayload) windowDetection.loadWindows();
 }
 
 function onKeyDown(event: KeyboardEvent) {

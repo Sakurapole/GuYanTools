@@ -210,13 +210,14 @@ class App {
     const readyFunc = async () => {
       try {
         this.registerAppProtocolHandlers();
+        const screenshotPreparePromise = prepareScreenshotWindow().catch((error) => {
+          console.warn('[screenshot] failed to prewarm capture window:', error);
+        });
         if (!dbManager.isInitialized()) {
           await dbManager.initialize();
         }
         await appConfigManager.initialize();
-        void prepareScreenshotWindow().catch((error) => {
-          console.warn('[screenshot] failed to prewarm capture window:', error);
-        });
+        void screenshotPreparePromise;
         setAndroidToolchainConfiguredPath(
           appConfigManager.getCachedConfig().tools.androidToolchainPath
         );

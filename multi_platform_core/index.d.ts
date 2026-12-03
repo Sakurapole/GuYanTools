@@ -1,4 +1,5 @@
 export function recognizeScreenshotUiBlocks(pngBytes: Buffer, optionsJson?: string): Promise<string>;
+export function captureScreenshotRegionNative(x: number, y: number, width: number, height: number, scaleFactor: number): Promise<Buffer>;
 
 export class JsTerminalHost {
   constructor(...args: unknown[]);
