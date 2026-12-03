@@ -28,7 +28,12 @@
 - `desktop/src/main/plugin-host/`: integrate native runtime as a PluginHost-owned runtime; preserve existing plugin trust and lifecycle rules.
 - `desktop/src/preload.ts`: expose only typed renderer requests for user actions such as open/show/hide/status; never expose transport credentials.
 - `packages/ui-core/tokens/`: token source, schema, generator, generated-version metadata, and parity tests.
+- `packages/ui-core/native-components/`: framework-neutral component IDs, props/state/event contracts, JSON fixtures, and migration matrix derived from `gt-*` contracts.
 - `native_apps/Cargo.toml`: independent workspace for `runtime-protocol`, `runtime-sdk`, `slint-host`, and `wgpu-overlay`.
+- `native_apps/crates/native-ui-contract/`: Rust mirror of component contracts and fixture runner types; it must not contain framework rendering code.
+- `native_apps/crates/native-ui-kit-slint/`: Slint implementations of the shared component contract.
+- `native_apps/crates/native-ui-kit-gpui/`: GPUI implementations of the shared component contract.
+- `native_apps/crates/native-ui-kit-wgpu/`: winit/wgpu implementations, hit testing, focus, keyboard/IME, and platform accessibility bridge for the shared component contract.
 - `multi_platform_core/src/`: add only platform-neutral serialized playback types or capture interfaces if the existing service contract cannot be reused; do not add UI framework crates here.
 - `docs/superpowers/verification/`: platform and release evidence after implementation stages land.
 
@@ -140,7 +145,7 @@
 
 ## Stage 2: JSON Design Token Source and Rust/Web Generation
 
-**Outcome:** Existing Web Components keep their current token output while Rust UI code receives generated tokens from the same values.
+**Outcome:** Existing Web Components keep their current token output while Rust UI code receives generated tokens and reusable component contracts from the same source set.
 
 ### Task 2.1: Define token schema and extract current values
 
@@ -202,6 +207,60 @@
 
 **Stage Gate:** CSS and Rust outputs regenerate cleanly; all existing Web token/component tests pass; native runtime rejects incompatible token major versions.
 
+### Task 2.4: Define reusable component contracts and migration matrix
+
+**Files:**
+- Create: `packages/ui-core/native-components/component-contract.schema.json`
+- Create: `packages/ui-core/native-components/component-matrix.json`
+- Create: `packages/ui-core/native-components/fixtures/button.json`
+- Create: `packages/ui-core/native-components/fixtures/input.json`
+- Create: `packages/ui-core/native-components/fixtures/menu.json`
+- Create: `packages/ui-core/native-components/fixtures/dialog.json`
+- Create: `packages/ui-core/native-components/fixtures/select.json`
+- Create: `packages/ui-core/native-components/fixtures/tabs.json`
+- Create: `packages/ui-core/native-components/fixtures/form-controls.json`
+- Create: `packages/ui-core/native-components/README.md`
+- Create: `native_apps/crates/native-ui-contract/Cargo.toml`
+- Create: `native_apps/crates/native-ui-contract/src/lib.rs`
+- Create: `native_apps/crates/native-ui-contract/src/fixture.rs`
+- Test: `packages/ui-core/tests/native-component-contract.test.ts`
+- Test: `native_apps/crates/native-ui-contract/src/lib.rs`
+
+**Interfaces:**
+- `ComponentContract` contains `id`, `version`, `props`, `states`, `events`, `keyboard`, `focus`, `accessibility`, `tokens`, and `fixtures`.
+- `ComponentFixture` contains initial props/state, ordered user actions, expected emitted events, and expected accessibility state.
+- P0 IDs are `text`, `button`, `icon-button`, `card`, `panel-header`, `input`, `checkbox`, `switch`, `tabs`, `menu`, `menu-item`, `tooltip`, `dialog`, `select`, and `setting-row`.
+- P1 IDs are `textarea`, `radio`, `slider-field`, `tag-chip`, `color-picker`, `date-picker`, and `time-picker`.
+
+- [ ] Read the existing `gt-*.contract.ts`, component CSS, and focused tests before writing each contract; preserve established prop/event names where they are public behavior.
+- [ ] Define normal, hover, pressed, focused, disabled, checked, selected, expanded, loading, validation-error, and keyboard-navigation cases only where the component supports them.
+- [ ] Define button activation, tab order, escape/enter behavior, menu dismissal, input composition/IME, select navigation, and dialog focus restoration explicitly.
+- [ ] Add one JSON fixture per P0 component and at least one negative/disabled case for every interactive component.
+- [ ] Generate the Rust contract mirror and validate that TypeScript and Rust fixture IDs/events match exactly.
+- [ ] Run Web Component contract tests and Rust contract tests before any native implementation is accepted.
+
+### Task 2.5: Add cross-framework fixture runner and component visual baseline
+
+**Files:**
+- Create: `packages/ui-core/scripts/run-native-component-fixtures.mjs`
+- Create: `native_apps/crates/native-ui-contract/src/runner.rs`
+- Create: `native_apps/crates/native-ui-contract/tests/fixture_parity.rs`
+- Create: `docs/superpowers/verification/2026-12-04-native-component-baseline.md`
+- Modify: `packages/ui-core/package.json`
+- Modify: root `package.json`
+
+**Interfaces:**
+- Every kit exposes a test adapter that accepts a fixture ID and returns emitted events, final semantic state, focus target, and an optional screenshot path.
+- The adapter does not expose framework internals to the fixture runner; it reports the shared contract result.
+
+- [ ] Add fixture-runner commands for `web`, `slint`, `gpui`, and `wgpu`; unavailable backends must report `unavailable` with a reason rather than pass silently.
+- [ ] Compare event order, final state, focus target, and accessibility fields across available backends.
+- [ ] Capture baseline screenshots for P0 components in light/dark themes at 100%, 125%, and 150% DPI where the platform supports it.
+- [ ] Record known rendering differences from font rasterization separately from semantic/state failures.
+- [ ] Add `pnpm run native-components:test` and `pnpm run native-components:baseline` scripts without changing existing `ui-core` build commands.
+
+**Stage Gate:** A component cannot be marked migrated until its contract fixtures pass for Web plus every claimed Rust backend. A screenshot-only implementation without event/focus/keyboard coverage is incomplete.
+
 ## Stage 3: Slint Host and Long-Lived Lyrics Widget
 
 **Outcome:** One trusted built-in lyrics plugin displays normalized playback state and timed lyrics in a persistent Slint window.
@@ -228,7 +287,35 @@
 - [ ] Register events through CapabilityRouter and prove disabling the consumer removes its listener.
 - [ ] Run focused media/plugin tests and desktop typecheck.
 
-### Task 3.2: Add Slint lyrics widget backend
+### Task 3.2: Implement the Slint common component kit
+
+**Files:**
+- Create: `native_apps/crates/native-ui-kit-slint/Cargo.toml`
+- Create: `native_apps/crates/native-ui-kit-slint/src/lib.rs`
+- Create: `native_apps/crates/native-ui-kit-slint/src/button.rs`
+- Create: `native_apps/crates/native-ui-kit-slint/src/form.rs`
+- Create: `native_apps/crates/native-ui-kit-slint/src/navigation.rs`
+- Create: `native_apps/crates/native-ui-kit-slint/src/overlay.rs`
+- Create: `native_apps/crates/native-ui-kit-slint/ui/button.slint`
+- Create: `native_apps/crates/native-ui-kit-slint/ui/form.slint`
+- Create: `native_apps/crates/native-ui-kit-slint/ui/navigation.slint`
+- Create: `native_apps/crates/native-ui-kit-slint/ui/overlay.slint`
+- Create: `native_apps/crates/native-ui-kit-slint/tests/component_fixtures.rs`
+- Modify: `native_apps/Cargo.toml`
+
+**Interfaces:**
+- Public constructors/factories are named by stable component ID and accept generated `ui-tokens` plus the typed contract props.
+- Components emit the contract event names and expose semantic state to the fixture runner.
+- Slint implementation owns only rendering and framework event translation; host commands remain outside the kit.
+
+- [ ] Implement every P0 component in the Slint kit, including disabled/focused/selected/expanded states and keyboard semantics from the fixtures.
+- [ ] Implement focus restoration for dialogs, outside-click/escape dismissal for menus and dialogs, and validation state for form controls.
+- [ ] Apply generated tokens and icon assets; do not copy CSS values into `.slint` files.
+- [ ] Add fixture tests for every P0 component and run the shared fixture runner against the Slint adapter.
+- [ ] Capture light/dark component screenshots and compare against the Web baseline with documented rasterization tolerance.
+- [ ] Run `cargo test --manifest-path native_apps/Cargo.toml -p guyantools-native-ui-kit-slint`.
+
+### Task 3.3: Add Slint lyrics widget backend
 
 **Files:**
 - Create: `native_apps/apps/slint-host/Cargo.toml`
@@ -251,7 +338,7 @@
 - [ ] Add a built-in signed manifest fixture with only `ui.native-window`, `system.media.read`, and `storage.self` permissions.
 - [ ] Run Rust tests, Windows package smoke test, and Linux smoke test if the Stage 0 Linux target is available.
 
-### Task 3.3: Integrate lyrics plugin lifecycle and validate idle behavior
+### Task 3.4: Integrate lyrics plugin lifecycle and validate idle behavior
 
 **Files:**
 - Create: `desktop/resources/native-plugins/lyrics/manifest.json`
@@ -276,6 +363,13 @@
 ### Task 4.1: Add native overlay application and runtime SDK integration
 
 **Files:**
+- Create: `native_apps/crates/native-ui-kit-wgpu/Cargo.toml`
+- Create: `native_apps/crates/native-ui-kit-wgpu/src/lib.rs`
+- Create: `native_apps/crates/native-ui-kit-wgpu/src/widget.rs`
+- Create: `native_apps/crates/native-ui-kit-wgpu/src/text.rs`
+- Create: `native_apps/crates/native-ui-kit-wgpu/src/focus.rs`
+- Create: `native_apps/crates/native-ui-kit-wgpu/src/accessibility.rs`
+- Create: `native_apps/crates/native-ui-kit-wgpu/tests/component_fixtures.rs`
 - Create: `native_apps/apps/wgpu-overlay/Cargo.toml`
 - Create: `native_apps/apps/wgpu-overlay/src/main.rs`
 - Create: `native_apps/apps/wgpu-overlay/src/overlay.rs`
@@ -290,6 +384,9 @@
 - If frame sharing is not yet implemented, use a bounded native capture request/response and do not route full-screen base64 through renderer IPC.
 
 - [ ] Write geometry tests for multi-monitor negative origins, mixed DPI scale, edge clamping, zero-area selection, and coordinate conversion.
+- [ ] Implement every P0 component in `native-ui-kit-wgpu`; reuse the same component IDs/contracts as the Slint kit. The overlay may use only a subset, but the kit itself must cover the complete P0 matrix.
+- [ ] Implement deterministic hit testing, focus traversal, keyboard activation, text selection/IME composition, escape dismissal, and semantic accessibility output for the components used in this overlay.
+- [ ] Run every applicable shared component fixture against the wgpu kit; do not mark the backend supported if its input/text/accessibility adapter cannot pass.
 - [ ] Implement winit window creation and wgpu surface initialization behind a backend adapter selected by Stage 0 results.
 - [ ] Draw backdrop, selection rectangle, handles, dimensions, and minimal toolbar using generated tokens.
 - [ ] Route confirm/cancel through the runtime protocol and validate selection bounds in the host before capture.
@@ -317,9 +414,9 @@
 
 **Stage Gate:** Native overlay is optional, recoverable, visually token-aligned, tested on every claimed platform, and compared with the Electron baseline under a repeatable protocol.
 
-## Stage 5: GPUI Candidate Backend Evaluation
+## Stage 5: GPUI Candidate Backend and Component Kit Evaluation
 
-**Outcome:** A decision record says whether GPUI should be supported, with no effect on stable Slint/wgpu runtimes if rejected.
+**Outcome:** GPUI receives the same reusable P0 component kit for evaluation. The stage decides whether that kit and backend enter product manifests; a single demo window is not sufficient evidence of a supported backend.
 
 ### Task 5.1: Implement a protocol-only GPUI sample
 
@@ -327,13 +424,19 @@
 - Create: `native_apps/prototypes/gpui-runtime/Cargo.toml`
 - Create: `native_apps/prototypes/gpui-runtime/src/main.rs`
 - Create: `native_apps/prototypes/gpui-runtime/src/theme_adapter.rs`
+- Create: `native_apps/crates/native-ui-kit-gpui/Cargo.toml`
+- Create: `native_apps/crates/native-ui-kit-gpui/src/lib.rs`
+- Create: `native_apps/crates/native-ui-kit-gpui/src/controls.rs`
+- Create: `native_apps/crates/native-ui-kit-gpui/src/overlays.rs`
+- Create: `native_apps/crates/native-ui-kit-gpui/tests/component_fixtures.rs`
 - Create: `docs/superpowers/verification/2026-12-04-gpui-evaluation.md`
 
 - [ ] Implement one small status/control window using runtime SDK and generated tokens; do not implement product UI.
+- [ ] Implement every P0 component in `native-ui-kit-gpui` and pass the shared props/state/event/focus/keyboard/accessibility fixtures.
 - [ ] Build and run on Windows and selected Linux target with the same protocol fixture as Slint/wgpu.
 - [ ] Record build reproducibility, binary/dependency size, startup, idle memory/CPU, accessibility, window behavior, token fidelity, and maintenance/upgrade risks.
 - [ ] Compare against Slint and wgpu using the same hardware/build/sample procedure.
-- [ ] Mark GPUI supported only if it offers a distinct required capability and passes all release-platform gates; otherwise preserve the report and remove it from production build targets.
+- [ ] Mark GPUI supported only if it offers a distinct required capability, its full P0 kit passes on claimed platforms, and it passes all release-platform gates; otherwise preserve the completed component evaluation and remove GPUI from production build targets without removing the stable Slint/wgpu kits.
 
 ## Stage 6: Security, Packaging, and Release Readiness
 
@@ -379,6 +482,7 @@
 - Modify: `docs/superpowers/specs/2026-12-04-rust-native-ui-runtime-design.md`
 
 - [ ] Run protocol, lifecycle, permission, token-generation, Rust backend, desktop typecheck/lint, plugin verifier, and package smoke tests.
+- [ ] Run the shared component fixture suite for Web, Slint, wgpu, and GPUI where accepted; report per-backend unavailable cases explicitly.
 - [ ] Run real Windows and Linux checks for transparent/frameless/topmost/input behavior, DPI, multi-monitor, media events, and shutdown.
 - [ ] Run long-lived lyrics stability test and screenshot-overlay repeated-open/crash-fallback test.
 - [ ] Publish measured p50/p95 and sample counts; list failed, skipped, and platform-unavailable tests separately.
@@ -395,6 +499,7 @@ pnpm --dir desktop run verify:plugin-platform
 pnpm --dir packages/ui-core run test
 pnpm --dir packages/ui-core run build
 pnpm run tokens:check
+pnpm run native-components:test
 cargo test --manifest-path native_apps/Cargo.toml
 ```
 
@@ -404,6 +509,7 @@ The exact Linux window-manager and packaging commands are selected and recorded 
 
 - PluginHost can securely manage native runtime processes with deterministic, idempotent cleanup.
 - Web and Rust UI render from the same versioned JSON token source.
+- Common P0 Web Components have reusable Rust implementations for every supported Rust UI backend, and contract/interaction fixtures pass across those implementations.
 - Slint lyrics window is stable and uses host-routed playback events on every claimed OS.
 - wgpu overlay is opt-in or enabled only after parity and performance gates; Electron fallback remains available.
 - GPUI has an explicit accept/reject decision based on recorded evidence.
