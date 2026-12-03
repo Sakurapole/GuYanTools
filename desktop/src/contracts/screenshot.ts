@@ -95,7 +95,9 @@ export interface ScreenshotApi {
   captureRegion: (region: ScreenshotRect, displayId: number) => Promise<ScreenshotCaptureImage>;
   completeOverlayCapture: (result: ScreenshotRecognitionResult) => Promise<void>;
   closeOverlay: () => Promise<void>;
+  getCaptureOptions: () => Promise<ScreenshotOverlayPayload | null>;
   onCaptureOptions: (listener: (payload: ScreenshotOverlayPayload) => void) => () => void;
+  onCaptureClosed: (listener: () => void) => () => void;
   onCaptureResult: (listener: (result: ScreenshotRecognitionResult) => void) => () => void;
 
   // Phase 1: 剪贴板/文件/窗口检测

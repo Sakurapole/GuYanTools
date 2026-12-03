@@ -29,9 +29,9 @@ import {
 import { registerNotificationIpcHandlers } from './notification/ipc';
 import { registerShellIpcHandlers } from './shell/ipc';
 import { registerScreenshotIpcHandlers } from './screenshot/ipc';
+import { prepareScreenshotWindow, showScreenshotWindow } from './screenshot/window';
 import { registerTabPreviewIpcHandlers } from './tab_preview/ipc';
 import { registerPinImageIpcHandlers } from './screenshot/pin_window';
-import { showScreenshotWindow } from './screenshot/window';
 import { registerShortcutIpcHandlers } from './shortcuts/ipc';
 import { shortcutService } from './shortcuts/service';
 import { registerSyncIpcHandlers } from './sync/ipc';
@@ -214,6 +214,9 @@ class App {
           await dbManager.initialize();
         }
         await appConfigManager.initialize();
+        void prepareScreenshotWindow().catch((error) => {
+          console.warn('[screenshot] failed to prewarm capture window:', error);
+        });
         setAndroidToolchainConfiguredPath(
           appConfigManager.getCachedConfig().tools.androidToolchainPath
         );

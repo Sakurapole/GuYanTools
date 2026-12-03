@@ -424,6 +424,12 @@ const screenshotApi: ScreenshotApi = {
     ipcRenderer.invoke('screenshot:capture-region', region, displayId),
   completeOverlayCapture: (result) => ipcRenderer.invoke('screenshot-overlay:complete', result),
   closeOverlay: () => ipcRenderer.invoke('screenshot-overlay:close'),
+  getCaptureOptions: () => ipcRenderer.invoke('screenshot-overlay:get-options'),
+  onCaptureClosed: (listener) => {
+    const wrappedListener = () => listener();
+    ipcRenderer.on('screenshot:capture-closed', wrappedListener);
+    return () => ipcRenderer.removeListener('screenshot:capture-closed', wrappedListener);
+  },
   onCaptureOptions: (listener) => {
     const wrappedListener = (
       _event: Electron.IpcRendererEvent,

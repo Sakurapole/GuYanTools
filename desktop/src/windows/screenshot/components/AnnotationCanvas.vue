@@ -445,6 +445,17 @@ onBeforeUnmount(() => {
   backgroundImage = null;
 });
 
+watch(
+  () => [props.imageBase64, props.imageWidth, props.imageHeight] as const,
+  async () => {
+    backgroundImage = null;
+    cancelPendingRender();
+    await loadBackgroundImage();
+    requestRender();
+  },
+  { flush: 'post' }
+);
+
 // 标注元素或绘制中元素变化时触发重绘
 watch(
   () => props.annotation.elements.value,

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import type { AppTheme } from '@/contracts/app_config';
 import type {
   ScreenshotCaptureImage,
   ScreenshotOverlayPayload,
@@ -15,6 +16,8 @@ import { useWindowDetection } from './composables/useWindowDetection';
 // ── 状态机 ────────────────────────────────────────
 type CapturePhase = 'select' | 'annotate' | 'confirm' | 'recognize';
 const phase = ref<CapturePhase>('select');
+const appTheme = ref<AppTheme>('dark');
+let unsubscribeTheme: (() => void) | undefined;
 
 // ── 基础状态 ──────────────────────────────────────
 const payload = ref<ScreenshotOverlayPayload | null>(null);
@@ -25,6 +28,7 @@ const recognitionResult = ref<ScreenshotRecognitionResult | null>(null);
 const busy = ref(false);
 const error = ref('');
 let unsubscribeCaptureOptions: (() => void) | undefined;
+let unsubscribeCaptureClosed: (() => void) | undefined;
 
 // ── 选区拖拽/调整 ──────────────────────────────────
 type DragMode =
@@ -179,6 +183,10 @@ const resizeHandles = computed(() => {
 });
 
 // ── 选区样式 ──────────────────────────────────────
+function formatScreenshotSize(value: number) {
+  return value.toFixed(2);
+}
+
 function selectionStyle() {
   const rect = selection.value;
   const root = payload.value?.bounds ?? { x: 0, y: 0, width: 0, height: 0 };
@@ -220,7 +228,7 @@ const annotateRegion = computed(() => {
 // ── SELECT 阶段：拖拽选区 + 移动/调整 ──────────
 
 function onPointerDown(event: PointerEvent) {
-  if (phase.value !== 'select' || busy.value) return;
+  if ((phase.value !== 'select' && phase.value !== 'annotate') || busy.value) return;
   (event.currentTarget as Element).setPointerCapture(event.pointerId);
   isDragging.value = true;
 
@@ -257,7 +265,7 @@ function onPointerDown(event: PointerEvent) {
 }
 
 function onPointerMove(event: PointerEvent) {
-  if (phase.value !== 'select') return;
+  if (phase.value !== 'select' && phase.value !== 'annotate') return;
 
   const x = event.screenX;
   const y = event.screenY;
@@ -312,9 +320,9 @@ async function onPointerUp(event: PointerEvent) {
   } catch {
     /* ignore */
   }
-  if (phase.value !== 'select' || busy.value) return;
+  if ((phase.value !== 'select' && phase.value !== 'annotate') || busy.value) return;
 
-  // 拖拽结束：将结果保存到 selectionRect
+  const previousSelection = selectionRect.value;
   const sel = selection.value;
   if (sel) {
     selectionRect.value = sel;
@@ -342,6 +350,42 @@ async function onPointerUp(event: PointerEvent) {
   dragCurrent.value = null;
   dragMode.value = 'new';
   dragOffset.value = null;
+
+  if (!selectionRect.value) return;
+  if (phase.value === 'select') {
+    void enterAnnotatePhase();
+  } else if (
+    previousSelection &&
+    (previousSelection.x !== selectionRect.value.x ||
+      previousSelection.y !== selectionRect.value.y ||
+      previousSelection.width !== selectionRect.value.width ||
+      previousSelection.height !== selectionRect.value.height)
+  ) {
+    annotation.translateElements(
+      previousSelection.x - selectionRect.value.x,
+      previousSelection.y - selectionRect.value.y
+    );
+    void refreshCapturedRegion(selectionRect.value);
+  }
+}
+
+async function refreshCapturedRegion(region: ScreenshotRect) {
+  busy.value = true;
+  error.value = '';
+  recognitionResult.value = null;
+  try {
+    const display = displayForRect(region);
+    const image = await window.screenshotApi?.captureRegion(
+      { x: region.x, y: region.y, width: region.width, height: region.height },
+      display.id
+    );
+    if (!image) throw new Error('截图 API 不可用');
+    capturedImage.value = image;
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : String(err);
+  } finally {
+    busy.value = false;
+  }
 }
 
 function onPointerCancel(event: PointerEvent) {
@@ -355,14 +399,6 @@ function onPointerCancel(event: PointerEvent) {
   dragCurrent.value = null;
   dragMode.value = 'new';
   dragOffset.value = null;
-}
-
-// 双击选区进入标注阶段
-function onDoubleClick() {
-  if (phase.value !== 'select') return;
-  if (selection.value) {
-    void enterAnnotatePhase();
-  }
 }
 
 async function enterAnnotatePhase() {
@@ -545,18 +581,30 @@ function blockStyle(block: ScreenshotUiBlock) {
 
 // ── 键盘事件 ──────────────────────────────────────
 
+function resetCaptureState(nextPayload: ScreenshotOverlayPayload | null = null) {
+  annotation.reset();
+  phase.value = 'select';
+  payload.value = nextPayload;
+  selectionRect.value = null;
+  isDragging.value = false;
+  dragStart.value = null;
+  dragCurrent.value = null;
+  dragMode.value = 'new';
+  dragOffset.value = null;
+  capturedImage.value = null;
+  recognitionResult.value = null;
+  busy.value = false;
+  error.value = '';
+  windowDetection.reset();
+  if (nextPayload) windowDetection.loadWindows();
+}
+
 function onKeyDown(event: KeyboardEvent) {
   if (event.key === 'Escape') {
     if (phase.value === 'annotate') {
       onAnnotationCancel();
     } else {
       void cancel();
-    }
-  }
-  // select 阶段按 Enter 进入标注
-  if (event.key === 'Enter' && phase.value === 'select') {
-    if (selection.value) {
-      void enterAnnotatePhase();
     }
   }
   if (event.key === 'Enter' && phase.value === 'confirm') {
@@ -577,16 +625,39 @@ function onKeyDown(event: KeyboardEvent) {
 
 onMounted(() => {
   window.addEventListener('keydown', onKeyDown);
-  unsubscribeCaptureOptions = window.screenshotApi?.onCaptureOptions((nextPayload) => {
-    payload.value = nextPayload;
-    // 加载窗口检测数据
-    windowDetection.loadWindows();
+  void window.appConfigApi
+    ?.getConfig()
+    .then((config) => {
+      appTheme.value = config.appearance.theme;
+    })
+    .catch((cause) => {
+      console.warn('[screenshot] failed to load application theme', cause);
+    });
+  unsubscribeTheme = window.appConfigApi?.onDidChange((config) => {
+    appTheme.value = config.appearance.theme;
   });
+  unsubscribeCaptureOptions = window.screenshotApi?.onCaptureOptions((nextPayload) => {
+    resetCaptureState(nextPayload);
+  });
+  unsubscribeCaptureClosed = window.screenshotApi?.onCaptureClosed(() => {
+    resetCaptureState();
+  });
+  void window.screenshotApi
+    ?.getCaptureOptions()
+    .then((nextPayload) => {
+      if (!nextPayload) return;
+      resetCaptureState(nextPayload);
+    })
+    .catch((cause) => {
+      error.value = cause instanceof Error ? cause.message : String(cause);
+    });
 });
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeyDown);
   unsubscribeCaptureOptions?.();
+  unsubscribeCaptureClosed?.();
+  unsubscribeTheme?.();
   windowDetection.reset();
 });
 </script>
@@ -594,13 +665,14 @@ onBeforeUnmount(() => {
 <template>
   <main
     class="screenshot-overlay"
-    :class="{ 'screenshot-overlay--annotate': phase === 'annotate' || phase === 'confirm' }"
+    :class="[`screenshot-overlay--${phase}`, appTheme]"
     :style="{ cursor: overlayCursor }"
-    @pointerdown="phase === 'select' ? onPointerDown($event) : undefined"
-    @pointermove="phase === 'select' ? onPointerMove($event) : undefined"
-    @pointerup="phase === 'select' ? onPointerUp($event) : undefined"
-    @pointercancel="phase === 'select' ? onPointerCancel($event) : undefined"
-    @dblclick="phase === 'select' ? onDoubleClick() : undefined"
+    @pointerdown="phase === 'select' || phase === 'annotate' ? onPointerDown($event) : undefined"
+    @pointermove="phase === 'select' || phase === 'annotate' ? onPointerMove($event) : undefined"
+    @pointerup="phase === 'select' || phase === 'annotate' ? onPointerUp($event) : undefined"
+    @pointercancel="
+      phase === 'select' || phase === 'annotate' ? onPointerCancel($event) : undefined
+    "
   >
     <!-- 半透明遮罩（仅选择阶段且无选区时全屏暗化） -->
     <div v-if="phase === 'select' && !selection" class="screenshot-overlay__shade" />
@@ -618,17 +690,17 @@ onBeforeUnmount(() => {
 
     <!-- 拖拽选区框 -->
     <div
-      v-if="phase === 'select' && selection"
+      v-if="(phase === 'select' || phase === 'annotate') && selection"
       class="screenshot-overlay__selection"
       :style="selectionStyle()"
     >
       <span class="screenshot-overlay__selection-size">
-        {{ selection!.width }} × {{ selection!.height }}
+        {{ formatScreenshotSize(selection!.width) }} × {{ formatScreenshotSize(selection!.height) }}
       </span>
     </div>
 
-    <!-- 选区调整手柄（已有选区时显示） -->
-    <template v-if="phase === 'select' && selection">
+    <!-- 选区调整手柄（框选和编辑时均可拖动） -->
+    <template v-if="(phase === 'select' || phase === 'annotate') && selection">
       <div
         v-for="handle in resizeHandles"
         :key="handle.pos"
@@ -639,7 +711,7 @@ onBeforeUnmount(() => {
 
     <!-- 选区确认提示 -->
     <div v-if="phase === 'select' && selection" class="screenshot-overlay__select-tip">
-      双击或按 Enter 确认选区 · 拖动可移动 · 拖边缘可调整
+      框选后自动进入编辑 · 拖动可移动 · 拖边缘可调整
     </div>
 
     <!-- 取消按钮（选择阶段） -->
@@ -742,11 +814,12 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+@use '../main/assets/theme.scss';
 .screenshot-overlay {
   position: fixed;
   inset: 0;
   overflow: hidden;
-  color: #f8fafc;
+  color: var(--ui-text-primary, #f8fafc);
   font:
     12px/1.4 system-ui,
     sans-serif;
@@ -758,25 +831,30 @@ onBeforeUnmount(() => {
   cursor: default;
 }
 
+.screenshot-overlay--annotate .screenshot-overlay__selection {
+  box-shadow: none;
+}
+
 .screenshot-overlay__shade {
   position: absolute;
   inset: 0;
-  background: rgba(2, 6, 23, 0.5);
+  background: color-mix(in srgb, var(--ui-surface-overlay, rgba(2, 6, 23, 0.5)) 70%, transparent);
 }
 
 .screenshot-overlay__selection {
   position: absolute;
   box-sizing: border-box;
-  border: 2px solid #38bdf8;
+  border: 2px solid var(--primary-color, #38bdf8);
   background: transparent;
   box-shadow: 0 0 0 9999px rgba(2, 6, 23, 0.5);
+  pointer-events: none;
 }
 
 .screenshot-overlay__resize-handle {
   position: absolute;
-  z-index: 3;
-  background: #38bdf8;
-  border: 1px solid #fff;
+  z-index: 8;
+  background: var(--primary-color, #38bdf8);
+  border: 1px solid var(--ui-surface-base, #fff);
   border-radius: 2px;
 }
 
@@ -785,8 +863,8 @@ onBeforeUnmount(() => {
   z-index: 3;
   padding: 3px 8px;
   font-size: 11px;
-  color: #94a3b8;
-  background: rgba(15, 23, 42, 0.85);
+  color: var(--ui-text-secondary, #94a3b8);
+  background: var(--ui-surface-glass-strong, rgba(15, 23, 42, 0.85));
   border-radius: 4px;
   white-space: nowrap;
   pointer-events: none;
@@ -851,7 +929,7 @@ onBeforeUnmount(() => {
   justify-content: center;
   padding: 12px 16px;
   border-radius: 12px;
-  background: rgba(15, 23, 42, 0.94);
+  background: var(--ui-surface-glass-strong, rgba(15, 23, 42, 0.94));
   backdrop-filter: blur(8px);
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
   transform: translateX(-50%);
@@ -861,8 +939,8 @@ onBeforeUnmount(() => {
   padding: 6px 14px;
   border: 1px solid rgba(148, 163, 184, 0.2);
   border-radius: 8px;
-  background: rgba(148, 163, 184, 0.1);
-  color: #e2e8f0;
+  background: var(--ui-surface-overlay, rgba(148, 163, 184, 0.1));
+  color: var(--ui-text-primary, #e2e8f0);
   font-size: 13px;
   cursor: pointer;
   transition:
@@ -876,14 +954,14 @@ onBeforeUnmount(() => {
 }
 
 .screenshot-overlay__output-btn--primary {
-  background: #38bdf8;
-  color: #0f172a;
-  border-color: #38bdf8;
+  background: var(--primary-color, #38bdf8);
+  color: var(--gt-color-primary-action-text, #0f172a);
+  border-color: var(--primary-color, #38bdf8);
   font-weight: 600;
 }
 
 .screenshot-overlay__output-btn--primary:hover {
-  background: #7dd3fc;
+  background: var(--gt-color-primary-action-hover, #7dd3fc);
 }
 
 .screenshot-overlay__output-btn--back,

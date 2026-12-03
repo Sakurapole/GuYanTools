@@ -5,8 +5,10 @@ import type { ScreenshotCaptureImage, ScreenshotRect } from '@/contracts/screens
 // 在截图窗口显示前预先截取屏幕，框选后直接从内存裁剪，
 // 避免 隐藏窗口→等待→desktopCapturer→恢复窗口 的链路延迟
 const preloadedScreens = new Map<number, NativeImage>();
+let preloadGeneration = 0;
 
 export async function preloadScreenCaptures(displayId?: number): Promise<void> {
+  const generation = ++preloadGeneration;
   preloadedScreens.clear();
   const allDisplays = screen.getAllDisplays();
   if (allDisplays.length === 0) return;
@@ -22,6 +24,8 @@ export async function preloadScreenCaptures(displayId?: number): Promise<void> {
     thumbnailSize: { width: maxWidth, height: maxHeight },
   });
 
+  if (generation !== preloadGeneration) return;
+
   for (const display of displays) {
     const source = sources.find((s) => s.display_id === String(display.id)) ?? sources[0];
     if (source && !source.thumbnail.isEmpty()) {
@@ -31,6 +35,7 @@ export async function preloadScreenCaptures(displayId?: number): Promise<void> {
 }
 
 export function clearPreloadedScreens(): void {
+  preloadGeneration += 1;
   preloadedScreens.clear();
 }
 
