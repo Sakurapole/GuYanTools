@@ -142,6 +142,8 @@ const pluginHostApi: PluginHostApi = {
   setPluginSetting: (pluginId: string, key: string, value: unknown) =>
     ipcRenderer.invoke('plugin-host:set-plugin-setting', pluginId, key, value),
   listPluginJobs: (pluginId) => ipcRenderer.invoke('plugin-host:list-jobs', pluginId),
+  listNativeRuntimes: () => ipcRenderer.invoke('plugin-host:list-native-runtimes'),
+  stopNativeRuntime: (pluginId) => ipcRenderer.invoke('plugin-host:stop-native-runtime', pluginId),
   executePluginCommand: (pluginId, commandId, payload) =>
     ipcRenderer.invoke('plugin-host:execute-command', pluginId, commandId, payload),
   installPluginFromPackage: (

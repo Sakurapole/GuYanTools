@@ -1,0 +1,57 @@
+{
+  "component": "input",
+  "version": "1.0.0",
+  "cases": [
+    {
+      "name": "default",
+      "initial": {
+        "state": "normal",
+        "props": {}
+      },
+      "expected": {
+        "events": [
+          "gt-input",
+          "gt-change"
+        ],
+        "focus": [
+          "tab stop",
+          "focus ring",
+          "IME composition"
+        ],
+        "accessibility": [
+          "textbox role",
+          "native label forwarding"
+        ]
+      }
+    },
+    {
+      "name": "disabled",
+      "initial": {
+        "state": "disabled",
+        "props": {
+          "disabled": true
+        }
+      },
+      "expected": {
+        "events": [],
+        "focus": [
+          "tab stop",
+          "focus ring",
+          "IME composition"
+        ],
+        "accessibility": [
+          "textbox role",
+          "native label forwarding"
+        ]
+      }
+    }
+  ],
+  "actions": [
+    {
+      "type": "focus"
+    },
+    {
+      "type": "activate"
+    }
+  ]
+}

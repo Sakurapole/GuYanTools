@@ -1,5 +1,5 @@
 export type PluginTrustLevel = 'sandboxed' | 'trusted';
-export type PluginRuntimeKind = 'ui' | 'worker' | 'hybrid' | 'host';
+export type PluginRuntimeKind = 'ui' | 'worker' | 'hybrid' | 'host' | 'native-ui' | 'native-hybrid';
 export type PluginPermission = string;
 
 export interface PluginThemeDescriptor {

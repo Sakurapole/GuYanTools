@@ -10,6 +10,7 @@ import type {
   PluginTrustLevel,
   ResolvedPluginEntryPaths,
 } from '@/contracts/plugin_host';
+import { PLUGIN_UI_TOKENS_VERSION } from './theme_bridge';
 
 const DEFAULT_PLUGIN_API_VERSION = '1.0.0';
 const DEFAULT_HOST_VERSION_RANGE = '>=1.0.0';
@@ -37,6 +38,7 @@ const VALID_PERMISSIONS = new Set<PluginPermission>([
   'storage.self',
   'navigation.open',
   'ui.contribute',
+  'ui.native-window',
   'commands.execute',
   'system.dialog',
   'system.clipboard',
@@ -122,7 +124,10 @@ function validateKnowledgeEditors(
   }
 }
 
-export function validatePluginManifest(input: unknown): asserts input is PluginManifest {
+export function validatePluginManifest(
+  input: unknown,
+  options: { allowTrustedNative?: boolean } = {}
+): asserts input is PluginManifest {
   if (!input || typeof input !== 'object') {
     fail('PLUGIN_MANIFEST_INVALID', 'manifest must be an object');
   }
@@ -209,7 +214,11 @@ export function validatePluginManifest(input: unknown): asserts input is PluginM
     fail('PLUGIN_MANIFEST_INVALID', 'id must contain lowercase letters, numbers, dots, or hyphens');
   }
 
-  if (manifest.trustLevel !== 'sandboxed') {
+  const isNativeRuntime = manifest.runtime === 'native-ui' || manifest.runtime === 'native-hybrid';
+  if (isNativeRuntime && (manifest.trustLevel !== 'trusted' || options.allowTrustedNative !== true)) {
+    fail('PLUGIN_NATIVE_UI_INVALID', 'native UI requires explicit trusted built-in authorization');
+  }
+  if (!isNativeRuntime && manifest.trustLevel !== 'sandboxed') {
     fail('PLUGIN_TRUST_UNSUPPORTED', 'market plugins must use sandboxed trust level');
   }
 
@@ -413,8 +422,40 @@ export function validatePluginManifest(input: unknown): asserts input is PluginM
   ) {
     fail('PLUGIN_ENTRY_INVALID', 'hybrid runtime requires entry.ui and entry.worker');
   }
-  if (!['ui', 'worker', 'hybrid'].includes(manifest.runtime ?? '')) {
-    fail('PLUGIN_RUNTIME_INVALID', 'runtime must be ui, worker, or hybrid');
+  if (!['ui', 'worker', 'hybrid', 'native-ui', 'native-hybrid'].includes(manifest.runtime ?? '')) {
+    fail('PLUGIN_RUNTIME_INVALID', 'runtime must be ui, worker, hybrid, native-ui, or native-hybrid');
+  }
+  if (manifest.runtime === 'native-ui' || manifest.runtime === 'native-hybrid') {
+    const nativeUi = manifest.nativeUi;
+    const tokenMajor = typeof nativeUi?.tokensVersion === 'string'
+      ? Number(nativeUi.tokensVersion.split('.')[0])
+      : NaN;
+    const supportedTokenMajor = Number(PLUGIN_UI_TOKENS_VERSION.split('.')[0]);
+    if (!nativeUi || !['slint', 'wgpu', 'gpui'].includes(nativeUi.backend) || nativeUi.protocolVersion !== 1 ||
+      !/^\d+\.\d+\.\d+$/.test(nativeUi.tokensVersion) || tokenMajor !== supportedTokenMajor ||
+      !nativeUi.entry || typeof nativeUi.entry !== 'object' || Object.keys(nativeUi.entry).length === 0 ||
+      Object.keys(nativeUi.entry).some((platform) => !['win32', 'linux', 'darwin'].includes(platform)) ||
+      Object.values(nativeUi.entry).some((entry) =>
+        typeof entry !== 'string' || path.isAbsolute(entry) || path.win32.isAbsolute(entry) ||
+        entry.split(/[\\/]/).includes('..') || /^[a-z][a-z\d+.-]*:/i.test(entry))) {
+      fail('PLUGIN_NATIVE_UI_INVALID', 'nativeUi must declare a safe backend, protocolVersion 1 and relative platform entries');
+    }
+    if (!Array.isArray(nativeUi.windows) || nativeUi.windows.length === 0 ||
+      new Set(nativeUi.windows.map((window) => window?.id)).size !== nativeUi.windows.length ||
+      nativeUi.windows.some((window) => !window || typeof window.id !== 'string' ||
+        !/^[a-z0-9][a-z0-9.-]*$/.test(window.id) ||
+        !['desktop-widget', 'overlay', 'tool-window'].includes(window.role) ||
+        Object.entries(window).some(([key, value]) =>
+          ['alwaysOnTop', 'frameless', 'transparent', 'clickThrough', 'persistBounds'].includes(key) &&
+          typeof value !== 'boolean') ||
+        Object.values(window).some((value) => typeof value === 'string' && value.includes('..')))) {
+      fail('PLUGIN_NATIVE_UI_INVALID', 'nativeUi.windows is invalid');
+    }
+    if (!manifest.permissions?.includes('ui.native-window')) {
+      fail('PLUGIN_PERMISSION_INVALID', 'native runtimes require ui.native-window');
+    }
+  } else if (manifest.nativeUi !== undefined) {
+    fail('PLUGIN_NATIVE_UI_INVALID', 'nativeUi requires native-ui or native-hybrid runtime');
   }
   if (typeof entry.worker === 'string' && !/\.html?$/i.test(entry.worker)) {
     fail('PLUGIN_ENTRY_INVALID', 'entry.worker must be a sandboxed HTML document');
@@ -514,13 +555,15 @@ function toManifestShape(
     contributes: input.contributes ?? {},
     ...(input.settings ? { settings: input.settings } : {}),
     ...(input.modelRuntime ? { modelRuntime: input.modelRuntime } : {}),
+    ...(input.nativeUi ? { nativeUi: input.nativeUi } : {}),
     ...(input.dependencies ? { dependencies: input.dependencies } : {}),
   };
 }
 
 export class PluginManifestResolver {
   async resolveFromDirectory(
-    directoryPath: string
+    directoryPath: string,
+    options: { allowTrustedNative?: boolean } = {}
   ): Promise<{ manifest: PluginManifest; resolvedEntryPaths: ResolvedPluginEntryPaths }> {
     const pluginJsonPath = path.join(directoryPath, 'guyantools.plugin.json');
     const legacyPluginJsonPath = path.join(directoryPath, 'plugin.json');
@@ -558,7 +601,7 @@ export class PluginManifestResolver {
     }
 
     const manifest = toManifestShape(manifestSource, packageJson);
-    validatePluginManifest(manifest);
+    validatePluginManifest(manifest, options);
     const resolvedEntryPaths: ResolvedPluginEntryPaths = {};
     const rootPath = path.resolve(directoryPath);
     const rootPrefix = `${rootPath}${path.sep}`;
@@ -593,7 +636,30 @@ export class PluginManifestResolver {
           `entry.${kind} escapes the plugin directory through a symlink`
         );
       }
-      resolvedEntryPaths[kind as keyof typeof resolvedEntryPaths] = resolvedEntryPath;
+      resolvedEntryPaths[kind as 'ui' | 'worker'] = resolvedEntryPath;
+    }
+    if (manifest.nativeUi) {
+      const nativeEntries: Record<string, string> = {};
+      for (const [platform, relativeEntry] of Object.entries(manifest.nativeUi.entry)) {
+        const resolvedEntryPath = path.resolve(rootPath, relativeEntry);
+        if (!resolvedEntryPath.startsWith(rootPrefix)) {
+          fail('PLUGIN_NATIVE_UI_INVALID', `nativeUi.entry.${platform} escapes the plugin directory`);
+        }
+        if (!(await fs.pathExists(resolvedEntryPath))) {
+          throw new Error(`Native runtime entry not found: ${resolvedEntryPath}`);
+        }
+        const entryStats = await fs.lstat(resolvedEntryPath);
+        if (!entryStats.isFile() || entryStats.isSymbolicLink()) {
+          fail('PLUGIN_NATIVE_UI_INVALID', `nativeUi.entry.${platform} must be a regular file`);
+        }
+        const realEntry = await fs.realpath(resolvedEntryPath);
+        const realRelative = path.relative(realRoot, realEntry);
+        if (realRelative === '..' || realRelative.startsWith(`..${path.sep}`) || path.isAbsolute(realRelative)) {
+          fail('PLUGIN_NATIVE_UI_INVALID', `nativeUi.entry.${platform} escapes through a symlink`);
+        }
+        nativeEntries[platform] = resolvedEntryPath;
+      }
+      resolvedEntryPaths.native = nativeEntries;
     }
 
     return { manifest, resolvedEntryPaths };

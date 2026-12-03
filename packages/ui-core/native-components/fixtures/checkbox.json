@@ -1,0 +1,54 @@
+{
+  "component": "checkbox",
+  "version": "1.0.0",
+  "cases": [
+    {
+      "name": "default",
+      "initial": {
+        "state": "unchecked",
+        "props": {}
+      },
+      "expected": {
+        "events": [
+          "gt-change"
+        ],
+        "focus": [
+          "tab stop",
+          "focus ring"
+        ],
+        "accessibility": [
+          "checkbox role",
+          "checked and mixed state"
+        ]
+      }
+    },
+    {
+      "name": "disabled",
+      "initial": {
+        "state": "disabled",
+        "props": {
+          "disabled": true
+        }
+      },
+      "expected": {
+        "events": [],
+        "focus": [
+          "tab stop",
+          "focus ring"
+        ],
+        "accessibility": [
+          "checkbox role",
+          "checked and mixed state"
+        ]
+      }
+    }
+  ],
+  "actions": [
+    {
+      "type": "focus"
+    },
+    {
+      "type": "activate"
+    }
+  ]
+}

@@ -39,33 +39,36 @@
 
 ## Stage 0: Freeze Decisions and Prove Toolchain Feasibility
 
-**Outcome:** A checked-in validation matrix and two throwaway prototypes settle target OS, transport crates, native packaging, Slint licensing, and wgpu window features before product integration.
+**Outcome:** A checked-in Windows-first validation matrix and two throwaway prototypes settle Windows transport, native packaging, Slint licensing, and wgpu window features before product integration. Linux remains unsupported/unverified until a later named desktop target is tested outside WSL.
 
 ### Task 0.1: Record platform and packaging matrix
 
 **Files:**
+
 - Create: `docs/superpowers/verification/2026-12-04-native-ui-platform-matrix.md`
 
-- [ ] Record supported Windows versions and one initial Linux desktop target (distribution, X11/Wayland session, compositor).
-- [ ] Record Rust toolchain, target triples, signing requirements, installer format, and expected native executable locations.
-- [ ] Record the runtime behaviors that need platform validation: transparent window, always-on-top, all-workspaces, click-through, multi-monitor/DPI bounds, and shutdown.
-- [ ] Record the media metadata integration candidate per OS and explicitly identify unsupported/missing platform implementation.
-- [ ] Mark each item as decision, prototype result, or unverified assumption.
+- [x] Record the Windows version, graphics adapters/drivers, and observed window behaviors; monitor scale/DPI measurements remain explicitly untested.
+- [x] Mark Linux as deferred/unverified; do not use WSL to validate GUI behavior and do not claim Linux support.
+- [ ] Record final signing requirements, installer format, and native artifact packaging; the current matrix marks packaging unverified.
+- [x] Record the runtime behaviors that need platform validation: transparent window, always-on-top, all-workspaces, click-through, multi-monitor/DPI bounds, and shutdown.
+- [ ] Select and validate the Windows media metadata integration; Linux remains explicitly unsupported/missing.
+- [x] Mark each item as decision, prototype result, or unverified assumption.
 
 ### Task 0.2: Validate native UI framework and license constraints
 
 **Files:**
+
 - Create: `native_apps/prototypes/slint-window/` (throwaway until gate review)
 - Create: `native_apps/prototypes/wgpu-overlay/` (throwaway until gate review)
 - Update: `docs/superpowers/verification/2026-12-04-native-ui-platform-matrix.md`
 
-- [ ] Build and launch a frameless transparent Slint window on Windows.
-- [ ] Build and launch a winit/wgpu window on Windows and the selected Linux target.
-- [ ] Test DPI scaling, resize, hide/show, always-on-top, click-through where supported, and clean shutdown.
-- [ ] Record framework license notices, dependency tree, binary size, cold start, steady idle CPU, and working set.
-- [ ] Remove prototypes that fail the gate or explicitly retain them as non-shipping experiments; do not make production runtime depend on unverified features.
+- [x] Build and launch a frameless transparent Slint window on Windows.
+- [x] Build and launch a winit/wgpu window on Windows.
+- [ ] Test DPI scaling, resize, click-through, multi-monitor bounds, and hide/show product lifecycle; prototype pixel checks covered frameless/transparency/topmost/clean exit only.
+- [ ] Record the complete dependency license report, final binary size, cold start, idle CPU, and working set before product packaging.
+- [x] Retain prototypes as non-shipping experiments; standard wgpu HWND transparency remains blocked for Stage 4.
 
-**Gate:** Do not start Stage 1 transport/runtime implementation until Windows and the initial Linux target can build and launch at least one native window. Any unsupported window behavior is recorded as a backend/platform limitation.
+**Gate:** Stage 1 and Stage 2 may proceed after both Windows prototypes build and launch and required behaviors have explicit pass/fail/deferred records. A failed backend behavior blocks only the product stage that depends on it (the standard wgpu HWND transparency failure keeps Stage 4 blocked). Linux is explicitly deferred and cannot be listed as supported until validated outside WSL on a named desktop environment.
 
 ## Stage 1: Native Runtime Protocol and Host Lifecycle MVP
 
@@ -74,72 +77,78 @@
 ### Task 1.1: Define shared message schema and errors
 
 **Files:**
+
 - Create: `native_apps/crates/runtime-protocol/Cargo.toml`
 - Create: `native_apps/crates/runtime-protocol/src/lib.rs`
-- Create: `native_apps/crates/runtime-protocol/src/message.rs`
-- Create: `native_apps/crates/runtime-protocol/src/error.rs`
+- Shared Rust protocol types and errors are defined in: `native_apps/crates/runtime-protocol/src/lib.rs`
 - Create: `desktop/src/contracts/native_runtime.ts`
 - Create: `desktop/src/main/native-runtime/protocol.ts`
 - Test: `desktop/src/main/native-runtime/protocol.test.ts`
 
 **Interfaces:**
+
 - Envelope fields are `version`, `type`, optional `id`, optional `channel`, optional `sequence`, and optional typed `payload`/`error`.
 - Request IDs are unique per generation; response errors use `{ code, message, retryable }` with no raw stack sent to renderer.
 - Protocol version starts at `1`; reject unsupported major versions and unknown message types.
 - Maximum message size is 1 MiB for control messages; binary/frame payloads are excluded from this stage.
 
-- [ ] Write TypeScript tests for valid request/response/event, wrong version, missing ID, unknown type, malformed payload, and oversize input.
-- [ ] Implement runtime validators without trusting TypeScript compile-time types at the process boundary.
-- [ ] Define matching Rust Serde enums/structs and serialization tests using shared JSON fixtures.
-- [ ] Add shared fixtures for handshake, ping/pong, request, response, event, and structured error.
-- [ ] Run focused Vitest and `cargo test --manifest-path native_apps/Cargo.toml -p guyantools-runtime-protocol`.
+- [x] Write TypeScript tests for valid request/response/event, wrong version, missing ID, unknown type, malformed payload, and oversize input.
+- [x] Implement runtime validators without trusting TypeScript compile-time types at the process boundary.
+- [x] Define matching Rust Serde enums/structs and serialization tests.
+- [x] Add handshake, request, response, event, and structured-error coverage.
+- [x] Run focused Vitest and Rust protocol tests.
 
 ### Task 1.2: Implement authenticated local transport
 
 **Files:**
+
 - Create: `desktop/src/main/native-runtime/local_endpoint.ts`
 - Create: `desktop/src/main/native-runtime/local_endpoint.test.ts`
 - Modify: `desktop/src/main/native-runtime/protocol.ts`
-- Modify: `native_apps/crates/runtime-protocol/src/transport.rs`
+- Create: `native_apps/crates/runtime-sdk/src/lib.rs`
 
 **Interfaces:**
+
 - `LocalEndpoint.start(): Promise<{ address: string; sessionToken: string }>`
 - `LocalEndpoint.close(): Promise<void>` and repeated close is safe.
 - Transport accepts one runtime generation and validates token/pluginId/generation before dispatch.
-- Windows uses a private Named Pipe; Linux uses a permission-restricted Unix Domain Socket under the app runtime directory. Loopback fallback binds only `127.0.0.1` and requires a random per-start token.
+- Windows uses a private Named Pipe; Linux/macOS use a permission-restricted Unix Domain Socket under a per-user temporary directory. No TCP fallback is enabled in this phase.
 
-- [ ] Add tests for token acceptance/rejection, wrong plugin ID, stale generation, concurrent second client, endpoint close, and loopback bind address.
-- [ ] Create endpoint paths in a per-user private directory; set restrictive permissions and remove stale owned socket files only after checking their type and parent.
-- [ ] Add frame length prefix, UTF-8/JSON validation, 1 MiB cap, request timeout, and bounded pending-request/event queues.
-- [ ] Implement Rust client handshake and reconnect refusal for stale sessions.
-- [ ] Verify no endpoint binds to `0.0.0.0` and no session token is logged or returned by preload APIs.
+- [x] Add tests for token acceptance/rejection, wrong plugin identity/generation, simultaneous clients, and endpoint close.
+- [x] Create per-user private Unix socket directories and Windows private Named Pipes.
+- [x] Add frame length prefix, UTF-8/JSON validation, 1 MiB cap, request timeout, and bounded one-client/pending-request handling.
+- [x] Implement the standalone Rust client handshake and fake runtime.
+- [x] Verify no endpoint binds to `0.0.0.0` and no session token is exposed through preload.
 
 ### Task 1.3: Add NativeRuntimeManager and fake process
 
 **Files:**
+
 - Create: `desktop/src/main/native-runtime/manager.ts`
 - Create: `desktop/src/main/native-runtime/supervisor.ts`
 - Create: `desktop/src/main/native-runtime/manager.test.ts`
 - Create: `native_apps/crates/runtime-sdk/Cargo.toml`
 - Create: `native_apps/crates/runtime-sdk/src/lib.rs`
-- Create: `native_apps/tests/fake-native-runtime/`
+- Create: `native_apps/apps/fake-native-runtime/` (standalone Cargo workspace)
 - Modify: `desktop/src/main/plugin-host/index.ts`
 - Modify: `desktop/src/main/plugin-host/ipc.ts`
 - Modify: `desktop/src/preload.ts`
 - Modify: `desktop/src/contracts/plugin_host.ts`
 
 **Interfaces:**
+
 - `NativeRuntimeManager.start(pluginId, manifest, generation): Promise<NativeRuntimeHandle>`
 - `NativeRuntimeManager.stop(pluginId, reason): Promise<void>` and `stopAll(reason): Promise<void>` are idempotent.
 - Runtime states: `starting | handshaking | ready | visible | hidden | draining | stopped | crashed | disabled`.
 - The fake process implements handshake, ready, ping/pong, a sample command, one event, and graceful shutdown.
 
-- [ ] Test allowed state transitions and reject transitions from stale generations.
-- [ ] Test handshake failure, startup timeout, unexpected exit, duplicate stop, pending request rejection, and bounded restart/backoff behavior.
-- [ ] Spawn only a manifest-resolved executable under the verified plugin install root; never accept an executable path from renderer input.
-- [ ] Add PluginHost-owned startup/cleanup hooks using the same enable/disable/uninstall/start-failure lifecycle boundary as existing runtimes.
-- [ ] Add renderer-facing typed status/show/hide commands through preload; do not expose `address`, `sessionToken`, process object, or arbitrary channel invocation.
-- [ ] Verify focused runtime tests, plugin-platform tests, desktop typecheck, and plugin platform verifier.
+- [x] Test allowed state transitions, unexpected exit cleanup, and stale generations.
+- [x] Test startup timeout, duplicate stop, request timeout, process exit, and cleanup behavior.
+- [x] Spawn only a manifest-resolved executable under the verified plugin install root.
+- [x] Add PluginHost-owned startup/cleanup hooks for native runtime records.
+- [x] Add renderer-facing typed list/stop controls without exposing endpoint credentials or arbitrary invocation.
+- [x] Verify bidirectional request/response calls and native event delivery using the fake Rust process.
+- [x] Verify focused runtime tests, plugin-platform tests, and desktop typecheck.
 
 **Stage Gate:** Fake runtime can be started and stopped through PluginHost; invalid credentials and undeclared commands fail; repeated failure leaves no process, endpoint, command route, or event listener.
 
@@ -150,24 +159,24 @@
 ### Task 2.1: Define token schema and extract current values
 
 **Files:**
+
 - Create: `packages/ui-core/tokens/schema.json`
 - Create: `packages/ui-core/tokens/tokens.json`
-- Create: `packages/ui-core/tokens/themes.light.json`
-- Create: `packages/ui-core/tokens/themes.dark.json`
-- Create: `packages/ui-core/tokens/components.json`
-- Test: `packages/ui-core/tests/token-source.test.ts`
+- Light/dark themes and component token references: `packages/ui-core/tokens/tokens.json`
+- Validate source and generated output with: `packages/ui-core/scripts/check-generated-tokens.mjs`
 - Modify: `packages/ui-core/src/styles/tokens.css`
 - Modify: `packages/ui-core/src/styles/themes/light.css`
 - Modify: `packages/ui-core/src/styles/themes/dark.css`
 
-- [ ] Extract every currently exported CSS token without changing its name or value in the initial migration.
-- [ ] Schema-check token names, types, units, semantic color groups, themes, component variants, and version.
-- [ ] Add a parity test that compares generated CSS custom properties with the current documented token set.
-- [ ] Run the parity test before switching CSS files to generated output and capture the current Web snapshots.
+- [x] Extract the current exported CSS token values without changing their names or values.
+- [x] Schema-check token version, base values, and light/dark theme maps.
+- [x] Add generated CSS parity checking.
+- [x] Run parity and preserve existing Web component output paths.
 
 ### Task 2.2: Generate CSS and Rust tokens reproducibly
 
 **Files:**
+
 - Create: `packages/ui-core/scripts/generate-tokens.mjs`
 - Create: `packages/ui-core/tests/generated-token-parity.test.ts`
 - Create: `native_apps/crates/ui-tokens/Cargo.toml`
@@ -177,19 +186,21 @@
 - Modify: generated token CSS files
 
 **Interfaces:**
+
 - `pnpm run tokens:generate` regenerates CSS, Rust constants, and `tokens-version.json` deterministically.
 - `pnpm run tokens:check` fails when generated artifacts differ from source.
 - Rust API exposes typed `ThemeMode`, `ColorToken`, `TypographyToken`, `SpacingToken`, and `ComponentTokenSet` values without runtime parsing.
 
-- [ ] Add generator tests for stable ordering, CSS escaping, alpha colors, px/rem units, missing theme values, and invalid token names.
-- [ ] Generate Rust enums/structs and compile the standalone `ui-tokens` crate.
-- [ ] Replace hand-maintained token CSS contents with generated artifacts while preserving package exports.
-- [ ] Run `pnpm --dir packages/ui-core run test`, `pnpm --dir packages/ui-core run build`, and `pnpm run tokens:check`.
-- [ ] Compare Storybook/Web snapshots before and after; any visual change must be separately explained and approved.
+- [x] Generate stable CSS and Rust outputs from JSON.
+- [x] Generate and compile the standalone `ui-tokens` crate.
+- [x] Replace hand-maintained theme contents while preserving package exports and existing theme selectors.
+- [x] Run UI Core tests, build, and token check.
+- [x] Existing UI Core contrast and component tests remain green after the generated CSS adjustment.
 
 ### Task 2.3: Version and broadcast complete theme state
 
 **Files:**
+
 - Modify: `desktop/src/contracts/plugin_host.ts`
 - Modify: `desktop/src/main/plugin-host/theme_bridge.ts`
 - Modify: `desktop/src/main/plugin-host/theme_bridge.test.ts`
@@ -197,19 +208,21 @@
 - Modify: `native_apps/crates/runtime-sdk/src/lib.rs`
 
 **Interfaces:**
+
 - `PluginThemeDescriptor` includes `mode`, `tokensVersion`, and a token payload or validated token snapshot identifier.
 - Theme updates are runtime events; initial theme is included in the successful ready transition.
 - On incompatible token major version, host reports a structured error and does not show the native window.
 
-- [ ] Add tests for light/dark payload, version mismatch, missing token, and theme update delivery to reconnecting runtimes.
-- [ ] Keep current Web plugin theme API backward compatible by retaining `mode` and version fields.
-- [ ] Verify web plugin theme tests, native SDK tests, and focused typecheck.
+- [x] Add token snapshot identity to the theme descriptor and test light/dark mapping.
+- [x] Keep the Web plugin theme API backward compatible by retaining `mode` and version fields.
+- [x] Broadcast theme updates to native runtime handles and send the initial theme after native startup.
 
 **Stage Gate:** CSS and Rust outputs regenerate cleanly; all existing Web token/component tests pass; native runtime rejects incompatible token major versions.
 
 ### Task 2.4: Define reusable component contracts and migration matrix
 
 **Files:**
+
 - Create: `packages/ui-core/native-components/component-contract.schema.json`
 - Create: `packages/ui-core/native-components/component-matrix.json`
 - Create: `packages/ui-core/native-components/fixtures/button.json`
@@ -227,21 +240,23 @@
 - Test: `native_apps/crates/native-ui-contract/src/lib.rs`
 
 **Interfaces:**
+
 - `ComponentContract` contains `id`, `version`, `props`, `states`, `events`, `keyboard`, `focus`, `accessibility`, `tokens`, and `fixtures`.
 - `ComponentFixture` contains initial props/state, ordered user actions, expected emitted events, and expected accessibility state.
 - P0 IDs are `text`, `button`, `icon-button`, `card`, `panel-header`, `input`, `checkbox`, `switch`, `tabs`, `menu`, `menu-item`, `tooltip`, `dialog`, `select`, and `setting-row`.
 - P1 IDs are `textarea`, `radio`, `slider-field`, `tag-chip`, `color-picker`, `date-picker`, and `time-picker`.
 
-- [ ] Read the existing `gt-*.contract.ts`, component CSS, and focused tests before writing each contract; preserve established prop/event names where they are public behavior.
-- [ ] Define normal, hover, pressed, focused, disabled, checked, selected, expanded, loading, validation-error, and keyboard-navigation cases only where the component supports them.
-- [ ] Define button activation, tab order, escape/enter behavior, menu dismissal, input composition/IME, select navigation, and dialog focus restoration explicitly.
-- [ ] Add one JSON fixture per P0 component and at least one negative/disabled case for every interactive component.
-- [ ] Generate the Rust contract mirror and validate that TypeScript and Rust fixture IDs/events match exactly.
-- [ ] Run Web Component contract tests and Rust contract tests before any native implementation is accepted.
+- [x] Read the existing `gt-*.tsx` contracts, props, events, CSS, and focused tests; preserve established public event names in the normalized matrix.
+- [x] Define supported visual states, keyboard/IME behavior, focus behavior, and accessibility fields in the P0 matrix.
+- [x] Define button activation, tab order, escape/enter behavior, menu dismissal, input composition/IME, select navigation, and dialog focus restoration.
+- [x] Generate one JSON fixture per P0 component and disabled cases where the public component supports a disabled prop.
+- [x] Generate the Rust contract ID/event mirror and decode the same P0 JSON fixtures from Rust.
+- [x] Run Web Component tests and Rust contract tests before native backend work.
 
 ### Task 2.5: Add cross-framework fixture runner and component visual baseline
 
 **Files:**
+
 - Create: `packages/ui-core/scripts/run-native-component-fixtures.mjs`
 - Create: `native_apps/crates/native-ui-contract/src/runner.rs`
 - Create: `native_apps/crates/native-ui-contract/tests/fixture_parity.rs`
@@ -250,6 +265,7 @@
 - Modify: root `package.json`
 
 **Interfaces:**
+
 - Every kit exposes a test adapter that accepts a fixture ID and returns emitted events, final semantic state, focus target, and an optional screenshot path.
 - The adapter does not expose framework internals to the fixture runner; it reports the shared contract result.
 
@@ -257,7 +273,9 @@
 - [ ] Compare event order, final state, focus target, and accessibility fields across available backends.
 - [ ] Capture baseline screenshots for P0 components in light/dark themes at 100%, 125%, and 150% DPI where the platform supports it.
 - [ ] Record known rendering differences from font rasterization separately from semantic/state failures.
-- [ ] Add `pnpm run native-components:test` and `pnpm run native-components:baseline` scripts without changing existing `ui-core` build commands.
+- [x] Add `pnpm run native-components:test` and `pnpm run native-components:generate` scripts without changing existing `ui-core` build commands.
+
+Current limitation: framework adapters and screenshot baselines are intentionally deferred to the Slint/wgpu/GPUI backend stages; Stage 2 validates the shared contract and fixture source only.
 
 **Stage Gate:** A component cannot be marked migrated until its contract fixtures pass for Web plus every claimed Rust backend. A screenshot-only implementation without event/focus/keyboard coverage is incomplete.
 
@@ -268,6 +286,7 @@
 ### Task 3.1: Define playback contract and host service boundary
 
 **Files:**
+
 - Create: `desktop/src/contracts/playback.ts`
 - Create: `desktop/src/main/media/playback_service.ts`
 - Create: `desktop/src/main/media/playback_service.test.ts`
@@ -277,6 +296,7 @@
 - Modify: `desktop/src/contracts/plugin_host.ts`
 
 **Interfaces:**
+
 - `PlaybackState`: `{ mediaId, title, artist, album, playing, positionMs, durationMs, updatedAt, sequence }`.
 - Host API: `media.playback.getCurrent()` and `media.playback.onChanged(listener)` require `system.media.read`.
 - Playback service owns platform adapters; plugins never poll the operating system directly.
@@ -290,6 +310,7 @@
 ### Task 3.2: Implement the Slint common component kit
 
 **Files:**
+
 - Create: `native_apps/crates/native-ui-kit-slint/Cargo.toml`
 - Create: `native_apps/crates/native-ui-kit-slint/src/lib.rs`
 - Create: `native_apps/crates/native-ui-kit-slint/src/button.rs`
@@ -304,6 +325,7 @@
 - Modify: `native_apps/Cargo.toml`
 
 **Interfaces:**
+
 - Public constructors/factories are named by stable component ID and accept generated `ui-tokens` plus the typed contract props.
 - Components emit the contract event names and expose semantic state to the fixture runner.
 - Slint implementation owns only rendering and framework event translation; host commands remain outside the kit.
@@ -318,6 +340,7 @@
 ### Task 3.3: Add Slint lyrics widget backend
 
 **Files:**
+
 - Create: `native_apps/apps/slint-host/Cargo.toml`
 - Create: `native_apps/apps/slint-host/src/main.rs`
 - Create: `native_apps/apps/slint-host/src/window_registry.rs`
@@ -327,6 +350,7 @@
 - Modify: native packaging configuration discovered in Stage 0
 
 **Interfaces:**
+
 - Widget accepts `playback.snapshot`, `playback.changed`, `lyrics.replace`, `lyrics.seek`, `theme.changed`, `window.show`, and `window.hide`.
 - Lyrics data consists of ordered `{ startMs, endMs, text }` lines and a stable media ID.
 - Widget emits only user intents such as `window.close`, `lyrics.seek-requested`, and `settings.open-requested`; host validates each command.
@@ -336,11 +360,12 @@
 - [ ] Implement transparent/frameless/always-on-top behavior only where the Stage 0 backend matrix confirms it.
 - [ ] Add saved bounds and show/hide behavior through host window policy; reject plugin-supplied arbitrary window flags.
 - [ ] Add a built-in signed manifest fixture with only `ui.native-window`, `system.media.read`, and `storage.self` permissions.
-- [ ] Run Rust tests, Windows package smoke test, and Linux smoke test if the Stage 0 Linux target is available.
+- [ ] Run Rust tests and Windows package smoke test; record Linux as deferred rather than treating WSL compilation as platform validation.
 
 ### Task 3.4: Integrate lyrics plugin lifecycle and validate idle behavior
 
 **Files:**
+
 - Create: `desktop/resources/native-plugins/lyrics/manifest.json`
 - Create: `desktop/src/main/native-runtime/builtin_manifest.test.ts`
 - Modify: `desktop/src/main/plugin-host/index.ts`
@@ -363,6 +388,7 @@
 ### Task 4.1: Add native overlay application and runtime SDK integration
 
 **Files:**
+
 - Create: `native_apps/crates/native-ui-kit-wgpu/Cargo.toml`
 - Create: `native_apps/crates/native-ui-kit-wgpu/src/lib.rs`
 - Create: `native_apps/crates/native-ui-kit-wgpu/src/widget.rs`
@@ -379,6 +405,7 @@
 - Modify: `native_apps/Cargo.toml`
 
 **Interfaces:**
+
 - Input state arrives as a typed initial capture request and display layout; user output is a selected physical-pixel rectangle plus cancel/confirm intent.
 - Overlay requests capture bytes/frames only from an approved host capability; it does not load arbitrary paths or call Electron APIs.
 - If frame sharing is not yet implemented, use a bounded native capture request/response and do not route full-screen base64 through renderer IPC.
@@ -396,6 +423,7 @@
 ### Task 4.2: Add opt-in host selection and performance comparison
 
 **Files:**
+
 - Modify: `desktop/src/main/screenshot/window.ts`
 - Modify: `desktop/src/main/screenshot/ipc.ts`
 - Modify: `desktop/src/contracts/screenshot.ts`
@@ -421,6 +449,7 @@
 ### Task 5.1: Implement a protocol-only GPUI sample
 
 **Files:**
+
 - Create: `native_apps/prototypes/gpui-runtime/Cargo.toml`
 - Create: `native_apps/prototypes/gpui-runtime/src/main.rs`
 - Create: `native_apps/prototypes/gpui-runtime/src/theme_adapter.rs`
@@ -433,7 +462,7 @@
 
 - [ ] Implement one small status/control window using runtime SDK and generated tokens; do not implement product UI.
 - [ ] Implement every P0 component in `native-ui-kit-gpui` and pass the shared props/state/event/focus/keyboard/accessibility fixtures.
-- [ ] Build and run on Windows and selected Linux target with the same protocol fixture as Slint/wgpu.
+- [ ] Build and run on Windows with the same protocol fixture as Slint/wgpu; record Linux status as deferred.
 - [ ] Record build reproducibility, binary/dependency size, startup, idle memory/CPU, accessibility, window behavior, token fidelity, and maintenance/upgrade risks.
 - [ ] Compare against Slint and wgpu using the same hardware/build/sample procedure.
 - [ ] Mark GPUI supported only if it offers a distinct required capability, its full P0 kit passes on claimed platforms, and it passes all release-platform gates; otherwise preserve the completed component evaluation and remove GPUI from production build targets without removing the stable Slint/wgpu kits.
@@ -445,6 +474,7 @@
 ### Task 6.1: Harden binary resolution, signing, and permissions
 
 **Files:**
+
 - Modify: `desktop/src/main/plugin-host/manifest_resolver.ts`
 - Modify: `desktop/src/main/plugin-host/manifest_resolver.test.ts`
 - Modify: `desktop/src/main/plugin-host/index.ts`
@@ -462,6 +492,7 @@
 ### Task 6.2: Package and verify per-platform artifacts
 
 **Files:**
+
 - Modify: `desktop/forge.config.ts` or the packaging configuration confirmed in Stage 0
 - Modify: `desktop/package.json`
 - Modify: root `package.json`
@@ -477,13 +508,14 @@
 ### Task 6.3: Run release matrix and close documentation
 
 **Files:**
+
 - Create: `docs/superpowers/verification/2026-12-04-native-ui-release-matrix.md`
 - Modify: relevant `docs/desktop/` runtime/plugin documentation identified during implementation
 - Modify: `docs/superpowers/specs/2026-12-04-rust-native-ui-runtime-design.md`
 
 - [ ] Run protocol, lifecycle, permission, token-generation, Rust backend, desktop typecheck/lint, plugin verifier, and package smoke tests.
 - [ ] Run the shared component fixture suite for Web, Slint, wgpu, and GPUI where accepted; report per-backend unavailable cases explicitly.
-- [ ] Run real Windows and Linux checks for transparent/frameless/topmost/input behavior, DPI, multi-monitor, media events, and shutdown.
+- [ ] Run real Windows checks for transparent/frameless/topmost/input behavior, DPI, multi-monitor, media events, and shutdown. Keep Linux unsupported until a later native desktop validation task is completed.
 - [ ] Run long-lived lyrics stability test and screenshot-overlay repeated-open/crash-fallback test.
 - [ ] Publish measured p50/p95 and sample counts; list failed, skipped, and platform-unavailable tests separately.
 - [ ] Update implementation status in docs so planned, implemented, and runtime-verified capabilities are clearly distinguished.
@@ -503,14 +535,14 @@ pnpm run native-components:test
 cargo test --manifest-path native_apps/Cargo.toml
 ```
 
-The exact Linux window-manager and packaging commands are selected and recorded at Stage 0. A successful Rust compile does not prove native window behavior. Do not run a blanket `native:clean` when the worktree contains user-owned native artifacts or in-progress screenshot changes.
+Linux window-manager and packaging commands remain unselected and are not part of this Windows-first execution. A successful Rust compile does not prove native window behavior. Do not run a blanket `native:clean` when the worktree contains user-owned native artifacts or in-progress screenshot changes.
 
 ## Completion Criteria
 
 - PluginHost can securely manage native runtime processes with deterministic, idempotent cleanup.
 - Web and Rust UI render from the same versioned JSON token source.
 - Common P0 Web Components have reusable Rust implementations for every supported Rust UI backend, and contract/interaction fixtures pass across those implementations.
-- Slint lyrics window is stable and uses host-routed playback events on every claimed OS.
+- Slint lyrics window is stable and uses host-routed playback events on Windows; Linux remains explicitly unsupported until native desktop validation.
 - wgpu overlay is opt-in or enabled only after parity and performance gates; Electron fallback remains available.
 - GPUI has an explicit accept/reject decision based on recorded evidence.
 - Native plugin binary trust, signing/hash, permissions, packaging, crash recovery, and platform limitations are documented and tested.

@@ -1,0 +1,39 @@
+{
+  "component": "tooltip",
+  "version": "1.0.0",
+  "cases": [
+    {
+      "name": "default",
+      "initial": {
+        "state": "hidden",
+        "props": {}
+      },
+      "expected": {
+        "events": [],
+        "focus": [],
+        "accessibility": [
+          "tooltip role",
+          "describedby"
+        ]
+      }
+    },
+    {
+      "name": "disabled",
+      "initial": {
+        "state": "disabled",
+        "props": {
+          "disabled": true
+        }
+      },
+      "expected": {
+        "events": [],
+        "focus": [],
+        "accessibility": [
+          "tooltip role",
+          "describedby"
+        ]
+      }
+    }
+  ],
+  "actions": []
+}

@@ -1,0 +1,34 @@
+{
+  "component": "tabs",
+  "version": "1.0.0",
+  "cases": [
+    {
+      "name": "default",
+      "initial": {
+        "state": "selected",
+        "props": {}
+      },
+      "expected": {
+        "events": [
+          "gt-change"
+        ],
+        "focus": [
+          "roving tab stop",
+          "focus ring"
+        ],
+        "accessibility": [
+          "tablist role",
+          "tab/tabpanel relation"
+        ]
+      }
+    }
+  ],
+  "actions": [
+    {
+      "type": "focus"
+    },
+    {
+      "type": "activate"
+    }
+  ]
+}

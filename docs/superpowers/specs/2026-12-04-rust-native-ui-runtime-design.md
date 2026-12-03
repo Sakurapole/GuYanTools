@@ -131,7 +131,7 @@ wgpu/winit 是低层渲染后端，因此 `native-ui-kit-wgpu` 还必须补齐�
 
 ## 10. 分阶段交付与门禁
 
-0. **协议与窗口策略 ADR / 原型门禁**：锁定首发 OS、socket 实现、平台媒体 API 归属、Slint license/打包影响和 wgpu 后端能力；没有跨平台可运行原型不进入正式接入。
+0. **协议与窗口策略 ADR / Windows 原型门禁**：本轮先锁定并验证 Windows 首发路径、socket 实现、Slint license/打包影响和 wgpu 窗口能力；Linux 暂不声明支持，后续需单独完成目标桌面环境验证再加入发行矩阵。
 1. **Native Runtime MVP**：契约、manager、authenticated local IPC、状态机、假进程、测试；不接真实 UI、不对第三方开放。
 2. **共享 token 与组件管线**：JSON source、schema、CSS/Rust 生成、组件 contract、跨框架 fixture、P0 Rust UI kits 和跨栈样式/交互基准；现有 Web 输出不得发生未授权视觉回归。
 3. **Slint 常驻歌词窗口**：内置 trusted plugin、归一化 playback event、歌词同步、窗口偏好与生命周期；先支持已声明的目标 OS。
@@ -148,7 +148,7 @@ wgpu/winit 是低层渲染后端，因此 `native-ui-kit-wgpu` 还必须补齐�
 - 安全：插件不可选任意可执行路径；endpoint 仅本机；无 token/越权请求不能调用宿主能力；所有文件路径相对安装根且规范化。
 - 主题与组件：token schema 和生成产物同步；Web snapshot 不回归；P0 组件在 Slint/GPUI/wgpu 上通过 props、状态、事件、键盘、焦点和截图 fixture；light/dark、DPI 100/125/150、字体 fallback 的截图回归。
 - 性能：分别记录进程冷启动、预热显示到首帧、空闲 CPU、工作集/private bytes、播放事件延迟、窗口关闭耗时；报告 p50/p95、样本数、OS、硬件和采样脚本。
-- 平台：Windows 与至少一个目标 Linux 桌面环境进行实机验收。只通过 CI 编译不等于窗口管理、透明、置顶、点击穿透或媒体集成已验证。
+- 平台：Windows 首发阶段进行实机验收；Linux 只有在选定发行版/桌面会话并完成实机窗口、输入和媒体集成验收后才能加入支持矩阵。只通过 CI 编译不等于窗口行为已验证。
 
 ## 12. 非目标
 

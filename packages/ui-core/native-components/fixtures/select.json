@@ -1,0 +1,56 @@
+{
+  "component": "select",
+  "version": "1.0.0",
+  "cases": [
+    {
+      "name": "default",
+      "initial": {
+        "state": "closed",
+        "props": {}
+      },
+      "expected": {
+        "events": [
+          "gt-change",
+          "gt-focus",
+          "gt-blur"
+        ],
+        "focus": [
+          "tab stop",
+          "focus ring"
+        ],
+        "accessibility": [
+          "combobox role",
+          "expanded state"
+        ]
+      }
+    },
+    {
+      "name": "disabled",
+      "initial": {
+        "state": "disabled",
+        "props": {
+          "disabled": true
+        }
+      },
+      "expected": {
+        "events": [],
+        "focus": [
+          "tab stop",
+          "focus ring"
+        ],
+        "accessibility": [
+          "combobox role",
+          "expanded state"
+        ]
+      }
+    }
+  ],
+  "actions": [
+    {
+      "type": "focus"
+    },
+    {
+      "type": "activate"
+    }
+  ]
+}

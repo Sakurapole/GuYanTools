@@ -59,6 +59,12 @@ export class PluginPermissionManager {
     if (manifest.trustLevel === 'sandboxed' && manifest.runtime === 'host') {
       throw new Error(`Sandboxed plugin ${manifest.id} cannot use host runtime`);
     }
+    if (
+      manifest.trustLevel === 'sandboxed' &&
+      (manifest.runtime === 'native-ui' || manifest.runtime === 'native-hybrid')
+    ) {
+      throw new Error(`Sandboxed plugin ${manifest.id} cannot use native UI runtime`);
+    }
   }
 
   validateCompatibility(manifest: PluginManifest) {

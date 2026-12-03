@@ -30,6 +30,12 @@ export const PLUGIN_PERMISSION_META: readonly PluginPermissionMeta[] = [
     description: '在应用内注册页面、组件或命令入口',
   },
   {
+    permission: 'ui.native-window',
+    tier: 'builtin',
+    title: '运行原生窗口',
+    description: '仅允许受宿主信任的内置 Rust 原生窗口进程创建声明的窗口',
+  },
+  {
     permission: 'observability.logs',
     tier: 'default',
     title: '写入插件日志',

@@ -41,6 +41,9 @@ import { verifyCatalogSignature } from './plugin_signature';
 import { PluginBackgroundTaskScheduler } from './background_task_scheduler';
 import { isLegacyBuiltinModelSource, ModelRuntimeService } from './services/model_runtime_service';
 import type { JobRecord } from '@/contracts/plugin_media';
+import type { NativeRuntimeHandleSummary, NativeRuntimeManifest } from '@/contracts/native_runtime';
+import { NativeRuntimeManager } from '@/main/native-runtime/manager';
+import { spawnNativeRuntimeProcess } from '@/main/native-runtime/supervisor';
 
 const REGISTRY_FILE = path.join(PLUGIN_INSTALL_DIR, 'guyantools-plugin-registry.json');
 
@@ -61,6 +64,34 @@ export class PluginHost {
   private readonly utilityWorkers = new UtilityWorkerHost(this.hostServices, () =>
     this.getJobService()
   );
+  private readonly nativeRuntimes = new NativeRuntimeManager({
+    createProcess: async (context) => {
+      if (!context.rootPath) throw new Error('NATIVE_RUNTIME_ROOT_UNAVAILABLE');
+      return spawnNativeRuntimeProcess({ ...context, rootPath: context.rootPath });
+    },
+    onUnexpectedExit: (pluginId) => {
+      void this.handleUnexpectedWorkerExit(pluginId);
+    },
+    onRequest: async (pluginId, message) => {
+      const record = this.registry.get(pluginId);
+      if (!record?.approvedPermissions.includes('ui.native-window')) {
+        throw new Error('NATIVE_RUNTIME_PERMISSION_DENIED');
+      }
+      switch (message.channel) {
+        case 'runtime.host.get-theme':
+          return toPluginThemeDescriptor(appConfigManager.getCachedConfig().appearance.theme);
+        case 'runtime.host.get-context':
+          return {
+            pluginId,
+            runtime: record.manifest.runtime,
+            backend: record.manifest.nativeUi?.backend,
+          };
+        default:
+          throw new Error(`NATIVE_RUNTIME_CHANNEL_UNSUPPORTED: ${message.channel ?? 'unknown'}`);
+      }
+    },
+  });
+  private nativeGeneration = 0;
   private readonly manifestResolver = new PluginManifestResolver();
   private readonly permissionManager = new PluginPermissionManager();
   private readonly contributionAssembler = new PluginContributionAssembler();
@@ -171,6 +202,7 @@ export class PluginHost {
     for (const record of this.registry.list())
       await this.modelRuntime.disposePlugin(record.manifest.id);
     await this.runtimeRouter.stopAll();
+    await this.nativeRuntimes.stopAll('app-quit');
     this.devChannel.stop();
   }
 
@@ -182,6 +214,7 @@ export class PluginHost {
     await this.registry.initialize();
     await this.registerBuiltinModelPlugin();
     await this.registerBuiltinKnowledgePlugins();
+    await this.registerBuiltinNativePlugins();
     this.jobService = this.getJobService();
     for (const record of this.registry.list()) {
       await this.jobService.recoverRunning(record.manifest.id);
@@ -210,9 +243,11 @@ export class PluginHost {
     await this.restoreEnabledPlugins();
     this.initialized = true;
     await this.devChannel.start();
-    appConfigManager.subscribe((config) =>
-      this.runtimeRouter.broadcastTheme(toPluginThemeDescriptor(config.appearance.theme))
-    );
+    appConfigManager.subscribe((config) => {
+      const theme = toPluginThemeDescriptor(config.appearance.theme);
+      this.runtimeRouter.broadcastTheme(theme);
+      this.nativeRuntimes.broadcast('theme.changed', theme);
+    });
   }
 
   private async registerBuiltinModelPlugin() {
@@ -274,6 +309,45 @@ export class PluginHost {
     }
   }
 
+  private async registerBuiltinNativePlugins() {
+    const root = app.isPackaged
+      ? path.join(process.resourcesPath, 'native-plugins')
+      : path.join(app.getAppPath(), 'resources', 'native-plugins');
+    if (!(await fs.pathExists(root))) return;
+    for (const entry of await fs.readdir(root, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const pluginRoot = path.join(root, entry.name);
+      if (!(await fs.pathExists(path.join(pluginRoot, 'guyantools.plugin.json')))) continue;
+      const resolved = await this.manifestResolver.resolveFromDirectory(pluginRoot, {
+        allowTrustedNative: true,
+      });
+      const { manifest, resolvedEntryPaths } = resolved;
+      if (
+        !['native-ui', 'native-hybrid'].includes(manifest.runtime) ||
+        manifest.trustLevel !== 'trusted' ||
+        !manifest.nativeUi
+      ) {
+        throw new Error(`BUILTIN_NATIVE_PLUGIN_INVALID: ${manifest.id}`);
+      }
+      this.permissionManager.validateManifest(manifest);
+      const previous = this.registry.get(manifest.id);
+      if (previous && previous.installSource.type !== 'builtin') {
+        throw new Error(`BUILTIN_PLUGIN_ID_CONFLICT: ${manifest.id}`);
+      }
+      const now = new Date().toISOString();
+      await this.registry.upsert({
+        manifest,
+        resolvedEntryPaths,
+        installSource: { type: 'builtin', value: pluginRoot },
+        enabled: previous?.enabled ?? false,
+        status: previous?.status ?? 'resolved',
+        approvedPermissions: manifest.permissions,
+        installedAt: previous?.installedAt ?? now,
+        updatedAt: now,
+      });
+    }
+  }
+
   private getBuiltinModelRoot() {
     return app.isPackaged
       ? path.join(process.resourcesPath, 'model-plugins', 'image-enhancement')
@@ -303,6 +377,7 @@ export class PluginHost {
     await this.modelRuntime.disposePlugin(pluginId);
     await this.hostServices.android.stopSessionsForOwner(pluginId);
     await this.runtimeRouter.stopWorker(pluginId).catch((): void => undefined);
+    await this.nativeRuntimes.stop(pluginId, 'plugin-cleanup');
     if (this.mainWindow) {
       await this.runtimeRouter.unmountUiPage(this.mainWindow, pluginId);
       await this.runtimeRouter.unmountKnowledgeEditorsForPlugin(this.mainWindow, pluginId);
@@ -338,7 +413,29 @@ export class PluginHost {
       );
     }
     this.attachJobEventBridge(pluginId);
-    await this.runtimeRouter.startWorker(record);
+    if (record.manifest.runtime === 'native-ui' || record.manifest.runtime === 'native-hybrid') {
+      const nativeUi = record.manifest.nativeUi;
+      if (!nativeUi) throw new Error('PLUGIN_NATIVE_UI_INVALID');
+      const rootPath = record.localPath ?? record.installSource.value ??
+        (record.resolvedEntryPaths.ui ? path.dirname(record.resolvedEntryPaths.ui) : undefined);
+      if (!rootPath) throw new Error('NATIVE_RUNTIME_ROOT_UNAVAILABLE');
+      await this.nativeRuntimes.start(
+        pluginId,
+        nativeUi as NativeRuntimeManifest,
+        ++this.nativeGeneration,
+        rootPath,
+        record.resolvedEntryPaths.native?.[process.platform]
+      );
+      this.nativeRuntimes.broadcast(
+        'theme.changed',
+        toPluginThemeDescriptor(appConfigManager.getCachedConfig().appearance.theme)
+      );
+      if (record.manifest.runtime === 'native-hybrid') {
+        await this.runtimeRouter.startWorker(record);
+      }
+    } else {
+      await this.runtimeRouter.startWorker(record);
+    }
     this.backgroundTasks.register(
       pluginId,
       record.manifest.contributes,
@@ -746,6 +843,14 @@ export class PluginHost {
     const result = await this.lifecycleManager.disable(pluginId);
     this.notifyContributionsChanged();
     return result;
+  }
+
+  listNativeRuntimes(): NativeRuntimeHandleSummary[] {
+    return this.nativeRuntimes.list().map((runtime) => runtime.summary());
+  }
+
+  async stopNativeRuntime(pluginId: string) {
+    await this.nativeRuntimes.stop(pluginId, 'user-request');
   }
 
   getPluginDebugInfo(pluginId: string) {

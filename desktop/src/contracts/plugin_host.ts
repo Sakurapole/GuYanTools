@@ -6,7 +6,7 @@ import type {
 } from './android-tools';
 
 export type PluginTrustLevel = 'sandboxed' | 'trusted';
-export type PluginRuntimeKind = 'ui' | 'worker' | 'hybrid' | 'host';
+export type PluginRuntimeKind = 'ui' | 'worker' | 'hybrid' | 'host' | 'native-ui' | 'native-hybrid';
 export type PluginWorkerRuntimeKind = 'browser' | 'utility';
 export type PluginLifecycleState =
   'discovered' | 'installed' | 'resolved' | 'enabled' | 'disabled' | 'errored' | 'incompatible';
@@ -21,6 +21,7 @@ export type PluginPermission =
   | 'storage.self'
   | 'navigation.open'
   | 'ui.contribute'
+  | 'ui.native-window'
   | 'commands.execute'
   | 'system.dialog'
   | 'system.clipboard'
@@ -159,6 +160,22 @@ export interface PluginModelRuntime {
   };
 }
 
+export interface PluginNativeUiDeclaration {
+  backend: 'slint' | 'wgpu' | 'gpui';
+  protocolVersion: number;
+  tokensVersion: string;
+  entry: Record<string, string>;
+  windows: Array<{
+    id: string;
+    role: 'desktop-widget' | 'overlay' | 'tool-window';
+    alwaysOnTop?: boolean;
+    frameless?: boolean;
+    transparent?: boolean;
+    clickThrough?: boolean;
+    persistBounds?: boolean;
+  }>;
+}
+
 export interface PluginManifest {
   schemaVersion: '1.0' | '1.1';
   id: string;
@@ -191,6 +208,7 @@ export interface PluginManifest {
   contributes: PluginContributes;
   settings?: Record<string, PluginSettingSchema>;
   modelRuntime?: PluginModelRuntime;
+  nativeUi?: PluginNativeUiDeclaration;
   /** Capabilities this plugin expects other enabled plugins to provide. */
   dependencies?: PluginCapabilityDependency[];
 }
@@ -198,6 +216,7 @@ export interface PluginManifest {
 export interface ResolvedPluginEntryPaths {
   ui?: string;
   worker?: string;
+  native?: Record<string, string>;
 }
 
 export interface PluginInstallSource {
@@ -288,6 +307,7 @@ export interface PluginRuntimeContext {
 export interface PluginThemeDescriptor {
   mode: 'light' | 'dark';
   tokensVersion: string;
+  tokenSnapshotId?: string;
 }
 
 export interface PluginDevSession {
@@ -407,6 +427,8 @@ export interface PluginHostApi {
   listPages: () => Promise<PluginPageDescriptor[]>;
   listContributions: () => Promise<PluginContributionsSummary>;
   listPluginJobs: (pluginId: string) => Promise<import('./plugin_media').JobRecord[]>;
+  listNativeRuntimes: () => Promise<import('./native_runtime').NativeRuntimeHandleSummary[]>;
+  stopNativeRuntime: (pluginId: string) => Promise<void>;
   executePluginCommand: (
     pluginId: string,
     commandId: string,

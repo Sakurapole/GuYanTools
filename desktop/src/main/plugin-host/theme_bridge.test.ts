@@ -3,7 +3,11 @@ import { isPluginThemeDescriptor, toPluginThemeDescriptor } from './theme_bridge
 
 describe('plugin theme bridge', () => {
   it('maps host themes to the public token descriptor', () => {
-    expect(toPluginThemeDescriptor('dark')).toEqual({ mode: 'dark', tokensVersion: '1.0.0' });
+    expect(toPluginThemeDescriptor('dark')).toEqual({
+      mode: 'dark',
+      tokensVersion: '1.0.0',
+      tokenSnapshotId: '@guyantools/ui-core@1.0.0',
+    });
   });
 
   it('rejects malformed theme events', () => {

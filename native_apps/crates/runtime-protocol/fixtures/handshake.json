@@ -1,0 +1,1 @@
+{"version":1,"type":"request","id":"handshake-1","channel":"runtime.handshake","payload":{"pluginId":"guyantools.fixture","generation":4,"protocolVersion":1,"tokensVersion":"1.0.0","sessionToken":"fixture-token"}}

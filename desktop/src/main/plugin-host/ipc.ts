@@ -604,6 +604,10 @@ export function registerPluginHostIpcHandlers(getMainWindow: () => BrowserWindow
   ipcMain.handle('plugin-host:list-jobs', async (_event, pluginId: string) =>
     pluginHost.listPluginJobs(pluginId)
   );
+  ipcMain.handle('plugin-host:list-native-runtimes', async () => pluginHost.listNativeRuntimes());
+  ipcMain.handle('plugin-host:stop-native-runtime', async (_event, pluginId: string) =>
+    pluginHost.stopNativeRuntime(pluginId)
+  );
   ipcMain.handle(
     'plugin-host:execute-command',
     async (_event, pluginId: string, commandId: string, payload?: unknown) =>

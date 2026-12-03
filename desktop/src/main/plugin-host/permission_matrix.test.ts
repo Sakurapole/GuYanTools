@@ -66,7 +66,7 @@ describe('permission matrix', () => {
     const sandboxed = manager.getAllowedPermissions('sandboxed');
     const trusted = manager.getAllowedPermissions('trusted');
     expect(PLUGIN_PERMISSION_META.length).toBeGreaterThanOrEqual(30);
-    expect(sandboxed.length + 2).toBe(trusted.length);
+    expect(sandboxed.length + 3).toBe(trusted.length);
   });
 });
 

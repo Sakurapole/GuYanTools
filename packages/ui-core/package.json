@@ -33,12 +33,16 @@
     "dist"
   ],
   "scripts": {
-    "prebuild": "node scripts/ensure-output-dirs.mjs",
+    "prebuild": "node scripts/ensure-output-dirs.mjs && node scripts/generate-tokens.mjs",
     "build": "stencil build && node scripts/copy-tokens.mjs && node scripts/create-entry.mjs && node scripts/assert-runtime-output.mjs",
     "typecheck": "stencil build --no-build",
     "docs:api": "node scripts/component-reference.mjs",
     "test": "node scripts/run-tests.mjs",
-    "verify:style-contract": "node scripts/assert-style-contract.mjs"
+    "verify:style-contract": "node scripts/assert-style-contract.mjs",
+    "tokens:generate": "node scripts/generate-tokens.mjs",
+    "tokens:check": "node scripts/check-generated-tokens.mjs",
+    "native-components:generate": "node scripts/generate-native-component-fixtures.mjs",
+    "native-components:test": "node scripts/check-native-component-contracts.mjs"
   },
   "devDependencies": {
     "@stencil/core": "^4.43.5",
