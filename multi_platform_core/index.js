@@ -310,7 +310,7 @@ if (!nativeBinding) {
   throw new Error(`Failed to load native binding`)
 }
 
-const { JsTerminalHost, JsDatabase, JsSshHost, JsFtpHost, JsMultiDeviceClipboardHost, recognizeScreenshotUiBlocks, windowsInputStart, windowsInputStop, windowsInputGetCursor, windowsInputSetCursor, windowsInputSetBlocked, captureScreenshotRegionNative } = nativeBinding
+const { JsTerminalHost, JsDatabase, JsSshHost, JsFtpHost, JsMultiDeviceClipboardHost, recognizeScreenshotUiBlocks, windowsInputStart, windowsInputStop, windowsInputGetCursor, windowsInputSetCursor, windowsInputSetBlocked, captureScreenshotRegionNative, captureScreenshotFrameNative, clearScreenshotFrameNative } = nativeBinding
 
 module.exports.JsTerminalHost = JsTerminalHost
 module.exports.JsDatabase = JsDatabase
@@ -326,3 +326,6 @@ module.exports.windowsInputSetCursor = windowsInputSetCursor
 module.exports.windowsInputSetBlocked = windowsInputSetBlocked
 
 module.exports.captureScreenshotRegionNative = captureScreenshotRegionNative
+
+module.exports.captureScreenshotFrameNative = captureScreenshotFrameNative
+module.exports.clearScreenshotFrameNative = clearScreenshotFrameNative

@@ -17,6 +17,23 @@ describe('screenshot interaction behavior', () => {
     );
   });
 
+  it('captures a native desktop frame before showing the selection overlay', () => {
+    const source = readFileSync(resolve(sourceRoot, 'main/screenshot/window.ts'), 'utf8');
+
+    expect(source).toContain('captureScreenshotFrameNative');
+    expect(source).toContain('await prepareNativeFrame(bounds, targetDisplay.scaleFactor || 1)');
+    expect(source.indexOf('void captureScreenshotFrameNative')).toBeLessThan(
+      source.indexOf('win.show();')
+    );
+  });
+
+  it('clears the native desktop frame after the screenshot session closes', () => {
+    const source = readFileSync(resolve(sourceRoot, 'main/screenshot/window.ts'), 'utf8');
+
+    expect(source).toContain('clearScreenshotFrameNative');
+    expect(source).toContain('clearScreenshotFrameNative()');
+  });
+
   it('keeps Electron desktop capture only as an explicit fallback', () => {
     const source = readFileSync(resolve(sourceRoot, 'main/screenshot/capture.ts'), 'utf8');
 
@@ -30,8 +47,8 @@ describe('screenshot interaction behavior', () => {
     const captureSource = readFileSync(resolve(sourceRoot, 'main/screenshot/capture.ts'), 'utf8');
 
     expect(ipcSource).toContain('captureScreenshotRegionNative(region, displayId)');
-    expect(ipcSource).toContain('native region captured');
-    expect(ipcSource).toContain('16,\n        true');
+    expect(ipcSource).toContain('cached native region cropped');
+    expect(ipcSource).toContain('captureScreenshotRegionNative(region, displayId, true)');
     expect(ipcSource).toContain('native region capture failed; using Electron fallback');
     expect(captureSource).toContain('nativeCapture.captureScreenshotRegionNative');
   });

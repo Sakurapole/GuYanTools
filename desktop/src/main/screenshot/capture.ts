@@ -3,19 +3,48 @@ import * as nativeCore from '@guyantools/core';
 import type { ScreenshotCaptureImage, ScreenshotRect } from '@/contracts/screenshot';
 
 type NativeCaptureModule = typeof nativeCore & {
-  captureScreenshotRegionNative?: (
+  captureScreenshotFrameNative?: (
     x: number,
     y: number,
     width: number,
     height: number,
     scaleFactor: number
+  ) => Promise<string>;
+  clearScreenshotFrameNative?: () => void;
+  captureScreenshotRegionNative?: (
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    scaleFactor: number,
+    allowFreshCapture?: boolean
   ) => Promise<Buffer>;
 };
 const nativeCapture = nativeCore as NativeCaptureModule;
 
+export async function captureScreenshotFrameNative(
+  bounds: ScreenshotRect,
+  scaleFactor: number
+): Promise<string> {
+  const captureFrame = nativeCapture.captureScreenshotFrameNative;
+  if (!captureFrame) throw new Error('NATIVE_SCREEN_FRAME_UNAVAILABLE');
+  const startedAt = Date.now();
+  const metadata = await captureFrame(bounds.x, bounds.y, bounds.width, bounds.height, scaleFactor);
+  console.info('[screenshot] native desktop frame cached', {
+    elapsedMs: Date.now() - startedAt,
+    ...JSON.parse(metadata),
+  });
+  return metadata;
+}
+
+export function clearScreenshotFrameNative(): void {
+  nativeCapture.clearScreenshotFrameNative?.();
+}
+
 export async function captureScreenshotRegionNative(
   region: ScreenshotRect,
-  displayId: number
+  displayId: number,
+  allowFreshCapture = false
 ): Promise<ScreenshotCaptureImage> {
   const display =
     screen.getAllDisplays().find((item) => item.id === displayId) ??
@@ -28,7 +57,8 @@ export async function captureScreenshotRegionNative(
     region.y,
     region.width,
     region.height,
-    display.scaleFactor || 1
+    display.scaleFactor || 1,
+    allowFreshCapture
   );
   console.info('[screenshot] native GDI callback completed', { elapsedMs: Date.now() - startedAt });
   if (!png.length) throw new Error('NATIVE_SCREEN_CAPTURE_EMPTY');

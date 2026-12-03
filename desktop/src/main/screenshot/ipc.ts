@@ -51,20 +51,36 @@ export function registerScreenshotIpcHandlers() {
         displayId,
         sourceWindow,
         () => captureScreenshotRegionNative(region, displayId),
-        16,
-        true
+        0,
+        false
       );
-      console.info('[screenshot] native region captured', {
+      console.info('[screenshot] cached native region cropped', {
         elapsedMs: Date.now() - nativeStartedAt,
       });
       return result;
+    } catch (cachedFrameError) {
+      console.warn(
+        '[screenshot] cached frame unavailable; taking a fresh native region',
+        cachedFrameError
+      );
+    }
+
+    try {
+      const freshNative = await captureRegionWithoutOverlay(
+        region,
+        displayId,
+        sourceWindow,
+        () => captureScreenshotRegionNative(region, displayId, true),
+        16,
+        true
+      );
+      return freshNative;
     } catch (nativeError) {
       console.warn(
         '[screenshot] native region capture failed; using Electron fallback',
         nativeError
       );
-      const fallbackStartedAt = Date.now();
-      const result = await captureRegionWithoutOverlay(
+      return captureRegionWithoutOverlay(
         region,
         displayId,
         sourceWindow,
@@ -72,10 +88,6 @@ export function registerScreenshotIpcHandlers() {
         80,
         true
       );
-      console.info('[screenshot] Electron fallback region captured', {
-        elapsedMs: Date.now() - fallbackStartedAt,
-      });
-      return result;
     }
   });
 

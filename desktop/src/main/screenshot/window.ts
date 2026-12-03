@@ -7,14 +7,40 @@ import type {
   ScreenshotOverlayPayload,
 } from '@/contracts/screenshot';
 import { waitForDevServer } from '@/main/windows/wait_for_dev_server';
+import { captureScreenshotFrameNative, clearScreenshotFrameNative } from './capture';
 
 let screenshotWindow: BrowserWindow | null = null;
 let screenshotWindowReady: Promise<BrowserWindow> | null = null;
 let screenshotWindowLoaded = false;
 let currentCaptureOptions: ScreenshotOverlayPayload | null = null;
+let nativeFramePreparation: Promise<void> | null = null;
+let nativeFrameKey = '';
 
 export function prepareScreenshotWindow(): Promise<void> {
   return ensureScreenshotWindow().then((): void => undefined);
+}
+
+function prepareNativeFrame(bounds: ScreenshotRect, scaleFactor: number): Promise<void> {
+  const key = [bounds.x, bounds.y, bounds.width, bounds.height, scaleFactor].join(':');
+  if (nativeFramePreparation && nativeFrameKey === key) return nativeFramePreparation;
+  nativeFrameKey = key;
+  nativeFramePreparation = captureScreenshotFrameNative(bounds, scaleFactor)
+    .then((): void => undefined)
+    .catch((error) => {
+      clearNativeFrameCache();
+      nativeFrameKey = '';
+      console.warn(
+        '[screenshot] native frame snapshot unavailable; selected-region capture will use fallback',
+        error
+      );
+    });
+  return nativeFramePreparation;
+}
+
+function clearNativeFrameCache() {
+  nativeFramePreparation = null;
+  nativeFrameKey = '';
+  clearScreenshotFrameNative();
 }
 
 export async function showScreenshotWindow(
@@ -45,6 +71,8 @@ export async function showScreenshotWindow(
     width: targetDisplay.bounds.width,
     height: targetDisplay.bounds.height,
   };
+
+  await prepareNativeFrame(bounds, targetDisplay.scaleFactor || 1);
 
   currentCaptureOptions = { request: input, displays: getDisplays(targetDisplay.id), bounds };
   win.setBounds({ x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height });
@@ -116,6 +144,7 @@ async function ensureScreenshotWindow(): Promise<BrowserWindow> {
       screenshotWindowReady = null;
       screenshotWindowLoaded = false;
       currentCaptureOptions = null;
+      clearScreenshotFrameNative();
     }
   });
 
@@ -153,6 +182,7 @@ export function closeScreenshotWindow() {
     screenshotWindow.hide();
   }
   currentCaptureOptions = null;
+  clearNativeFrameCache();
 }
 
 export function isScreenshotWindow(window: BrowserWindow | null) {

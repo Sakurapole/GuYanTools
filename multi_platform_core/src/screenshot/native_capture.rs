@@ -8,6 +8,21 @@ use napi::bindgen_prelude::{Buffer, Error, Result};
 use napi_derive::napi;
 #[cfg(feature = "napi")]
 use std::ptr::null_mut;
+#[cfg(feature = "napi")]
+use std::sync::{Mutex, OnceLock};
+
+#[cfg(feature = "napi")]
+struct CapturedDesktopFrame {
+    width: u32,
+    height: u32,
+    origin_x: i32,
+    origin_y: i32,
+    scale_factor: f64,
+    bgra: Vec<u8>,
+}
+
+#[cfg(feature = "napi")]
+static LATEST_FRAME: OnceLock<Mutex<Option<CapturedDesktopFrame>>> = OnceLock::new();
 
 pub fn dip_region_to_pixel_rect(
     x: f64,
@@ -30,6 +45,32 @@ pub fn dip_region_to_pixel_rect(
 }
 
 #[cfg(feature = "napi")]
+#[napi(js_name = "captureScreenshotFrameNative")]
+pub async fn capture_screenshot_frame_native(
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    scale_factor: f64,
+) -> Result<String> {
+    tokio::task::spawn_blocking(move || capture_desktop_frame(x, y, width, height, scale_factor))
+        .await
+        .map_err(|error| Error::from_reason(format!("桌面帧采集任务失败: {}", error)))?
+        .map_err(Error::from_reason)
+}
+
+#[cfg(feature = "napi")]
+#[napi(js_name = "clearScreenshotFrameNative")]
+pub fn clear_screenshot_frame_native() -> Result<()> {
+    let mut frame = LATEST_FRAME
+        .get_or_init(|| Mutex::new(None))
+        .lock()
+        .map_err(|_| Error::from_reason("SCREENSHOT_FRAME_LOCK_POISONED"))?;
+    *frame = None;
+    Ok(())
+}
+
+#[cfg(feature = "napi")]
 #[napi(js_name = "captureScreenshotRegionNative")]
 pub async fn capture_screenshot_region_native(
     x: f64,
@@ -37,12 +78,65 @@ pub async fn capture_screenshot_region_native(
     width: f64,
     height: f64,
     scale_factor: f64,
+    allow_fresh_capture: Option<bool>,
 ) -> Result<Buffer> {
-    tokio::task::spawn_blocking(move || capture_region_png(x, y, width, height, scale_factor))
-        .await
-        .map_err(|error| Error::from_reason(format!("截图捕获任务执行失败: {}", error)))?
-        .map(Buffer::from)
-        .map_err(Error::from_reason)
+    tokio::task::spawn_blocking(move || {
+        capture_region_png(
+            x,
+            y,
+            width,
+            height,
+            scale_factor,
+            allow_fresh_capture.unwrap_or(false),
+        )
+    })
+    .await
+    .map_err(|error| Error::from_reason(format!("截图捕获任务执行失败: {}", error)))?
+    .map(Buffer::from)
+    .map_err(Error::from_reason)
+}
+
+#[cfg(feature = "napi")]
+fn capture_desktop_frame(
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    scale_factor: f64,
+) -> std::result::Result<String, String> {
+    #[cfg(target_os = "windows")]
+    {
+        let (origin_x, origin_y, width, height, bgra) =
+            capture_display_frame(x, y, width, height, scale_factor)?;
+        let mut slot = LATEST_FRAME
+            .get_or_init(|| Mutex::new(None))
+            .lock()
+            .map_err(|_| "SCREENSHOT_FRAME_LOCK_POISONED".to_string())?;
+        *slot = Some(CapturedDesktopFrame {
+            width,
+            height,
+            origin_x,
+            origin_y,
+            scale_factor: if scale_factor.is_finite() && scale_factor > 0.0 {
+                scale_factor
+            } else {
+                1.0
+            },
+            bgra,
+        });
+        serde_json::to_string(&serde_json::json!({
+            "width": width,
+            "height": height,
+            "originX": origin_x,
+            "originY": origin_y,
+        }))
+        .map_err(|error| format!("截图帧元数据序列化失败: {}", error))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (x, y, width, height, scale_factor);
+        Err("NATIVE_SCREEN_CAPTURE_UNSUPPORTED".to_string())
+    }
 }
 
 #[cfg(feature = "napi")]
@@ -52,25 +146,103 @@ fn capture_region_png(
     width: f64,
     height: f64,
     scale_factor: f64,
+    allow_fresh_capture: bool,
 ) -> std::result::Result<Vec<u8>, String> {
     #[cfg(target_os = "windows")]
     {
-        capture_region_png_windows(x, y, width, height, scale_factor)
+        let (left, top, pixel_width, pixel_height) =
+            dip_region_to_pixel_rect(x, y, width, height, scale_factor);
+        let cached_crop = {
+            let frame = LATEST_FRAME
+                .get_or_init(|| Mutex::new(None))
+                .lock()
+                .map_err(|_| "SCREENSHOT_FRAME_LOCK_POISONED".to_string())?;
+            frame.as_ref().and_then(|frame| {
+                if (frame.scale_factor - scale_factor).abs() > 0.01 {
+                    return None;
+                }
+                crop_bgra_frame(
+                    &frame.bgra,
+                    frame.width,
+                    frame.height,
+                    frame.origin_x,
+                    frame.origin_y,
+                    left,
+                    top,
+                    pixel_width,
+                    pixel_height,
+                )
+                .ok()
+            })
+        };
+        let bgra = match cached_crop {
+            Some(crop) => crop,
+            None if allow_fresh_capture => capture_bgra(left, top, pixel_width, pixel_height)?,
+            None => return Err("SCREENSHOT_CACHED_FRAME_UNAVAILABLE".to_string()),
+        };
+        encode_bgra_png(&bgra, pixel_width, pixel_height)
     }
     #[cfg(not(target_os = "windows"))]
     {
-        let _ = (x, y, width, height, scale_factor);
+        let _ = (x, y, width, height, scale_factor, allow_fresh_capture);
         Err("NATIVE_SCREEN_CAPTURE_UNSUPPORTED".to_string())
     }
 }
 
+fn crop_bgra_frame(
+    frame: &[u8],
+    frame_width: u32,
+    frame_height: u32,
+    origin_x: i32,
+    origin_y: i32,
+    screen_x: i32,
+    screen_y: i32,
+    width: u32,
+    height: u32,
+) -> std::result::Result<Vec<u8>, String> {
+    let left = screen_x - origin_x;
+    let top = screen_y - origin_y;
+    if left < 0
+        || top < 0
+        || left as u32 + width > frame_width
+        || top as u32 + height > frame_height
+    {
+        return Err("SCREENSHOT_REGION_OUTSIDE_CACHED_FRAME".to_string());
+    }
+    let expected = frame_width as usize * frame_height as usize * 4;
+    if frame.len() != expected {
+        return Err("SCREENSHOT_FRAME_SIZE_MISMATCH".to_string());
+    }
+
+    let row_bytes = width as usize * 4;
+    let mut result = Vec::with_capacity(row_bytes * height as usize);
+    for row in top as usize..(top as usize + height as usize) {
+        let start = row * frame_width as usize * 4 + left as usize * 4;
+        result.extend_from_slice(&frame[start..start + row_bytes]);
+    }
+    Ok(result)
+}
+
 #[cfg(all(feature = "napi", target_os = "windows"))]
-fn capture_region_png_windows(
+fn capture_display_frame(
     x: f64,
     y: f64,
     width: f64,
     height: f64,
     scale_factor: f64,
+) -> std::result::Result<(i32, i32, u32, u32, Vec<u8>), String> {
+    let (origin_x, origin_y, pixel_width, pixel_height) =
+        dip_region_to_pixel_rect(x, y, width, height, scale_factor);
+    let bgra = capture_bgra(origin_x, origin_y, pixel_width, pixel_height)?;
+    Ok((origin_x, origin_y, pixel_width, pixel_height, bgra))
+}
+
+#[cfg(all(feature = "napi", target_os = "windows"))]
+fn capture_bgra(
+    left: i32,
+    top: i32,
+    width: u32,
+    height: u32,
 ) -> std::result::Result<Vec<u8>, String> {
     use windows_sys::Win32::Graphics::Gdi::{
         BitBlt, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, SelectObject,
@@ -78,12 +250,9 @@ fn capture_region_png_windows(
     };
     use windows_sys::Win32::Graphics::Gdi::{GetDC, ReleaseDC};
 
-    let (left, top, pixel_width, pixel_height) =
-        dip_region_to_pixel_rect(x, y, width, height, scale_factor);
-    if pixel_width > 16_384 || pixel_height > 16_384 {
-        return Err("SCREENSHOT_REGION_TOO_LARGE".to_string());
+    if width == 0 || height == 0 || width > 16_384 || height > 16_384 {
+        return Err("SCREENSHOT_REGION_INVALID_SIZE".to_string());
     }
-
     let screen_dc: HDC = unsafe { GetDC(null_mut()) };
     if screen_dc.is_null() {
         return Err("SCREENSHOT_GET_DC_FAILED".to_string());
@@ -97,15 +266,14 @@ fn capture_region_png_windows(
     let mut info = BITMAPINFO::default();
     info.bmiHeader = BITMAPINFOHEADER {
         biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-        biWidth: pixel_width as i32,
-        biHeight: -(pixel_height as i32),
+        biWidth: width as i32,
+        biHeight: -(height as i32),
         biPlanes: 1,
         biBitCount: 32,
         biCompression: BI_RGB,
-        biSizeImage: pixel_width.saturating_mul(pixel_height).saturating_mul(4),
+        biSizeImage: width.saturating_mul(height).saturating_mul(4),
         ..Default::default()
     };
-
     let mut bitmap_bits = null_mut();
     let bitmap: HBITMAP = unsafe {
         CreateDIBSection(
@@ -131,45 +299,45 @@ fn capture_region_png_windows(
             memory_dc,
             0,
             0,
-            pixel_width as i32,
-            pixel_height as i32,
+            width as i32,
+            height as i32,
             screen_dc,
             left,
             top,
             SRCCOPY,
         )
     } != 0;
-
-    let rgba = if copied {
-        let byte_len = pixel_width as usize * pixel_height as usize * 4;
-        let bgra = unsafe { std::slice::from_raw_parts(bitmap_bits.cast::<u8>(), byte_len) };
-        let mut rgba = Vec::with_capacity(byte_len);
-        for pixel in bgra.chunks_exact(4) {
-            rgba.extend_from_slice(&[pixel[2], pixel[1], pixel[0], 255]);
-        }
-        Ok(rgba)
+    let pixels = if copied {
+        let byte_len = width as usize * height as usize * 4;
+        Ok(unsafe { std::slice::from_raw_parts(bitmap_bits.cast::<u8>(), byte_len) }.to_vec())
     } else {
         Err("SCREENSHOT_BITBLT_FAILED".to_string())
     };
-
     unsafe {
         SelectObject(memory_dc, previous);
         DeleteObject(bitmap as HGDIOBJ);
         DeleteDC(memory_dc);
         ReleaseDC(null_mut(), screen_dc);
     }
+    pixels
+}
 
-    let rgba = rgba?;
+#[cfg(feature = "napi")]
+fn encode_bgra_png(bgra: &[u8], width: u32, height: u32) -> std::result::Result<Vec<u8>, String> {
+    let mut rgba = Vec::with_capacity(bgra.len());
+    for pixel in bgra.chunks_exact(4) {
+        rgba.extend_from_slice(&[pixel[2], pixel[1], pixel[0], 255]);
+    }
     let mut png = Vec::new();
     PngEncoder::new(&mut png)
-        .write_image(&rgba, pixel_width, pixel_height, ExtendedColorType::Rgba8)
+        .write_image(&rgba, width, height, ExtendedColorType::Rgba8)
         .map_err(|error| format!("截图 PNG 编码失败: {}", error))?;
     Ok(png)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::dip_region_to_pixel_rect;
+    use super::{crop_bgra_frame, dip_region_to_pixel_rect};
 
     #[test]
     fn converts_dip_region_to_scaled_pixel_rect() {
@@ -177,6 +345,19 @@ mod tests {
             dip_region_to_pixel_rect(600.0, 166.4, 1493.6, 803.2, 1.25),
             (750, 208, 1867, 1004)
         );
+    }
+
+    #[test]
+    fn crops_bgra_frame_using_virtual_desktop_origin() {
+        let frame = vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
+        let cropped = crop_bgra_frame(&frame, 2, 2, 10, 20, 11, 21, 1, 1).unwrap();
+        assert_eq!(cropped, vec![13, 14, 15, 16]);
+    }
+
+    #[test]
+    fn rejects_crop_outside_cached_frame() {
+        let frame = vec![0; 16];
+        assert!(crop_bgra_frame(&frame, 2, 2, 0, 0, 1, 1, 2, 2).is_err());
     }
 
     #[test]

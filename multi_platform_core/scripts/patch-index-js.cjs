@@ -9,23 +9,38 @@ if (!fs.existsSync(target)) {
 }
 
 let source = fs.readFileSync(target, 'utf8');
+source = source.replace(/const \{ ([^}]+) \} = nativeBinding/, (_match, names) => {
+  const required = [
+    'recognizeScreenshotUiBlocks',
+    'windowsInputStart',
+    'windowsInputStop',
+    'windowsInputGetCursor',
+    'windowsInputSetCursor',
+    'windowsInputSetBlocked',
+    'captureScreenshotFrameNative',
+    'clearScreenshotFrameNative',
+    'captureScreenshotRegionNative',
+  ];
+  const current = names.split(',').map((item) => item.trim()).filter(Boolean);
+  for (const name of required) {
+    if (!current.includes(name)) current.push(name);
+  }
+  return `const { ${current.join(', ')} } = nativeBinding`;
+});
 
-source = source.replace(
-  /const \{ ([^}]+) \} = nativeBinding/,
-  (_match, names) =>
-    'const { ' +
-    (names.includes('captureScreenshotRegionNative')
-      ? names
-      : names + ', captureScreenshotRegionNative') +
-    ' } = nativeBinding',
-);
-
-if (!source.includes('module.exports.recognizeScreenshotUiBlocks = recognizeScreenshotUiBlocks')) {
-  source += '\nmodule.exports.recognizeScreenshotUiBlocks = recognizeScreenshotUiBlocks\n';
+const exportStatements = [
+  'module.exports.recognizeScreenshotUiBlocks = recognizeScreenshotUiBlocks',
+  'module.exports.windowsInputStart = windowsInputStart',
+  'module.exports.windowsInputStop = windowsInputStop',
+  'module.exports.windowsInputGetCursor = windowsInputGetCursor',
+  'module.exports.windowsInputSetCursor = windowsInputSetCursor',
+  'module.exports.windowsInputSetBlocked = windowsInputSetBlocked',
+  'module.exports.captureScreenshotFrameNative = captureScreenshotFrameNative',
+  'module.exports.clearScreenshotFrameNative = clearScreenshotFrameNative',
+  'module.exports.captureScreenshotRegionNative = captureScreenshotRegionNative',
+];
+for (const statement of exportStatements) {
+  if (!source.includes(statement)) source += `\n${statement}`;
 }
-
-if (!source.includes('module.exports.captureScreenshotRegionNative = captureScreenshotRegionNative')) {
-  source += '\nmodule.exports.captureScreenshotRegionNative = captureScreenshotRegionNative\n';
-}
-
+source = source.trimEnd() + '\n';
 fs.writeFileSync(target, source);

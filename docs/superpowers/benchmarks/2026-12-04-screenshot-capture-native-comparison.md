@@ -7,7 +7,7 @@ Implementation commit base: `cf022b4` plus native capture worktree changes
 ## Implementation delivered
 
 - Added `multi_platform_core::screenshot::native_capture`.
-- Added a Windows Win32 GDI capture path using `GetDC`, `CreateDIBSection`, `BitBlt`, and native PNG encoding.
+- Added a Windows Win32 GDI capture path using `GetDC`, `CreateDIBSection`, `BitBlt`, and native PNG encoding. One physical BGRA frame for the selected display is captured before the overlay is shown, kept only for the current capture session, and cropped in native memory after selection.
 - Exposed `captureScreenshotRegionNative(x, y, width, height, scaleFactor)` through napi-rs and `@guyantools/core`.
 - Removed full-resolution `desktopCapturer` screen capture from the screenshot-open path.
 - Kept Electron `desktopCapturer` only as an explicit fallback when native capture is unavailable or fails.
@@ -15,7 +15,7 @@ Implementation commit base: `cf022b4` plus native capture worktree changes
 - Started screenshot-window prewarming at the beginning of Electron ready handling instead of after database/config initialization.
 - Kept the existing overlay, annotation, theme, selection resizing, and two-decimal dimension behavior.
 
-This is the native Win32 first phase of the proposed native-capture architecture. It is not yet a persistent DXGI/WGC frame pool: each completed selection performs a native region capture. The upper IPC and UI boundary is intentionally ready for a later persistent frame service.
+This is a per-session native frame cache, not a continuously refreshed DXGI/WGC frame pool. The cached frame is a snapshot from the moment the overlay is opened; a fresh native region capture is reserved for cache-miss fallback. The upper IPC/UI boundary remains ready for a later DXGI/WGC frame pool.
 
 ## Measurement protocol
 
@@ -31,9 +31,11 @@ This is the native Win32 first phase of the proposed native-capture architecture
 |---|---:|---:|---|
 | First meaningful open after restart | 1069 ms CDP | not repeated as a cold sample | baseline had one cold/warm ambiguous sample |
 | Main-process open sample | 604–1058 ms | 12–34 ms observed at renderer visibility | native/open hot path removed the measured multi-hundred-ms wait |
-| Warm close/reopen samples | not available as a valid 10-sample set | 10 samples: 12, 18, 22, 23, 23, 24, 25, 27, 27, 34 ms | post-change median approximately 23 ms |
-| Native capture backend only, 600x400 DIP region | not applicable | 64.3–79.0 ms | Win32 capture + PNG through N-API, direct binding measurement |
-| Application region capture, overlay hidden/restored | old Electron crop path not isolated | 265–305 ms in final six-sample set | includes IPC, 16 ms hide settle, native capture, PNG, and window restore |
+| Warm close/reopen samples | not available as a valid 10-sample set | final frame-cache run: 45, 47, 65, 93, 94, 98, 107, 184 ms | frame preparation is now included before show; normal samples are about 45-107 ms, with one 184 ms outlier |
+| Native backend cold frame capture, selected display | not applicable | 23–44 ms | Win32 GDI full selected-display frame to native BGRA cache; measured in app logs |
+| Native cached crop backend only, 600x400 DIP region | not applicable | 65–80 ms | Rust memory crop + PNG through N-API, direct binding measurement |
+| Application cached-frame region capture, overlay remains visible | old Electron crop path not isolated | 87–99 ms in final six-sample set | includes renderer/main IPC, Rust cached crop, PNG encoding/transfer; no hide/show cycle |
+| Application uncached native capture | not applicable | about 213–322 ms in measured earlier samples | full native capture after a fresh frame was requested; not the steady cached-frame path |
 | WGC capture error during open | present: `Failed to start capture: -2147024809` | not observed in the native-open samples | Electron full-screen screen-source call removed from open path |
 
 ## Memory snapshots
@@ -55,15 +57,16 @@ The process totals include GPU, utility, main, renderer, plugin, and worker proc
 
 1. The original user-visible delay was dominated by the Electron screenshot-window/open path and its interaction with the full-resolution `desktopCapturer` path. Moving screen capture out of that path reduced observed open latency from hundreds of milliseconds to tens of milliseconds.
 2. The native Win32 capture backend is materially faster than the old full-screen desktop source path for the backend call itself and avoids the logged WGC error during overlay opening.
-3. Correct overlay-free editing still costs roughly 265–305 ms at application level. The remaining cost is after selection, not click-to-overlay. It includes the screenshot-window visibility transition, N-API/PNG transfer, and renderer update.
-4. A later DXGI/WGC persistent frame service can reduce the post-selection cost further by keeping a frame in native memory and cropping without a new `BitBlt`/PNG capture. That work is separate from the verified click-to-overlay fix and has not been claimed as implemented here.
+3. Cached-frame region capture measured 87–99 ms end-to-end with the overlay left visible. A forced fresh native capture remains materially slower (about 213–322 ms), so frame-cache misses are reported distinctly.
+4. The native frame is a one-shot open-time snapshot. A future DXGI/WGC frame pool can refresh it continuously without capturing the overlay itself; that improvement is not part of this implementation.
 
 ## Verification
 
 - Rust native crop-coordinate tests: passed, 2 tests.
 - Desktop screenshot behavior tests: passed, 8 tests.
 - Native addon debug build and desktop artifact sync: passed.
-- Direct native binding smoke test: returned valid PNG signature and non-empty bytes.
+- Direct native binding smoke test: frame metadata reported a 3440 x 1440 frame for the current display; cached crop returned non-empty PNG bytes.
+- Overlay-free cached frame result was compared with a fresh GDI region capture: cached crop is accepted only after bounds/origin/DPI checks; when the selected region is outside the cached display rect, the code uses the explicit fresh-capture fallback.
 - Desktop typecheck: passed.
 - Changed-file ESLint: passed.
 - Main/preload/renderer build: passed after the final IPC timing adjustment.
