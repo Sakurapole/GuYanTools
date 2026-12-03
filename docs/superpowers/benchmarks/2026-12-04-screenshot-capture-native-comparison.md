@@ -30,11 +30,11 @@ This is a per-session native frame cache, not a continuously refreshed DXGI/WGC 
 | Metric | Before | Native path after | Interpretation |
 |---|---:|---:|---|
 | First meaningful open after restart | 1069 ms CDP | not repeated as a cold sample | baseline had one cold/warm ambiguous sample |
-| Main-process open sample | 604–1058 ms | 12–34 ms observed at renderer visibility | native/open hot path removed the measured multi-hundred-ms wait |
-| Warm close/reopen samples | not available as a valid 10-sample set | final frame-cache run: 45, 47, 65, 93, 94, 98, 107, 184 ms | frame preparation is now included before show; normal samples are about 45-107 ms, with one 184 ms outlier |
+| Main-process open sample | 604–1058 ms | final per-session frame run: 49–63 ms warm, 512 ms first cold sample | native/open hot path removed the steady-state multi-hundred-ms wait; first cold launch still includes renderer/process startup |
+| Warm close/reopen samples | not available as a valid 10-sample set | final per-session frame run: 49, 49, 52, 52, 53, 54, 54, 59, 63 ms plus one 512 ms cold sample | warm steady-state is about 49–63 ms; the cold sample includes startup/prewarm variability |
 | Native backend cold frame capture, selected display | not applicable | 23–44 ms | Win32 GDI full selected-display frame to native BGRA cache; measured in app logs |
 | Native cached crop backend only, 600x400 DIP region | not applicable | 65–80 ms | Rust memory crop + PNG through N-API, direct binding measurement |
-| Application cached-frame region capture, overlay remains visible | old Electron crop path not isolated | 87–99 ms in final six-sample set | includes renderer/main IPC, Rust cached crop, PNG encoding/transfer; no hide/show cycle |
+| Application cached-frame region capture, overlay remains visible | old Electron crop path not isolated | 113–130 ms in final six-sample set | includes renderer/main IPC, Rust cached crop, PNG encoding/transfer; no hide/show cycle |
 | Application uncached native capture | not applicable | about 213–322 ms in measured earlier samples | full native capture after a fresh frame was requested; not the steady cached-frame path |
 | WGC capture error during open | present: `Failed to start capture: -2147024809` | not observed in the native-open samples | Electron full-screen screen-source call removed from open path |
 
@@ -57,8 +57,8 @@ The process totals include GPU, utility, main, renderer, plugin, and worker proc
 
 1. The original user-visible delay was dominated by the Electron screenshot-window/open path and its interaction with the full-resolution `desktopCapturer` path. Moving screen capture out of that path reduced observed open latency from hundreds of milliseconds to tens of milliseconds.
 2. The native Win32 capture backend is materially faster than the old full-screen desktop source path for the backend call itself and avoids the logged WGC error during overlay opening.
-3. Cached-frame region capture measured 87–99 ms end-to-end with the overlay left visible. A forced fresh native capture remains materially slower (about 213–322 ms), so frame-cache misses are reported distinctly.
-4. The native frame is a one-shot open-time snapshot. A future DXGI/WGC frame pool can refresh it continuously without capturing the overlay itself; that improvement is not part of this implementation.
+3. Cached-frame region capture measured 113–130 ms end-to-end with the overlay left visible. A forced fresh native capture remains materially slower (about 213–322 ms), so frame-cache misses are reported distinctly.
+4. The native frame is a one-shot per-session snapshot captured after the user requests screenshot and before the overlay is shown. A future DXGI/WGC frame pool can refresh it continuously without capturing the overlay itself; that improvement is not part of this implementation.
 
 ## Verification
 
