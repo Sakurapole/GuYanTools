@@ -61,7 +61,7 @@ export function registerPinImageIpcHandlers() {
   });
 }
 
-async function createPinWindow(config: PinImageConfig): Promise<{ pinId: number }> {
+export async function createPinWindow(config: PinImageConfig): Promise<{ pinId: number }> {
   // 限制最大贴图数量
   if (pinWindows.size >= MAX_PIN_WINDOWS) {
     const oldest = pinWindows.keys().next().value;

@@ -91,6 +91,7 @@ desktop/src/main/android-tools/resources/**/*
 desktop/resources/guyantools-terminal-broker.exe
 desktop/resources/knowledge-plugins/*/dist/
 desktop/resources/model-plugins/*/dist/
+desktop/resources/native-plugins/*/bin/
 desktop/resources/model-plugins/*/python/__pycache__/
 desktop/src/main/plugin-host/fixtures/*/dist/
 /examples/*/dist/

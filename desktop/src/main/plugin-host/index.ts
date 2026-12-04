@@ -41,9 +41,23 @@ import { verifyCatalogSignature } from './plugin_signature';
 import { PluginBackgroundTaskScheduler } from './background_task_scheduler';
 import { isLegacyBuiltinModelSource, ModelRuntimeService } from './services/model_runtime_service';
 import type { JobRecord } from '@/contracts/plugin_media';
-import type { NativeRuntimeHandleSummary, NativeRuntimeManifest } from '@/contracts/native_runtime';
+import type {
+  NativeRuntimeHandleSummary,
+  NativeRuntimeManifest,
+  NativeRuntimeMessage,
+} from '@/contracts/native_runtime';
 import { NativeRuntimeManager } from '@/main/native-runtime/manager';
 import { spawnNativeRuntimeProcess } from '@/main/native-runtime/supervisor';
+import {
+  NATIVE_SCREENSHOT_CHANNELS,
+  NATIVE_SCREENSHOT_PLUGIN_ID,
+  type NativeScreenshotCaptureInput,
+  type NativeScreenshotOutputInput,
+  type NativeScreenshotRecognitionInput,
+  type NativeScreenshotSessionRequest,
+} from '@/contracts/native_screenshot';
+import { isAllowedBuiltinNativeManifest } from './builtin_native_plugins';
+import { NativeScreenshotHost } from '@/main/screenshot/native_host';
 
 const REGISTRY_FILE = path.join(PLUGIN_INSTALL_DIR, 'guyantools-plugin-registry.json');
 
@@ -53,7 +67,7 @@ export function isBundledModelPluginRecord(
 ): boolean {
   return Boolean(
     record?.manifest.id === 'guyantools.image-enhancement' &&
-      isLegacyBuiltinModelSource(record, bundledRoot)
+    isLegacyBuiltinModelSource(record, bundledRoot)
   );
 }
 
@@ -72,7 +86,23 @@ export class PluginHost {
     onUnexpectedExit: (pluginId) => {
       void this.handleUnexpectedWorkerExit(pluginId);
     },
+    onEvent: (pluginId, message) => this.handleNativeRuntimeEvent(pluginId, message),
     onRequest: async (pluginId, message) => {
+      if (pluginId === NATIVE_SCREENSHOT_PLUGIN_ID) {
+        const record = this.registry.get(pluginId);
+        const runtimeGeneration = this.nativeRuntimes.get(pluginId)?.summary().generation;
+        if (
+          !record ||
+          record.installSource.type !== 'builtin' ||
+          !isAllowedBuiltinNativeManifest(record.manifest) ||
+          !record.approvedPermissions.includes('ui.native-window') ||
+          runtimeGeneration === undefined ||
+          !message.id?.startsWith(`${runtimeGeneration}:`)
+        ) {
+          throw new Error('NATIVE_SCREENSHOT_TRUST_INVALID');
+        }
+        return this.handleNativeScreenshotRequest(message.channel, message.payload);
+      }
       const record = this.registry.get(pluginId);
       if (!record?.approvedPermissions.includes('ui.native-window')) {
         throw new Error('NATIVE_RUNTIME_PERMISSION_DENIED');
@@ -91,6 +121,7 @@ export class PluginHost {
       }
     },
   });
+  private readonly nativeScreenshotHost = new NativeScreenshotHost();
   private nativeGeneration = 0;
   private readonly manifestResolver = new PluginManifestResolver();
   private readonly permissionManager = new PluginPermissionManager();
@@ -121,7 +152,10 @@ export class PluginHost {
       return result.canceled ? null : (result.filePaths[0] ?? null);
     },
     async () => {
-      const result = await dialog.showOpenDialog({ title: '导入已有 .venv / Conda / uv 环境（只读）', properties: ['openDirectory'] });
+      const result = await dialog.showOpenDialog({
+        title: '导入已有 .venv / Conda / uv 环境（只读）',
+        properties: ['openDirectory'],
+      });
       return result.canceled ? null : (result.filePaths[0] ?? null);
     }
   );
@@ -203,6 +237,7 @@ export class PluginHost {
       await this.modelRuntime.disposePlugin(record.manifest.id);
     await this.runtimeRouter.stopAll();
     await this.nativeRuntimes.stopAll('app-quit');
+    await this.nativeScreenshotHost.dispose();
     this.devChannel.stop();
   }
 
@@ -301,7 +336,7 @@ export class PluginHost {
         resolvedEntryPaths: resolved.resolvedEntryPaths,
         installSource: { type: 'builtin', value: root },
         enabled: previous?.enabled ?? true,
-        status: previous?.enabled ? 'enabled' : (previous ? previous.status : 'enabled'),
+        status: previous?.enabled ? 'enabled' : previous ? previous.status : 'enabled',
         approvedPermissions: manifest.permissions,
         installedAt: previous?.installedAt ?? now,
         updatedAt: now,
@@ -313,20 +348,23 @@ export class PluginHost {
     const root = app.isPackaged
       ? path.join(process.resourcesPath, 'native-plugins')
       : path.join(app.getAppPath(), 'resources', 'native-plugins');
-    if (!(await fs.pathExists(root))) return;
-    for (const entry of await fs.readdir(root, { withFileTypes: true })) {
-      if (!entry.isDirectory()) continue;
-      const pluginRoot = path.join(root, entry.name);
-      if (!(await fs.pathExists(path.join(pluginRoot, 'guyantools.plugin.json')))) continue;
+    const pluginRoot = path.join(root, NATIVE_SCREENSHOT_PLUGIN_ID);
+    if (!(await fs.pathExists(path.join(pluginRoot, 'guyantools.plugin.json')))) return;
+    const platformEntry = path.join(pluginRoot, 'bin', 'screenshot-native.exe');
+    if (!(await fs.pathExists(platformEntry))) {
+      if (app.isPackaged)
+        throw new Error('BUILTIN_NATIVE_PLUGIN_BINARY_MISSING: screenshot-native');
+      console.warn(
+        '[plugin-host] native screenshot binary is not built; keeping Electron fallback'
+      );
+      return;
+    }
+    {
       const resolved = await this.manifestResolver.resolveFromDirectory(pluginRoot, {
         allowTrustedNative: true,
       });
       const { manifest, resolvedEntryPaths } = resolved;
-      if (
-        !['native-ui', 'native-hybrid'].includes(manifest.runtime) ||
-        manifest.trustLevel !== 'trusted' ||
-        !manifest.nativeUi
-      ) {
+      if (!isAllowedBuiltinNativeManifest(manifest) || !manifest.nativeUi) {
         throw new Error(`BUILTIN_NATIVE_PLUGIN_INVALID: ${manifest.id}`);
       }
       this.permissionManager.validateManifest(manifest);
@@ -403,6 +441,179 @@ export class PluginHost {
     }
   }
 
+  private async handleNativeScreenshotRequest(channel: string | undefined, payload: unknown) {
+    switch (channel) {
+      case NATIVE_SCREENSHOT_CHANNELS.takeSession:
+        return this.nativeScreenshotHost.takePendingSession();
+      case NATIVE_SCREENSHOT_CHANNELS.capture:
+        return this.nativeScreenshotHost.capture(payload as NativeScreenshotCaptureInput);
+      case NATIVE_SCREENSHOT_CHANNELS.recognize:
+        return this.nativeScreenshotHost.recognize(payload as NativeScreenshotRecognitionInput);
+      case NATIVE_SCREENSHOT_CHANNELS.output: {
+        const input = payload as NativeScreenshotOutputInput;
+        const record = this.registry.get(NATIVE_SCREENSHOT_PLUGIN_ID);
+        const requiredPermissions: Record<NativeScreenshotOutputInput['kind'], string[]> = {
+          clipboard: ['system.clipboard'],
+          file: ['system.dialog', 'files.write'],
+          pin: ['ui.native-window'],
+          knowledge: ['data.project.write'],
+          ai: ['data.project.read'],
+        };
+        if (
+          !record ||
+          requiredPermissions[input.kind]?.some(
+            (permission) =>
+              !record.approvedPermissions.includes(
+                permission as import('@/contracts/plugin_host').PluginPermission
+              )
+          )
+        ) {
+          throw new Error('NATIVE_SCREENSHOT_OUTPUT_PERMISSION_DENIED');
+        }
+        const output = await this.nativeScreenshotHost.output(input);
+        if (input.kind === 'ai') {
+          const result = await this.nativeScreenshotHost.materializeResult(
+            input.sessionId,
+            input.assetId,
+            [],
+            input.annotations ?? []
+          );
+          this.broadcastNativeScreenshotResult(result);
+        }
+        return output;
+      }
+      case NATIVE_SCREENSHOT_CHANNELS.cancel:
+        await this.nativeScreenshotHost.cancel((payload as { sessionId: string }).sessionId);
+        return { accepted: true };
+      case NATIVE_SCREENSHOT_CHANNELS.complete: {
+        const input = payload as {
+          sessionId: string;
+          assetId: string;
+          annotations?: NativeScreenshotOutputInput['annotations'];
+        };
+        const completed = await this.nativeScreenshotHost.complete(
+          input.sessionId,
+          input.assetId,
+          input.annotations ?? []
+        );
+        const result = await this.nativeScreenshotHost.materializeResult(
+          input.sessionId,
+          input.assetId,
+          [],
+          completed.annotations
+        );
+        this.broadcastNativeScreenshotResult(result);
+        return { accepted: true, sessionId: input.sessionId };
+      }
+      default:
+        throw new Error(`NATIVE_RUNTIME_CHANNEL_UNSUPPORTED: ${channel ?? 'unknown'}`);
+    }
+  }
+
+  private async handleNativeRuntimeEvent(pluginId: string, message: NativeRuntimeMessage) {
+    if (pluginId !== NATIVE_SCREENSHOT_PLUGIN_ID) return;
+    const input = message.payload as {
+      sessionId: string;
+      assetId?: string;
+      annotations?: NativeScreenshotOutputInput['annotations'];
+      blocks?: import('@/contracts/screenshot').ScreenshotRecognitionResult['blocks'];
+    };
+    if (message.channel === 'runtime.screenshot.session.cancelled') {
+      await this.nativeScreenshotHost.cancel(input.sessionId);
+      await this.nativeRuntimes.stop(pluginId, 'screenshot-cancelled');
+      return;
+    }
+    if (message.channel !== 'runtime.screenshot.session.completed' || !input.assetId) return;
+    const record = this.registry.get(pluginId);
+    if (
+      !record ||
+      record.installSource.type !== 'builtin' ||
+      !isAllowedBuiltinNativeManifest(record.manifest)
+    ) {
+      throw new Error('NATIVE_SCREENSHOT_TRUST_INVALID');
+    }
+    const request = this.nativeScreenshotHost.getRequest(input.sessionId);
+    let blocks: import('@/contracts/screenshot').ScreenshotRecognitionResult['blocks'] = [];
+    const warnings: string[] = [];
+    if (request.recognize) {
+      try {
+        blocks = (
+          await this.nativeScreenshotHost.recognize({
+            sessionId: input.sessionId,
+            assetId: input.assetId,
+            mode: request.recognitionMode ?? 'local-heuristic',
+          })
+        ).blocks;
+      } catch (error) {
+        warnings.push(error instanceof Error ? error.message : String(error));
+      }
+    }
+    const result = await this.nativeScreenshotHost.materializeResult(
+      input.sessionId,
+      input.assetId,
+      input.blocks ?? blocks,
+      input.annotations ?? [],
+      warnings
+    );
+    if (request.saveToKnowledge) {
+      await this.nativeScreenshotHost.output({
+        sessionId: input.sessionId,
+        assetId: input.assetId,
+        kind: 'knowledge',
+        annotations: input.annotations ?? [],
+      });
+    }
+    if (request.sendToAi) {
+      await this.nativeScreenshotHost.output({
+        sessionId: input.sessionId,
+        assetId: input.assetId,
+        kind: 'ai',
+        annotations: input.annotations ?? [],
+      });
+    }
+    this.broadcastNativeScreenshotResult(result);
+    await this.nativeScreenshotHost.cancel(input.sessionId);
+    await this.nativeRuntimes.stop(pluginId, 'screenshot-completed');
+  }
+
+  private broadcastNativeScreenshotResult(
+    result: import('@/contracts/screenshot').ScreenshotRecognitionResult
+  ) {
+    for (const window of BrowserWindow.getAllWindows()) {
+      if (!window.isDestroyed()) window.webContents.send('screenshot:capture-result', result);
+    }
+  }
+
+  async startNativeScreenshot(request: NativeScreenshotSessionRequest) {
+    const record = this.registry.get(NATIVE_SCREENSHOT_PLUGIN_ID);
+    if (!record) throw new Error('NATIVE_SCREENSHOT_PLUGIN_UNAVAILABLE');
+    if (
+      record.installSource.type !== 'builtin' ||
+      !isAllowedBuiltinNativeManifest(record.manifest)
+    ) {
+      throw new Error('NATIVE_SCREENSHOT_TRUST_INVALID');
+    }
+    this.permissionManager.validateManifest(record.manifest);
+    this.permissionManager.validateCompatibility(record.manifest);
+    this.permissionManager.validateApprovedPermissions(record.manifest, record.approvedPermissions);
+    await this.cleanupPluginRuntime(NATIVE_SCREENSHOT_PLUGIN_ID);
+    await this.nativeScreenshotHost.dispose();
+    await this.nativeScreenshotHost.start(request);
+    try {
+      await this.activateRuntime(record);
+      return { accepted: true };
+    } catch (error) {
+      await this.nativeRuntimes.stop(NATIVE_SCREENSHOT_PLUGIN_ID, 'screenshot-start-failed');
+      await this.nativeScreenshotHost.dispose();
+      throw error;
+    }
+  }
+
+  async stopNativeScreenshot(reason = 'screenshot-finished') {
+    await this.nativeRuntimes.stop(NATIVE_SCREENSHOT_PLUGIN_ID, reason);
+    await this.nativeScreenshotHost.dispose();
+  }
+
   private async activateRuntime(record: InstalledPluginRecord) {
     const pluginId = record.manifest.id;
     assertPluginDependencies(record, this.hostServices.capabilities);
@@ -416,7 +627,9 @@ export class PluginHost {
     if (record.manifest.runtime === 'native-ui' || record.manifest.runtime === 'native-hybrid') {
       const nativeUi = record.manifest.nativeUi;
       if (!nativeUi) throw new Error('PLUGIN_NATIVE_UI_INVALID');
-      const rootPath = record.localPath ?? record.installSource.value ??
+      const rootPath =
+        record.localPath ??
+        record.installSource.value ??
         (record.resolvedEntryPaths.ui ? path.dirname(record.resolvedEntryPaths.ui) : undefined);
       if (!rootPath) throw new Error('NATIVE_RUNTIME_ROOT_UNAVAILABLE');
       await this.nativeRuntimes.start(
@@ -925,12 +1138,17 @@ export class PluginHost {
     this.runtimeRouter.broadcastJobEvent(pluginId, job);
   }
 
-  async mountPage(pluginId: string, pageId: string, bounds: PluginViewportBounds, knowledgeEditor?: {
-    pageId: string;
-    assetId: string;
-    editorId: string;
-    formatId: string;
-  }) {
+  async mountPage(
+    pluginId: string,
+    pageId: string,
+    bounds: PluginViewportBounds,
+    knowledgeEditor?: {
+      pageId: string;
+      assetId: string;
+      editorId: string;
+      formatId: string;
+    }
+  ) {
     if (!this.mainWindow) {
       throw new Error('Main window is not bound to plugin host');
     }
@@ -943,13 +1161,22 @@ export class PluginHost {
       throw new Error(`PLUGIN_AUTO_DISABLED: ${record.error ?? 'too many start failures'}`);
     }
     if (knowledgeEditor) {
-      const contribution = record.manifest.contributes.knowledgeEditors?.find((item) => item.id === knowledgeEditor.editorId);
-      if (!contribution || contribution.pageId !== pageId || !contribution.capabilities.includes('open'))
+      const contribution = record.manifest.contributes.knowledgeEditors?.find(
+        (item) => item.id === knowledgeEditor.editorId
+      );
+      if (
+        !contribution ||
+        contribution.pageId !== pageId ||
+        !contribution.capabilities.includes('open')
+      )
         throw new Error('KNOWLEDGE_EDITOR_CONTRIBUTION_INVALID');
       if (!contribution.formats.some((format) => format.id === knowledgeEditor.formatId))
         throw new Error('KNOWLEDGE_EDITOR_FORMAT_INVALID');
-      if (contribution.capabilities.includes('save') &&
-        (!record.approvedPermissions.includes('files.read') || !record.approvedPermissions.includes('files.write')))
+      if (
+        contribution.capabilities.includes('save') &&
+        (!record.approvedPermissions.includes('files.read') ||
+          !record.approvedPermissions.includes('files.write'))
+      )
         throw new Error('KNOWLEDGE_EDITOR_PERMISSION_REQUIRED');
     }
 
@@ -998,11 +1225,7 @@ export class PluginHost {
     });
     return this.runtimeRouter.mountKnowledgeEditor(this.mainWindow, record, input, session);
   }
-  async updateKnowledgeEditorView(
-    mountId: string,
-    bounds: PluginViewportBounds,
-    visible: boolean
-  ) {
+  async updateKnowledgeEditorView(mountId: string, bounds: PluginViewportBounds, visible: boolean) {
     if (!this.mainWindow) throw new Error('Main window is not bound to plugin host');
     return this.runtimeRouter.updateKnowledgeEditorView(this.mainWindow, mountId, bounds, visible);
   }
@@ -1016,7 +1239,8 @@ export class PluginHost {
   }
   openDevTools(pluginId: string, pageId: string) {
     const record = this.registry.get(pluginId);
-    if (!this.mainWindow || !record?.enabled || record.manifest.ui?.showDevToolsButton !== true) throw new Error('PLUGIN_DEVTOOLS_DISABLED');
+    if (!this.mainWindow || !record?.enabled || record.manifest.ui?.showDevToolsButton !== true)
+      throw new Error('PLUGIN_DEVTOOLS_DISABLED');
     this.runtimeRouter.openMountedDevTools(this.mainWindow, pluginId, pageId);
   }
 

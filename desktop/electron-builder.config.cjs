@@ -32,6 +32,10 @@ module.exports = {
       from: path.resolve(__dirname, 'resources', 'knowledge-plugins'),
       to: 'knowledge-plugins',
     },
+    {
+      from: path.resolve(__dirname, 'resources', 'native-plugins'),
+      to: 'native-plugins',
+    },
   ],
   asar: true,
   asarUnpack: [

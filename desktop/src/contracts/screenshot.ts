@@ -72,6 +72,7 @@ export interface ScreenshotRecognitionResult {
   blocks: ScreenshotUiBlock[];
   elapsedMs: number;
   warnings: string[];
+  annotations?: ScreenshotAnnotationElement[];
 }
 
 export interface ScreenshotOverlayPayload {

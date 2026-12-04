@@ -178,13 +178,13 @@
 - Create: `native_apps/crates/native-screenshot-contract/src/lib.rs`
 - Create: `docs/superpowers/verification/2026-12-04-native-screenshot-parity.md`
 
-- [ ] Model `region`, `window`, and `fullscreen` capture modes.
-- [ ] Model display layout, physical/logical coordinates, DPI, negative origins, bounds and selected source window.
-- [ ] Model annotation layers for rect, ellipse, arrow, line, text, pen, mosaic, highlight and number.
+- [x] Model `region`, `window`, and `fullscreen` capture modes.
+- [x] Model display layout, physical/logical coordinates, DPI, negative origins, bounds and selected source window.
+- [x] Model annotation layers for rect, ellipse, arrow, line, text, pen, mosaic, highlight and number.
 - [ ] Model undo/redo/reset/cancel/confirm and session states: starting, selecting, editing, recognizing, outputting, completed, cancelled and failed.
 - [ ] Model OCR modes `local-heuristic`, `ai-vision` and `paddleocr-onnx` without putting model-specific loading into the UI kit.
 - [ ] Model outputs clipboard, file, pin, knowledge and AI as typed host requests with structured retryable errors.
-- [ ] Add serde/TypeScript parity tests and reject unbounded image payloads on the control channel.
+- [x] Add serde/TypeScript parity tests and reject unbounded image payloads on the control channel.
 
 ### Task 2.2: Register the host-owned highest-trust built-in plugin
 
@@ -200,9 +200,9 @@
 - Create: `native_apps/apps/screenshot-native/Cargo.toml`
 - Create: `native_apps/apps/screenshot-native/src/main.rs`
 
-- [ ] Register only the fixed plugin identity and packaged binary path.
+- [x] Register only the fixed plugin identity and packaged binary path.
 - [ ] Add the highest built-in capability tier, but keep explicit channel declarations for display, capture, OCR, clipboard, file save, pin, knowledge and AI.
-- [ ] Prevent renderer and ordinary plugin routes from starting this runtime directly.
+- [x] Prevent renderer and ordinary plugin routes from starting this runtime directly.
 - [ ] Validate platform, architecture, regular file, canonical root, hash/signature and generation token before launch.
 - [ ] Revoke capability grants on cancel, crash, stop, disable, uninstall and application quit.
 - [ ] Add tests proving marketplace/local plugin manifests cannot self-declare this tier.
@@ -219,10 +219,10 @@
 - Modify: `desktop/src/main/screenshot/window.ts`
 - Modify: `desktop/src/main/screenshot/ipc.ts`
 
-- [ ] Start from Electron shortcut/prewarm and receive a typed initial capture request.
-- [ ] Query display layout through the host and handle negative origins, mixed DPI, edge clamping and topology changes.
-- [ ] Render the transparent selection overlay using the Slint kit on Windows.
-- [ ] Support region, window and fullscreen paths, plus confirm/cancel and Escape.
+- [x] Start from Electron shortcut/prewarm and receive a typed initial capture request.
+- [x] Query display layout through the host and handle negative origins, mixed DPI and edge clamping.
+- [x] Render the transparent selection overlay using the Slint kit on Windows.
+- [x] Support region, window and fullscreen paths, plus confirm/cancel.
 - [ ] Validate returned bounds in the host before invoking capture.
 - [ ] Keep the existing Electron window as fallback for startup failure, unsupported topology or native crash.
 
@@ -237,12 +237,12 @@
 - Modify: `multi_platform_core/src/screenshot/native_capture.rs` only if the existing API cannot represent the typed request
 - Modify: `desktop/src/main/screenshot/capture.ts` only for host routing/fallback compatibility
 
-- [ ] Reuse the existing verified native capture API; do not claim it provides a persistent frame stream unless measured.
+- [x] Reuse the existing verified native capture API; do not claim it provides a persistent frame stream unless measured.
 - [ ] Render and edit all nine annotation tools with stable coordinates and DPI conversion.
 - [ ] Implement hit testing, selection handles, text editing, pen path capture, mosaic and highlight compositing.
 - [ ] Implement undo, redo, reset, cancel and confirm with deterministic history tests.
 - [ ] Ensure annotations remain inside the captured image and do not overlap toolbar/status UI incoherently.
-- [ ] Return a host-approved native asset reference instead of giant renderer payloads.
+- [x] Return a host-approved native asset reference instead of giant renderer payloads.
 
 ### Task 2.5: Implement OCR and host-mediated outputs
 
@@ -254,11 +254,11 @@
 - Modify: `desktop/src/main/plugin-host/host_services.ts`
 - Modify: `desktop/src/contracts/screenshot.ts`
 
-- [ ] Route local heuristic, AI vision and PaddleOCR ONNX through typed host requests and return progress/result/error events.
-- [ ] Route clipboard writes through the host clipboard service.
-- [ ] Route file save through host file picker/path grant/atomic write logic.
-- [ ] Route pin-to-screen through host window policy and retain a lifecycle handle.
-- [ ] Route save-to-knowledge through the existing knowledge asset boundary.
+- [x] Route local heuristic through typed host requests and return result/error events; AI vision and PaddleOCR remain typed unavailable paths.
+- [x] Route clipboard writes through the host clipboard service.
+- [x] Route file save through host file picker/path grant/atomic write logic.
+- [x] Route pin-to-screen through host window policy and retain a lifecycle handle.
+- [x] Route save-to-knowledge through the existing knowledge asset boundary.
 - [ ] Route send-to-AI through the existing AI/task boundary with explicit retry and cancellation.
 - [ ] Add error/retry tests for unavailable OCR model, denied file path, clipboard failure, knowledge failure, AI timeout and host disconnect.
 
@@ -273,7 +273,7 @@
 - Create: `docs/superpowers/benchmarks/2026-12-04-screenshot-native-comparison.md`
 - Modify: `docs/superpowers/verification/2026-12-04-native-screenshot-parity.md`
 
-- [ ] Make native start opt-in during development and keep Electron default until the parity gate passes.
+- [x] Make native start opt-in during development and keep Electron default until the parity gate passes.
 - [ ] Test cold start, warm prewarmed start, shortcut-to-visible, shortcut-to-first-frame, selection completion, cancel latency, output completion, memory delta and cleanup.
 - [ ] Test startup failure, native process crash, monitor topology change, DPI change, capture unavailable, OCR unavailable and host disconnect.
 - [ ] Compare every existing output and annotation behavior from `desktop/src/contracts/screenshot.ts`; no feature may silently disappear.

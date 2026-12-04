@@ -1,0 +1,41 @@
+{
+  "schemaVersion": "1.1",
+  "id": "guyantools.screenshot-native",
+  "name": "guyantools.screenshot-native",
+  "version": "0.1.0",
+  "displayName": "原生截图",
+  "description": "宿主内置的 Rust 截图与标注界面",
+  "pluginApiVersion": "1.0.0",
+  "hostVersionRange": ">=1.1.0",
+  "trustLevel": "trusted",
+  "runtime": "native-ui",
+  "entry": {},
+  "permissions": [
+    "ui.native-window",
+    "system.clipboard",
+    "system.dialog",
+    "files.read",
+    "files.write",
+    "data.project.read",
+    "data.project.write"
+  ],
+  "capabilities": [],
+  "contributes": {},
+  "nativeUi": {
+    "backend": "slint",
+    "protocolVersion": 1,
+    "tokensVersion": "1.0.0",
+    "entry": {
+      "win32": "bin/screenshot-native.exe"
+    },
+    "windows": [
+      {
+        "id": "capture-overlay",
+        "role": "overlay",
+        "alwaysOnTop": true,
+        "frameless": true,
+        "transparent": true
+      }
+    ]
+  }
+}

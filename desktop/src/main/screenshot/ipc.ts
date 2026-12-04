@@ -29,6 +29,7 @@ import {
   showScreenshotWindow,
 } from './window';
 import { detectVisibleWindows } from './window_detection';
+import { pluginHost } from '@/main/plugin-host';
 
 let registered = false;
 
@@ -38,9 +39,18 @@ export function registerScreenshotIpcHandlers() {
 
   registerScreenshotWindowEvents();
 
-  ipcMain.handle('screenshot:start-capture', async (_event, input?: ScreenshotCaptureRequest) =>
-    showScreenshotWindow(input ?? { mode: 'region', recognize: true })
-  );
+  ipcMain.handle('screenshot:start-capture', async (_event, input?: ScreenshotCaptureRequest) => {
+    const request = input ?? { mode: 'region', recognize: true };
+    if (process.env.GUYANTOOLS_NATIVE_SCREENSHOT !== '1') {
+      return showScreenshotWindow(request);
+    }
+    try {
+      return await pluginHost.startNativeScreenshot(request);
+    } catch (error) {
+      console.warn('[screenshot] native built-in unavailable; using Electron fallback', error);
+      return showScreenshotWindow(request);
+    }
+  });
 
   ipcMain.handle('screenshot:capture-region', async (event, region, displayId: number) => {
     const sourceWindow = BrowserWindow.fromWebContents(event.sender);
