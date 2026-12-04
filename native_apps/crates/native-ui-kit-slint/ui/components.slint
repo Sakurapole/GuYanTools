@@ -1,0 +1,64 @@
+export global UiTheme {
+    in property <color> surface: #ffffff;
+    in property <color> surface-muted: #f7fafe;
+    in property <color> primary-action: #66ccff;
+    in property <color> text: #1e465a;
+    in property <color> border: #d8e2ea;
+}
+
+component NativeText inherits Rectangle {
+    in property <string> text;
+    height: 24px;
+    Text { text: root.text; color: UiTheme.text; }
+}
+
+component NativeButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> disabled: false;
+    callback clicked();
+    height: 36px;
+    background: disabled ? UiTheme.border : UiTheme.primary-action;
+    border-radius: 8px;
+    TouchArea { clicked => { if (!root.disabled) { root.clicked(); } } }
+    Text { text: root.label; color: UiTheme.text; horizontal-alignment: center; vertical-alignment: center; }
+}
+
+component NativeIconButton inherits NativeButton { }
+component NativeCard inherits Rectangle { in property <bool> interactive: false; height: 80px; background: UiTheme.surface; border-radius: 8px; }
+component NativePanelHeader inherits Rectangle { in property <string> heading; in property <string> subtitle; height: 48px; Text { text: root.heading; } }
+component NativeInput inherits Rectangle { in property <string> value; in property <string> placeholder; in property <bool> disabled: false; callback changed(string); height: 36px; background: UiTheme.surface; border-radius: 8px; Text { text: root.value == "" ? root.placeholder : root.value; } }
+component NativeCheckbox inherits Rectangle { in-out property <bool> checked: false; in property <bool> disabled: false; callback toggled(bool); height: 24px; TouchArea { clicked => { if (!root.disabled) { root.checked = !root.checked; root.toggled(root.checked); } } } }
+component NativeSwitch inherits NativeCheckbox { }
+component NativeTabs inherits Rectangle { in property <string> value; in property <[string]> items; callback changed(string); height: 36px; }
+component NativeMenu inherits Rectangle { in property <bool> is_visible: false; callback closed(); height: 120px; width: 240px; visible: root.is_visible; }
+component NativeMenuItem inherits NativeButton { }
+component NativeTooltip inherits Rectangle { in property <string> content; in property <bool> open: false; height: 28px; Text { text: root.content; } }
+component NativeDialog inherits Rectangle { in property <bool> open: false; callback open_changed(bool); width: 360px; height: 220px; visible: root.open; }
+component NativeSelect inherits Rectangle { in property <string> value; in property <[string]> options; in property <bool> disabled: false; callback changed(string); height: 36px; }
+component NativeSettingRow inherits Rectangle { in property <string> label; in property <string> hint; height: 48px; Text { text: root.label; } }
+
+export component KitPreview inherits Window {
+    width: 520px;
+    height: 900px;
+    title: "GuYanTools Native UI Kit";
+    background: UiTheme.surface-muted;
+    VerticalLayout {
+        padding: 16px;
+        spacing: 10px;
+        NativeText { text: "Native UI kit preview"; }
+        NativeButton { label: "Button"; }
+        NativeIconButton { label: "Icon"; }
+        NativeCard { }
+        NativePanelHeader { heading: "Panel"; subtitle: "Header"; }
+        NativeInput { placeholder: "Input"; }
+        NativeCheckbox { }
+        NativeSwitch { }
+        NativeTabs { items: ["General", "Advanced"]; }
+        NativeMenu { is_visible: true; }
+        NativeMenuItem { label: "Menu item"; }
+        NativeTooltip { content: "Tooltip"; open: true; }
+        NativeDialog { open: true; }
+        NativeSelect { options: ["One", "Two"]; }
+        NativeSettingRow { label: "Setting"; hint: "Description"; }
+    }
+}

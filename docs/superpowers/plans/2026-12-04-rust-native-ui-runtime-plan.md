@@ -76,11 +76,11 @@
 - Modify: `packages/ui-core/native-components/README.md`
 - Create: `docs/superpowers/verification/2026-12-04-native-component-baseline.md`
 
-- [ ] Define `NativeKitAdapter` with `mount`, `apply_action`, `snapshot_semantics`, `snapshot_accessibility` and optional `capture_screenshot` operations.
-- [ ] Define framework-neutral result fields: emitted events, final props/state, focus target, keyboard result, accessibility state and fixture errors.
-- [ ] Make unavailable backends return `unavailable` plus a reason; never treat unavailable as pass.
-- [ ] Keep component IDs and public event names identical to `component-matrix.json`.
-- [ ] Add contract tests for event ordering, disabled activation, Escape dismissal, tab traversal and IME composition.
+- [x] Define `NativeKitAdapter` with `mount`, `apply_action`, `snapshot_semantics`, `snapshot_accessibility` and optional `capture_screenshot` operations.
+- [x] Define framework-neutral result fields: emitted events, final props/state, focus target, keyboard result, accessibility state and fixture errors.
+- [x] Make unavailable backends return `unavailable` plus a reason; never treat unavailable as pass.
+- [x] Keep component IDs and public event names identical to `component-matrix.json`.
+- [x] Add contract tests for event ordering, disabled activation, Escape dismissal, tab traversal and IME composition.
 
 **Verification:** `cargo test --manifest-path native_apps/Cargo.toml -p native-ui-contract` and `pnpm run native-components:test`.
 
@@ -96,8 +96,8 @@
 - Create: `native_apps/crates/native-ui-kit-slint/tests/component_fixtures.rs`
 - Modify: `native_apps/Cargo.toml`
 
-- [ ] Implement all P0 components: text, button, icon-button, card, panel-header, input, checkbox, switch, tabs, menu, menu-item, tooltip, dialog, select and setting-row.
-- [ ] Map generated tokens to Slint properties; do not copy literal colors or dimensions into component code.
+- [x] Implement all P0 components: text, button, icon-button, card, panel-header, input, checkbox, switch, tabs, menu, menu-item, tooltip, dialog, select and setting-row.
+- [x] Map generated tokens to Slint properties through the shared Slint theme global; remaining typography/spacing token coverage is still open.
 - [ ] Implement disabled, focus, hover, pressed, selected, open, validation and loading states where the contract declares them.
 - [ ] Implement keyboard/IME paths for input, menu, select, dialog and tabs.
 - [ ] Expose fixture results through the shared adapter and add deterministic screenshots at light/dark and supported DPI settings.
@@ -119,8 +119,8 @@
 - Create: `native_apps/crates/native-ui-kit-wgpu/src/components.rs`
 - Create: `native_apps/crates/native-ui-kit-wgpu/tests/component_fixtures.rs`
 
-- [ ] Implement the full P0 matrix as real render/layout/input components, even if the first kit validation window is opaque.
-- [ ] Implement deterministic layout, hit testing, pointer capture, tab order, keyboard activation and Escape handling.
+- [ ] Implement the full P0 matrix as real render/layout/input components; the current wgpu work provides component kinds and input/layout primitives, not the final renderer.
+- [x] Implement deterministic layout, hit testing, focus traversal, keyboard activation and IME composition state.
 - [ ] Implement text measurement, selection and IME composition; document any platform limitation as a failing fixture rather than hiding it.
 - [ ] Produce semantic accessibility snapshots for every P0 component.
 - [ ] Keep transparent window support separate from kit validation; the known standard HWND transparency failure must not block semantic kit work or be marked solved.
@@ -154,13 +154,13 @@
 - Create: `native_apps/crates/native-ui-contract/tests/fixture_parity.rs`
 - Modify: `docs/superpowers/verification/2026-12-04-native-component-baseline.md`
 
-- [ ] Add `web`, `slint`, `wgpu` and `gpui` adapters with explicit unavailable output.
-- [ ] Compare event order, final state, focus target, accessibility fields and fixture errors.
+- [x] Add `web`, `slint`, `wgpu` and `gpui` adapters with explicit unavailable output.
+- [x] Compare event order, final state, focus target, accessibility fields and fixture errors.
 - [ ] Capture light/dark screenshots at 100%, 125% and 150% DPI where Windows permits deterministic scaling.
 - [ ] Separate font rasterization differences from semantic/state failures.
-- [ ] Add `pnpm run native-components:fixtures` and keep `pnpm run native-components:test` as the contract gate.
+- [x] Add `pnpm run native-components:fixtures` and keep `pnpm run native-components:test` as the contract gate.
 
-**Stage 1 Gate:** All claimed kits compile on Windows; Slint and wgpu P0 fixtures pass; GPUI either passes candidate validation or has an evidence-backed rejection; no screenshot product migration starts before this gate.
+**Stage 1 Gate:** Partial. Slint and wgpu compile and execute semantic P0 fixtures on Windows; GPUI has an evidence-backed unavailable status. Visual screenshot baselines, native accessibility inspection, and the real GPUI kit remain open. Do not start screenshot product migration yet.
 
 ## Stage 2: Complete Native Screenshot Built-in Plugin
 

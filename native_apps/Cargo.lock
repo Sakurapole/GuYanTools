@@ -1599,6 +1599,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "guyantools-native-ui-kit-gpui"
+version = "0.1.0"
+dependencies = [
+ "guyantools-native-ui-contract",
+]
+
+[[package]]
+name = "guyantools-native-ui-kit-slint"
+version = "0.1.0"
+dependencies = [
+ "guyantools-native-ui-contract",
+ "guyantools-ui-tokens",
+ "slint",
+ "slint-build",
+]
+
+[[package]]
+name = "guyantools-native-ui-kit-wgpu"
+version = "0.1.0"
+dependencies = [
+ "guyantools-native-ui-contract",
+ "guyantools-ui-tokens",
+ "serde",
+ "serde_json",
+ "wgpu",
+ "winit",
+]
+
+[[package]]
 name = "guyantools-prototype-slint-window"
 version = "0.1.0"
 dependencies = [

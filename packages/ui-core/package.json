@@ -42,7 +42,8 @@
     "tokens:generate": "node scripts/generate-tokens.mjs",
     "tokens:check": "node scripts/check-generated-tokens.mjs",
     "native-components:generate": "node scripts/generate-native-component-fixtures.mjs",
-    "native-components:test": "node scripts/check-native-component-contracts.mjs"
+    "native-components:test": "node scripts/check-native-component-contracts.mjs",
+    "native-components:fixtures": "node scripts/run-native-component-fixtures.mjs"
   },
   "devDependencies": {
     "@stencil/core": "^4.43.5",
