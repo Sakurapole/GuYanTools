@@ -1,13 +1,14 @@
 import { randomUUID, createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { app, BrowserWindow, clipboard, dialog, nativeImage, screen } from 'electron';
+import { app, clipboard, dialog, nativeImage, screen } from 'electron';
 import type {
   NativeScreenshotAnnotation,
   NativeScreenshotAssetRef,
   NativeScreenshotCaptureInput,
   NativeScreenshotDisplay,
   NativeScreenshotOutputInput,
+  NativeScreenshotPreviewInput,
   NativeScreenshotSessionBootstrap,
   NativeScreenshotSessionRequest,
   NativeScreenshotRecognitionInput,
@@ -18,6 +19,7 @@ import { captureScreenshotFrameNative, captureScreenshotRegionNative } from './c
 import { recognizeScreenshotUiBlocksNative } from './native_recognition';
 import { createPinWindow } from './pin_window';
 import { detectVisibleWindows } from './window_detection';
+import { renderAnnotationsOnBgra } from './native_annotation_renderer';
 
 interface NativeScreenshotSession {
   id: string;
@@ -84,11 +86,24 @@ export class NativeScreenshotHost {
     return this.getSession(sessionId).request;
   }
 
+  getActiveRequest() {
+    return [...this.sessions.values()][0]?.request;
+  }
+
   async capture(input: NativeScreenshotCaptureInput) {
     const session = this.getSession(input.sessionId);
     const display = session.displays.find((candidate) => candidate.id === input.displayId);
     if (!display) throw new Error('SCREENSHOT_BOUNDS_INVALID: display is not in session topology');
-    const region = clampRect(input.region, display.logicalBounds);
+    let bounds = display.logicalBounds;
+    if (session.request.mode === 'window') {
+      if (!input.sourceWindowId) {
+        throw new Error('SCREENSHOT_BOUNDS_INVALID: source window is required');
+      }
+      const sourceWindow = session.bootstrap.windows.find((candidate) => candidate.id === input.sourceWindowId);
+      if (!sourceWindow) throw new Error('SCREENSHOT_BOUNDS_INVALID: source window is not in session topology');
+      bounds = sourceWindow.bounds;
+    }
+    const region = clampRect(input.region, bounds);
     const image = await captureScreenshotRegionNative(region, display.id);
     const png = Buffer.from(image.pngBase64, 'base64');
     const decoded = nativeImage.createFromBuffer(png);
@@ -130,7 +145,7 @@ export class NativeScreenshotHost {
   async output(input: NativeScreenshotOutputInput) {
     const session = this.getSession(input.sessionId);
     const asset = this.getAsset(session, input.assetId);
-    const bytes = await fs.readFile(asset.filePath);
+    const bytes = await this.renderedPng(asset, input.annotations ?? []);
     switch (input.kind) {
       case 'clipboard': {
         const image = nativeImage.createFromBuffer(bytes);
@@ -163,6 +178,15 @@ export class NativeScreenshotHost {
     }
   }
 
+  async preview(input: NativeScreenshotPreviewInput) {
+    const session = this.getSession(input.sessionId);
+    const asset = this.getAsset(session, input.assetId);
+    const bytes = await this.renderedPng(asset, input.annotations);
+    const previewPath = path.join(session.assetRoot, `${asset.assetId}-${randomUUID()}-preview.png`);
+    await fs.writeFile(previewPath, bytes);
+    return { assetId: asset.assetId, filePath: previewPath, width: asset.width, height: asset.height };
+  }
+
   async complete(sessionId: string, assetId: string, annotations: NativeScreenshotAnnotation[]) {
     const session = this.getSession(sessionId);
     const asset = this.getAsset(session, assetId);
@@ -180,11 +204,26 @@ export class NativeScreenshotHost {
     const session = this.getSession(sessionId);
     const asset = this.getAsset(session, assetId);
     const result = buildNativeScreenshotResult(asset, blocks, annotations);
-    result.image.pngBase64 = (await fs.readFile(asset.filePath)).toString('base64');
+    result.image.pngBase64 = (await this.renderedPng(asset, annotations)).toString('base64');
     result.image.byteSize = Buffer.byteLength(result.image.pngBase64, 'base64');
     result.annotations = annotations.map((annotation) => ({ ...annotation }));
     result.warnings.push(...additionalWarnings);
     return result;
+  }
+
+  private async renderedPng(asset: NativeScreenshotAssetRef, annotations: NativeScreenshotAnnotation[]) {
+    if (annotations.length > 500) throw new Error('SCREENSHOT_BOUNDS_INVALID: too many annotations');
+    const source = await fs.readFile(asset.filePath);
+    if (annotations.length === 0) return source;
+    for (const annotation of annotations) validateAnnotation(annotation, asset);
+    const decoded = nativeImage.createFromBuffer(source);
+    if (decoded.isEmpty()) throw new Error('SCREENSHOT_ASSET_INVALID');
+    const size = decoded.getSize();
+    const bgra = renderAnnotationsOnBgra(decoded.toBitmap(), size.width, size.height, annotations);
+    const rendered = nativeImage.createFromBitmap(bgra, size);
+    if (rendered.isEmpty()) throw new Error('SCREENSHOT_ANNOTATION_RENDER_FAILED');
+    const bytes = rendered.toPNG();
+    return bytes;
   }
 
   async cancel(sessionId: string) {
@@ -248,7 +287,19 @@ function validateAnnotation(
   annotation: NativeScreenshotAnnotation,
   asset: NativeScreenshotAssetRef
 ) {
-  if (!annotation.id || annotation.points.length === 0 || annotation.strokeWidth <= 0) {
+  if (
+    !annotation ||
+    typeof annotation.id !== 'string' ||
+    annotation.id.length === 0 ||
+    annotation.id.length > 128 ||
+    !Array.isArray(annotation.points) ||
+    annotation.points.length === 0 ||
+    annotation.points.length > 10_000 ||
+    !Number.isFinite(annotation.strokeWidth) ||
+    annotation.strokeWidth <= 0 ||
+    annotation.strokeWidth > 256 ||
+    (annotation.text?.length ?? 0) > 1_000
+  ) {
     throw new Error('SCREENSHOT_BOUNDS_INVALID: invalid annotation');
   }
   if (

@@ -448,6 +448,11 @@ const screenshotApi: ScreenshotApi = {
     ipcRenderer.on('screenshot:capture-result', wrappedListener);
     return () => ipcRenderer.removeListener('screenshot:capture-result', wrappedListener);
   },
+  onNativeAiRequest: (listener) => {
+    const wrappedListener = () => listener();
+    ipcRenderer.on('screenshot:native-ai-request', wrappedListener);
+    return () => ipcRenderer.removeListener('screenshot:native-ai-request', wrappedListener);
+  },
   saveToClipboard: (pngBase64) => ipcRenderer.invoke('screenshot:save-to-clipboard', pngBase64),
   saveToFile: (pngBase64, defaultName) =>
     ipcRenderer.invoke('screenshot:save-to-file', pngBase64, defaultName),

@@ -5,6 +5,7 @@ pub const MAX_ASSET_BYTES: u64 = 64 * 1024 * 1024;
 
 pub const CHANNEL_TAKE_SESSION: &str = "runtime.screenshot.session.take";
 pub const CHANNEL_CAPTURE: &str = "runtime.screenshot.capture";
+pub const CHANNEL_PREVIEW: &str = "runtime.screenshot.preview";
 pub const CHANNEL_RECOGNIZE: &str = "runtime.screenshot.recognize";
 pub const CHANNEL_OUTPUT: &str = "runtime.screenshot.output";
 pub const CHANNEL_CANCEL: &str = "runtime.screenshot.session.cancel";

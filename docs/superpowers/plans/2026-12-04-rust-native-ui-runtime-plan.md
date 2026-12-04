@@ -181,9 +181,9 @@
 - [x] Model `region`, `window`, and `fullscreen` capture modes.
 - [x] Model display layout, physical/logical coordinates, DPI, negative origins, bounds and selected source window.
 - [x] Model annotation layers for rect, ellipse, arrow, line, text, pen, mosaic, highlight and number.
-- [ ] Model undo/redo/reset/cancel/confirm and session states: starting, selecting, editing, recognizing, outputting, completed, cancelled and failed.
-- [ ] Model OCR modes `local-heuristic`, `ai-vision` and `paddleocr-onnx` without putting model-specific loading into the UI kit.
-- [ ] Model outputs clipboard, file, pin, knowledge and AI as typed host requests with structured retryable errors.
+- [x] Model undo/redo/reset/cancel/confirm and session states: starting, selecting, editing, recognizing, outputting, completed, cancelled and failed.
+- [x] Model OCR modes `local-heuristic`, `ai-vision` and `paddleocr-onnx` without putting model-specific loading into the UI kit.
+- [x] Model outputs clipboard, file, pin, knowledge and AI as typed host requests with structured retryable errors.
 - [x] Add serde/TypeScript parity tests and reject unbounded image payloads on the control channel.
 
 ### Task 2.2: Register the host-owned highest-trust built-in plugin
@@ -223,8 +223,8 @@
 - [x] Query display layout through the host and handle negative origins, mixed DPI and edge clamping.
 - [x] Render the transparent selection overlay using the Slint kit on Windows.
 - [x] Support region, window and fullscreen paths, plus confirm/cancel.
-- [ ] Validate returned bounds in the host before invoking capture.
-- [ ] Keep the existing Electron window as fallback for startup failure, unsupported topology or native crash.
+- [x] Validate returned bounds in the host before invoking capture, including source-window bounds within the captured session topology.
+- [x] Keep the existing Electron window as fallback for native startup failure and unexpected native process exit.
 
 ### Task 2.4: Implement capture and annotation editor
 
@@ -238,9 +238,9 @@
 - Modify: `desktop/src/main/screenshot/capture.ts` only for host routing/fallback compatibility
 
 - [x] Reuse the existing verified native capture API; do not claim it provides a persistent frame stream unless measured.
-- [ ] Render and edit all nine annotation tools with stable coordinates and DPI conversion.
-- [ ] Implement hit testing, selection handles, text editing, pen path capture, mosaic and highlight compositing.
-- [ ] Implement undo, redo, reset, cancel and confirm with deterministic history tests.
+- [x] Render all nine annotation tools on output and edit them with screenshot-pixel coordinates converted from Slint logical coordinates.
+- [ ] Implement hit testing, selection handles and text editing; pen path capture, mosaic and highlight compositing are implemented.
+- [x] Implement undo, redo, reset, cancel and confirm with deterministic history tests.
 - [ ] Ensure annotations remain inside the captured image and do not overlap toolbar/status UI incoherently.
 - [x] Return a host-approved native asset reference instead of giant renderer payloads.
 
@@ -259,7 +259,7 @@
 - [x] Route file save through host file picker/path grant/atomic write logic.
 - [x] Route pin-to-screen through host window policy and retain a lifecycle handle.
 - [x] Route save-to-knowledge through the existing knowledge asset boundary.
-- [ ] Route send-to-AI through the existing AI/task boundary with explicit retry and cancellation.
+- [ ] Submit the created AI attachment through the existing AI/task boundary with explicit retry and cancellation. Native output now creates the existing renderer-side AI attachment.
 - [ ] Add error/retry tests for unavailable OCR model, denied file path, clipboard failure, knowledge failure, AI timeout and host disconnect.
 
 ### Task 2.6: Integrate final result, fallback and parity verification

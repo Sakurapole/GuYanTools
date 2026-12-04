@@ -11,6 +11,7 @@ describe('native screenshot contract', () => {
     expect(Object.values(NATIVE_SCREENSHOT_CHANNELS)).toEqual([
       'runtime.screenshot.session.take',
       'runtime.screenshot.capture',
+      'runtime.screenshot.preview',
       'runtime.screenshot.recognize',
       'runtime.screenshot.output',
       'runtime.screenshot.session.cancel',

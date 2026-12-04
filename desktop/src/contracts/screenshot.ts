@@ -100,6 +100,7 @@ export interface ScreenshotApi {
   onCaptureOptions: (listener: (payload: ScreenshotOverlayPayload) => void) => () => void;
   onCaptureClosed: (listener: () => void) => () => void;
   onCaptureResult: (listener: (result: ScreenshotRecognitionResult) => void) => () => void;
+  onNativeAiRequest: (listener: () => void) => () => void;
 
   // Phase 1: 剪贴板/文件/窗口检测
   saveToClipboard?: (pngBase64: string) => Promise<void>;

@@ -39,6 +39,7 @@ export const useScreenshotStore = defineStore('screenshot', () => {
   const performingOcr = ref(false);
   const error = ref('');
   let unsubscribeCaptureResult: (() => void) | undefined;
+  let unsubscribeNativeAiRequest: (() => void) | undefined;
 
   const supported = computed(() => Boolean(window.screenshotApi));
   const blockCounts = computed(() => {
@@ -59,11 +60,16 @@ export const useScreenshotStore = defineStore('screenshot', () => {
     unsubscribeCaptureResult = window.screenshotApi.onCaptureResult((result) => {
       receiveCaptureResult(result);
     });
+    unsubscribeNativeAiRequest = window.screenshotApi.onNativeAiRequest(() => {
+      void createLatestAiAttachment().catch((): undefined => undefined);
+    });
   }
 
   function disposeCaptureSubscription() {
     unsubscribeCaptureResult?.();
     unsubscribeCaptureResult = undefined;
+    unsubscribeNativeAiRequest?.();
+    unsubscribeNativeAiRequest = undefined;
   }
 
   function receiveCaptureResult(result: ScreenshotRecognitionResult) {

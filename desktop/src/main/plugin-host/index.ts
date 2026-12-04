@@ -53,11 +53,13 @@ import {
   NATIVE_SCREENSHOT_PLUGIN_ID,
   type NativeScreenshotCaptureInput,
   type NativeScreenshotOutputInput,
+  type NativeScreenshotPreviewInput,
   type NativeScreenshotRecognitionInput,
   type NativeScreenshotSessionRequest,
 } from '@/contracts/native_screenshot';
 import { isAllowedBuiltinNativeManifest } from './builtin_native_plugins';
 import { NativeScreenshotHost } from '@/main/screenshot/native_host';
+import { showScreenshotWindow } from '@/main/screenshot/window';
 
 const REGISTRY_FILE = path.join(PLUGIN_INSTALL_DIR, 'guyantools-plugin-registry.json');
 
@@ -426,7 +428,17 @@ export class PluginHost {
 
   private async handleUnexpectedWorkerExit(pluginId: string) {
     const record = this.registry.get(pluginId);
+    const fallbackRequest =
+      pluginId === NATIVE_SCREENSHOT_PLUGIN_ID ? this.nativeScreenshotHost.getActiveRequest() : undefined;
     await this.cleanupPluginRuntime(pluginId);
+    if (pluginId === NATIVE_SCREENSHOT_PLUGIN_ID) {
+      await this.nativeScreenshotHost.dispose();
+      if (fallbackRequest) {
+        await showScreenshotWindow(fallbackRequest).catch((error) => {
+          console.warn('[screenshot] Electron fallback could not be shown after native crash', error);
+        });
+      }
+    }
     if (record?.enabled && record.status === 'enabled') {
       const failure = this.crashPolicy.recordStartFailure(
         pluginId,
@@ -447,6 +459,8 @@ export class PluginHost {
         return this.nativeScreenshotHost.takePendingSession();
       case NATIVE_SCREENSHOT_CHANNELS.capture:
         return this.nativeScreenshotHost.capture(payload as NativeScreenshotCaptureInput);
+      case NATIVE_SCREENSHOT_CHANNELS.preview:
+        return this.nativeScreenshotHost.preview(payload as NativeScreenshotPreviewInput);
       case NATIVE_SCREENSHOT_CHANNELS.recognize:
         return this.nativeScreenshotHost.recognize(payload as NativeScreenshotRecognitionInput);
       case NATIVE_SCREENSHOT_CHANNELS.output: {
@@ -479,6 +493,9 @@ export class PluginHost {
             input.annotations ?? []
           );
           this.broadcastNativeScreenshotResult(result);
+          for (const window of BrowserWindow.getAllWindows()) {
+            if (!window.isDestroyed()) window.webContents.send('screenshot:native-ai-request');
+          }
         }
         return output;
       }

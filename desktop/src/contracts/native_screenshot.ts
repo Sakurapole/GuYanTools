@@ -4,6 +4,7 @@ export const NATIVE_SCREENSHOT_PLUGIN_ID = 'guyantools.screenshot-native' as con
 export const NATIVE_SCREENSHOT_CHANNELS = {
   takeSession: 'runtime.screenshot.session.take',
   capture: 'runtime.screenshot.capture',
+  preview: 'runtime.screenshot.preview',
   recognize: 'runtime.screenshot.recognize',
   output: 'runtime.screenshot.output',
   cancel: 'runtime.screenshot.session.cancel',
@@ -109,6 +110,12 @@ export interface NativeScreenshotOutputInput {
   kind: NativeScreenshotOutputKind;
   fileName?: string;
   annotations?: NativeScreenshotAnnotation[];
+}
+
+export interface NativeScreenshotPreviewInput {
+  sessionId: string;
+  assetId: string;
+  annotations: NativeScreenshotAnnotation[];
 }
 
 export interface NativeScreenshotHostError {

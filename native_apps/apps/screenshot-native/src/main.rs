@@ -1,8 +1,8 @@
 slint::include_modules!();
 
 use guyantools_native_screenshot_contract::{
-    Annotation, AnnotationTool, CaptureMode, Rect, CHANNEL_CANCEL, CHANNEL_CAPTURE, CHANNEL_OUTPUT,
-    CHANNEL_TAKE_SESSION, PLUGIN_ID,
+    Annotation, AnnotationHistory, AnnotationTool, CaptureMode, Point, Rect, CHANNEL_CANCEL,
+    CHANNEL_CAPTURE, CHANNEL_OUTPUT, CHANNEL_PREVIEW, CHANNEL_TAKE_SESSION, PLUGIN_ID,
 };
 use guyantools_runtime_sdk::NativeRuntimeClient;
 use serde::Deserialize;
@@ -24,12 +24,6 @@ struct Bootstrap {
 #[serde(rename_all = "camelCase")]
 struct SessionRequest {
     mode: CaptureMode,
-    #[serde(default)]
-    recognize: bool,
-    #[serde(default)]
-    save_to_knowledge: bool,
-    #[serde(default)]
-    send_to_ai: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -50,9 +44,21 @@ struct WindowTarget {
 
 #[derive(Debug, Clone)]
 enum UiCommand {
-    Capture { display_id: i64, region: Rect },
-    Output { kind: String },
-    Complete,
+    Capture {
+        display_id: i64,
+        region: Rect,
+        source_window_id: Option<String>,
+    },
+    Preview {
+        annotations: Vec<Annotation>,
+    },
+    Output {
+        kind: String,
+        annotations: Vec<Annotation>,
+    },
+    Complete {
+        annotations: Vec<Annotation>,
+    },
     Cancel,
 }
 
@@ -69,6 +75,9 @@ enum UiEvent {
     },
     OutputDone {
         kind: String,
+    },
+    Previewed {
+        file_path: String,
     },
     Completed,
     Error(String),
@@ -108,11 +117,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let asset_id = std::rc::Rc::new(std::cell::RefCell::new(None::<String>));
     let editing = std::rc::Rc::new(std::cell::Cell::new(false));
     let active_tool = std::rc::Rc::new(std::cell::RefCell::new(String::from("rect")));
-    let annotation_count = std::rc::Rc::new(std::cell::Cell::new(0i32));
+    let history = std::rc::Rc::new(std::cell::RefCell::new(AnnotationHistory::default()));
+    let drawing = std::rc::Rc::new(std::cell::RefCell::new(Vec::<Point>::new()));
+    let image_scale = std::rc::Rc::new(std::cell::Cell::new((1.0f64, 1.0f64)));
 
     {
         let state = state.clone();
+        let editing = editing.clone();
+        let drawing = drawing.clone();
+        let scale = image_scale.clone();
         window.on_pointer_pressed(move |x, y| {
+            if editing.get() {
+                let (sx, sy) = scale.get();
+                drawing.borrow_mut().clear();
+                drawing.borrow_mut().push(Point {
+                    x: x as f64 * sx,
+                    y: y as f64 * sy,
+                });
+                return;
+            }
             let mut state = state.borrow_mut();
             state.start = Some((x, y));
             state.current = Some((x, y));
@@ -120,8 +143,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     {
         let state = state.clone();
+        let editing = editing.clone();
+        let drawing = drawing.clone();
+        let scale = image_scale.clone();
         let window_weak = window.as_weak();
         window.on_pointer_moved(move |x, y| {
+            if editing.get() {
+                if !drawing.borrow().is_empty() {
+                    let (sx, sy) = scale.get();
+                    drawing.borrow_mut().push(Point {
+                        x: x as f64 * sx,
+                        y: y as f64 * sy,
+                    });
+                }
+                return;
+            }
             let mut state = state.borrow_mut();
             if state.start.is_some() {
                 state.current = Some((x, y));
@@ -139,8 +175,73 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     {
         let state = state.clone();
+        let editing = editing.clone();
+        let drawing = drawing.clone();
+        let scale = image_scale.clone();
+        let active_tool = active_tool.clone();
+        let history = history.clone();
+        let command_tx = command_tx.clone();
         let window_weak = window.as_weak();
         window.on_pointer_released(move |x, y| {
+            if editing.get() {
+                let (sx, sy) = scale.get();
+                let mut points = drawing.borrow_mut();
+                if points.is_empty() {
+                    return;
+                }
+                points.push(Point {
+                    x: x as f64 * sx,
+                    y: y as f64 * sy,
+                });
+                let tool_name = active_tool.borrow().clone();
+                if let Some(tool) = parse_annotation_tool(&tool_name) {
+                    let number = history
+                        .borrow()
+                        .annotations()
+                        .iter()
+                        .filter(|item| item.tool == AnnotationTool::Number)
+                        .count()
+                        + 1;
+                    let annotation = Annotation {
+                        id: format!("annotation-{}", uuid_v4()),
+                        tool,
+                        points: std::mem::take(&mut *points),
+                        color: if tool == AnnotationTool::Highlight {
+                            "#ffff00"
+                        } else {
+                            "#ff3b30"
+                        }
+                        .into(),
+                        stroke_width: 3.0 * sx as f32,
+                        text: match tool {
+                            AnnotationTool::Text => Some("Text".into()),
+                            AnnotationTool::Number => Some(number.to_string()),
+                            _ => None,
+                        },
+                        font_size: Some(18.0 * sx as f32),
+                        opacity: Some(if tool == AnnotationTool::Highlight {
+                            0.35
+                        } else {
+                            1.0
+                        }),
+                    };
+                    let mut annotations = history.borrow().annotations().to_vec();
+                    annotations.push(annotation);
+                    history.borrow_mut().replace(annotations);
+                    let _ = command_tx.send(UiCommand::Preview {
+                        annotations: history.borrow().annotations().to_vec(),
+                    });
+                    if let Some(window) = window_weak.upgrade() {
+                        window.set_annotation_count(history.borrow().annotations().len() as i32);
+                        window.set_status(
+                            format!("已添加标注，共 {} 项", history.borrow().annotations().len())
+                                .into(),
+                        );
+                    }
+                }
+                points.clear();
+                return;
+            }
             let mut state = state.borrow_mut();
             if state.start.is_some() {
                 state.current = Some((x, y));
@@ -191,6 +292,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     width: region.width,
                     height: region.height,
                 },
+                source_window_id: (bootstrap.request.mode == CaptureMode::Window)
+                    .then(|| bootstrap.windows.first().map(|window| window.id.clone()))
+                    .flatten(),
             });
             let _ = display_id;
         });
@@ -207,16 +311,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     {
         let command_tx = command_tx.clone();
+        let history = history.clone();
+        let command_tx = command_tx.clone();
         window.on_output(move |kind| {
             let _ = command_tx.send(UiCommand::Output {
                 kind: kind.to_string(),
+                annotations: history.borrow().annotations().to_vec(),
             });
         });
     }
     {
         let command_tx = command_tx.clone();
+        let history = history.clone();
         window.on_finish(move || {
-            let _ = command_tx.send(UiCommand::Complete);
+            let _ = command_tx.send(UiCommand::Complete {
+                annotations: history.borrow().annotations().to_vec(),
+            });
         });
     }
     {
@@ -230,32 +340,44 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         });
     }
     {
-        let annotation_count = annotation_count.clone();
+        let history = history.clone();
+        let command_tx = command_tx.clone();
         let window_weak = window.as_weak();
         window.on_undo(move || {
-            annotation_count.set(annotation_count.get().saturating_sub(1));
+            history.borrow_mut().undo();
+            let _ = command_tx.send(UiCommand::Preview {
+                annotations: history.borrow().annotations().to_vec(),
+            });
             if let Some(window) = window_weak.upgrade() {
-                window.set_annotation_count(annotation_count.get());
+                window.set_annotation_count(history.borrow().annotations().len() as i32);
                 window.set_status("已撤销标注".into());
             }
         });
     }
     {
-        let annotation_count = annotation_count.clone();
+        let history = history.clone();
+        let command_tx = command_tx.clone();
         let window_weak = window.as_weak();
         window.on_redo(move || {
-            annotation_count.set(annotation_count.get().saturating_add(1));
+            history.borrow_mut().redo();
+            let _ = command_tx.send(UiCommand::Preview {
+                annotations: history.borrow().annotations().to_vec(),
+            });
             if let Some(window) = window_weak.upgrade() {
-                window.set_annotation_count(annotation_count.get());
+                window.set_annotation_count(history.borrow().annotations().len() as i32);
                 window.set_status("已重做标注".into());
             }
         });
     }
     {
-        let annotation_count = annotation_count.clone();
+        let history = history.clone();
+        let command_tx = command_tx.clone();
         let window_weak = window.as_weak();
         window.on_reset(move || {
-            annotation_count.set(0);
+            history.borrow_mut().reset();
+            let _ = command_tx.send(UiCommand::Preview {
+                annotations: Vec::new(),
+            });
             if let Some(window) = window_weak.upgrade() {
                 window.set_annotation_count(0);
                 window.set_status("已清空标注".into());
@@ -266,6 +388,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let timer = slint::Timer::default();
     let window_weak = window.as_weak();
     let session_for_timer = session.clone();
+    let selection_for_timer = state.clone();
     let asset_for_timer = asset_id.clone();
     let editing_for_timer = editing.clone();
     timer.start(
@@ -303,13 +426,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             }
                             if bootstrap.request.mode == CaptureMode::Window {
                                 if let Some(target) = bootstrap.windows.first() {
+                                    let x = target.bounds.x - display.logical_bounds.x;
+                                    let y = target.bounds.y - display.logical_bounds.y;
+                                    selection_for_timer.borrow_mut().start =
+                                        Some((x as f32, y as f32));
+                                    selection_for_timer.borrow_mut().current = Some((
+                                        (x + target.bounds.width) as f32,
+                                        (y + target.bounds.height) as f32,
+                                    ));
                                     window.set_has_selection(true);
-                                    window.set_selection_x(
-                                        (target.bounds.x - display.logical_bounds.x) as f32,
-                                    );
-                                    window.set_selection_y(
-                                        (target.bounds.y - display.logical_bounds.y) as f32,
-                                    );
+                                    window.set_selection_x(x as f32);
+                                    window.set_selection_y(y as f32);
                                     window.set_selection_width(target.bounds.width as f32);
                                     window.set_selection_height(target.bounds.height as f32);
                                     window.set_status(
@@ -329,6 +456,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         logical_height,
                     } => {
                         asset_for_timer.replace(Some(next_asset.clone()));
+                        image_scale.set((
+                            width as f64 / logical_width.max(1.0),
+                            height as f64 / logical_height.max(1.0),
+                        ));
                         match load_slint_image(&file_path) {
                             Ok(image) => {
                                 window.set_captured_image(image);
@@ -348,6 +479,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     UiEvent::OutputDone { kind } => {
                         window.set_status(format!("已执行输出: {kind}").into())
                     }
+                    UiEvent::Previewed { file_path } => match load_slint_image(&file_path) {
+                        Ok(image) => window.set_captured_image(image),
+                        Err(error) => window.set_status(format!("标注预览失败: {error}").into()),
+                    },
                     UiEvent::Completed => {
                         let _ = window.hide();
                         let _ = slint::quit_event_loop();
@@ -379,6 +514,31 @@ fn load_slint_image(file_path: &str) -> Result<slint::Image, String> {
     Ok(slint::Image::from_rgba8(buffer))
 }
 
+fn parse_annotation_tool(value: &str) -> Option<AnnotationTool> {
+    match value {
+        "rect" => Some(AnnotationTool::Rect),
+        "ellipse" => Some(AnnotationTool::Ellipse),
+        "arrow" => Some(AnnotationTool::Arrow),
+        "line" => Some(AnnotationTool::Line),
+        "text" => Some(AnnotationTool::Text),
+        "pen" => Some(AnnotationTool::Pen),
+        "mosaic" => Some(AnnotationTool::Mosaic),
+        "highlight" => Some(AnnotationTool::Highlight),
+        "number" => Some(AnnotationTool::Number),
+        _ => None,
+    }
+}
+
+fn uuid_v4() -> String {
+    format!(
+        "{:x}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos()
+    )
+}
+
 fn network_loop(command_rx: Receiver<UiCommand>, event_tx: Sender<UiEvent>) {
     let runtime = match tokio::runtime::Runtime::new() {
         Ok(runtime) => runtime,
@@ -396,8 +556,12 @@ fn network_loop(command_rx: Receiver<UiCommand>, event_tx: Sender<UiEvent>) {
         let mut current_asset: Option<String> = None;
         while let Ok(command) = command_rx.recv() {
             match command {
-                UiCommand::Capture { display_id, region } => {
-                    let payload = json!({ "sessionId": bootstrap.session_id, "displayId": display_id, "region": region });
+                UiCommand::Capture {
+                    display_id,
+                    region,
+                    source_window_id,
+                } => {
+                    let payload = json!({ "sessionId": bootstrap.session_id, "displayId": display_id, "region": region, "sourceWindowId": source_window_id });
                     match client.request(CHANNEL_CAPTURE, payload).await {
                         Ok(response) => {
                             let payload = response.payload.unwrap_or(Value::Null);
@@ -418,23 +582,40 @@ fn network_loop(command_rx: Receiver<UiCommand>, event_tx: Sender<UiEvent>) {
                         Err(error) => { let _ = event_tx_for_runtime.send(UiEvent::Error(error.to_string())); }
                     }
                 }
-                UiCommand::Output { kind } => {
+                UiCommand::Output { kind, annotations } => {
                     let Some(asset_id) = current_asset.as_ref() else {
                         let _ = event_tx_for_runtime.send(UiEvent::Error("尚未捕获截图".into()));
                         continue;
                     };
-                    let response = client.request(CHANNEL_OUTPUT, json!({ "sessionId": bootstrap.session_id, "assetId": asset_id, "kind": kind })).await;
+                    let response = client.request(CHANNEL_OUTPUT, json!({ "sessionId": bootstrap.session_id, "assetId": asset_id, "kind": kind, "annotations": annotations })).await;
                     let _ = event_tx_for_runtime.send(match response {
                         Ok(_) => UiEvent::OutputDone { kind },
                         Err(error) => UiEvent::Error(error.to_string()),
                     });
                 }
-                UiCommand::Complete => {
+                UiCommand::Preview { annotations } => {
+                    let Some(asset_id) = current_asset.as_ref() else { continue };
+                    let response = client.request(CHANNEL_PREVIEW, json!({ "sessionId": bootstrap.session_id, "assetId": asset_id, "annotations": annotations })).await;
+                    match response {
+                        Ok(response) => {
+                            if let Some(file_path) = response.payload.as_ref().and_then(|payload| payload.get("filePath")).and_then(Value::as_str) {
+                                let _ = event_tx_for_runtime.send(UiEvent::Previewed { file_path: file_path.to_owned() });
+                            } else {
+                                let _ = event_tx_for_runtime.send(UiEvent::Error("标注预览文件无效".into()));
+                            }
+                        }
+                        Err(error) => { let _ = event_tx_for_runtime.send(UiEvent::Error(error.to_string())); }
+                    }
+                }
+                UiCommand::Complete { annotations } => {
                     let Some(asset_id) = current_asset.as_ref() else {
                         let _ = event_tx_for_runtime.send(UiEvent::Error("尚未捕获截图".into()));
                         continue;
                     };
-                    let _ = client.emit("runtime.screenshot.session.completed", json!({ "sessionId": bootstrap.session_id, "assetId": asset_id, "annotations": [] }), Some(1)).await;
+                    if let Err(error) = client.emit("runtime.screenshot.session.completed", json!({ "sessionId": bootstrap.session_id, "assetId": asset_id, "annotations": annotations }), Some(1)).await {
+                        let _ = event_tx_for_runtime.send(UiEvent::Error(error.to_string()));
+                        continue;
+                    }
                     let _ = event_tx_for_runtime.send(UiEvent::Completed);
                 }
                 UiCommand::Cancel => {
@@ -462,5 +643,30 @@ fn annotation_example() -> Annotation {
         text: None,
         font_size: None,
         opacity: Some(1.0),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_annotation_tool;
+    use guyantools_native_screenshot_contract::AnnotationTool;
+
+    #[test]
+    fn maps_every_shared_annotation_tool() {
+        let tools = [
+            ("rect", AnnotationTool::Rect),
+            ("ellipse", AnnotationTool::Ellipse),
+            ("arrow", AnnotationTool::Arrow),
+            ("line", AnnotationTool::Line),
+            ("text", AnnotationTool::Text),
+            ("pen", AnnotationTool::Pen),
+            ("mosaic", AnnotationTool::Mosaic),
+            ("highlight", AnnotationTool::Highlight),
+            ("number", AnnotationTool::Number),
+        ];
+        for (name, expected) in tools {
+            assert_eq!(parse_annotation_tool(name), Some(expected));
+        }
+        assert_eq!(parse_annotation_tool("unknown"), None);
     }
 }
