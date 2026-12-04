@@ -21,6 +21,8 @@ Scope: Windows-first Stage 1 and Stage 2 implementation
 ## Explicit Limitations
 
 - No Slint, GPUI, or wgpu product component kit has been implemented in Stage 2. The P0 contract and fixture layer is the input for those later backend stages.
+- The completed commit is a foundation only: runtime protocol/lifecycle, token generation and JSON component contracts are implemented, but the actual Rust UI kits are not.
+- The completed commit does not migrate the screenshot workflow. Native capture exists independently, while selection, annotation, OCR, clipboard, save, pin, knowledge and AI flows remain in the Electron path.
 - No Linux support is claimed. WSL was not used for window validation.
 - Standard winit/wgpu HWND presentation did not pass transparent overlay pixel validation on Windows; Stage 4 still needs a verified DirectComposition/composition-surface path.
 - Native runtime process startup expects the trusted binary to read its one-time bootstrap JSON from stdin and connect back to the supplied endpoint. No third-party native plugin distribution is enabled.
@@ -51,3 +53,16 @@ Results on 2026-12-04:
 - Rust workspace tests: passed for the verified workspace members (`runtime-protocol`, `native-ui-contract`, `ui-tokens`, and the two Windows prototypes).
 - Standalone Rust runtime SDK check/test: passed offline with cached Tokio 1.48.0.
 - Standalone Rust fake native runtime check: passed offline.
+
+## Next Execution Order
+
+The existing commit provides the runtime foundation, JSON token generation, component contracts and fixtures. It does not provide a Rust UI kit or a native screenshot product.
+
+The next implementation stage is therefore the actual P0 component kits:
+
+1. `native-ui-kit-slint`;
+2. `native-ui-kit-wgpu`;
+3. `native-ui-kit-gpui` as a real candidate;
+4. Web/Slint/wgpu/GPUI semantic and visual fixture comparison.
+
+Only after those kits pass their Stage 1 gate should the complete screenshot workflow be moved into `guyantools.screenshot-native`, the host-owned highest-trust built-in plugin. That migration includes selection, capture, all annotation tools, OCR, clipboard, file save, pin, knowledge, AI, cancellation, retry and Electron fallback. Highest trust remains host-mediated typed capability access; it does not grant unrestricted Electron or filesystem access.
