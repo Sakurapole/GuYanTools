@@ -107,7 +107,11 @@ class App {
     prepareForQuit: () => void;
   };
   private splashWindowCreator: {
-    create: (theme: import('@/contracts/app_config').AppTheme) => Promise<BrowserWindow>;
+    create: (
+      theme: import('@/contracts/app_config').AppTheme,
+      parentWindow: BrowserWindow
+    ) => Promise<BrowserWindow>;
+    startExit: () => void;
     close: () => void;
   };
   private pluginQuitCleanupStarted = false;
@@ -345,13 +349,12 @@ class App {
             ipcMain.once('splash-enter-app', () => resolve());
           });
           const startupTheme = appConfigManager.getCachedConfig().appearance.theme;
-          await this.splashWindowCreator.create(startupTheme);
-
           // Keep loading the main window behind the splash until the user enters.
           const mainWindowInitPromise = this.mainWindowCreator.init();
+          const mainWindow = this.mainWindowCreator.getWindow();
+          await this.splashWindowCreator.create(startupTheme, mainWindow);
           await Promise.all([mainWindowInitPromise, enterAppPromise]);
 
-          const mainWindow = this.mainWindowCreator.getWindow();
           pluginHost.bindMainWindow(mainWindow);
           mainWindow.webContents.on(
             'did-start-navigation',
@@ -373,9 +376,12 @@ class App {
             }
           });
 
-          setTimeout(() => {
-            this.splashWindowCreator.close();
-          }, 300);
+          const splashExitPromise = new Promise<void>((resolve) => {
+            ipcMain.once('splash-exit-finished', () => resolve());
+          });
+          this.splashWindowCreator.startExit();
+          await Promise.race([splashExitPromise, delay(1800)]);
+          this.splashWindowCreator.close();
 
           // Start Todo reminder scheduler
           startTodoScheduler();

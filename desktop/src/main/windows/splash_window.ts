@@ -1,22 +1,15 @@
 import { BrowserWindow } from 'electron';
 import path from 'path';
 import type { AppTheme } from '@/contracts/app_config';
-import { createSplashWindowBounds } from './window_dimensions';
+import { createSplashWindowOptions } from './window_dimensions';
 import { waitForDevServer } from './wait_for_dev_server';
 
 export default () => {
   let splashWindow: BrowserWindow | null = null;
 
-  const create = async (theme: AppTheme) => {
-    const isDark = theme === 'dark';
+  const create = async (theme: AppTheme, parentWindow: BrowserWindow) => {
     splashWindow = new BrowserWindow({
-      ...createSplashWindowBounds(),
-      backgroundColor: isDark ? '#101923' : '#f7fbff',
-      center: true,
-      frame: false,
-      alwaysOnTop: true,
-      skipTaskbar: true,
-      show: false,
+      ...createSplashWindowOptions(theme, parentWindow),
       webPreferences: {
         preload: path.join(__dirname, 'preload.js'),
       },
@@ -41,6 +34,11 @@ export default () => {
     return splashWindow;
   };
 
+  const startExit = () => {
+    if (!splashWindow || splashWindow.isDestroyed()) return;
+    splashWindow.webContents.send('splash-start-exit');
+  };
+
   const close = () => {
     if (splashWindow && !splashWindow.isDestroyed()) {
       splashWindow.close();
@@ -50,6 +48,7 @@ export default () => {
 
   return {
     create,
+    startExit,
     close,
   };
 };
