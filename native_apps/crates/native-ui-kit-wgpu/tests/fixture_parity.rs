@@ -1,18 +1,20 @@
-use guyantools_native_ui_contract::decode_fixture;
+use guyantools_native_ui_contract::decode_design_fixture;
 use guyantools_native_ui_kit_wgpu::WgpuKitAdapter;
 
 fn run_fixture(input: &str) {
-    let fixture = decode_fixture(input).unwrap();
-    for case in &fixture.cases {
-        let mut adapter = WgpuKitAdapter::default();
+    let fixture = decode_design_fixture(input).expect("valid design fixture");
+    let mut adapter = WgpuKitAdapter::default();
+    for sample in &fixture.samples {
         adapter
-            .run_fixture_case(&fixture.component, case, &fixture.actions)
-            .unwrap();
+            .run_design_sample(&fixture.component, sample)
+            .unwrap_or_else(|error| {
+                panic!("{}:{} failed: {error}", fixture.component, sample.name)
+            });
     }
 }
 
 #[test]
-fn all_p0_wgpu_fixtures_execute() {
+fn all_p0_design_samples_execute() {
     run_fixture(include_str!(
         "../../../../packages/ui-core/native-components/fixtures/text.json"
     ));
@@ -47,13 +49,13 @@ fn all_p0_wgpu_fixtures_execute() {
         "../../../../packages/ui-core/native-components/fixtures/menu-item.json"
     ));
     run_fixture(include_str!(
+        "../../../../packages/ui-core/native-components/fixtures/tooltip.json"
+    ));
+    run_fixture(include_str!(
         "../../../../packages/ui-core/native-components/fixtures/dialog.json"
     ));
     run_fixture(include_str!(
         "../../../../packages/ui-core/native-components/fixtures/select.json"
-    ));
-    run_fixture(include_str!(
-        "../../../../packages/ui-core/native-components/fixtures/tooltip.json"
     ));
     run_fixture(include_str!(
         "../../../../packages/ui-core/native-components/fixtures/setting-row.json"

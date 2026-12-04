@@ -1,23 +1,66 @@
 {
   "component": "card",
   "version": "1.0.0",
-  "cases": [
+  "samples": [
     {
-      "name": "default",
-      "initial": {
-        "state": "normal",
-        "props": {}
-      },
-      "expected": {
-        "events": [],
-        "focus": [
-          "interactive mode must be keyboard reachable"
-        ],
-        "accessibility": [
-          "group role"
-        ]
-      }
+      "name": "light-normal",
+      "theme": "light",
+      "visualState": "normal",
+      "tokenRefs": [
+        "color-surface",
+        "radius-md",
+        "shadow-sm"
+      ]
+    },
+    {
+      "name": "dark-normal",
+      "theme": "dark",
+      "visualState": "normal",
+      "tokenRefs": [
+        "color-surface",
+        "radius-md",
+        "shadow-sm"
+      ]
+    },
+    {
+      "name": "light-hover",
+      "theme": "light",
+      "visualState": "hover",
+      "tokenRefs": [
+        "color-surface",
+        "radius-md",
+        "shadow-sm"
+      ]
+    },
+    {
+      "name": "dark-hover",
+      "theme": "dark",
+      "visualState": "hover",
+      "tokenRefs": [
+        "color-surface",
+        "radius-md",
+        "shadow-sm"
+      ]
+    },
+    {
+      "name": "light-interactive",
+      "theme": "light",
+      "visualState": "interactive",
+      "tokenRefs": [
+        "color-surface",
+        "radius-md",
+        "shadow-sm"
+      ]
+    },
+    {
+      "name": "dark-interactive",
+      "theme": "dark",
+      "visualState": "interactive",
+      "tokenRefs": [
+        "color-surface",
+        "radius-md",
+        "shadow-sm"
+      ]
     }
-  ],
-  "actions": []
+  ]
 }

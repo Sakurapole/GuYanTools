@@ -1,8 +1,6 @@
 use guyantools_native_ui_contract::adapter::{FixtureResult, KitAvailability, NativeKitAdapter};
-use guyantools_native_ui_contract::fixture_runner::run_fixture_case;
-use guyantools_native_ui_contract::{
-    FixtureAction, FixtureCase, FixtureExpectedState, FixtureInitialState,
-};
+use guyantools_native_ui_contract::fixture_runner::execute_actions;
+use guyantools_native_ui_contract::{FixtureAction, FixtureInitialState};
 use serde_json::json;
 
 #[derive(Default)]
@@ -22,23 +20,23 @@ impl NativeKitAdapter for RecordingKit {
     fn apply_action(&mut self, action: &FixtureAction) -> Result<(), Self::Error> {
         self.actions.push(action.action_type.clone());
         if action.action_type == "activate" {
-            self.events = vec!["gt-click".into()];
+            self.events.push("activated".into());
         }
         Ok(())
     }
     fn snapshot_semantics(&self) -> Result<FixtureResult, Self::Error> {
         Ok(FixtureResult {
             component: "button".into(),
-            case: String::new(),
+            case: "local-test".into(),
             events: self.events.clone(),
-            focus: vec!["tab stop".into()],
-            accessibility: vec!["button role".into()],
-            final_state: json!({"disabled":false}),
+            focus: vec![],
+            accessibility: vec![],
+            final_state: json!({}),
             screenshot: None,
         })
     }
     fn snapshot_accessibility(&self) -> Result<Vec<String>, Self::Error> {
-        Ok(vec!["button role".into()])
+        Ok(Vec::new())
     }
     fn capture_screenshot(&self) -> Result<Option<String>, Self::Error> {
         Ok(None)
@@ -46,53 +44,19 @@ impl NativeKitAdapter for RecordingKit {
 }
 
 #[test]
-fn runner_mounts_executes_actions_and_checks_declared_contract_outputs() {
-    let case = FixtureCase {
-        name: "default".into(),
-        initial: FixtureInitialState {
-            state: "normal".into(),
-            props: json!({}),
-        },
-        expected: FixtureExpectedState {
-            events: vec!["gt-click".into()],
-            focus: vec!["tab stop".into()],
-            accessibility: vec!["button role".into()],
-        },
-    };
-    let actions = vec![
-        FixtureAction {
-            action_type: "focus".into(),
-        },
-        FixtureAction {
-            action_type: "activate".into(),
-        },
-    ];
+fn runner_executes_local_behavior_actions_without_cross_framework_expectations() {
     let mut kit = RecordingKit::default();
-    let result = run_fixture_case(&mut kit, "button", &case, &actions).unwrap();
-    assert_eq!(result.case, "default");
-    assert_eq!(kit.actions, vec!["focus", "activate"]);
-}
-
-#[test]
-fn runner_rejects_semantic_results_that_do_not_match_the_fixture() {
-    let case = FixtureCase {
-        name: "default".into(),
-        initial: FixtureInitialState {
+    let result = execute_actions(
+        &mut kit,
+        &FixtureInitialState {
             state: "normal".into(),
             props: json!({}),
         },
-        expected: FixtureExpectedState {
-            events: vec!["gt-click".into()],
-            focus: vec!["tab stop".into()],
-            accessibility: vec!["button role".into()],
-        },
-    };
-    let mut kit = RecordingKit {
-        actions: Vec::new(),
-        events: Vec::new(),
-    };
-    assert_eq!(
-        run_fixture_case(&mut kit, "button", &case, &[]).unwrap_err(),
-        "Events"
-    );
+        &[FixtureAction {
+            action_type: "activate".into(),
+        }],
+    )
+    .unwrap();
+    assert_eq!(result.events, vec!["activated"]);
+    assert_eq!(kit.actions, vec!["activate"]);
 }

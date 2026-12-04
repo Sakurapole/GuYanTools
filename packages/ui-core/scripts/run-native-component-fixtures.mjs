@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -61,10 +62,12 @@ const commands = [
     ],
   ],
 ];
+const cargoHome = process.env.CARGO_HOME || path.join(os.tmpdir(), 'guyantools-cargo-direct');
 let failed = false;
 for (const [name, command, args] of commands) {
   const result = spawnSync(command, args, {
     cwd: root,
+    env: { ...process.env, CARGO_HOME: cargoHome },
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
   });

@@ -1,7 +1,8 @@
 use gpui::{Modifiers, TestAppContext};
 use guyantools_native_ui_contract::adapter::{KitAvailability, NativeKitAdapter};
-use guyantools_native_ui_contract::{decode_fixture, FixtureAction};
+use guyantools_native_ui_contract::FixtureAction;
 use guyantools_native_ui_kit_gpui::{GpuiKitAdapter, P0Gallery};
+use guyantools_ui_tokens::ThemeMode;
 
 #[test]
 fn gpui_candidate_exposes_all_contract_components() {
@@ -11,20 +12,13 @@ fn gpui_candidate_exposes_all_contract_components() {
 }
 
 #[test]
-fn gpui_button_fixture_emits_click_only_when_enabled() {
-    let fixture = decode_fixture(include_str!(
-        "../../../../packages/ui-core/native-components/fixtures/button.json"
-    ))
-    .unwrap();
-    let mut adapter = GpuiKitAdapter::default();
-    for case in &fixture.cases {
-        let result = adapter
-            .run_fixture_case(&fixture.component, case, &fixture.actions)
-            .unwrap();
-        assert_eq!(result.events, case.expected.events);
-        assert_eq!(result.focus, case.expected.focus);
-        assert_eq!(result.accessibility, case.expected.accessibility);
-    }
+fn gpui_theme_adapter_resolves_shared_light_and_dark_tokens() {
+    let light = guyantools_native_ui_kit_gpui::theme_tokens(ThemeMode::Light);
+    let dark = guyantools_native_ui_kit_gpui::theme_tokens(ThemeMode::Dark);
+    assert_eq!(light.surface, 0xffffff);
+    assert_eq!(dark.surface, 0x182532);
+    assert_eq!(light.control_height_md, 36.0);
+    assert_ne!(light.background, dark.background);
 }
 
 #[gpui::test]

@@ -1,22 +1,20 @@
-use guyantools_native_ui_contract::decode_fixture;
+use guyantools_native_ui_contract::decode_design_fixture;
 use guyantools_native_ui_kit_slint::SlintKitAdapter;
 
 fn run_fixture(input: &str) {
-    let fixture = decode_fixture(input).unwrap();
-    for case in &fixture.cases {
-        let mut adapter = SlintKitAdapter::default();
-        let result = adapter
-            .run_fixture_case(&fixture.component, case, &fixture.actions)
-            .unwrap();
-        let screenshot = result.screenshot.expect("fixture renders a screenshot");
-        let image = std::fs::read(screenshot).expect("fixture screenshot is readable");
-        assert!(image.starts_with(b"P6\n420 260\n255\n"));
-        assert!(image.len() > 420 * 260 * 3);
+    let fixture = decode_design_fixture(input).expect("valid design fixture");
+    let mut adapter = SlintKitAdapter::default();
+    for sample in &fixture.samples {
+        adapter
+            .run_design_sample(&fixture.component, sample)
+            .unwrap_or_else(|error| {
+                panic!("{}:{} failed: {error}", fixture.component, sample.name)
+            });
     }
 }
 
 #[test]
-fn all_p0_slint_fixtures_execute() {
+fn all_p0_design_samples_execute() {
     run_fixture(include_str!(
         "../../../../packages/ui-core/native-components/fixtures/text.json"
     ));

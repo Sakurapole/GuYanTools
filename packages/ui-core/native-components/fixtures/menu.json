@@ -1,34 +1,66 @@
 {
   "component": "menu",
   "version": "1.0.0",
-  "cases": [
+  "samples": [
     {
-      "name": "default",
-      "initial": {
-        "state": "closed",
-        "props": {}
-      },
-      "expected": {
-        "events": [
-          "gt-close"
-        ],
-        "focus": [
-          "focus first item",
-          "restore focus"
-        ],
-        "accessibility": [
-          "menu role",
-          "menuitem role"
-        ]
-      }
-    }
-  ],
-  "actions": [
-    {
-      "type": "focus"
+      "name": "light-closed",
+      "theme": "light",
+      "visualState": "closed",
+      "tokenRefs": [
+        "color-surface",
+        "shadow-md",
+        "radius-md"
+      ]
     },
     {
-      "type": "activate"
+      "name": "dark-closed",
+      "theme": "dark",
+      "visualState": "closed",
+      "tokenRefs": [
+        "color-surface",
+        "shadow-md",
+        "radius-md"
+      ]
+    },
+    {
+      "name": "light-open",
+      "theme": "light",
+      "visualState": "open",
+      "tokenRefs": [
+        "color-surface",
+        "shadow-md",
+        "radius-md"
+      ]
+    },
+    {
+      "name": "dark-open",
+      "theme": "dark",
+      "visualState": "open",
+      "tokenRefs": [
+        "color-surface",
+        "shadow-md",
+        "radius-md"
+      ]
+    },
+    {
+      "name": "light-focused",
+      "theme": "light",
+      "visualState": "focused",
+      "tokenRefs": [
+        "color-surface",
+        "shadow-md",
+        "radius-md"
+      ]
+    },
+    {
+      "name": "dark-focused",
+      "theme": "dark",
+      "visualState": "focused",
+      "tokenRefs": [
+        "color-surface",
+        "shadow-md",
+        "radius-md"
+      ]
     }
   ]
 }

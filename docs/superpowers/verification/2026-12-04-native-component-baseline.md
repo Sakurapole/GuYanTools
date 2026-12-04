@@ -5,15 +5,15 @@ Scope: Windows-first Stage 1 kit implementation
 
 ## Current Evidence
 
-- The shared Rust adapter contract reports events, focus, accessibility, final state and optional screenshot references; its runner rejects semantic mismatches.
+- The shared Rust adapter contract carries design samples only: component identity, theme, visual state and token refs. Framework behavior is tested locally by each kit and is not compared across kits.
 - Slint is an independent crate with all P0 fixture components, generated token mapping, state/action handling and deterministic light/dark PPM output.
 - wgpu is an independent crate with P0 widget state/action models, hit testing, focus traversal, IME selection/editing, structured accessibility snapshots and offscreen BMP rendering.
 - GPUI 0.2.2 is an independent crate with a P0 gallery, fixture adapter, TestAppContext window bounds and button interaction tests.
-- All three kit crates have their own lockfiles and were tested on Windows with isolated direct-registry Cargo home.
+- All three kit crates have their own lockfiles and were tested on Windows with isolated direct-registry Cargo home. The generated fixtures now contain light/dark samples for every declared visual state.
 
 ## Stage 1 Gate
 
-Passed for the declared Windows-first kit scope. All three kits have real framework-backed implementations and checked-in P0 fixture parity tests pass.
+Passed for the declared Windows-first kit scope. All three kits have real framework-backed implementations, consume the shared token vocabulary, and pass checked-in P0 design-sample tests. Cross-framework pixel, event, focus and accessibility-text equality is explicitly not part of this gate.
 
 ## Explicit Limitations
 

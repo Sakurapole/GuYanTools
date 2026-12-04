@@ -1,34 +1,66 @@
 {
   "component": "dialog",
   "version": "1.0.0",
-  "cases": [
+  "samples": [
     {
-      "name": "default",
-      "initial": {
-        "state": "closed",
-        "props": {}
-      },
-      "expected": {
-        "events": [
-          "gt-open-change"
-        ],
-        "focus": [
-          "focus trap",
-          "restore focus"
-        ],
-        "accessibility": [
-          "dialog role",
-          "aria label"
-        ]
-      }
-    }
-  ],
-  "actions": [
-    {
-      "type": "focus"
+      "name": "light-closed",
+      "theme": "light",
+      "visualState": "closed",
+      "tokenRefs": [
+        "z-overlay",
+        "shadow-lg",
+        "radius-lg"
+      ]
     },
     {
-      "type": "activate"
+      "name": "dark-closed",
+      "theme": "dark",
+      "visualState": "closed",
+      "tokenRefs": [
+        "z-overlay",
+        "shadow-lg",
+        "radius-lg"
+      ]
+    },
+    {
+      "name": "light-open",
+      "theme": "light",
+      "visualState": "open",
+      "tokenRefs": [
+        "z-overlay",
+        "shadow-lg",
+        "radius-lg"
+      ]
+    },
+    {
+      "name": "dark-open",
+      "theme": "dark",
+      "visualState": "open",
+      "tokenRefs": [
+        "z-overlay",
+        "shadow-lg",
+        "radius-lg"
+      ]
+    },
+    {
+      "name": "light-focused",
+      "theme": "light",
+      "visualState": "focused",
+      "tokenRefs": [
+        "z-overlay",
+        "shadow-lg",
+        "radius-lg"
+      ]
+    },
+    {
+      "name": "dark-focused",
+      "theme": "dark",
+      "visualState": "focused",
+      "tokenRefs": [
+        "z-overlay",
+        "shadow-lg",
+        "radius-lg"
+      ]
     }
   ]
 }

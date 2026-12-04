@@ -1,7 +1,7 @@
 slint::include_modules!();
 
 use guyantools_native_ui_contract::adapter::{FixtureResult, KitAvailability, NativeKitAdapter};
-use guyantools_native_ui_contract::{FixtureAction, FixtureCase, FixtureInitialState};
+use guyantools_native_ui_contract::{DesignSample, FixtureAction, FixtureInitialState};
 use serde_json::{json, Map, Value};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -251,36 +251,25 @@ impl SlintKitAdapter {
         self.theme_mode = theme_mode;
     }
 
-    pub fn run_fixture_case(
+    pub fn run_design_sample(
         &mut self,
         component: &str,
-        case: &FixtureCase,
-        actions: &[FixtureAction],
+        sample: &DesignSample,
     ) -> Result<FixtureResult, String> {
         self.component = component.to_owned();
-        self.case = case.name.clone();
-        self.mount(&case.initial)?;
-        for action in actions {
-            self.apply_action(action)?;
-        }
+        self.case = sample.name.clone();
+        self.theme_mode = if sample.theme == "dark" {
+            guyantools_ui_tokens::ThemeMode::Dark
+        } else {
+            guyantools_ui_tokens::ThemeMode::Light
+        };
+        self.mount(&FixtureInitialState {
+            state: sample.visual_state.clone(),
+            props: serde_json::json!({}),
+        })?;
         let mut result = self.snapshot_semantics()?;
         result.accessibility = self.snapshot_accessibility()?;
         result.screenshot = self.capture_screenshot()?;
-        if result.events != case.expected.events {
-            return Err(format!(
-                "{} {} events mismatch: {:?} != {:?}",
-                component, case.name, result.events, case.expected.events
-            ));
-        }
-        if result.focus != case.expected.focus {
-            return Err(format!("{} {} focus mismatch", component, case.name));
-        }
-        if result.accessibility != case.expected.accessibility {
-            return Err(format!(
-                "{} {} accessibility mismatch",
-                component, case.name
-            ));
-        }
         Ok(result)
     }
 

@@ -1,56 +1,78 @@
 {
   "component": "switch",
   "version": "1.0.0",
-  "cases": [
+  "samples": [
     {
-      "name": "default",
-      "initial": {
-        "state": "off",
-        "props": {}
-      },
-      "expected": {
-        "events": [
-          "gt-change"
-        ],
-        "focus": [
-          "tab stop",
-          "focus ring"
-        ],
-        "accessibility": [
-          "switch role",
-          "checked state",
-          "aria label"
-        ]
-      }
+      "name": "light-off",
+      "theme": "light",
+      "visualState": "off",
+      "tokenRefs": [
+        "focus-ring",
+        "color-primary"
+      ]
     },
     {
-      "name": "disabled",
-      "initial": {
-        "state": "disabled",
-        "props": {
-          "disabled": true
-        }
-      },
-      "expected": {
-        "events": [],
-        "focus": [
-          "tab stop",
-          "focus ring"
-        ],
-        "accessibility": [
-          "switch role",
-          "checked state",
-          "aria label"
-        ]
-      }
-    }
-  ],
-  "actions": [
-    {
-      "type": "focus"
+      "name": "dark-off",
+      "theme": "dark",
+      "visualState": "off",
+      "tokenRefs": [
+        "focus-ring",
+        "color-primary"
+      ]
     },
     {
-      "type": "activate"
+      "name": "light-on",
+      "theme": "light",
+      "visualState": "on",
+      "tokenRefs": [
+        "focus-ring",
+        "color-primary"
+      ]
+    },
+    {
+      "name": "dark-on",
+      "theme": "dark",
+      "visualState": "on",
+      "tokenRefs": [
+        "focus-ring",
+        "color-primary"
+      ]
+    },
+    {
+      "name": "light-focused",
+      "theme": "light",
+      "visualState": "focused",
+      "tokenRefs": [
+        "focus-ring",
+        "color-primary"
+      ]
+    },
+    {
+      "name": "dark-focused",
+      "theme": "dark",
+      "visualState": "focused",
+      "tokenRefs": [
+        "focus-ring",
+        "color-primary"
+      ]
+    },
+    {
+      "name": "light-disabled",
+      "theme": "light",
+      "visualState": "disabled",
+      "tokenRefs": [
+        "focus-ring",
+        "color-primary"
+      ]
+    },
+    {
+      "name": "dark-disabled",
+      "theme": "dark",
+      "visualState": "disabled",
+      "tokenRefs": [
+        "focus-ring",
+        "color-primary"
+      ]
     }
   ]
 }

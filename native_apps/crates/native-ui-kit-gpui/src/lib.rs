@@ -3,8 +3,8 @@ use gpui::{
     SharedString, Window, WindowBounds, WindowOptions,
 };
 use guyantools_native_ui_contract::adapter::{FixtureResult, KitAvailability, NativeKitAdapter};
-use guyantools_native_ui_contract::fixture_runner::run_fixture_case;
-use guyantools_native_ui_contract::{FixtureAction, FixtureCase, FixtureInitialState};
+use guyantools_native_ui_contract::{DesignSample, FixtureAction, FixtureInitialState};
+use guyantools_ui_tokens::{ThemeMode, TokenGroup};
 use serde_json::{Map, Value};
 
 const P0_COMPONENTS: &[&str] = &[
@@ -101,24 +101,93 @@ impl GpuiComponentKind {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GpuiTheme {
+    pub background: u32,
+    pub surface: u32,
+    pub surface_muted: u32,
+    pub text: u32,
+    pub border: u32,
+    pub primary: u32,
+    pub primary_action: u32,
+    pub primary_action_hover: u32,
+    pub control_height_md: f32,
+    pub space_md: f32,
+}
+
+fn token_rgb(mode: ThemeMode, name: &str, fallback: u32) -> u32 {
+    let Some(value) = guyantools_ui_tokens::token(TokenGroup::Theme, mode, name) else {
+        return fallback;
+    };
+    if let Some(hex) = value.strip_prefix('#') {
+        let hex = if hex.len() == 8 { &hex[..6] } else { hex };
+        if hex.len() == 6 {
+            return u32::from_str_radix(hex, 16).unwrap_or(fallback);
+        }
+    }
+    if let Some(body) = value
+        .strip_prefix("rgba(")
+        .and_then(|value| value.strip_suffix(')'))
+    {
+        let parts = body.split(',').map(str::trim).collect::<Vec<_>>();
+        if parts.len() == 4 {
+            let red = parts[0].parse::<u32>().unwrap_or(0);
+            let green = parts[1].parse::<u32>().unwrap_or(0);
+            let blue = parts[2].parse::<u32>().unwrap_or(0);
+            return (red << 16) | (green << 8) | blue;
+        }
+    }
+    fallback
+}
+
+fn token_px(name: &str, fallback: f32) -> f32 {
+    guyantools_ui_tokens::token(TokenGroup::Base, ThemeMode::Light, name)
+        .and_then(|value| value.strip_suffix("px"))
+        .and_then(|value| value.parse::<f32>().ok())
+        .unwrap_or(fallback)
+}
+
+pub fn theme_tokens(mode: ThemeMode) -> GpuiTheme {
+    GpuiTheme {
+        background: token_rgb(mode, "color-background", 0xf7fbff),
+        surface: token_rgb(mode, "color-surface", 0xffffff),
+        surface_muted: token_rgb(mode, "color-surface-muted", 0xf7fafe),
+        text: token_rgb(mode, "color-text", 0x1e465a),
+        border: token_rgb(mode, "color-border", 0xd8e2ea),
+        primary: token_rgb(mode, "color-primary", 0x5c9ded),
+        primary_action: token_rgb(mode, "color-primary-action", 0x66ccff),
+        primary_action_hover: token_rgb(mode, "color-primary-action-hover", 0x8ad9ff),
+        control_height_md: token_px("control-height-md", 36.0),
+        space_md: token_px("space-md", 12.0),
+    }
+}
+
 pub fn render_component(id: &'static str, kind: GpuiComponentKind) -> impl IntoElement {
+    render_component_with_theme(id, kind, theme_tokens(ThemeMode::Light))
+}
+
+pub fn render_component_with_theme(
+    id: &'static str,
+    kind: GpuiComponentKind,
+    theme: GpuiTheme,
+) -> impl IntoElement {
     let base = div()
         .id(id)
         .debug_selector(|| format!("#{id}"))
-        .min_h(px(36.))
-        .px_3()
-        .py_2()
+        .min_h(px(theme.control_height_md))
+        .px(px(theme.space_md))
+        .py(px(theme.space_md / 2.))
         .flex()
         .items_center()
         .gap_2()
         .border_1()
-        .border_color(rgb(0xd8e2ea))
+        .border_color(rgb(theme.border))
         .rounded_md()
-        .bg(rgb(0xffffff))
-        .text_color(rgb(0x1e465a));
+        .bg(rgb(theme.surface))
+        .text_color(rgb(theme.text));
     if kind.is_interactive() {
         base.cursor_pointer()
-            .hover(|this| this.bg(rgb(0xf0f8ff)))
+            .hover(move |this| this.bg(rgb(theme.primary_action_hover)))
             .active(|this| this.opacity(0.82))
             .on_click(|_, _, _| {})
             .child(kind.label())
@@ -153,23 +222,24 @@ impl P0Gallery {
 
 impl Render for P0Gallery {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = theme_tokens(ThemeMode::Light);
         let component = |id: &'static str| {
             let kind = GpuiComponentKind::from_id(id).expect("P0 component id");
             let events = self.events.clone();
             let mut element = div()
                 .id(id)
                 .debug_selector(|| format!("#{id}"))
-                .min_h(px(36.))
-                .px_3()
-                .py_2()
+                .min_h(px(theme.control_height_md))
+                .px(px(theme.space_md))
+                .py(px(theme.space_md / 2.))
                 .flex()
                 .items_center()
                 .gap_2()
                 .border_1()
-                .border_color(rgb(0xd8e2ea))
+                .border_color(rgb(theme.border))
                 .rounded_md()
-                .bg(rgb(0xffffff))
-                .text_color(rgb(0x1e465a));
+                .bg(rgb(theme.surface))
+                .text_color(rgb(theme.text));
             if kind.is_interactive() {
                 let event_names: &'static [&'static str] = match kind {
                     GpuiComponentKind::Button
@@ -186,7 +256,7 @@ impl Render for P0Gallery {
                 let click_events = events.clone();
                 element = element
                     .cursor_pointer()
-                    .hover(|this| this.bg(rgb(0xf0f8ff)))
+                    .hover(|this| this.bg(rgb(theme.primary_action_hover)))
                     .active(|this| this.opacity(0.82))
                     .on_click(move |_, _, _| {
                         let mut events = click_events
@@ -207,10 +277,10 @@ impl Render for P0Gallery {
             .size_full()
             .flex()
             .flex_col()
-            .gap_2()
-            .p_4()
-            .bg(rgb(0xf7fbff))
-            .text_color(rgb(0x1e465a))
+            .gap(px(theme.space_md))
+            .p(px(theme.space_md))
+            .bg(rgb(theme.background))
+            .text_color(rgb(theme.text))
             .child(div().text_xl().child("GuYanTools GPUI P0 kit"))
             .child(component("text"))
             .child(component("button"))
@@ -253,6 +323,7 @@ struct GpuiFixtureSession {
     events: Vec<String>,
     focus: Vec<String>,
     accessibility: Vec<String>,
+    theme_mode: Option<ThemeMode>,
 }
 
 impl GpuiFixtureSession {
@@ -348,6 +419,28 @@ impl NativeKitAdapter for GpuiFixtureSession {
         let mut final_state = Map::new();
         final_state.insert("state".into(), Value::String(self.state.clone()));
         final_state.insert("props".into(), Value::Object(self.props.clone()));
+        if let Some(mode) = self.theme_mode {
+            let theme = theme_tokens(mode);
+            final_state.insert(
+                "designTheme".into(),
+                Value::String(
+                    if mode == ThemeMode::Dark {
+                        "dark"
+                    } else {
+                        "light"
+                    }
+                    .into(),
+                ),
+            );
+            final_state.insert(
+                "designBackground".into(),
+                Value::String(format!("#{:06x}", theme.background)),
+            );
+            final_state.insert(
+                "designSurface".into(),
+                Value::String(format!("#{:06x}", theme.surface)),
+            );
+        }
         Ok(FixtureResult {
             component: self.component.clone(),
             case: String::new(),
@@ -381,14 +474,22 @@ impl GpuiKitAdapter {
     pub fn component_kind(id: &str) -> Option<GpuiComponentKind> {
         GpuiComponentKind::from_id(id)
     }
-    pub fn run_fixture_case(
+    pub fn run_design_sample(
         &mut self,
         component: &str,
-        case: &FixtureCase,
-        actions: &[FixtureAction],
+        sample: &DesignSample,
     ) -> Result<FixtureResult, String> {
         self.session.component = component.to_owned();
-        run_fixture_case(&mut self.session, component, case, actions)
+        self.session.theme_mode = Some(if sample.theme == "dark" {
+            ThemeMode::Dark
+        } else {
+            ThemeMode::Light
+        });
+        self.session.mount(&FixtureInitialState {
+            state: sample.visual_state.clone(),
+            props: serde_json::json!({}),
+        })?;
+        self.session.snapshot_semantics()
     }
 }
 

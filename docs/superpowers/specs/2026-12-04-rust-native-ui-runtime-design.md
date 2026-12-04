@@ -23,7 +23,7 @@ Electron 仍然是应用壳、插件管理器、权限与能力中心、配置/�
 1. Electron 继续作为宿主。renderer 不得直接启动 Rust 可执行文件，也不得拿到 endpoint、session token 或子进程句柄。
 2. Rust UI 是一种由 `PluginHost` 管理的 runtime 类型，进程生命周期、窗口策略、能力调用和崩溃恢复全部由宿主控制。
 3. Qt 不在本方案范围内。第一阶段同时实现 `native-ui-kit-slint`、`native-ui-kit-wgpu` 和 `native-ui-kit-gpui`，但 GPUI 是否进入产品由后续证据门禁决定。
-4. 所有 Rust kits 共享 JSON 设计令牌、组件 ID/属性/状态/事件 contract、fixture 和语义结果格式；渲染、布局、命中测试和输入实现由各框架独立完成。
+4. 所有 Rust kits 共享 JSON 设计令牌、组件 ID、visual state、variant 词汇、token refs 和设计样本；渲染、布局、命中测试、事件 dispatch、焦点、IME 和 accessibility 由各框架独立完成。
 5. Stage 1 的交付物必须是可运行、可交互、可测试的 Rust 组件实现。仅生成 Rust 常量、解码 fixture 或提交视觉 mock 不算组件迁移完成。
 6. Stage 2 的第一个真实 native 产品是完整截图内置插件，而不是只迁移一个 overlay 或 capture API。
 7. 截图插件使用固定身份 `guyantools.screenshot-native`，只由宿主从打包资源中注册，不能通过 marketplace 或普通本地插件安装流程获得。
@@ -39,13 +39,13 @@ Electron 仍然是应用壳、插件管理器、权限与能力中心、配置/�
 - `NativeRuntimeManager`、generation-safe cleanup、启动超时、进程退出清理和主题事件广播；
 - native manifest 的基础类型、内置插件注册和路径/符号链接边界校验；
 - JSON token source、CSS/Rust token 生成和 token version；
-- P0 组件矩阵、contract schema、Rust contract mirror 和 JSON fixtures；
+- P0 组件矩阵、design fixture schema、Rust contract mirror 和 JSON design samples；
 - Rust native capture 的既有实现，但它不等于 native screenshot window 或完整截图产品。
 
 以下能力仍属于本计划后续实现，不得从上述基础推导为已完成：
 
 - Slint、wgpu、GPUI 的真实 P0 组件 kit；
-- 三个 Rust kit 的跨框架 fixture 执行和视觉基线；
+- 三个 Rust kit 对同一设计样本的独立消费和各自视觉基线；
 - native screenshot app 的选择、标注、OCR、输出和错误恢复全流程；
 - screenshot plugin 的最终签名、打包、升级/回滚和发布门禁；
 - Linux 原生窗口、输入、透明度和媒体集成。
@@ -94,17 +94,17 @@ Rust 进程只通过 `NativeRuntimeSdk` 与宿主通信。宿主为每个 runtim
 
 截图插件的宿主能力按职责拆分：
 
-| 能力 | 宿主职责 | Rust UI 进程职责 |
-| --- | --- | --- |
-| 显示器和窗口信息 | 返回已校验的显示器布局、DPI 和窗口候选 | 渲染选择界面、返回选择结果 |
-| 屏幕/窗口捕获 | 调用既有 native capture 或受控 capture service，校验 bounds | 请求捕获、显示当前帧 |
-| 标注 | 保存会话状态、必要时生成最终图像资产 | 绘制和编辑 rect/ellipse/arrow/line/text/pen/mosaic/highlight/number |
-| OCR/识别 | 模型权限、任务路由、结果回传 | 展示识别状态和结果 |
-| 剪贴板 | 由宿主写入系统剪贴板 | 请求写入并展示结果 |
-| 文件保存 | 文件选择器、路径校验、原子写入 | 请求保存并展示错误/重试 |
-| 置顶窗口 | 宿主校验窗口策略并管理 pin 生命周期 | 展示 pin 状态 |
-| 知识库 | 创建 asset、调用现有 knowledge service | 提交图片/文本元数据 |
-| AI | 选择模型、权限、任务生命周期 | 提交选区/标注结果、展示响应状态 |
+| 能力             | 宿主职责                                                    | Rust UI 进程职责                                                    |
+| ---------------- | ----------------------------------------------------------- | ------------------------------------------------------------------- |
+| 显示器和窗口信息 | 返回已校验的显示器布局、DPI 和窗口候选                      | 渲染选择界面、返回选择结果                                          |
+| 屏幕/窗口捕获    | 调用既有 native capture 或受控 capture service，校验 bounds | 请求捕获、显示当前帧                                                |
+| 标注             | 保存会话状态、必要时生成最终图像资产                        | 绘制和编辑 rect/ellipse/arrow/line/text/pen/mosaic/highlight/number |
+| OCR/识别         | 模型权限、任务路由、结果回传                                | 展示识别状态和结果                                                  |
+| 剪贴板           | 由宿主写入系统剪贴板                                        | 请求写入并展示结果                                                  |
+| 文件保存         | 文件选择器、路径校验、原子写入                              | 请求保存并展示错误/重试                                             |
+| 置顶窗口         | 宿主校验窗口策略并管理 pin 生命周期                         | 展示 pin 状态                                                       |
+| 知识库           | 创建 asset、调用现有 knowledge service                      | 提交图片/文本元数据                                                 |
+| AI               | 选择模型、权限、任务生命周期                                | 提交选区/标注结果、展示响应状态                                     |
 
 大图像和帧不得长期通过 renderer IPC 传递 giant base64。第一版可以使用受限 native asset/file grant；后续再增加二进制流或共享内存通道，并保持 capability 校验。
 
@@ -121,12 +121,11 @@ tabs, menu, menu-item, tooltip, dialog, select, setting-row
 
 每个 Rust 实现必须覆盖：
 
-- 公共 props、默认值和 disabled/readonly/selected/open 等状态；
-- 公开事件和事件顺序；
-- 鼠标、键盘、Tab 焦点、Enter/Escape 语义和 Input 的 IME composition；
-- 可观察的语义状态和最小平台无障碍映射；
-- light/dark、100/125/150% DPI 和字体 fallback 的稳定布局；
-- fixture runner 可执行的初始化、操作、结果和截图输出。
+- 共享组件名称、variant、visual state 和设计 token refs；
+- light/dark、spacing、typography、radius、border、shadow 等设计语言；
+- 每个框架自己的 props 映射、事件 dispatch、鼠标/键盘、焦点、IME 和 accessibility 实现；
+- 每个框架自己的视觉样本和渲染截图，不要求不同框架像素相等；
+- 用户意图行为由各框架本地测试验证，不由共享设计 fixture 强制事件或 accessibility 文本相等。
 
 `native-ui-kit-slint` 是当前 Windows 透明窗口的首选生产 kit。`native-ui-kit-wgpu` 必须自行补齐文本布局、命中测试、焦点、输入/IME 和无障碍桥接，不能只提交绘制 demo。`native-ui-kit-gpui` 作为真实候选 kit 实现，是否用于产品由 Stage 5 的证据决定。
 
@@ -174,7 +173,7 @@ Electron 现有截图 UI 在 parity gate 通过前保持为 fallback。迁移不
 ## 10. 分阶段交付与门禁
 
 0. **Windows 平台门禁**：保留现有 transport、窗口行为、透明度和打包限制证据；不在 WSL 上做 GUI 验证。
-1. **Rust UI kits**：在 Slint、wgpu、GPUI 中实现全部 P0 组件，运行 shared fixtures，并完成 Web/三套 kit 的语义和视觉对比。此阶段完成前不开始截图产品迁移。
+1. **Rust UI kits**：在 Slint、wgpu、GPUI 中实现全部 P0 组件，运行 shared design samples，并分别完成每个 kit 的本地行为测试和视觉基线。此阶段不要求 Web/三套 kit 的事件、焦点、accessibility 文本或像素结果相等；此阶段完成前不开始截图产品迁移。
 2. **完整截图内置插件**：以 Slint 为 Windows 首选后端迁移完整 screenshot workflow，Electron 保留 fallback。
 3. **runtime hardening and packaging**：收口 built-in registration、签名/哈希、打包、崩溃恢复、升级/回滚和资源清理。
 4. **Slint lyrics widget**：复用已验证 kit 和 runtime，接入播放事件并验证长期运行。
@@ -186,7 +185,7 @@ Electron 现有截图 UI 在 parity gate 通过前保持为 fallback。迁移不
 ## 11. 测试与验收原则
 
 - 协议：schema/version、握手、超时、取消、坏帧、超限帧、伪造 token、越权 channel、重连和乱序事件。
-- Rust kits：每个 P0 component 的 props、状态、事件顺序、焦点、键盘/IME、可访问性和截图 fixture。
+- Rust kits：共享设计样本覆盖每个 P0 component 的 light/dark 与全部 visual states；props、事件、焦点、键盘/IME、可访问性和本地截图分别由各 kit 的独立测试验证。
 - 截图：三种 capture mode、多显示器负坐标、混合 DPI、边界裁剪、九种标注工具、undo/redo、OCR、五类输出和错误恢复。
 - 生命周期：预热、冷启动、热启动、重复打开、取消、native crash、Electron fallback、disable、uninstall 和 app quit。
 - 视觉：共享 token、light/dark、DPI 100/125/150、字体 fallback、标注层叠加和文本不重叠。

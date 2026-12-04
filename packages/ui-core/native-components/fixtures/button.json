@@ -1,54 +1,138 @@
 {
   "component": "button",
   "version": "1.0.0",
-  "cases": [
+  "samples": [
     {
-      "name": "default",
-      "initial": {
-        "state": "normal",
-        "props": {}
-      },
-      "expected": {
-        "events": [
-          "gt-click"
-        ],
-        "focus": [
-          "tab stop",
-          "focus ring"
-        ],
-        "accessibility": [
-          "button role",
-          "slot label"
-        ]
-      }
+      "name": "light-normal",
+      "theme": "light",
+      "visualState": "normal",
+      "tokenRefs": [
+        "control-height-md",
+        "control-padding-x-md",
+        "radius-md",
+        "focus-ring"
+      ]
     },
     {
-      "name": "disabled",
-      "initial": {
-        "state": "disabled",
-        "props": {
-          "disabled": true
-        }
-      },
-      "expected": {
-        "events": [],
-        "focus": [
-          "tab stop",
-          "focus ring"
-        ],
-        "accessibility": [
-          "button role",
-          "slot label"
-        ]
-      }
-    }
-  ],
-  "actions": [
-    {
-      "type": "focus"
+      "name": "dark-normal",
+      "theme": "dark",
+      "visualState": "normal",
+      "tokenRefs": [
+        "control-height-md",
+        "control-padding-x-md",
+        "radius-md",
+        "focus-ring"
+      ]
     },
     {
-      "type": "activate"
+      "name": "light-hover",
+      "theme": "light",
+      "visualState": "hover",
+      "tokenRefs": [
+        "control-height-md",
+        "control-padding-x-md",
+        "radius-md",
+        "focus-ring"
+      ]
+    },
+    {
+      "name": "dark-hover",
+      "theme": "dark",
+      "visualState": "hover",
+      "tokenRefs": [
+        "control-height-md",
+        "control-padding-x-md",
+        "radius-md",
+        "focus-ring"
+      ]
+    },
+    {
+      "name": "light-pressed",
+      "theme": "light",
+      "visualState": "pressed",
+      "tokenRefs": [
+        "control-height-md",
+        "control-padding-x-md",
+        "radius-md",
+        "focus-ring"
+      ]
+    },
+    {
+      "name": "dark-pressed",
+      "theme": "dark",
+      "visualState": "pressed",
+      "tokenRefs": [
+        "control-height-md",
+        "control-padding-x-md",
+        "radius-md",
+        "focus-ring"
+      ]
+    },
+    {
+      "name": "light-focused",
+      "theme": "light",
+      "visualState": "focused",
+      "tokenRefs": [
+        "control-height-md",
+        "control-padding-x-md",
+        "radius-md",
+        "focus-ring"
+      ]
+    },
+    {
+      "name": "dark-focused",
+      "theme": "dark",
+      "visualState": "focused",
+      "tokenRefs": [
+        "control-height-md",
+        "control-padding-x-md",
+        "radius-md",
+        "focus-ring"
+      ]
+    },
+    {
+      "name": "light-disabled",
+      "theme": "light",
+      "visualState": "disabled",
+      "tokenRefs": [
+        "control-height-md",
+        "control-padding-x-md",
+        "radius-md",
+        "focus-ring"
+      ]
+    },
+    {
+      "name": "dark-disabled",
+      "theme": "dark",
+      "visualState": "disabled",
+      "tokenRefs": [
+        "control-height-md",
+        "control-padding-x-md",
+        "radius-md",
+        "focus-ring"
+      ]
+    },
+    {
+      "name": "light-active",
+      "theme": "light",
+      "visualState": "active",
+      "tokenRefs": [
+        "control-height-md",
+        "control-padding-x-md",
+        "radius-md",
+        "focus-ring"
+      ]
+    },
+    {
+      "name": "dark-active",
+      "theme": "dark",
+      "visualState": "active",
+      "tokenRefs": [
+        "control-height-md",
+        "control-padding-x-md",
+        "radius-md",
+        "focus-ring"
+      ]
     }
   ]
 }

@@ -1,21 +1,24 @@
 {
   "component": "panel-header",
   "version": "1.0.0",
-  "cases": [
+  "samples": [
     {
-      "name": "default",
-      "initial": {
-        "state": "normal",
-        "props": {}
-      },
-      "expected": {
-        "events": [],
-        "focus": [],
-        "accessibility": [
-          "heading"
-        ]
-      }
+      "name": "light-normal",
+      "theme": "light",
+      "visualState": "normal",
+      "tokenRefs": [
+        "font-size-lg",
+        "color-text"
+      ]
+    },
+    {
+      "name": "dark-normal",
+      "theme": "dark",
+      "visualState": "normal",
+      "tokenRefs": [
+        "font-size-lg",
+        "color-text"
+      ]
     }
-  ],
-  "actions": []
+  ]
 }

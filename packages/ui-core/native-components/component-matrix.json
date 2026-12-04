@@ -2,26 +2,210 @@
   "version": "1.0.0",
   "priority": {
     "p0": [
-      "text", "button", "icon-button", "card", "panel-header", "input", "checkbox",
-      "switch", "tabs", "menu", "menu-item", "tooltip", "dialog", "select", "setting-row"
+      "text",
+      "button",
+      "icon-button",
+      "card",
+      "panel-header",
+      "input",
+      "checkbox",
+      "switch",
+      "tabs",
+      "menu",
+      "menu-item",
+      "tooltip",
+      "dialog",
+      "select",
+      "setting-row"
     ],
-    "p1": ["textarea", "radio", "slider-field", "tag-chip", "color-picker", "date-picker", "time-picker"]
+    "p1": [
+      "textarea",
+      "radio",
+      "slider-field",
+      "tag-chip",
+      "color-picker",
+      "date-picker",
+      "time-picker"
+    ]
   },
   "components": {
-    "text": { "props": ["text", "tone"], "states": ["normal"], "events": [], "keyboard": [], "focus": [], "accessibility": ["text"], "tokens": ["font-family", "font-size-md", "color-text"] },
-    "button": { "props": ["variant", "size", "disabled", "active", "block", "type"], "states": ["normal", "hover", "pressed", "focused", "disabled", "active"], "events": ["gt-click"], "keyboard": ["enter activates", "space activates"], "focus": ["tab stop", "focus ring"], "accessibility": ["button role", "slot label"], "tokens": ["control-height-md", "control-padding-x-md", "radius-md", "focus-ring"] },
-    "icon-button": { "props": ["variant", "size", "shape", "disabled", "active", "label", "ariaLabel", "type"], "states": ["normal", "hover", "pressed", "focused", "disabled", "active"], "events": ["gt-click"], "keyboard": ["enter activates", "space activates"], "focus": ["tab stop", "focus ring"], "accessibility": ["button role", "aria label"], "tokens": ["control-height-md", "radius-md", "focus-ring"] },
-    "card": { "props": ["variant", "padding", "radius", "hoverable", "interactive", "bordered"], "states": ["normal", "hover", "interactive"], "events": [], "keyboard": [], "focus": ["interactive mode must be keyboard reachable"], "accessibility": ["group role"], "tokens": ["color-surface", "radius-md", "shadow-sm"] },
-    "panel-header": { "props": ["heading", "subtitle"], "states": ["normal"], "events": [], "keyboard": [], "focus": [], "accessibility": ["heading"], "tokens": ["font-size-lg", "color-text"] },
-    "input": { "props": ["value", "type", "placeholder", "disabled", "readOnly", "size", "spellCheck", "autoCorrect", "autocapitalize", "list", "min", "max", "step"], "states": ["normal", "focused", "disabled", "readOnly"], "events": ["gt-input", "gt-change"], "keyboard": ["native input keyboard behavior", "IME composition"], "focus": ["tab stop", "focus ring", "IME composition"], "accessibility": ["textbox role", "native label forwarding"], "tokens": ["control-height-md", "focus-ring", "color-border"] },
-    "checkbox": { "props": ["checked", "indeterminate", "disabled", "size", "label", "name", "value"], "states": ["unchecked", "checked", "indeterminate", "focused", "disabled"], "events": ["gt-change"], "keyboard": ["space toggles"], "focus": ["tab stop", "focus ring"], "accessibility": ["checkbox role", "checked and mixed state"], "tokens": ["focus-ring", "color-primary"] },
-    "switch": { "props": ["checked", "disabled", "size", "ariaLabel"], "states": ["off", "on", "focused", "disabled"], "events": ["gt-change"], "keyboard": ["space toggles"], "focus": ["tab stop", "focus ring"], "accessibility": ["switch role", "checked state", "aria label"], "tokens": ["focus-ring", "color-primary"] },
-    "tabs": { "props": ["value", "items", "variant", "size", "stretch"], "states": ["selected", "focused"], "events": ["gt-change"], "keyboard": ["arrow navigation", "home/end navigation"], "focus": ["roving tab stop", "focus ring"], "accessibility": ["tablist role", "tab/tabpanel relation"], "tokens": ["color-primary", "focus-ring"] },
-    "menu": { "props": ["visible", "x", "y", "closeOnClickOutside", "outsideIgnoreSelector", "maxHeight"], "states": ["closed", "open", "focused"], "events": ["gt-close"], "keyboard": ["arrow navigation", "escape dismisses"], "focus": ["focus first item", "restore focus"], "accessibility": ["menu role", "menuitem role"], "tokens": ["color-surface", "shadow-md", "radius-md"] },
-    "menu-item": { "props": ["danger", "disabled"], "states": ["normal", "focused", "disabled", "danger"], "events": ["gt-click"], "keyboard": ["enter activates", "space activates"], "focus": ["roving focus"], "accessibility": ["menuitem role"], "tokens": ["focus-ring"] },
-    "tooltip": { "props": ["open", "content", "placement", "delay", "disabled", "anchor"], "states": ["hidden", "visible", "disabled"], "events": [], "keyboard": ["focus shows"], "focus": [], "accessibility": ["tooltip role", "describedby"], "tokens": ["z-tooltip", "shadow-md"] },
-    "dialog": { "props": ["open", "modal", "closeOnMask", "closeOnEsc", "persistent", "ariaLabel"], "states": ["closed", "open", "focused"], "events": ["gt-open-change"], "keyboard": ["escape closes when allowed"], "focus": ["focus trap", "restore focus"], "accessibility": ["dialog role", "aria label"], "tokens": ["z-overlay", "shadow-lg", "radius-lg"] },
-    "select": { "props": ["value", "options", "disabled", "size", "placeholder", "animation", "closeOnOutside"], "states": ["closed", "open", "focused", "disabled"], "events": ["gt-change", "gt-focus", "gt-blur"], "keyboard": ["arrow navigation", "enter opens/selects", "escape dismisses"], "focus": ["tab stop", "focus ring"], "accessibility": ["combobox role", "expanded state"], "tokens": ["control-height-md", "focus-ring", "shadow-md"] },
-    "setting-row": { "props": ["label", "hint", "value", "bordered"], "states": ["normal"], "events": [], "keyboard": [], "focus": [], "accessibility": ["group role"], "tokens": ["spacing", "color-text-muted"] }
+    "text": {
+      "visualStates": [
+        "normal"
+      ],
+      "tokens": [
+        "font-family",
+        "font-size-md",
+        "color-text"
+      ]
+    },
+    "button": {
+      "visualStates": [
+        "normal",
+        "hover",
+        "pressed",
+        "focused",
+        "disabled",
+        "active"
+      ],
+      "tokens": [
+        "control-height-md",
+        "control-padding-x-md",
+        "radius-md",
+        "focus-ring"
+      ]
+    },
+    "icon-button": {
+      "visualStates": [
+        "normal",
+        "hover",
+        "pressed",
+        "focused",
+        "disabled",
+        "active"
+      ],
+      "tokens": [
+        "control-height-md",
+        "radius-md",
+        "focus-ring"
+      ]
+    },
+    "card": {
+      "visualStates": [
+        "normal",
+        "hover",
+        "interactive"
+      ],
+      "tokens": [
+        "color-surface",
+        "radius-md",
+        "shadow-sm"
+      ]
+    },
+    "panel-header": {
+      "visualStates": [
+        "normal"
+      ],
+      "tokens": [
+        "font-size-lg",
+        "color-text"
+      ]
+    },
+    "input": {
+      "visualStates": [
+        "normal",
+        "focused",
+        "disabled",
+        "readOnly"
+      ],
+      "tokens": [
+        "control-height-md",
+        "focus-ring",
+        "color-border"
+      ]
+    },
+    "checkbox": {
+      "visualStates": [
+        "unchecked",
+        "checked",
+        "indeterminate",
+        "focused",
+        "disabled"
+      ],
+      "tokens": [
+        "focus-ring",
+        "color-primary"
+      ]
+    },
+    "switch": {
+      "visualStates": [
+        "off",
+        "on",
+        "focused",
+        "disabled"
+      ],
+      "tokens": [
+        "focus-ring",
+        "color-primary"
+      ]
+    },
+    "tabs": {
+      "visualStates": [
+        "selected",
+        "focused"
+      ],
+      "tokens": [
+        "color-primary",
+        "focus-ring"
+      ]
+    },
+    "menu": {
+      "visualStates": [
+        "closed",
+        "open",
+        "focused"
+      ],
+      "tokens": [
+        "color-surface",
+        "shadow-md",
+        "radius-md"
+      ]
+    },
+    "menu-item": {
+      "visualStates": [
+        "normal",
+        "focused",
+        "disabled",
+        "danger"
+      ],
+      "tokens": [
+        "focus-ring"
+      ]
+    },
+    "tooltip": {
+      "visualStates": [
+        "hidden",
+        "visible",
+        "disabled"
+      ],
+      "tokens": [
+        "z-tooltip",
+        "shadow-md"
+      ]
+    },
+    "dialog": {
+      "visualStates": [
+        "closed",
+        "open",
+        "focused"
+      ],
+      "tokens": [
+        "z-overlay",
+        "shadow-lg",
+        "radius-lg"
+      ]
+    },
+    "select": {
+      "visualStates": [
+        "closed",
+        "open",
+        "focused",
+        "disabled"
+      ],
+      "tokens": [
+        "control-height-md",
+        "focus-ring",
+        "shadow-md"
+      ]
+    },
+    "setting-row": {
+      "visualStates": [
+        "normal"
+      ],
+      "tokens": [
+        "space-md",
+        "color-text-muted"
+      ]
+    }
   }
 }

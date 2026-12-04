@@ -1,50 +1,70 @@
 {
   "component": "menu-item",
   "version": "1.0.0",
-  "cases": [
+  "samples": [
     {
-      "name": "default",
-      "initial": {
-        "state": "normal",
-        "props": {}
-      },
-      "expected": {
-        "events": [
-          "gt-click"
-        ],
-        "focus": [
-          "roving focus"
-        ],
-        "accessibility": [
-          "menuitem role"
-        ]
-      }
+      "name": "light-normal",
+      "theme": "light",
+      "visualState": "normal",
+      "tokenRefs": [
+        "focus-ring"
+      ]
     },
     {
-      "name": "disabled",
-      "initial": {
-        "state": "disabled",
-        "props": {
-          "disabled": true
-        }
-      },
-      "expected": {
-        "events": [],
-        "focus": [
-          "roving focus"
-        ],
-        "accessibility": [
-          "menuitem role"
-        ]
-      }
-    }
-  ],
-  "actions": [
-    {
-      "type": "focus"
+      "name": "dark-normal",
+      "theme": "dark",
+      "visualState": "normal",
+      "tokenRefs": [
+        "focus-ring"
+      ]
     },
     {
-      "type": "activate"
+      "name": "light-focused",
+      "theme": "light",
+      "visualState": "focused",
+      "tokenRefs": [
+        "focus-ring"
+      ]
+    },
+    {
+      "name": "dark-focused",
+      "theme": "dark",
+      "visualState": "focused",
+      "tokenRefs": [
+        "focus-ring"
+      ]
+    },
+    {
+      "name": "light-disabled",
+      "theme": "light",
+      "visualState": "disabled",
+      "tokenRefs": [
+        "focus-ring"
+      ]
+    },
+    {
+      "name": "dark-disabled",
+      "theme": "dark",
+      "visualState": "disabled",
+      "tokenRefs": [
+        "focus-ring"
+      ]
+    },
+    {
+      "name": "light-danger",
+      "theme": "light",
+      "visualState": "danger",
+      "tokenRefs": [
+        "focus-ring"
+      ]
+    },
+    {
+      "name": "dark-danger",
+      "theme": "dark",
+      "visualState": "danger",
+      "tokenRefs": [
+        "focus-ring"
+      ]
     }
   ]
 }

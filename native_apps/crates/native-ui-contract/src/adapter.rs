@@ -13,73 +13,13 @@ pub struct FixtureResult {
     pub screenshot: Option<String>,
 }
 
-impl FixtureResult {
-    pub fn new(
-        component: impl Into<String>,
-        case: impl Into<String>,
-        events: Vec<&str>,
-        focus: Vec<&str>,
-        accessibility: Vec<&str>,
-        final_state: Value,
-    ) -> Self {
-        Self {
-            component: component.into(),
-            case: case.into(),
-            events: events.into_iter().map(str::to_owned).collect(),
-            focus: focus.into_iter().map(str::to_owned).collect(),
-            accessibility: accessibility.into_iter().map(str::to_owned).collect(),
-            final_state,
-            screenshot: None,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FixtureResultMismatch {
-    Component,
-    Case,
-    Events,
-    Focus,
-    Accessibility,
-    FinalState,
-}
-
-pub fn compare_fixture_result(
-    expected: &FixtureResult,
-    actual: &FixtureResult,
-) -> Result<(), Vec<FixtureResultMismatch>> {
-    let mut mismatches = Vec::new();
-    if expected.component != actual.component {
-        mismatches.push(FixtureResultMismatch::Component);
-    }
-    if expected.case != actual.case {
-        mismatches.push(FixtureResultMismatch::Case);
-    }
-    if expected.events != actual.events {
-        mismatches.push(FixtureResultMismatch::Events);
-    }
-    if expected.focus != actual.focus {
-        mismatches.push(FixtureResultMismatch::Focus);
-    }
-    if expected.accessibility != actual.accessibility {
-        mismatches.push(FixtureResultMismatch::Accessibility);
-    }
-    if expected.final_state != actual.final_state {
-        mismatches.push(FixtureResultMismatch::FinalState);
-    }
-    if mismatches.is_empty() {
-        Ok(())
-    } else {
-        Err(mismatches)
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum KitAvailability {
     Available,
     Unavailable { reason: String },
 }
 
+// Optional harness API for framework-local behavior tests. Shared design fixtures never compare these fields.
 pub trait NativeKitAdapter {
     type Error;
     fn availability(&self) -> KitAvailability;

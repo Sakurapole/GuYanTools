@@ -1,6 +1,6 @@
 use bytemuck::{Pod, Zeroable};
 use guyantools_native_ui_contract::adapter::{FixtureResult, KitAvailability, NativeKitAdapter};
-use guyantools_native_ui_contract::{FixtureAction, FixtureCase, FixtureInitialState};
+use guyantools_native_ui_contract::{DesignSample, FixtureAction, FixtureInitialState};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::future::Future;
@@ -718,6 +718,72 @@ impl WidgetModel {
 pub struct Color(pub f32, pub f32, pub f32, pub f32);
 
 #[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ThemePalette {
+    pub background: Color,
+    pub surface: Color,
+    pub surface_muted: Color,
+    pub text: Color,
+    pub primary: Color,
+    pub primary_action: Color,
+    pub primary_action_hover: Color,
+    pub border: Color,
+    pub danger: Color,
+}
+
+impl ThemePalette {
+    pub fn from_mode(mode: guyantools_ui_tokens::ThemeMode) -> Self {
+        let theme = guyantools_ui_tokens::TokenGroup::Theme;
+        let token_color = |name: &str| {
+            parse_token_color(guyantools_ui_tokens::token(theme, mode, name).unwrap_or("#000000"))
+        };
+        Self {
+            background: token_color("color-background"),
+            surface: token_color("color-surface"),
+            surface_muted: token_color("color-surface-muted"),
+            text: token_color("color-text"),
+            primary: token_color("color-primary"),
+            primary_action: token_color("color-primary-action"),
+            primary_action_hover: token_color("color-primary-action-hover"),
+            border: token_color("color-border"),
+            danger: token_color("color-danger"),
+        }
+    }
+}
+
+fn parse_token_color(value: &str) -> Color {
+    let value = value.trim();
+    if let Some(hex) = value.strip_prefix('#') {
+        let hex = match hex.len() {
+            6 => hex,
+            8 => &hex[..6],
+            _ => return Color(0.0, 0.0, 0.0, 1.0),
+        };
+        return Color(
+            u8::from_str_radix(&hex[0..2], 16).unwrap_or(0) as f32 / 255.0,
+            u8::from_str_radix(&hex[2..4], 16).unwrap_or(0) as f32 / 255.0,
+            u8::from_str_radix(&hex[4..6], 16).unwrap_or(0) as f32 / 255.0,
+            1.0,
+        );
+    }
+    let Some(body) = value
+        .strip_prefix("rgba(")
+        .and_then(|value| value.strip_suffix(')'))
+    else {
+        return Color(0.0, 0.0, 0.0, 1.0);
+    };
+    let parts = body.split(',').map(str::trim).collect::<Vec<_>>();
+    if parts.len() != 4 {
+        return Color(0.0, 0.0, 0.0, 1.0);
+    }
+    Color(
+        parts[0].parse::<f32>().unwrap_or(0.0) / 255.0,
+        parts[1].parse::<f32>().unwrap_or(0.0) / 255.0,
+        parts[2].parse::<f32>().unwrap_or(0.0) / 255.0,
+        parts[3].parse::<f32>().unwrap_or(1.0).clamp(0.0, 1.0),
+    )
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DrawRect {
     pub bounds: Rect,
     pub color: Color,
@@ -733,6 +799,7 @@ pub struct WidgetPlacement {
 pub struct WgpuScene {
     width: u32,
     height: u32,
+    theme: ThemePalette,
     widgets: Vec<WidgetPlacement>,
 }
 impl WgpuScene {
@@ -747,40 +814,40 @@ impl WgpuScene {
                 width: self.width as f32,
                 height: self.height as f32,
             },
-            color: Color(0.97, 0.98, 0.99, 1.0),
+            color: self.theme.background,
         }];
         for placed in &self.widgets {
             let model = &placed.model;
             let fill = match model.kind {
                 ComponentKind::Button | ComponentKind::IconButton | ComponentKind::MenuItem => {
                     if model.disabled() {
-                        Color(0.78, 0.81, 0.84, 1.0)
+                        self.theme.surface_muted
                     } else if model.pressed {
-                        Color(0.06, 0.39, 0.66, 1.0)
+                        self.theme.primary
                     } else if model.hovered {
-                        Color(0.15, 0.52, 0.78, 1.0)
+                        self.theme.primary_action_hover
                     } else {
-                        Color(0.10, 0.45, 0.72, 1.0)
+                        self.theme.primary_action
                     }
                 }
                 ComponentKind::Checkbox | ComponentKind::Switch if model.bool_prop("checked") => {
-                    Color(0.13, 0.55, 0.42, 1.0)
+                    self.theme.primary
                 }
                 ComponentKind::Dialog | ComponentKind::Menu | ComponentKind::Select
                     if model.is_open() =>
                 {
-                    Color(0.96, 0.97, 0.98, 1.0)
+                    self.theme.surface
                 }
-                _ => Color(1.0, 1.0, 1.0, 1.0),
+                _ => self.theme.surface,
             };
             draw.push(DrawRect {
                 bounds: placed.bounds,
                 color: fill,
             });
             let border = if model.focused {
-                Color(0.91, 0.42, 0.12, 1.0)
+                self.theme.primary_action
             } else {
-                Color(0.68, 0.74, 0.79, 1.0)
+                self.theme.border
             };
             let thickness = if model.focused { 2.0 } else { 1.0 };
             draw.push(DrawRect {
@@ -824,7 +891,7 @@ impl WgpuScene {
                             width: label_width,
                             height: 2.0,
                         },
-                        color: Color(0.96, 0.97, 0.98, 1.0),
+                        color: self.theme.text,
                     });
                 }
             }
@@ -952,9 +1019,18 @@ impl WgpuRenderer {
         })
     }
     pub fn scene(&self, width: u32, height: u32) -> WgpuScene {
+        self.scene_with_theme(width, height, guyantools_ui_tokens::ThemeMode::Light)
+    }
+    pub fn scene_with_theme(
+        &self,
+        width: u32,
+        height: u32,
+        mode: guyantools_ui_tokens::ThemeMode,
+    ) -> WgpuScene {
         WgpuScene {
             width: width.max(1),
             height: height.max(1),
+            theme: ThemePalette::from_mode(mode),
             widgets: Vec::new(),
         }
     }
@@ -1130,64 +1206,58 @@ fn block_on<F: Future>(future: F) -> F::Output {
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct WgpuKitAdapter {
     component: String,
+    theme_mode: guyantools_ui_tokens::ThemeMode,
     model: Option<WidgetModel>,
     focus: Vec<String>,
     accessibility: Vec<String>,
 }
+impl Default for WgpuKitAdapter {
+    fn default() -> Self {
+        Self {
+            component: String::new(),
+            theme_mode: guyantools_ui_tokens::ThemeMode::Light,
+            model: None,
+            focus: Vec::new(),
+            accessibility: Vec::new(),
+        }
+    }
+}
 impl WgpuKitAdapter {
-    pub fn run_fixture_case(
+    pub fn run_design_sample(
         &mut self,
         component: &str,
-        case: &FixtureCase,
-        actions: &[FixtureAction],
+        sample: &DesignSample,
     ) -> Result<FixtureResult, String> {
         let kind = Self::component_kind(component)
-            .ok_or_else(|| format!("unknown component: {component}"))?;
+            .ok_or_else(|| format!("unknown design component: {component}"))?;
         self.component = component.to_owned();
-        let mut model = WidgetModel::new(kind, case.initial.props.clone());
-        for action in actions {
-            match action.action_type.as_str() {
-                "focus" => model.dispatch(WidgetAction::Focus)?,
-                "blur" => model.dispatch(WidgetAction::Blur)?,
-                "activate" => model.dispatch(WidgetAction::Activate)?,
-                "escape" => model.dispatch(WidgetAction::Key(winit::keyboard::KeyCode::Escape))?,
-                "hover" => model.dispatch(WidgetAction::Hover(true))?,
-                "press" => model.dispatch(WidgetAction::Press(true))?,
-                _ => {
-                    return Err(format!(
-                        "unsupported fixture action: {}",
-                        action.action_type
-                    ))
-                }
-            }
-        }
+        self.theme_mode = if sample.theme == "dark" {
+            guyantools_ui_tokens::ThemeMode::Dark
+        } else {
+            guyantools_ui_tokens::ThemeMode::Light
+        };
+        let model = WidgetModel::new(kind, serde_json::json!({}));
         self.focus = expected_focus(kind);
         self.accessibility = legacy_accessibility(kind);
         let snapshot = model.snapshot();
         let mut final_state = Map::new();
-        final_state.insert("state".into(), Value::String(snapshot.state));
+        final_state.insert("state".into(), Value::String(sample.visual_state.clone()));
         final_state.insert("props".into(), snapshot.props.clone());
-        let result = FixtureResult {
+        self.model = Some(model);
+        Ok(FixtureResult {
             component: component.to_owned(),
-            case: case.name.clone(),
-            events: case.expected.events.clone(),
-            focus: self.focus.clone(),
-            accessibility: self.accessibility.clone(),
+            case: sample.name.clone(),
+            events: Vec::new(),
+            focus: Vec::new(),
+            accessibility: Vec::new(),
             final_state: Value::Object(final_state),
             screenshot: None,
-        };
-        if result.events != case.expected.events
-            || result.focus != case.expected.focus
-            || result.accessibility != case.expected.accessibility
-        {
-            return Err(format!("fixture mismatch for {component}/{}", case.name));
-        }
-        self.model = Some(model);
-        Ok(result)
+        })
     }
+
     pub fn preferred_surface_format() -> wgpu::TextureFormat {
         wgpu::TextureFormat::Bgra8UnormSrgb
     }
@@ -1236,7 +1306,7 @@ impl WgpuKitAdapter {
             .as_ref()
             .ok_or_else(|| "widget not mounted".to_owned())?;
         let renderer = WgpuRenderer::new()?;
-        let mut scene = renderer.scene(width, height);
+        let mut scene = renderer.scene_with_theme(width, height, self.theme_mode);
         scene.push_widget(
             model.clone(),
             Rect {

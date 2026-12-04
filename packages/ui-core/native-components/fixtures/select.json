@@ -1,56 +1,86 @@
 {
   "component": "select",
   "version": "1.0.0",
-  "cases": [
+  "samples": [
     {
-      "name": "default",
-      "initial": {
-        "state": "closed",
-        "props": {}
-      },
-      "expected": {
-        "events": [
-          "gt-change",
-          "gt-focus",
-          "gt-blur"
-        ],
-        "focus": [
-          "tab stop",
-          "focus ring"
-        ],
-        "accessibility": [
-          "combobox role",
-          "expanded state"
-        ]
-      }
+      "name": "light-closed",
+      "theme": "light",
+      "visualState": "closed",
+      "tokenRefs": [
+        "control-height-md",
+        "focus-ring",
+        "shadow-md"
+      ]
     },
     {
-      "name": "disabled",
-      "initial": {
-        "state": "disabled",
-        "props": {
-          "disabled": true
-        }
-      },
-      "expected": {
-        "events": [],
-        "focus": [
-          "tab stop",
-          "focus ring"
-        ],
-        "accessibility": [
-          "combobox role",
-          "expanded state"
-        ]
-      }
-    }
-  ],
-  "actions": [
-    {
-      "type": "focus"
+      "name": "dark-closed",
+      "theme": "dark",
+      "visualState": "closed",
+      "tokenRefs": [
+        "control-height-md",
+        "focus-ring",
+        "shadow-md"
+      ]
     },
     {
-      "type": "activate"
+      "name": "light-open",
+      "theme": "light",
+      "visualState": "open",
+      "tokenRefs": [
+        "control-height-md",
+        "focus-ring",
+        "shadow-md"
+      ]
+    },
+    {
+      "name": "dark-open",
+      "theme": "dark",
+      "visualState": "open",
+      "tokenRefs": [
+        "control-height-md",
+        "focus-ring",
+        "shadow-md"
+      ]
+    },
+    {
+      "name": "light-focused",
+      "theme": "light",
+      "visualState": "focused",
+      "tokenRefs": [
+        "control-height-md",
+        "focus-ring",
+        "shadow-md"
+      ]
+    },
+    {
+      "name": "dark-focused",
+      "theme": "dark",
+      "visualState": "focused",
+      "tokenRefs": [
+        "control-height-md",
+        "focus-ring",
+        "shadow-md"
+      ]
+    },
+    {
+      "name": "light-disabled",
+      "theme": "light",
+      "visualState": "disabled",
+      "tokenRefs": [
+        "control-height-md",
+        "focus-ring",
+        "shadow-md"
+      ]
+    },
+    {
+      "name": "dark-disabled",
+      "theme": "dark",
+      "visualState": "disabled",
+      "tokenRefs": [
+        "control-height-md",
+        "focus-ring",
+        "shadow-md"
+      ]
     }
   ]
 }

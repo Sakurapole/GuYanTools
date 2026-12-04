@@ -1,54 +1,96 @@
 {
   "component": "checkbox",
   "version": "1.0.0",
-  "cases": [
+  "samples": [
     {
-      "name": "default",
-      "initial": {
-        "state": "unchecked",
-        "props": {}
-      },
-      "expected": {
-        "events": [
-          "gt-change"
-        ],
-        "focus": [
-          "tab stop",
-          "focus ring"
-        ],
-        "accessibility": [
-          "checkbox role",
-          "checked and mixed state"
-        ]
-      }
+      "name": "light-unchecked",
+      "theme": "light",
+      "visualState": "unchecked",
+      "tokenRefs": [
+        "focus-ring",
+        "color-primary"
+      ]
     },
     {
-      "name": "disabled",
-      "initial": {
-        "state": "disabled",
-        "props": {
-          "disabled": true
-        }
-      },
-      "expected": {
-        "events": [],
-        "focus": [
-          "tab stop",
-          "focus ring"
-        ],
-        "accessibility": [
-          "checkbox role",
-          "checked and mixed state"
-        ]
-      }
-    }
-  ],
-  "actions": [
-    {
-      "type": "focus"
+      "name": "dark-unchecked",
+      "theme": "dark",
+      "visualState": "unchecked",
+      "tokenRefs": [
+        "focus-ring",
+        "color-primary"
+      ]
     },
     {
-      "type": "activate"
+      "name": "light-checked",
+      "theme": "light",
+      "visualState": "checked",
+      "tokenRefs": [
+        "focus-ring",
+        "color-primary"
+      ]
+    },
+    {
+      "name": "dark-checked",
+      "theme": "dark",
+      "visualState": "checked",
+      "tokenRefs": [
+        "focus-ring",
+        "color-primary"
+      ]
+    },
+    {
+      "name": "light-indeterminate",
+      "theme": "light",
+      "visualState": "indeterminate",
+      "tokenRefs": [
+        "focus-ring",
+        "color-primary"
+      ]
+    },
+    {
+      "name": "dark-indeterminate",
+      "theme": "dark",
+      "visualState": "indeterminate",
+      "tokenRefs": [
+        "focus-ring",
+        "color-primary"
+      ]
+    },
+    {
+      "name": "light-focused",
+      "theme": "light",
+      "visualState": "focused",
+      "tokenRefs": [
+        "focus-ring",
+        "color-primary"
+      ]
+    },
+    {
+      "name": "dark-focused",
+      "theme": "dark",
+      "visualState": "focused",
+      "tokenRefs": [
+        "focus-ring",
+        "color-primary"
+      ]
+    },
+    {
+      "name": "light-disabled",
+      "theme": "light",
+      "visualState": "disabled",
+      "tokenRefs": [
+        "focus-ring",
+        "color-primary"
+      ]
+    },
+    {
+      "name": "dark-disabled",
+      "theme": "dark",
+      "visualState": "disabled",
+      "tokenRefs": [
+        "focus-ring",
+        "color-primary"
+      ]
     }
   ]
 }

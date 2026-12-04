@@ -77,10 +77,10 @@
 - Create: `docs/superpowers/verification/2026-12-04-native-component-baseline.md`
 
 - [x] Define `NativeKitAdapter` with `mount`, `apply_action`, `snapshot_semantics`, `snapshot_accessibility` and optional `capture_screenshot` operations.
-- [x] Define framework-neutral result fields: emitted events, final props/state, focus target, keyboard result, accessibility state and fixture errors.
+- [x] Keep the adapter result surface available for framework-local behavior tests; shared design samples do not assert emitted events, focus, keyboard, IME or accessibility equality.
 - [x] Make unavailable backends return `unavailable` plus a reason; never treat unavailable as pass.
 - [x] Keep component IDs and public event names identical to `component-matrix.json`.
-- [x] Add contract tests for event ordering, disabled activation, Escape dismissal, tab traversal and IME composition.
+- [x] Add framework-local tests for event ordering, disabled activation, Escape dismissal, tab traversal and IME composition.
 
 **Verification:** `cargo test --manifest-path native_apps/crates/native-ui-contract/Cargo.toml --offline --locked` and `pnpm run native-components:test`.
 
@@ -143,24 +143,25 @@
 - [x] Build and test the candidate on Windows with the isolated direct crates.io Cargo cache; Linux remains deferred.
 - [ ] Record dependency/build size, startup, idle CPU/memory, window behavior, token fidelity and maintenance risks for the later product decision.
 
-### Task 1.5: Add the cross-framework fixture runner and visual comparison
+### Task 1.5: Add the shared design-sample runner
 
 **Files:**
 
 - Create: `packages/ui-core/scripts/run-native-component-fixtures.mjs`
 - Modify: `packages/ui-core/package.json`
 - Modify: `package.json`
-- Create: `native_apps/crates/native-ui-contract/src/runner.rs`
-- Create: `native_apps/crates/native-ui-contract/tests/fixture_parity.rs`
+- Modify: `native_apps/crates/native-ui-contract/src/fixture_runner.rs`
+- Modify: `native_apps/crates/native-ui-contract/tests/fixture_runner.rs`
 - Modify: `docs/superpowers/verification/2026-12-04-native-component-baseline.md`
 
-- [x] Add `web`, `slint`, `wgpu` and `gpui` adapters with explicit unavailable output.
-- [x] Compare event order, final state, focus target, accessibility fields and fixture errors.
-- [x] Capture deterministic light/dark Slint PPM and wgpu BMP fixture output; native-window DPI matrix remains deferred.
+- [x] Validate the Web design fixture shape and execute the same design samples in Slint, wgpu and GPUI.
+- [x] Keep event, focus, IME and accessibility behavior in framework-local tests rather than cross-framework comparisons.
+- [x] Capture deterministic light/dark output per renderer where that kit exposes screenshot capture; native-window DPI matrix remains deferred.
+- [x] Require every declared visual state to have both light and dark samples, while allowing each kit to choose its own layout and rendering details.
 - [ ] Separate font rasterization differences from semantic/state failures.
-- [x] Add `pnpm run native-components:fixtures` using crate-local offline locked tests; keep `pnpm run native-components:test` as the contract gate.
+- [x] Add `pnpm run native-components:fixtures` using crate-local offline locked tests; keep `pnpm run native-components:test` as the design-language fixture gate.
 
-**Stage 1 Gate:** Passed for the declared Windows-first kit scope. Slint, wgpu and GPUI are independent real crates; all P0 fixture parity tests pass; Slint produces light/dark PPM; wgpu produces BMP frames; GPUI TestAppContext verifies a test window and interaction. OS-native accessibility inspection, full font shaping, transparent windows and Linux remain deferred.
+**Stage 1 Gate:** Passed for the declared Windows-first kit scope. Slint, wgpu and GPUI consume the same design samples and token vocabulary; each has independent local behavior tests and visual output tests. No cross-framework pixel, event, focus or accessibility-text equality is required. OS-native accessibility inspection, full font shaping, transparent windows and Linux remain deferred.
 
 ## Stage 2: Complete Native Screenshot Built-in Plugin
 

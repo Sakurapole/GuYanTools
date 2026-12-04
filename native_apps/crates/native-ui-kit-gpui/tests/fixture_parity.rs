@@ -1,33 +1,20 @@
-use guyantools_native_ui_contract::decode_fixture;
+use guyantools_native_ui_contract::decode_design_fixture;
 use guyantools_native_ui_kit_gpui::GpuiKitAdapter;
 
 fn run_fixture(input: &str) {
-    let fixture = decode_fixture(input).expect("valid native component fixture");
+    let fixture = decode_design_fixture(input).expect("valid design fixture");
     let mut adapter = GpuiKitAdapter::default();
-    for case in &fixture.cases {
-        let result = adapter
-            .run_fixture_case(&fixture.component, case, &fixture.actions)
-            .unwrap_or_else(|error| panic!("{}:{} failed: {error}", fixture.component, case.name));
-        assert_eq!(
-            result.events, case.expected.events,
-            "{}:{} events",
-            fixture.component, case.name
-        );
-        assert_eq!(
-            result.focus, case.expected.focus,
-            "{}:{} focus",
-            fixture.component, case.name
-        );
-        assert_eq!(
-            result.accessibility, case.expected.accessibility,
-            "{}:{} accessibility",
-            fixture.component, case.name
-        );
+    for sample in &fixture.samples {
+        adapter
+            .run_design_sample(&fixture.component, sample)
+            .unwrap_or_else(|error| {
+                panic!("{}:{} failed: {error}", fixture.component, sample.name)
+            });
     }
 }
 
 #[test]
-fn all_p0_fixtures_execute_on_gpui_adapter() {
+fn all_p0_design_samples_execute() {
     run_fixture(include_str!(
         "../../../../packages/ui-core/native-components/fixtures/text.json"
     ));

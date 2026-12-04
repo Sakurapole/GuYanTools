@@ -1,39 +1,60 @@
 {
   "component": "tooltip",
   "version": "1.0.0",
-  "cases": [
+  "samples": [
     {
-      "name": "default",
-      "initial": {
-        "state": "hidden",
-        "props": {}
-      },
-      "expected": {
-        "events": [],
-        "focus": [],
-        "accessibility": [
-          "tooltip role",
-          "describedby"
-        ]
-      }
+      "name": "light-hidden",
+      "theme": "light",
+      "visualState": "hidden",
+      "tokenRefs": [
+        "z-tooltip",
+        "shadow-md"
+      ]
     },
     {
-      "name": "disabled",
-      "initial": {
-        "state": "disabled",
-        "props": {
-          "disabled": true
-        }
-      },
-      "expected": {
-        "events": [],
-        "focus": [],
-        "accessibility": [
-          "tooltip role",
-          "describedby"
-        ]
-      }
+      "name": "dark-hidden",
+      "theme": "dark",
+      "visualState": "hidden",
+      "tokenRefs": [
+        "z-tooltip",
+        "shadow-md"
+      ]
+    },
+    {
+      "name": "light-visible",
+      "theme": "light",
+      "visualState": "visible",
+      "tokenRefs": [
+        "z-tooltip",
+        "shadow-md"
+      ]
+    },
+    {
+      "name": "dark-visible",
+      "theme": "dark",
+      "visualState": "visible",
+      "tokenRefs": [
+        "z-tooltip",
+        "shadow-md"
+      ]
+    },
+    {
+      "name": "light-disabled",
+      "theme": "light",
+      "visualState": "disabled",
+      "tokenRefs": [
+        "z-tooltip",
+        "shadow-md"
+      ]
+    },
+    {
+      "name": "dark-disabled",
+      "theme": "dark",
+      "visualState": "disabled",
+      "tokenRefs": [
+        "z-tooltip",
+        "shadow-md"
+      ]
     }
-  ],
-  "actions": []
+  ]
 }

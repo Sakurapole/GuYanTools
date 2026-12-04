@@ -1,21 +1,24 @@
 {
   "component": "setting-row",
   "version": "1.0.0",
-  "cases": [
+  "samples": [
     {
-      "name": "default",
-      "initial": {
-        "state": "normal",
-        "props": {}
-      },
-      "expected": {
-        "events": [],
-        "focus": [],
-        "accessibility": [
-          "group role"
-        ]
-      }
+      "name": "light-normal",
+      "theme": "light",
+      "visualState": "normal",
+      "tokenRefs": [
+        "space-md",
+        "color-text-muted"
+      ]
+    },
+    {
+      "name": "dark-normal",
+      "theme": "dark",
+      "visualState": "normal",
+      "tokenRefs": [
+        "space-md",
+        "color-text-muted"
+      ]
     }
-  ],
-  "actions": []
+  ]
 }

@@ -1,34 +1,42 @@
 {
   "component": "tabs",
   "version": "1.0.0",
-  "cases": [
+  "samples": [
     {
-      "name": "default",
-      "initial": {
-        "state": "selected",
-        "props": {}
-      },
-      "expected": {
-        "events": [
-          "gt-change"
-        ],
-        "focus": [
-          "roving tab stop",
-          "focus ring"
-        ],
-        "accessibility": [
-          "tablist role",
-          "tab/tabpanel relation"
-        ]
-      }
-    }
-  ],
-  "actions": [
-    {
-      "type": "focus"
+      "name": "light-selected",
+      "theme": "light",
+      "visualState": "selected",
+      "tokenRefs": [
+        "color-primary",
+        "focus-ring"
+      ]
     },
     {
-      "type": "activate"
+      "name": "dark-selected",
+      "theme": "dark",
+      "visualState": "selected",
+      "tokenRefs": [
+        "color-primary",
+        "focus-ring"
+      ]
+    },
+    {
+      "name": "light-focused",
+      "theme": "light",
+      "visualState": "focused",
+      "tokenRefs": [
+        "color-primary",
+        "focus-ring"
+      ]
+    },
+    {
+      "name": "dark-focused",
+      "theme": "dark",
+      "visualState": "focused",
+      "tokenRefs": [
+        "color-primary",
+        "focus-ring"
+      ]
     }
   ]
 }

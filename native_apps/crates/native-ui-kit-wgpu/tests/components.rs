@@ -173,13 +173,13 @@ fn adapter_can_write_fixture_bmp_when_mounted() {
         return;
     };
     drop(renderer);
-    let fixture = guyantools_native_ui_contract::decode_fixture(include_str!(
+    let fixture = guyantools_native_ui_contract::decode_design_fixture(include_str!(
         "../../../../packages/ui-core/native-components/fixtures/button.json"
     ))
     .unwrap();
     let mut adapter = WgpuKitAdapter::default();
     adapter
-        .run_fixture_case(&fixture.component, &fixture.cases[0], &fixture.actions)
+        .run_design_sample(&fixture.component, &fixture.samples[0])
         .unwrap();
     let path = std::env::temp_dir().join(format!("guyantools-wgpu-kit-{}.bmp", std::process::id()));
     let path = adapter.save_screenshot(96, 64, &path).unwrap();
@@ -187,4 +187,45 @@ fn adapter_can_write_fixture_bmp_when_mounted() {
     assert_eq!(&bytes[..2], b"BM");
     assert!(bytes.len() > 54);
     std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn design_samples_use_their_theme_and_render_a_frame() {
+    use guyantools_native_ui_contract::DesignSample;
+    let light = DesignSample {
+        name: "light-default".into(),
+        theme: "light".into(),
+        visual_state: "normal".into(),
+        token_refs: vec!["color-surface".into()],
+    };
+    let dark = DesignSample {
+        name: "dark-default".into(),
+        theme: "dark".into(),
+        visual_state: "normal".into(),
+        token_refs: vec!["color-surface".into()],
+    };
+    let mut kit = WgpuKitAdapter::default();
+    let light_result = kit.run_design_sample("button", &light).unwrap();
+    let light_path = kit
+        .save_screenshot(
+            96,
+            64,
+            std::env::temp_dir().join(format!("guyantools-wgpu-light-{}.bmp", std::process::id())),
+        )
+        .unwrap();
+    let light_bytes = std::fs::read(&light_path).unwrap();
+    let dark_result = kit.run_design_sample("button", &dark).unwrap();
+    let dark_path = kit
+        .save_screenshot(
+            96,
+            64,
+            std::env::temp_dir().join(format!("guyantools-wgpu-dark-{}.bmp", std::process::id())),
+        )
+        .unwrap();
+    let dark_bytes = std::fs::read(&dark_path).unwrap();
+    assert_eq!(light_result.case, "light-default");
+    assert_eq!(dark_result.case, "dark-default");
+    assert_ne!(&light_bytes[54..58], &dark_bytes[54..58]);
+    std::fs::remove_file(light_path).unwrap();
+    std::fs::remove_file(dark_path).unwrap();
 }
