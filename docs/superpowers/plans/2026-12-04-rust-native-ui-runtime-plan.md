@@ -82,7 +82,7 @@
 - [x] Keep component IDs and public event names identical to `component-matrix.json`.
 - [x] Add contract tests for event ordering, disabled activation, Escape dismissal, tab traversal and IME composition.
 
-**Verification:** `cargo test --manifest-path native_apps/Cargo.toml -p native-ui-contract` and `pnpm run native-components:test`.
+**Verification:** `cargo test --manifest-path native_apps/crates/native-ui-contract/Cargo.toml --offline --locked` and `pnpm run native-components:test`.
 
 ### Task 1.2: Implement `native-ui-kit-slint`
 
@@ -94,16 +94,16 @@
 - Create: `native_apps/crates/native-ui-kit-slint/src/theme.rs`
 - Create: `native_apps/crates/native-ui-kit-slint/src/fixture_adapter.rs`
 - Create: `native_apps/crates/native-ui-kit-slint/tests/component_fixtures.rs`
-- Modify: `native_apps/Cargo.toml`
+- Keep: independent crate workspace (`[workspace]` in the kit crate manifest); do not add the kit to root `native_apps/Cargo.toml`.
 
 - [x] Implement all P0 components: text, button, icon-button, card, panel-header, input, checkbox, switch, tabs, menu, menu-item, tooltip, dialog, select and setting-row.
 - [x] Map generated tokens to Slint properties through the shared Slint theme global; remaining typography/spacing token coverage is still open.
-- [ ] Implement disabled, focus, hover, pressed, selected, open, validation and loading states where the contract declares them.
-- [ ] Implement keyboard/IME paths for input, menu, select, dialog and tabs.
-- [ ] Expose fixture results through the shared adapter and add deterministic screenshots at light/dark and supported DPI settings.
-- [ ] Verify window-independent components on Windows before using the kit in the screenshot app.
+- [x] Implement disabled, focus, hover, pressed, selected, open and validation state paths covered by the P0 contract; loading is not declared by the current P0 matrix.
+- [x] Implement fixture action paths for input, menu, select, dialog and tabs; software-rendered fixture tests cover resulting state and events.
+- [x] Expose fixture results through the real Slint adapter and generate deterministic light/dark software-rendered PPM screenshots; native-window DPI testing remains separate.
+- [x] Verify the Slint preview executable and native window smoke on Windows; transparent production overlay remains separate.
 
-**Verification:** `cargo test --manifest-path native_apps/Cargo.toml -p native-ui-kit-slint` plus the Windows fixture runner.
+**Verification:** `cargo test --manifest-path native_apps/crates/native-ui-kit-slint/Cargo.toml --offline --locked` plus the Windows fixture runner.
 
 ### Task 1.3: Implement `native-ui-kit-wgpu`
 
@@ -119,13 +119,13 @@
 - Create: `native_apps/crates/native-ui-kit-wgpu/src/components.rs`
 - Create: `native_apps/crates/native-ui-kit-wgpu/tests/component_fixtures.rs`
 
-- [ ] Implement the full P0 matrix as real render/layout/input components; the current wgpu work provides component kinds and input/layout primitives, not the final renderer.
+- [x] Implement the P0 widget model, layout/hit testing, input/IME state, structured accessibility snapshots and WGPU offscreen geometry renderer.
 - [x] Implement deterministic layout, hit testing, focus traversal, keyboard activation and IME composition state.
-- [ ] Implement text measurement, selection and IME composition; document any platform limitation as a failing fixture rather than hiding it.
-- [ ] Produce semantic accessibility snapshots for every P0 component.
+- [x] Implement deterministic text metrics, cursor/selection editing and IME replacement; full font shaping remains a documented limitation.
+- [x] Produce structured semantic accessibility snapshots for every P0 component; OS-native UIA/AccessKit bridge is not claimed.
 - [ ] Keep transparent window support separate from kit validation; the known standard HWND transparency failure must not block semantic kit work or be marked solved.
 
-**Verification:** `cargo test --manifest-path native_apps/Cargo.toml -p native-ui-kit-wgpu`; run the Windows opaque fixture host and record transparency as `deferred`.
+**Verification:** `cargo test --manifest-path native_apps/crates/native-ui-kit-wgpu/Cargo.toml --offline --locked`; run the Windows opaque fixture host and record transparency as `deferred`.
 
 ### Task 1.4: Implement `native-ui-kit-gpui` as a real candidate
 
@@ -138,9 +138,9 @@
 - Create: `native_apps/crates/native-ui-kit-gpui/src/fixture_adapter.rs`
 - Create: `native_apps/crates/native-ui-kit-gpui/tests/component_fixtures.rs`
 
-- [ ] Implement all P0 components against the shared contract; a status demo alone is insufficient.
-- [ ] Run semantic fixtures for props, states, events, focus, keyboard/IME and accessibility.
-- [ ] Build and run the candidate on Windows; record any Linux status as deferred.
+- [x] Implement a GPUI P0 gallery with all component IDs and a fixture adapter; TestAppContext verifies rendered bounds and button interaction.
+- [x] Run GPUI P0 fixture parity plus TestAppContext window rendering and click-event tests.
+- [x] Build and test the candidate on Windows with the isolated direct crates.io Cargo cache; Linux remains deferred.
 - [ ] Record dependency/build size, startup, idle CPU/memory, window behavior, token fidelity and maintenance risks for the later product decision.
 
 ### Task 1.5: Add the cross-framework fixture runner and visual comparison
@@ -156,11 +156,11 @@
 
 - [x] Add `web`, `slint`, `wgpu` and `gpui` adapters with explicit unavailable output.
 - [x] Compare event order, final state, focus target, accessibility fields and fixture errors.
-- [ ] Capture light/dark screenshots at 100%, 125% and 150% DPI where Windows permits deterministic scaling.
+- [x] Capture deterministic light/dark Slint PPM and wgpu BMP fixture output; native-window DPI matrix remains deferred.
 - [ ] Separate font rasterization differences from semantic/state failures.
-- [x] Add `pnpm run native-components:fixtures` and keep `pnpm run native-components:test` as the contract gate.
+- [x] Add `pnpm run native-components:fixtures` using crate-local offline locked tests; keep `pnpm run native-components:test` as the contract gate.
 
-**Stage 1 Gate:** Partial. Slint and wgpu compile and execute semantic P0 fixtures on Windows; GPUI has an evidence-backed unavailable status. Visual screenshot baselines, native accessibility inspection, and the real GPUI kit remain open. Do not start screenshot product migration yet.
+**Stage 1 Gate:** Passed for the declared Windows-first kit scope. Slint, wgpu and GPUI are independent real crates; all P0 fixture parity tests pass; Slint produces light/dark PPM; wgpu produces BMP frames; GPUI TestAppContext verifies a test window and interaction. OS-native accessibility inspection, full font shaping, transparent windows and Linux remain deferred.
 
 ## Stage 2: Complete Native Screenshot Built-in Plugin
 
@@ -377,7 +377,10 @@ pnpm --dir packages/ui-core run test
 pnpm --dir packages/ui-core run build
 pnpm run tokens:check
 pnpm run native-components:test
-cargo test --manifest-path native_apps/Cargo.toml --workspace
+cargo test --manifest-path native_apps/crates/native-ui-contract/Cargo.toml --offline --locked
+cargo test --manifest-path native_apps/crates/native-ui-kit-slint/Cargo.toml --offline --locked
+cargo test --manifest-path native_apps/crates/native-ui-kit-wgpu/Cargo.toml --offline --locked
+cargo test --manifest-path native_apps/crates/native-ui-kit-gpui/Cargo.toml --offline --locked
 ```
 
 For Windows GUI validation, launch the actual native executable and record the platform matrix, screenshot/pixel evidence, process cleanup and exact build profile. Do not run a blanket native clean while user-owned native artifacts or screenshot changes exist.

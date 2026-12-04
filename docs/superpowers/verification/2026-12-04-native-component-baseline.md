@@ -5,28 +5,32 @@ Scope: Windows-first Stage 1 kit implementation
 
 ## Current Evidence
 
-- The shared Rust adapter contract reports events, focus, accessibility, final state and optional screenshot references.
-- The shared runner mounts an adapter, applies fixture actions, collects semantic/accessibility results and validates only fields declared by the fixture.
-- Slint has a composable P0 component set in `native_apps/crates/native-ui-kit-slint/ui/components.slint` and a Window preview entry.
-- wgpu has P0 component kinds plus layout hit testing, focus traversal, keyboard activation and IME composition state.
-- Slint and wgpu fixture-parity tests execute the checked-in P0 fixtures on Windows.
-- A Windows PowerShell smoke run created the Slint KitPreview native window, observed a responsive process, captured the window, and observed clean process termination.
-- GPUI currently reports `unavailable`: GPUI 0.2.2 is not cached and the configured Windows registry mirror failed TLS resolution.
+- The shared Rust adapter contract reports events, focus, accessibility, final state and optional screenshot references; its runner rejects semantic mismatches.
+- Slint is an independent crate with all P0 fixture components, generated token mapping, state/action handling and deterministic light/dark PPM output.
+- wgpu is an independent crate with P0 widget state/action models, hit testing, focus traversal, IME selection/editing, structured accessibility snapshots and offscreen BMP rendering.
+- GPUI 0.2.2 is an independent crate with a P0 gallery, fixture adapter, TestAppContext window bounds and button interaction tests.
+- All three kit crates have their own lockfiles and were tested on Windows with isolated direct-registry Cargo home.
+
+## Stage 1 Gate
+
+Passed for the declared Windows-first kit scope. All three kits have real framework-backed implementations and checked-in P0 fixture parity tests pass.
 
 ## Explicit Limitations
 
-- The current fixture adapters validate the shared semantic boundary; they do not yet capture per-component rendered screenshots.
-- The current Slint preview uses generated components, but visual token fidelity, DPI baselines and native accessibility inspection remain open.
-- The wgpu kit is an opaque component/layout validation path. The standard HWND transparent overlay failure remains a separate platform limitation.
-- Stage 1 is not complete until visual fixtures, accessibility evidence and the GPUI pass-or-reject decision are recorded.
+- Slint and wgpu screenshot evidence is deterministic software/offscreen output, not a transparent production overlay.
+- GPUI preview creates a real Windows window, remained responsive, produced a desktop screenshot, and exited cleanly in the final smoke.
+- Accessibility evidence consists of structured semantic snapshots. OS-native UIA/AccessKit tree inspection is not claimed.
+- Wgpu text metrics use deterministic approximations rather than full font shaping.
+- Native-window DPI 100/125/150 comparison and Linux desktop behavior remain deferred.
 
-## Commands
+## Verification Commands
 
 ```powershell
-cargo.exe test --manifest-path native_apps/crates/native-ui-contract/Cargo.toml
-cargo.exe test --manifest-path native_apps/crates/native-ui-kit-slint/Cargo.toml
-cargo.exe test --manifest-path native_apps/crates/native-ui-kit-wgpu/Cargo.toml
-cargo.exe test --manifest-path native_apps/crates/native-ui-kit-gpui/Cargo.toml
+$env:CARGO_HOME = Join-Path $env:TEMP 'guyantools-cargo-direct'
+cargo.exe test --manifest-path native_apps/crates/native-ui-contract/Cargo.toml --locked
+cargo.exe test --manifest-path native_apps/crates/native-ui-kit-slint/Cargo.toml --offline --locked
+cargo.exe test --manifest-path native_apps/crates/native-ui-kit-wgpu/Cargo.toml --offline --locked
+cargo.exe test --manifest-path native_apps/crates/native-ui-kit-gpui/Cargo.toml --offline --locked
 pnpm run native-components:test
 pnpm run native-components:fixtures
 ```

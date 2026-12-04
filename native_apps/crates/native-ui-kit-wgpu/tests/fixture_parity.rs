@@ -14,7 +14,19 @@ fn run_fixture(input: &str) {
 #[test]
 fn all_p0_wgpu_fixtures_execute() {
     run_fixture(include_str!(
+        "../../../../packages/ui-core/native-components/fixtures/text.json"
+    ));
+    run_fixture(include_str!(
         "../../../../packages/ui-core/native-components/fixtures/button.json"
+    ));
+    run_fixture(include_str!(
+        "../../../../packages/ui-core/native-components/fixtures/icon-button.json"
+    ));
+    run_fixture(include_str!(
+        "../../../../packages/ui-core/native-components/fixtures/card.json"
+    ));
+    run_fixture(include_str!(
+        "../../../../packages/ui-core/native-components/fixtures/panel-header.json"
     ));
     run_fixture(include_str!(
         "../../../../packages/ui-core/native-components/fixtures/input.json"
@@ -39,5 +51,11 @@ fn all_p0_wgpu_fixtures_execute() {
     ));
     run_fixture(include_str!(
         "../../../../packages/ui-core/native-components/fixtures/select.json"
+    ));
+    run_fixture(include_str!(
+        "../../../../packages/ui-core/native-components/fixtures/tooltip.json"
+    ));
+    run_fixture(include_str!(
+        "../../../../packages/ui-core/native-components/fixtures/setting-row.json"
     ));
 }

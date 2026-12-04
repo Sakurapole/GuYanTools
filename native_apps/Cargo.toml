@@ -2,9 +2,6 @@
 members = [
     "crates/runtime-protocol",
     "crates/native-ui-contract",
-    "crates/native-ui-kit-slint",
-    "crates/native-ui-kit-wgpu",
-    "crates/native-ui-kit-gpui",
     "crates/ui-tokens",
     "prototypes/slint-window",
     "prototypes/wgpu-overlay",

@@ -5,49 +5,79 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
-const matrixPath = path.join(root, 'packages/ui-core/native-components/component-matrix.json');
-const matrix = JSON.parse(fs.readFileSync(matrixPath, 'utf8'));
-const fixtureRoot = path.join(root, 'packages/ui-core/native-components/fixtures');
+const matrix = JSON.parse(
+  fs.readFileSync(
+    path.join(root, 'packages/ui-core/native-components/component-matrix.json'),
+    'utf8'
+  )
+);
 for (const id of matrix.priority.p0) {
-  const fixture = JSON.parse(fs.readFileSync(path.join(fixtureRoot, id + '.json'), 'utf8'));
+  const fixture = JSON.parse(
+    fs.readFileSync(
+      path.join(root, 'packages/ui-core/native-components/fixtures', id + '.json'),
+      'utf8'
+    )
+  );
   assert.equal(fixture.component, id);
 }
-
-function cargoBackend(name, manifestPath, testName) {
-  const result = spawnSync(
+const commands = [
+  ['web', 'node', ['packages/ui-core/scripts/check-native-component-contracts.mjs']],
+  [
+    'contract',
     'cargo.exe',
-    ['test', '--manifest-path', manifestPath, '--test', testName],
-    { cwd: root, encoding: 'utf8' }
-  );
-  return result.status === 0
-    ? {
-        backend: name,
-        status: 'available',
-        command: `cargo test --manifest-path ${manifestPath} --test ${testName}`,
-      }
-    : {
-        backend: name,
-        status: 'failed',
-        command: `cargo test --manifest-path ${manifestPath} --test ${testName}`,
-        stderr: (result.stderr || result.stdout).trim().slice(-1200),
-      };
-}
-
-const results = [
-  {
-    backend: 'web',
-    status: 'available',
-    command: 'node packages/ui-core/scripts/check-native-component-contracts.mjs',
-  },
-  cargoBackend('slint', 'native_apps/crates/native-ui-kit-slint/Cargo.toml', 'fixture_parity'),
-  cargoBackend('wgpu', 'native_apps/crates/native-ui-kit-wgpu/Cargo.toml', 'fixture_parity'),
-  {
-    backend: 'gpui',
-    status: 'unavailable',
-    reason:
-      'GPUI dependency is not cached and the configured Windows registry mirror currently fails TLS resolution',
-  },
+    ['test', '--manifest-path', 'native_apps/crates/native-ui-contract/Cargo.toml', '--locked'],
+  ],
+  [
+    'slint',
+    'cargo.exe',
+    [
+      'test',
+      '--manifest-path',
+      'native_apps/crates/native-ui-kit-slint/Cargo.toml',
+      '--offline',
+      '--locked',
+    ],
+  ],
+  [
+    'wgpu',
+    'cargo.exe',
+    [
+      'test',
+      '--manifest-path',
+      'native_apps/crates/native-ui-kit-wgpu/Cargo.toml',
+      '--offline',
+      '--locked',
+    ],
+  ],
+  [
+    'gpui',
+    'cargo.exe',
+    [
+      'test',
+      '--manifest-path',
+      'native_apps/crates/native-ui-kit-gpui/Cargo.toml',
+      '--offline',
+      '--locked',
+    ],
+  ],
 ];
-
-for (const result of results) console.log(JSON.stringify(result));
-if (results.some((result) => result.status === 'failed')) process.exitCode = 1;
+let failed = false;
+for (const [name, command, args] of commands) {
+  const result = spawnSync(command, args, {
+    cwd: root,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  console.log(
+    JSON.stringify({
+      backend: name,
+      status: result.status === 0 ? 'pass' : 'fail',
+      command: [command, ...args].join(' '),
+    })
+  );
+  if (result.status !== 0) {
+    failed = true;
+    console.error(((result.stdout || '') + (result.stderr || '')).slice(-2000));
+  }
+}
+process.exitCode = failed ? 1 : 0;

@@ -8,6 +8,7 @@ use serde_json::json;
 #[derive(Default)]
 struct RecordingKit {
     actions: Vec<String>,
+    events: Vec<String>,
 }
 impl NativeKitAdapter for RecordingKit {
     type Error = String;
@@ -20,13 +21,16 @@ impl NativeKitAdapter for RecordingKit {
     }
     fn apply_action(&mut self, action: &FixtureAction) -> Result<(), Self::Error> {
         self.actions.push(action.action_type.clone());
+        if action.action_type == "activate" {
+            self.events = vec!["gt-click".into()];
+        }
         Ok(())
     }
     fn snapshot_semantics(&self) -> Result<FixtureResult, Self::Error> {
         Ok(FixtureResult {
             component: "button".into(),
             case: String::new(),
-            events: vec!["gt-click".into()],
+            events: self.events.clone(),
             focus: vec!["tab stop".into()],
             accessibility: vec!["button role".into()],
             final_state: json!({"disabled":false}),
@@ -67,4 +71,28 @@ fn runner_mounts_executes_actions_and_checks_declared_contract_outputs() {
     let result = run_fixture_case(&mut kit, "button", &case, &actions).unwrap();
     assert_eq!(result.case, "default");
     assert_eq!(kit.actions, vec!["focus", "activate"]);
+}
+
+#[test]
+fn runner_rejects_semantic_results_that_do_not_match_the_fixture() {
+    let case = FixtureCase {
+        name: "default".into(),
+        initial: FixtureInitialState {
+            state: "normal".into(),
+            props: json!({}),
+        },
+        expected: FixtureExpectedState {
+            events: vec!["gt-click".into()],
+            focus: vec!["tab stop".into()],
+            accessibility: vec!["button role".into()],
+        },
+    };
+    let mut kit = RecordingKit {
+        actions: Vec::new(),
+        events: Vec::new(),
+    };
+    assert_eq!(
+        run_fixture_case(&mut kit, "button", &case, &[]).unwrap_err(),
+        "Events"
+    );
 }

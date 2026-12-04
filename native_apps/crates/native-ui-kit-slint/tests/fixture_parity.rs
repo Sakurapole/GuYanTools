@@ -5,9 +5,13 @@ fn run_fixture(input: &str) {
     let fixture = decode_fixture(input).unwrap();
     for case in &fixture.cases {
         let mut adapter = SlintKitAdapter::default();
-        adapter
+        let result = adapter
             .run_fixture_case(&fixture.component, case, &fixture.actions)
             .unwrap();
+        let screenshot = result.screenshot.expect("fixture renders a screenshot");
+        let image = std::fs::read(screenshot).expect("fixture screenshot is readable");
+        assert!(image.starts_with(b"P6\n420 260\n255\n"));
+        assert!(image.len() > 420 * 260 * 3);
     }
 }
 
