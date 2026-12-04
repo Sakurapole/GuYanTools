@@ -3,6 +3,7 @@ import path from 'path';
 import { dbManager } from '../../core/database';
 import { waitForDevServer } from './wait_for_dev_server';
 import { resolveWindowIconPath } from './window_icon';
+import { MAIN_WINDOW_BOUNDS } from './window_dimensions';
 
 export default () => {
   let mainWindow: BrowserWindow;
@@ -28,8 +29,7 @@ export default () => {
 
     // Create the browser window.
     mainWindow = new BrowserWindow({
-      width: 1366,
-      height: 768,
+      ...MAIN_WINDOW_BOUNDS,
       icon: resolveWindowIconPath(),
       webPreferences: {
         preload: path.join(__dirname, 'preload.js'),

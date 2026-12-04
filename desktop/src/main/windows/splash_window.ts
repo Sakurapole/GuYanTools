@@ -1,16 +1,18 @@
 import { BrowserWindow } from 'electron';
 import path from 'path';
+import type { AppTheme } from '@/contracts/app_config';
+import { createSplashWindowBounds } from './window_dimensions';
 import { waitForDevServer } from './wait_for_dev_server';
 
 export default () => {
   let splashWindow: BrowserWindow | null = null;
 
-  const create = async () => {
-    // 创建开屏窗口
+  const create = async (theme: AppTheme) => {
+    const isDark = theme === 'dark';
     splashWindow = new BrowserWindow({
-      width: 500,
-      height: 300,
-      transparent: true,
+      ...createSplashWindowBounds(),
+      backgroundColor: isDark ? '#101923' : '#f7fbff',
+      center: true,
       frame: false,
       alwaysOnTop: true,
       skipTaskbar: true,
@@ -25,12 +27,13 @@ export default () => {
     });
 
     if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
-      const splashUrl = `${MAIN_WINDOW_VITE_DEV_SERVER_URL}/splash.html`;
+      const splashUrl = `${MAIN_WINDOW_VITE_DEV_SERVER_URL}/splash.html?theme=${theme}`;
       await waitForDevServer(splashUrl);
       await splashWindow.loadURL(splashUrl);
     } else {
       await splashWindow.loadFile(
-        path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/splash.html`)
+        path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/splash.html`),
+        { query: { theme } }
       );
     }
 

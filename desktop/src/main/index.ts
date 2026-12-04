@@ -107,7 +107,7 @@ class App {
     prepareForQuit: () => void;
   };
   private splashWindowCreator: {
-    create: () => Promise<BrowserWindow>;
+    create: (theme: import('@/contracts/app_config').AppTheme) => Promise<BrowserWindow>;
     close: () => void;
   };
   private pluginQuitCleanupStarted = false;
@@ -340,18 +340,16 @@ class App {
           },
         });
 
-        // 显示开屏窗口
-        await this.splashWindowCreator.create();
-
-        // 主窗口在 splash 动画期间后台加载，避免切换时卡住
-        const mainWindowInitPromise = this.mainWindowCreator.init();
-        const splashDonePromise = new Promise<void>((resolve) => {
-          ipcMain.once('splash-animation-finished', () => resolve());
-        });
-
         try {
-          await Promise.race([splashDonePromise, delay(4000)]);
-          await mainWindowInitPromise;
+          const enterAppPromise = new Promise<void>((resolve) => {
+            ipcMain.once('splash-enter-app', () => resolve());
+          });
+          const startupTheme = appConfigManager.getCachedConfig().appearance.theme;
+          await this.splashWindowCreator.create(startupTheme);
+
+          // Keep loading the main window behind the splash until the user enters.
+          const mainWindowInitPromise = this.mainWindowCreator.init();
+          await Promise.all([mainWindowInitPromise, enterAppPromise]);
 
           const mainWindow = this.mainWindowCreator.getWindow();
           pluginHost.bindMainWindow(mainWindow);
