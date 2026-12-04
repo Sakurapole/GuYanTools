@@ -11,6 +11,7 @@ import {
   SPLASH_EXIT_DURATION_MS,
   SPLASH_FORMATION_READY_MS,
 } from '../../windows/splash/animation';
+import { showSplashAfterOwner } from './startup_visibility';
 
 describe('splash window bounds', () => {
   it('uses the same initial dimensions as the main window', () => {
@@ -24,6 +25,15 @@ describe('splash window bounds', () => {
   it('is owned by the main window', () => {
     const mainWindow = {} as BrowserWindow;
     expect(createSplashWindowOptions('light', mainWindow).parent).toBe(mainWindow);
+  });
+
+  it('reveals the owner without activating it before showing the child splash', () => {
+    const calls: string[] = [];
+    showSplashAfterOwner(
+      { showInactive: () => calls.push('owner') },
+      { show: () => calls.push('splash') }
+    );
+    expect(calls).toEqual(['owner', 'splash']);
   });
 
   it('keeps the entrance animation visibly scattered before forming the wordmark', () => {

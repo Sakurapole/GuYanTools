@@ -2,6 +2,7 @@ import { BrowserWindow } from 'electron';
 import path from 'path';
 import type { AppTheme } from '@/contracts/app_config';
 import { createSplashWindowOptions } from './window_dimensions';
+import { showSplashAfterOwner } from './startup_visibility';
 import { waitForDevServer } from './wait_for_dev_server';
 
 export default () => {
@@ -30,7 +31,7 @@ export default () => {
       );
     }
 
-    splashWindow.show();
+    showSplashAfterOwner(parentWindow, splashWindow);
     return splashWindow;
   };
 
