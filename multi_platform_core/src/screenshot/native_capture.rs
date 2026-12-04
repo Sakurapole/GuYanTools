@@ -70,6 +70,102 @@ pub fn clear_screenshot_frame_native() -> Result<()> {
     Ok(())
 }
 
+#[cfg(all(feature = "napi", target_os = "windows"))]
+#[napi(js_name = "listVisibleWindowsNative")]
+pub fn list_visible_windows_native() -> Result<String> {
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::Foundation::{CloseHandle, HWND, RECT};
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
+        GetWindowThreadProcessId, IsWindowVisible,
+    };
+
+    struct WindowRecord {
+        id: String,
+        title: String,
+        bounds: RECT,
+        process_name: Option<String>,
+    }
+
+    unsafe extern "system" fn callback(hwnd: HWND, lparam: isize) -> i32 {
+        if IsWindowVisible(hwnd) == 0 {
+            return 1;
+        }
+        let title_len = GetWindowTextLengthW(hwnd);
+        if title_len <= 0 {
+            return 1;
+        }
+        let mut title = vec![0u16; title_len as usize + 1];
+        let copied = GetWindowTextW(hwnd, title.as_mut_ptr(), title.len() as i32);
+        if copied <= 0 {
+            return 1;
+        }
+        let mut rect = RECT::default();
+        if GetWindowRect(hwnd, &mut rect) == 0 || rect.right <= rect.left || rect.bottom <= rect.top {
+            return 1;
+        }
+        let mut process_id = 0u32;
+        GetWindowThreadProcessId(hwnd, &mut process_id);
+        let process_name = if process_id == 0 {
+            None
+        } else {
+            let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, process_id);
+            if handle.is_null() {
+                None
+            } else {
+                let mut buffer = vec![0u16; 1024];
+                let mut length = buffer.len() as u32;
+                let value = if QueryFullProcessImageNameW(handle, 0, buffer.as_mut_ptr(), &mut length) != 0 {
+                    std::path::PathBuf::from(std::ffi::OsString::from_wide(&buffer[..length as usize]))
+                        .file_name()
+                        .map(|name| name.to_string_lossy().into_owned())
+                } else {
+                    None
+                };
+                CloseHandle(handle);
+                value
+            }
+        };
+        let records = &mut *(lparam as *mut Vec<WindowRecord>);
+        records.push(WindowRecord {
+            id: format!("hwnd:{hwnd:?}"),
+            title: String::from_utf16_lossy(&title[..copied as usize]),
+            bounds: rect,
+            process_name,
+        });
+        1
+    }
+
+    let mut records = Vec::<WindowRecord>::new();
+    unsafe { EnumWindows(Some(callback), &mut records as *mut _ as isize) };
+    let payload = records
+        .into_iter()
+        .map(|item| {
+            serde_json::json!({
+                "id": item.id,
+                "title": item.title,
+                "bounds": {
+                    "x": item.bounds.left,
+                    "y": item.bounds.top,
+                    "width": item.bounds.right - item.bounds.left,
+                    "height": item.bounds.bottom - item.bounds.top,
+                },
+                "processName": item.process_name,
+            })
+        })
+        .collect::<Vec<_>>();
+    serde_json::to_string(&payload).map_err(|error| Error::from_reason(error.to_string()))
+}
+
+#[cfg(all(feature = "napi", not(target_os = "windows")))]
+#[napi(js_name = "listVisibleWindowsNative")]
+pub fn list_visible_windows_native() -> Result<String> {
+    Err(Error::from_reason("NATIVE_WINDOW_ENUM_UNSUPPORTED"))
+}
+
 #[cfg(feature = "napi")]
 #[napi(js_name = "captureScreenshotRegionNative")]
 pub async fn capture_screenshot_region_native(

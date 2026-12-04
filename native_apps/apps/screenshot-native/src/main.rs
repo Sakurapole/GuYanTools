@@ -40,6 +40,7 @@ struct WindowTarget {
     id: String,
     title: String,
     bounds: Rect,
+    display_id: Option<i64>,
 }
 
 #[derive(Debug, Clone)]
@@ -119,6 +120,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let active_tool = std::rc::Rc::new(std::cell::RefCell::new(String::from("rect")));
     let history = std::rc::Rc::new(std::cell::RefCell::new(AnnotationHistory::default()));
     let drawing = std::rc::Rc::new(std::cell::RefCell::new(Vec::<Point>::new()));
+    let annotation_text = std::rc::Rc::new(std::cell::RefCell::new(String::from("Text")));
+    let last_output = std::rc::Rc::new(std::cell::RefCell::new(None::<String>));
+    let selected_annotation = std::rc::Rc::new(std::cell::Cell::new(None::<usize>));
+    let drag_start = std::rc::Rc::new(std::cell::Cell::new(None::<Point>));
+    let drag_original = std::rc::Rc::new(std::cell::RefCell::new(None::<Vec<Point>>));
     let image_scale = std::rc::Rc::new(std::cell::Cell::new((1.0f64, 1.0f64)));
 
     {
@@ -126,14 +132,34 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let editing = editing.clone();
         let drawing = drawing.clone();
         let scale = image_scale.clone();
+        let active_tool = active_tool.clone();
+        let history = history.clone();
+        let selected_annotation = selected_annotation.clone();
+        let drag_start = drag_start.clone();
+        let drag_original = drag_original.clone();
+        let window_weak = window.as_weak();
         window.on_pointer_pressed(move |x, y| {
             if editing.get() {
                 let (sx, sy) = scale.get();
+                let point = image_point(x as f64, y as f64, sx, sy);
+                if active_tool.borrow().as_str() == "select" {
+                    let selected = hit_test_annotation(history.borrow().annotations(), point, 8.0);
+                    selected_annotation.set(selected);
+                    drag_start.set(Some(point));
+                    let points =
+                        selected.map(|index| history.borrow().annotations()[index].points.clone());
+                    drag_original.replace(points.clone());
+                    if let (Some(window), Some(points)) = (window_weak.upgrade(), points) {
+                        set_selected_bounds(&window, &points, sx, sy);
+                        window.set_status("已选中标注，可拖动移动".into());
+                    } else if let Some(window) = window_weak.upgrade() {
+                        window.set_has_selected_annotation(false);
+                        window.set_status("未选中标注".into());
+                    }
+                    return;
+                }
                 drawing.borrow_mut().clear();
-                drawing.borrow_mut().push(Point {
-                    x: x as f64 * sx,
-                    y: y as f64 * sy,
-                });
+                drawing.borrow_mut().push(point);
                 return;
             }
             let mut state = state.borrow_mut();
@@ -146,15 +172,44 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let editing = editing.clone();
         let drawing = drawing.clone();
         let scale = image_scale.clone();
+        let active_tool = active_tool.clone();
+        let selected_annotation = selected_annotation.clone();
+        let drag_start = drag_start.clone();
+        let drag_original = drag_original.clone();
         let window_weak = window.as_weak();
         window.on_pointer_moved(move |x, y| {
             if editing.get() {
+                if active_tool.borrow().as_str() == "select" {
+                    let (Some(start), Some(original)) =
+                        (drag_start.get(), drag_original.borrow().clone())
+                    else {
+                        return;
+                    };
+                    let (sx, sy) = scale.get();
+                    let current = image_point(x as f64, y as f64, sx, sy);
+                    let delta = Point {
+                        x: current.x - start.x,
+                        y: current.y - start.y,
+                    };
+                    let moved = original
+                        .iter()
+                        .map(|point| Point {
+                            x: point.x + delta.x,
+                            y: point.y + delta.y,
+                        })
+                        .collect::<Vec<_>>();
+                    if selected_annotation.get().is_some() {
+                        if let Some(window) = window_weak.upgrade() {
+                            set_selected_bounds(&window, &moved, sx, sy);
+                        }
+                    }
+                    return;
+                }
                 if !drawing.borrow().is_empty() {
                     let (sx, sy) = scale.get();
-                    drawing.borrow_mut().push(Point {
-                        x: x as f64 * sx,
-                        y: y as f64 * sy,
-                    });
+                    drawing
+                        .borrow_mut()
+                        .push(image_point(x as f64, y as f64, sx, sy));
                 }
                 return;
             }
@@ -179,20 +234,57 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let drawing = drawing.clone();
         let scale = image_scale.clone();
         let active_tool = active_tool.clone();
+        let annotation_text = annotation_text.clone();
         let history = history.clone();
+        let selected_annotation = selected_annotation.clone();
+        let drag_start = drag_start.clone();
+        let drag_original = drag_original.clone();
         let command_tx = command_tx.clone();
         let window_weak = window.as_weak();
         window.on_pointer_released(move |x, y| {
             if editing.get() {
                 let (sx, sy) = scale.get();
+                if active_tool.borrow().as_str() == "select" {
+                    if let (Some(index), Some(start), Some(original)) = (
+                        selected_annotation.get(),
+                        drag_start.take(),
+                        drag_original.borrow_mut().take(),
+                    ) {
+                        let current = image_point(x as f64, y as f64, sx, sy);
+                        let delta = Point {
+                            x: current.x - start.x,
+                            y: current.y - start.y,
+                        };
+                        if delta.x.abs() > 0.5 || delta.y.abs() > 0.5 {
+                            let mut annotations = history.borrow().annotations().to_vec();
+                            if let Some(annotation) = annotations.get_mut(index) {
+                                annotation.points = original
+                                    .iter()
+                                    .map(|point| Point {
+                                        x: point.x + delta.x,
+                                        y: point.y + delta.y,
+                                    })
+                                    .collect();
+                                if let Some(window) = window_weak.upgrade() {
+                                    set_selected_bounds(&window, &annotation.points, sx, sy);
+                                }
+                            }
+                            history.borrow_mut().replace(annotations);
+                            let _ = command_tx.send(UiCommand::Preview {
+                                annotations: history.borrow().annotations().to_vec(),
+                            });
+                        }
+                        if let Some(window) = window_weak.upgrade() {
+                            window.set_status("标注位置已更新".into());
+                        }
+                    }
+                    return;
+                }
                 let mut points = drawing.borrow_mut();
                 if points.is_empty() {
                     return;
                 }
-                points.push(Point {
-                    x: x as f64 * sx,
-                    y: y as f64 * sy,
-                });
+                points.push(image_point(x as f64, y as f64, sx, sy));
                 let tool_name = active_tool.borrow().clone();
                 if let Some(tool) = parse_annotation_tool(&tool_name) {
                     let number = history
@@ -214,7 +306,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         .into(),
                         stroke_width: 3.0 * sx as f32,
                         text: match tool {
-                            AnnotationTool::Text => Some("Text".into()),
+                            AnnotationTool::Text => Some(annotation_text.borrow().clone()),
                             AnnotationTool::Number => Some(number.to_string()),
                             _ => None,
                         },
@@ -310,14 +402,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         });
     }
     {
-        let command_tx = command_tx.clone();
         let history = history.clone();
         let command_tx = command_tx.clone();
+        let last_output = last_output.clone();
         window.on_output(move |kind| {
+            last_output.replace(Some(kind.to_string()));
             let _ = command_tx.send(UiCommand::Output {
                 kind: kind.to_string(),
                 annotations: history.borrow().annotations().to_vec(),
             });
+        });
+    }
+    {
+        let history = history.clone();
+        let command_tx = command_tx.clone();
+        let last_output = last_output.clone();
+        window.on_retry_output(move || {
+            if let Some(kind) = last_output.borrow().clone() {
+                let _ = command_tx.send(UiCommand::Output {
+                    kind,
+                    annotations: history.borrow().annotations().to_vec(),
+                });
+            }
         });
     }
     {
@@ -337,6 +443,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             if let Some(window) = window_weak.upgrade() {
                 window.set_status(format!("当前工具: {}", tool).into());
             }
+        });
+    }
+    {
+        let annotation_text = annotation_text.clone();
+        window.on_text_edited(move |text| {
+            annotation_text.replace(text.to_string());
         });
     }
     {
@@ -401,10 +513,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 };
                 match event {
                     UiEvent::Bootstrap(bootstrap) => {
+                        let window_display_id = bootstrap
+                            .windows
+                            .first()
+                            .and_then(|target| target.display_id);
+                        let display_id = window_display_id.unwrap_or(bootstrap.selected_display_id);
                         if let Some(display) = bootstrap
                             .displays
                             .iter()
-                            .find(|display| display.id == bootstrap.selected_display_id)
+                            .find(|display| display.id == display_id)
                         {
                             window.set_display_width(display.logical_bounds.width as f32);
                             window.set_display_height(display.logical_bounds.height as f32);
@@ -485,7 +602,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     },
                     UiEvent::Completed => {
                         let _ = window.hide();
-                        let _ = slint::quit_event_loop();
                     }
                     UiEvent::Error(error) => window.set_status(error.into()),
                 }
@@ -526,6 +642,99 @@ fn parse_annotation_tool(value: &str) -> Option<AnnotationTool> {
         "highlight" => Some(AnnotationTool::Highlight),
         "number" => Some(AnnotationTool::Number),
         _ => None,
+    }
+}
+
+fn image_point(x: f64, y: f64, scale_x: f64, scale_y: f64) -> Point {
+    Point {
+        x: (x * scale_x).max(0.0),
+        y: (y * scale_y).max(0.0),
+    }
+}
+
+fn hit_test_annotation(annotations: &[Annotation], point: Point, tolerance: f64) -> Option<usize> {
+    annotations
+        .iter()
+        .enumerate()
+        .rev()
+        .find_map(|(index, annotation)| {
+            let left = annotation
+                .points
+                .iter()
+                .map(|item| item.x)
+                .fold(f64::INFINITY, f64::min)
+                - tolerance;
+            let top = annotation
+                .points
+                .iter()
+                .map(|item| item.y)
+                .fold(f64::INFINITY, f64::min)
+                - tolerance;
+            let right = annotation
+                .points
+                .iter()
+                .map(|item| item.x)
+                .fold(f64::NEG_INFINITY, f64::max)
+                + tolerance;
+            let bottom = annotation
+                .points
+                .iter()
+                .map(|item| item.y)
+                .fold(f64::NEG_INFINITY, f64::max)
+                + tolerance;
+            (point.x >= left && point.x <= right && point.y >= top && point.y <= bottom)
+                .then_some(index)
+        })
+}
+
+fn annotation_bounds(annotation: &Annotation) -> Option<(f64, f64, f64, f64)> {
+    if annotation.points.is_empty() {
+        return None;
+    }
+    Some((
+        annotation
+            .points
+            .iter()
+            .map(|point| point.x)
+            .fold(f64::INFINITY, f64::min),
+        annotation
+            .points
+            .iter()
+            .map(|point| point.y)
+            .fold(f64::INFINITY, f64::min),
+        annotation
+            .points
+            .iter()
+            .map(|point| point.x)
+            .fold(f64::NEG_INFINITY, f64::max),
+        annotation
+            .points
+            .iter()
+            .map(|point| point.y)
+            .fold(f64::NEG_INFINITY, f64::max),
+    ))
+}
+
+fn set_selected_bounds(window: &ScreenshotOverlay, points: &[Point], scale_x: f64, scale_y: f64) {
+    if points.is_empty() {
+        return;
+    }
+    let annotation = Annotation {
+        id: String::new(),
+        tool: AnnotationTool::Pen,
+        points: points.to_vec(),
+        color: String::new(),
+        stroke_width: 1.0,
+        text: None,
+        font_size: None,
+        opacity: None,
+    };
+    if let Some((left, top, right, bottom)) = annotation_bounds(&annotation) {
+        window.set_has_selected_annotation(true);
+        window.set_selected_x(left as f32 / scale_x as f32);
+        window.set_selected_y(top as f32 / scale_y as f32);
+        window.set_selected_width((right - left).max(1.0) as f32 / scale_x as f32);
+        window.set_selected_height((bottom - top).max(1.0) as f32 / scale_y as f32);
     }
 }
 
@@ -649,7 +858,7 @@ fn annotation_example() -> Annotation {
 #[cfg(test)]
 mod tests {
     use super::parse_annotation_tool;
-    use guyantools_native_screenshot_contract::AnnotationTool;
+    use guyantools_native_screenshot_contract::{AnnotationTool, Point};
 
     #[test]
     fn maps_every_shared_annotation_tool() {
@@ -668,5 +877,49 @@ mod tests {
             assert_eq!(parse_annotation_tool(name), Some(expected));
         }
         assert_eq!(parse_annotation_tool("unknown"), None);
+    }
+
+    #[test]
+    fn converts_editor_local_pointer_to_capture_pixel_coordinates() {
+        assert_eq!(
+            super::image_point(20.0, 10.0, 1.5, 2.0),
+            Point { x: 30.0, y: 20.0 }
+        );
+    }
+
+    #[test]
+    fn hit_testing_selects_the_topmost_annotation_within_tolerance() {
+        let first = annotation_at("first", 10.0);
+        let second = annotation_at("second", 20.0);
+        assert_eq!(
+            super::hit_test_annotation(&[first.clone(), second], Point { x: 21.0, y: 21.0 }, 4.0),
+            Some(1)
+        );
+        assert_eq!(
+            super::hit_test_annotation(&[first], Point { x: 100.0, y: 100.0 }, 4.0),
+            None
+        );
+    }
+
+    fn annotation_at(id: &str, offset: f64) -> guyantools_native_screenshot_contract::Annotation {
+        guyantools_native_screenshot_contract::Annotation {
+            id: id.into(),
+            tool: AnnotationTool::Rect,
+            points: vec![
+                Point {
+                    x: offset,
+                    y: offset,
+                },
+                Point {
+                    x: offset + 10.0,
+                    y: offset + 10.0,
+                },
+            ],
+            color: "#ff0000".into(),
+            stroke_width: 2.0,
+            text: None,
+            font_size: None,
+            opacity: Some(1.0),
+        }
     }
 }

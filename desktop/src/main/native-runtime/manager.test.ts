@@ -102,6 +102,35 @@ describe('NativeRuntimeManager', () => {
     await manager.stop('guyantools.test', 'test');
   });
 
+  it('marks transient screenshot host failures retryable but keeps validation errors terminal', async () => {
+    const fake = fakeProcess();
+    const manager = new NativeRuntimeManager({
+      createProcess: async () => fake.process,
+      onRequest: async (_pluginId, message) => {
+        if (message.channel === 'runtime.screenshot.capture') {
+          throw new Error('SCREENSHOT_CAPTURE_FAILED: transient desktop capture failure');
+        }
+        throw new Error('SCREENSHOT_BOUNDS_INVALID: selection outside display');
+      },
+    });
+    await manager.start('guyantools.test', manifest, 12);
+
+    for (const [id, channel, retryable] of [
+      ['12:capture', 'runtime.screenshot.capture', true],
+      ['12:bounds', 'runtime.screenshot.validate', false],
+    ] as const) {
+      fake.emit({ version: 1, type: 'request', id, channel });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(fake.sent).toContainEqual(expect.objectContaining({
+        type: 'response',
+        id,
+        ok: false,
+        error: expect.objectContaining({ retryable }),
+      }));
+    }
+    await manager.stop('guyantools.test', 'test');
+  });
+
   it('cleans up when the process exits unexpectedly', async () => {
     const fake = fakeProcess();
     const exits: Array<{ pluginId: string; generation: number }> = [];

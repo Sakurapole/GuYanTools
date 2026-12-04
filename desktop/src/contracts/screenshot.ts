@@ -143,6 +143,8 @@ export interface ScreenshotDetectedWindow {
   id: string;
   title: string;
   bounds: ScreenshotRect;
+  displayId?: number;
+  boundsExact?: boolean;
   processName?: string;
 }
 

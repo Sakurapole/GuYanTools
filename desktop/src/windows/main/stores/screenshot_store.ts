@@ -8,6 +8,8 @@ import type {
   ScreenshotUiBlockKind,
 } from '@/contracts/screenshot';
 import { useInAppNotificationStore } from './in_app_notification_store';
+import { useAiChatStore } from './ai_chat_store';
+import { useAiConfigStore } from './ai_config_store';
 
 const DEFAULT_CAPTURE_REQUEST: ScreenshotCaptureRequest = {
   mode: 'region',
@@ -34,6 +36,7 @@ export const useScreenshotStore = defineStore('screenshot', () => {
   const capturing = ref(false);
   const savingToKnowledge = ref(false);
   const creatingAiAttachment = ref(false);
+  const sendingToAi = ref(false);
   const copyingToClipboard = ref(false);
   const savingToFile = ref(false);
   const performingOcr = ref(false);
@@ -61,7 +64,7 @@ export const useScreenshotStore = defineStore('screenshot', () => {
       receiveCaptureResult(result);
     });
     unsubscribeNativeAiRequest = window.screenshotApi.onNativeAiRequest(() => {
-      void createLatestAiAttachment().catch((): undefined => undefined);
+      void sendLatestToAi().catch((): undefined => undefined);
     });
   }
 
@@ -185,6 +188,80 @@ export const useScreenshotStore = defineStore('screenshot', () => {
     }
   }
 
+  async function sendLatestToAi() {
+    sendingToAi.value = true;
+    error.value = '';
+    try {
+      const attachment = await createLatestAiAttachment();
+      const aiConfig = useAiConfigStore();
+      const aiChat = useAiChatStore();
+      const assistant = aiConfig.defaultAssistant;
+      const provider = aiConfig.enabledProviders.find(
+        (item) => item.id === assistant?.providerId
+      ) ?? aiConfig.defaultProvider;
+      const model = provider?.models.find(
+        (item) => item.id === assistant?.modelId
+      ) ?? aiConfig.defaultModel;
+      if (!assistant || !provider || !model) {
+        throw new Error('请先配置默认 AI 助手、Provider 和模型');
+      }
+      if (!model.capabilities.vision) {
+        throw new Error(`模型 ${model.displayName} 未声明图片理解能力`);
+      }
+
+      let conversation = aiChat.activeConversation;
+      if (
+        conversation?.assistantId !== assistant.id ||
+        conversation.providerId !== provider.id ||
+        conversation.modelId !== model.id
+      ) {
+        conversation = null;
+      }
+      if (!conversation) {
+        conversation = await aiChat.createConversation({
+          assistantId: assistant.id,
+          providerId: provider.id,
+          modelId: model.id,
+          title: '截图分析',
+          systemPrompt: assistant.systemPrompt || undefined,
+        });
+      }
+      await aiChat.sendMessage({
+        conversationId: conversation.id,
+        content: '请分析这张截图，说明界面结构、可见文字和可能的操作步骤。',
+        attachments: [attachment],
+        providerId: provider.id,
+        modelId: model.id,
+        systemPrompt: assistant.systemPrompt || undefined,
+        streaming: assistant.streaming,
+        toolCallMode: assistant.toolCallMode,
+        mcpMode: assistant.mcpMode,
+        maxToolCalls: assistant.maxToolCallsEnabled ? assistant.maxToolCalls : undefined,
+      });
+      useInAppNotificationStore().notify({
+        tone: 'success',
+        title: '截图已发送到 AI',
+        message: conversation.title,
+        duration: 2600,
+        dedupeKey: 'screenshot:ai-sent',
+      });
+      return attachment;
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : String(cause);
+      error.value = message;
+      useInAppNotificationStore().notify({
+        tone: 'error',
+        title: '截图发送 AI 失败',
+        message,
+        duration: 4200,
+        dedupeKey: 'screenshot:ai-send-error',
+      });
+      throw cause;
+    } finally {
+      sendingToAi.value = false;
+    }
+  }
+
   function openPanel() {
     panelOpen.value = true;
   }
@@ -296,6 +373,7 @@ export const useScreenshotStore = defineStore('screenshot', () => {
     capturing: readonly(capturing),
     savingToKnowledge: readonly(savingToKnowledge),
     creatingAiAttachment: readonly(creatingAiAttachment),
+    sendingToAi: readonly(sendingToAi),
     copyingToClipboard: readonly(copyingToClipboard),
     savingToFile: readonly(savingToFile),
     performingOcr: readonly(performingOcr),
@@ -308,6 +386,7 @@ export const useScreenshotStore = defineStore('screenshot', () => {
     startRegionCapture,
     saveLatestToKnowledge,
     createLatestAiAttachment,
+    sendLatestToAi,
     copyToClipboard,
     saveToFile,
     performOcr,

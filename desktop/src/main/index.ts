@@ -28,8 +28,8 @@ import {
 } from './multi-device-clipboard/window';
 import { registerNotificationIpcHandlers } from './notification/ipc';
 import { registerShellIpcHandlers } from './shell/ipc';
-import { registerScreenshotIpcHandlers } from './screenshot/ipc';
-import { prepareScreenshotWindow, showScreenshotWindow } from './screenshot/window';
+import { registerScreenshotIpcHandlers, startScreenshotCaptureFromHost } from './screenshot/ipc';
+import { prepareScreenshotWindow } from './screenshot/window';
 import { registerTabPreviewIpcHandlers } from './tab_preview/ipc';
 import { registerPinImageIpcHandlers } from './screenshot/pin_window';
 import { registerShortcutIpcHandlers } from './shortcuts/ipc';
@@ -306,12 +306,12 @@ class App {
           captureClipboardToQuickNoteWindow,
           toggleQuickLaunchWindow,
           () => {
-            void showScreenshotWindow({ mode: 'region', recognize: true }).catch((error) => {
+             void startScreenshotCaptureFromHost({ mode: 'region', recognize: true }).catch((error) => {
               console.error('[screenshot] Failed to open capture window:', error);
             });
           },
           () => {
-            void showScreenshotWindow({ mode: 'region', recognize: false }).catch((error) => {
+             void startScreenshotCaptureFromHost({ mode: 'region', recognize: false }).catch((error) => {
               console.error('[screenshot] Failed to open annotation window:', error);
             });
           },

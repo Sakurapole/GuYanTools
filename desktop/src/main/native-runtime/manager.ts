@@ -164,7 +164,7 @@ class RuntimeHandle implements NativeRuntimeHandle {
               ? error.message.split(':')[0]
               : 'NATIVE_RUNTIME_REQUEST_FAILED',
             message: error instanceof Error ? error.message.slice(0, 1000) : 'Native request failed',
-            retryable: false,
+            retryable: isRetryableNativeRequestError(error),
           },
         })
       ).catch((): void => {});
@@ -186,6 +186,11 @@ class RuntimeHandle implements NativeRuntimeHandle {
     }
     this.state = next;
   }
+}
+
+function isRetryableNativeRequestError(error: unknown) {
+  const message = error instanceof Error ? error.message : String(error);
+  return /NATIVE_RUNTIME_(REQUEST_FAILED|UNAVAILABLE|DISCONNECTED|TIMEOUT)|SCREENSHOT_(HOST_DISCONNECTED|CAPTURE_FAILED|OCR_UNAVAILABLE)/.test(message);
 }
 
 export class NativeRuntimeManager {

@@ -24,12 +24,19 @@ const nativeCapture = nativeCore as NativeCaptureModule;
 
 export async function captureScreenshotFrameNative(
   bounds: ScreenshotRect,
-  scaleFactor: number
+  _scaleFactor: number
 ): Promise<string> {
   const captureFrame = nativeCapture.captureScreenshotFrameNative;
   if (!captureFrame) throw new Error('NATIVE_SCREEN_FRAME_UNAVAILABLE');
   const startedAt = Date.now();
-  const metadata = await captureFrame(bounds.x, bounds.y, bounds.width, bounds.height, scaleFactor);
+  const physicalBounds = logicalRectToPhysical(bounds);
+  const metadata = await captureFrame(
+    physicalBounds.x,
+    physicalBounds.y,
+    physicalBounds.width,
+    physicalBounds.height,
+    1
+  );
   console.info('[screenshot] native desktop frame cached', {
     elapsedMs: Date.now() - startedAt,
     ...JSON.parse(metadata),
@@ -52,12 +59,13 @@ export async function captureScreenshotRegionNative(
   const capture = nativeCapture.captureScreenshotRegionNative;
   if (!capture) throw new Error('NATIVE_SCREEN_CAPTURE_UNAVAILABLE');
   const startedAt = Date.now();
+  const physicalRegion = logicalRectToPhysical(region);
   const png = await capture(
-    region.x,
-    region.y,
-    region.width,
-    region.height,
-    display.scaleFactor || 1,
+    physicalRegion.x,
+    physicalRegion.y,
+    physicalRegion.width,
+    physicalRegion.height,
+    1,
     allowFreshCapture
   );
   console.info('[screenshot] native GDI callback completed', { elapsedMs: Date.now() - startedAt });
@@ -70,6 +78,24 @@ export async function captureScreenshotRegionNative(
     region,
     capturedAt: new Date().toISOString(),
   };
+}
+
+export function rectFromPhysicalPoints(
+  start: { x: number; y: number },
+  end: { x: number; y: number }
+): ScreenshotRect {
+  return {
+    x: Math.floor(Math.min(start.x, end.x)),
+    y: Math.floor(Math.min(start.y, end.y)),
+    width: Math.max(1, Math.ceil(Math.max(start.x, end.x)) - Math.floor(Math.min(start.x, end.x))),
+    height: Math.max(1, Math.ceil(Math.max(start.y, end.y)) - Math.floor(Math.min(start.y, end.y))),
+  };
+}
+
+function logicalRectToPhysical(rect: ScreenshotRect): ScreenshotRect {
+  const start = screen.dipToScreenPoint({ x: rect.x, y: rect.y });
+  const end = screen.dipToScreenPoint({ x: rect.x + rect.width, y: rect.y + rect.height });
+  return rectFromPhysicalPoints(start, end);
 }
 
 // ── 原始截图方式（回退用） ────────────────────────

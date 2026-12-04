@@ -40,6 +40,22 @@ export class NativeScreenshotHost {
     if (displays.length === 0) throw new Error('SCREENSHOT_CAPTURE_FAILED: no displays');
     const cursor = screen.getCursorScreenPoint();
     const selected = screen.getDisplayNearestPoint(cursor);
+    let windows: NativeScreenshotSessionBootstrap['windows'] = [];
+    try {
+      windows = await detectVisibleWindows();
+    } catch (error) {
+      console.warn('[screenshot] window discovery failed for native session', error);
+    }
+    if (request.mode === 'window' && !windows.some((item) => item.boundsExact)) {
+      throw new Error('SCREENSHOT_WINDOW_BOUNDS_UNAVAILABLE');
+    }
+    const selectedWindow =
+      windows.find((item) => item.boundsExact && item.displayId === selected.id) ??
+      windows.find((item) => item.boundsExact);
+    const selectedDisplayId = request.mode === 'window' ? (selectedWindow?.displayId ?? selected.id) : selected.id;
+    const orderedWindows = selectedWindow
+      ? [selectedWindow, ...windows.filter((item) => item.id !== selectedWindow.id)]
+      : windows;
     const sessionId = randomUUID();
     const directory = path.join(app.getPath('temp'), 'guyantools-screenshot-native', sessionId);
     const assetRoot = path.join(directory, 'assets');
@@ -55,8 +71,12 @@ export class NativeScreenshotHost {
       claimed: false,
     };
     this.sessions.set(sessionId, session);
+    const captureDisplay =
+      displays.find((display) => display.id === selectedDisplayId) ??
+      displays.find((display) => display.id === selected.id);
+    if (!captureDisplay) throw new Error('SCREENSHOT_CAPTURE_FAILED: selected display unavailable');
     try {
-      await captureScreenshotFrameNative(selected.bounds, selected.scaleFactor || 1);
+      await captureScreenshotFrameNative(captureDisplay.logicalBounds, captureDisplay.scaleFactor || 1);
     } catch (error) {
       this.sessions.delete(sessionId);
       await fs.rm(directory, { recursive: true, force: true });
@@ -66,8 +86,8 @@ export class NativeScreenshotHost {
       sessionId,
       request,
       displays,
-      windows: await detectVisibleWindows(),
-      selectedDisplayId: selected.id,
+      windows: orderedWindows,
+      selectedDisplayId,
       sessionDirectory: directory,
       assetRoot,
     };
@@ -101,6 +121,10 @@ export class NativeScreenshotHost {
       }
       const sourceWindow = session.bootstrap.windows.find((candidate) => candidate.id === input.sourceWindowId);
       if (!sourceWindow) throw new Error('SCREENSHOT_BOUNDS_INVALID: source window is not in session topology');
+      if (!sourceWindow.boundsExact) throw new Error('SCREENSHOT_BOUNDS_INVALID: source window bounds are approximate');
+      if (sourceWindow.displayId !== undefined && sourceWindow.displayId !== display.id) {
+        throw new Error('SCREENSHOT_BOUNDS_INVALID: source window display does not match');
+      }
       bounds = sourceWindow.bounds;
     }
     const region = clampRect(input.region, bounds);

@@ -239,9 +239,9 @@
 
 - [x] Reuse the existing verified native capture API; do not claim it provides a persistent frame stream unless measured.
 - [x] Render all nine annotation tools on output and edit them with screenshot-pixel coordinates converted from Slint logical coordinates.
-- [ ] Implement hit testing, selection handles and text editing; pen path capture, mosaic and highlight compositing are implemented.
+- [x] Implement hit testing, selection handles and text editing; pen path capture, mosaic and highlight compositing are implemented.
 - [x] Implement undo, redo, reset, cancel and confirm with deterministic history tests.
-- [ ] Ensure annotations remain inside the captured image and do not overlap toolbar/status UI incoherently.
+- [x] Ensure annotations remain inside the captured image through host validation and keep the native toolbars/status regions outside the editable image layer.
 - [x] Return a host-approved native asset reference instead of giant renderer payloads.
 
 ### Task 2.5: Implement OCR and host-mediated outputs
@@ -259,7 +259,7 @@
 - [x] Route file save through host file picker/path grant/atomic write logic.
 - [x] Route pin-to-screen through host window policy and retain a lifecycle handle.
 - [x] Route save-to-knowledge through the existing knowledge asset boundary.
-- [ ] Submit the created AI attachment through the existing AI/task boundary with explicit retry and cancellation. Native output now creates the existing renderer-side AI attachment.
+- [x] Submit the created AI attachment through the existing AI/task boundary with explicit retry and cancellation. Renderer-owned assistant/provider/model selection is used; native does not receive model secrets.
 - [ ] Add error/retry tests for unavailable OCR model, denied file path, clipboard failure, knowledge failure, AI timeout and host disconnect.
 
 ### Task 2.6: Integrate final result, fallback and parity verification

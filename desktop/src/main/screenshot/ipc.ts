@@ -41,15 +41,7 @@ export function registerScreenshotIpcHandlers() {
 
   ipcMain.handle('screenshot:start-capture', async (_event, input?: ScreenshotCaptureRequest) => {
     const request = input ?? { mode: 'region', recognize: true };
-    if (process.env.GUYANTOOLS_NATIVE_SCREENSHOT !== '1') {
-      return showScreenshotWindow(request);
-    }
-    try {
-      return await pluginHost.startNativeScreenshot(request);
-    } catch (error) {
-      console.warn('[screenshot] native built-in unavailable; using Electron fallback', error);
-      return showScreenshotWindow(request);
-    }
+    return startScreenshotCaptureFromHost(request);
   });
 
   ipcMain.handle('screenshot:capture-region', async (event, region, displayId: number) => {
@@ -141,6 +133,18 @@ export function registerScreenshotIpcHandlers() {
   );
 
   registerScreenshotOutputHandlers();
+}
+
+export async function startScreenshotCaptureFromHost(request: ScreenshotCaptureRequest) {
+  if (process.env.GUYANTOOLS_NATIVE_SCREENSHOT !== '1') {
+    return showScreenshotWindow(request);
+  }
+  try {
+    return await pluginHost.startNativeScreenshot(request);
+  } catch (error) {
+    console.warn('[screenshot] native built-in unavailable; using Electron fallback', error);
+    return showScreenshotWindow(request);
+  }
 }
 
 async function recognizeImage(

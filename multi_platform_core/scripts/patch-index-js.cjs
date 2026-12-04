@@ -20,6 +20,7 @@ source = source.replace(/const \{ ([^}]+) \} = nativeBinding/, (_match, names) =
     'captureScreenshotFrameNative',
     'clearScreenshotFrameNative',
     'captureScreenshotRegionNative',
+    'listVisibleWindowsNative',
   ];
   const current = names.split(',').map((item) => item.trim()).filter(Boolean);
   for (const name of required) {
@@ -38,6 +39,7 @@ const exportStatements = [
   'module.exports.captureScreenshotFrameNative = captureScreenshotFrameNative',
   'module.exports.clearScreenshotFrameNative = clearScreenshotFrameNative',
   'module.exports.captureScreenshotRegionNative = captureScreenshotRegionNative',
+  'module.exports.listVisibleWindowsNative = listVisibleWindowsNative',
 ];
 for (const statement of exportStatements) {
   if (!source.includes(statement)) source += `\n${statement}`;

@@ -493,9 +493,7 @@ export class PluginHost {
             input.annotations ?? []
           );
           this.broadcastNativeScreenshotResult(result);
-          for (const window of BrowserWindow.getAllWindows()) {
-            if (!window.isDestroyed()) window.webContents.send('screenshot:native-ai-request');
-          }
+          this.broadcastNativeScreenshotAiRequest();
         }
         return output;
       }
@@ -550,45 +548,52 @@ export class PluginHost {
       throw new Error('NATIVE_SCREENSHOT_TRUST_INVALID');
     }
     const request = this.nativeScreenshotHost.getRequest(input.sessionId);
-    let blocks: import('@/contracts/screenshot').ScreenshotRecognitionResult['blocks'] = [];
-    const warnings: string[] = [];
-    if (request.recognize) {
-      try {
-        blocks = (
-          await this.nativeScreenshotHost.recognize({
-            sessionId: input.sessionId,
-            assetId: input.assetId,
-            mode: request.recognitionMode ?? 'local-heuristic',
-          })
-        ).blocks;
-      } catch (error) {
-        warnings.push(error instanceof Error ? error.message : String(error));
+    try {
+      let blocks: import('@/contracts/screenshot').ScreenshotRecognitionResult['blocks'] = [];
+      const warnings: string[] = [];
+      if (request.recognize) {
+        try {
+          blocks = (
+            await this.nativeScreenshotHost.recognize({
+              sessionId: input.sessionId,
+              assetId: input.assetId,
+              mode: request.recognitionMode ?? 'local-heuristic',
+            })
+          ).blocks;
+        } catch (error) {
+          warnings.push(error instanceof Error ? error.message : String(error));
+        }
       }
-    }
-    const result = await this.nativeScreenshotHost.materializeResult(
-      input.sessionId,
-      input.assetId,
-      input.blocks ?? blocks,
-      input.annotations ?? [],
-      warnings
-    );
-    if (request.saveToKnowledge) {
-      await this.nativeScreenshotHost.output({
-        sessionId: input.sessionId,
-        assetId: input.assetId,
-        kind: 'knowledge',
-        annotations: input.annotations ?? [],
+      const result = await this.nativeScreenshotHost.materializeResult(
+        input.sessionId,
+        input.assetId,
+        input.blocks ?? blocks,
+        input.annotations ?? [],
+        warnings
+      );
+      if (request.saveToKnowledge) {
+        await this.nativeScreenshotHost.output({
+          sessionId: input.sessionId,
+          assetId: input.assetId,
+          kind: 'knowledge',
+          annotations: input.annotations ?? [],
+        });
+      }
+      if (request.sendToAi) {
+        // The final result event carries the image; the renderer submits it through AiChatService.
+      }
+      this.broadcastNativeScreenshotResult(result);
+      if (request.sendToAi) this.broadcastNativeScreenshotAiRequest();
+      if (request.sendToAi) this.broadcastNativeScreenshotAiRequest();
+    } catch (error) {
+      console.error('[screenshot] native completion failed; restoring Electron fallback', error);
+      await this.nativeScreenshotHost.cancel(input.sessionId).catch((): void => undefined);
+      await this.nativeRuntimes.stop(pluginId, 'screenshot-completion-failed');
+      await showScreenshotWindow(request).catch((fallbackError) => {
+        console.error('[screenshot] Electron fallback could not recover failed native completion', fallbackError);
       });
+      return;
     }
-    if (request.sendToAi) {
-      await this.nativeScreenshotHost.output({
-        sessionId: input.sessionId,
-        assetId: input.assetId,
-        kind: 'ai',
-        annotations: input.annotations ?? [],
-      });
-    }
-    this.broadcastNativeScreenshotResult(result);
     await this.nativeScreenshotHost.cancel(input.sessionId);
     await this.nativeRuntimes.stop(pluginId, 'screenshot-completed');
   }
@@ -598,6 +603,12 @@ export class PluginHost {
   ) {
     for (const window of BrowserWindow.getAllWindows()) {
       if (!window.isDestroyed()) window.webContents.send('screenshot:capture-result', result);
+    }
+  }
+
+  private broadcastNativeScreenshotAiRequest() {
+    for (const window of BrowserWindow.getAllWindows()) {
+      if (!window.isDestroyed()) window.webContents.send('screenshot:native-ai-request');
     }
   }
 
