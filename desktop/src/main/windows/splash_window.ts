@@ -41,10 +41,19 @@ export default () => {
   };
 
   const close = () => {
-    if (splashWindow && !splashWindow.isDestroyed()) {
-      splashWindow.close();
+    const closingWindow = splashWindow;
+    if (!closingWindow || closingWindow.isDestroyed()) {
       splashWindow = null;
+      return Promise.resolve();
     }
+
+    return new Promise<void>((resolve) => {
+      closingWindow.once('closed', () => {
+        if (splashWindow === closingWindow) splashWindow = null;
+        resolve();
+      });
+      closingWindow.close();
+    });
   };
 
   return {

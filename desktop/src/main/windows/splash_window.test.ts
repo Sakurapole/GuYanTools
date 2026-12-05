@@ -11,7 +11,10 @@ import {
   SPLASH_EXIT_DURATION_MS,
   SPLASH_FORMATION_READY_MS,
 } from '../../windows/splash/animation';
-import { showSplashAfterOwner } from './startup_visibility';
+import {
+  finishSplashHandoff,
+  showSplashAfterOwner,
+} from './startup_visibility';
 
 describe('splash window bounds', () => {
   it('uses the same initial dimensions as the main window', () => {
@@ -34,6 +37,29 @@ describe('splash window bounds', () => {
       { show: () => calls.push('splash') }
     );
     expect(calls).toEqual(['owner', 'splash']);
+  });
+
+  it('waits for the splash to close before returning focus to the main window', async () => {
+    const calls: string[] = [];
+    let finishClose: (() => void) | undefined;
+    const handoff = finishSplashHandoff(
+      {
+        close: () => {
+          calls.push('close-splash');
+          return new Promise<void>((resolve) => {
+            finishClose = () => {
+              calls.push('splash-closed');
+              resolve();
+            };
+          });
+        },
+      },
+      { showWindow: () => calls.push('show-and-focus-main') }
+    );
+    expect(calls).toEqual(['close-splash']);
+    finishClose?.();
+    await handoff;
+    expect(calls).toEqual(['close-splash', 'splash-closed', 'show-and-focus-main']);
   });
 
   it('keeps the entrance animation visibly scattered before forming the wordmark', () => {

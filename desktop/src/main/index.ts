@@ -60,6 +60,7 @@ import {
 } from './ftp/integration';
 import { ftpSchedulerService } from './ftp/scheduler';
 import { main_window, splash_window } from './windows';
+import { finishSplashHandoff } from './windows/startup_visibility';
 import { initializeTray, destroyTray } from './tray';
 import { registerTrayIpcHandlers } from './tray/ipc';
 import { registerTrayMenuWindowHandlers } from './tray/tray_menu_window';
@@ -112,7 +113,7 @@ class App {
       parentWindow: BrowserWindow
     ) => Promise<BrowserWindow>;
     startExit: () => void;
-    close: () => void;
+    close: () => Promise<void>;
   };
   private pluginQuitCleanupStarted = false;
   private systemPlugins: any;
@@ -381,7 +382,7 @@ class App {
           });
           this.splashWindowCreator.startExit();
           await Promise.race([splashExitPromise, delay(1800)]);
-          this.splashWindowCreator.close();
+          await finishSplashHandoff(this.splashWindowCreator, this.mainWindowCreator);
 
           // Start Todo reminder scheduler
           startTodoScheduler();
