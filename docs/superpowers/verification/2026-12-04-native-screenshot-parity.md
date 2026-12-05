@@ -11,7 +11,7 @@ Scope: Windows-first Stage 2 implementation, Electron integration checkpoint
 - Native region capture through the existing Rust Windows capture backend, with the captured PNG kept as a host-owned asset reference rather than a native control-channel payload.
 - Native UI region/window/fullscreen selection, captured-image editor state, a Slint toolbar exposing the shared select tool and nine annotation tools plus undo/redo/reset commands, clipboard/file/pin/knowledge/AI output commands, cancel, retry and complete lifecycle events.
 - Local heuristic screenshot block recognition routes through the host. AI-vision and PaddleOCR OCR provider modes remain typed unavailable paths.
-- Electron screenshot behavior remains the default unless `GUYANTOOLS_NATIVE_SCREENSHOT=1`; native startup failures fall back to the existing Electron overlay.
+- The main-window screenshot button now prefers the host-owned Rust native runtime through `screenshot:start-capture`; native startup failures fall back to the existing Electron overlay. Keyboard shortcut callers keep the existing opt-in behavior unless `GUYANTOOLS_NATIVE_SCREENSHOT=1`.
 - Native pointer input now records nine tool types in image-pixel coordinates, uses `AnnotationHistory` for undo/redo/reset, and sends annotation snapshots with output/completion requests.
 - Annotation previews are composited by the host into the session asset directory and returned as scoped file references; the native process does not send image bytes over the control channel.
 - Window-mode confirmation now initializes the same logical selection state used by region confirmation.
@@ -50,6 +50,7 @@ Windows verification on 2026-12-05:
 - The native window was started through Electron and reached runtime `ready`; automated pointer-by-pointer screenshot workflow was not performed. Full desktop build, performance measurements, topology/DPI/crash drills, and remaining parity items above remain unverified.
 - `listVisibleWindowsNative()` was loaded from the rebuilt `@guyantools/core` Windows `.node` artifact and returned live HWND records from the desktop session.
 - Forge development startup with `GUYANTOOLS_NATIVE_SCREENSHOT=1` completed Vite startup, main/preload build, Electron launch and database initialization.
+- Without `GUYANTOOLS_NATIVE_SCREENSHOT`, a Windows CDP smoke clicked the main-window `.screenshot-capture__launcher` button and observed `{ accepted: true }`; the native runtime reached `ready` with a live PID. A direct `window.screenshotApi.startCapture({ mode: 'region', recognize: false })` call produced the same result.
 - The first full native workspace build was blocked while an Electron process held the `.node` file; after stopping Forge, `pnpm run native:build:debug` completed and synced the rebuilt Windows N-API artifact.
 - Electron DevTools Protocol smoke started `window.screenshotApi.startCapture({ mode: 'region', recognize: false })`; the host reported `guyantools.screenshot-native` generation 1 in `ready` state with a live native PID, then the runtime was stopped through the typed PluginHost API.
 - The first smoke run exposed and confirmed the Slint platform failure; enabling the Slint `backend-winit` feature fixed it. The successful second smoke run used the rebuilt Winit-backed executable.

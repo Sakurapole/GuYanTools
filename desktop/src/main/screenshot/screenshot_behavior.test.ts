@@ -1,10 +1,72 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { startScreenshotCaptureWithFallback } from './capture_start';
 
 const sourceRoot = resolve(process.cwd(), 'src');
 
 describe('screenshot interaction behavior', () => {
+  it('starts the native built-in when the main-window capture request prefers it', async () => {
+    const request = { mode: 'region' as const, recognize: true };
+    const startNative = vi.fn().mockResolvedValue({ accepted: true });
+    const startElectron = vi.fn().mockResolvedValue({ accepted: true });
+
+    await expect(
+      startScreenshotCaptureWithFallback(request, {
+        useNative: true,
+        startNative,
+        startElectron,
+      })
+    ).resolves.toEqual({ accepted: true });
+
+    expect(startNative).toHaveBeenCalledWith(request);
+    expect(startElectron).not.toHaveBeenCalled();
+  });
+
+  it('falls back to the Electron overlay when native startup fails', async () => {
+    const request = { mode: 'region' as const, recognize: true };
+    const error = new Error('native runtime unavailable');
+    const startNative = vi.fn().mockRejectedValue(error);
+    const startElectron = vi.fn().mockResolvedValue({ accepted: true });
+    const onNativeFailure = vi.fn();
+
+    await expect(
+      startScreenshotCaptureWithFallback(request, {
+        useNative: true,
+        startNative,
+        startElectron,
+        onNativeFailure,
+      })
+    ).resolves.toEqual({ accepted: true });
+
+    expect(onNativeFailure).toHaveBeenCalledWith(error);
+    expect(startElectron).toHaveBeenCalledWith(request);
+  });
+
+  it('keeps Electron as the path when native is not requested', async () => {
+    const request = { mode: 'region' as const, recognize: true };
+    const startNative = vi.fn().mockResolvedValue({ accepted: true });
+    const startElectron = vi.fn().mockResolvedValue({ accepted: true });
+
+    await startScreenshotCaptureWithFallback(request, {
+      useNative: false,
+      startNative,
+      startElectron,
+    });
+
+    expect(startNative).not.toHaveBeenCalled();
+    expect(startElectron).toHaveBeenCalledWith(request);
+  });
+
+  it('routes the renderer start-capture IPC through the native-preferring path', () => {
+    const source = readFileSync(resolve(sourceRoot, 'main/screenshot/ipc.ts'), 'utf8');
+
+    expect(source).toContain('return startScreenshotCaptureFromHost(request, true);');
+    expect(source).toContain(
+      "useNative: preferNative || process.env.GUYANTOOLS_NATIVE_SCREENSHOT === '1'"
+    );
+  });
+
   it('prewarms and reuses the loaded capture window instead of loading it on every capture', () => {
     const source = readFileSync(resolve(sourceRoot, 'main/screenshot/window.ts'), 'utf8');
 
