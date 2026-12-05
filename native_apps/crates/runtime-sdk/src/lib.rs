@@ -23,6 +23,18 @@ pub enum RuntimeSdkError {
     Io(#[from] std::io::Error),
     #[error("native runtime handshake rejected")]
     HandshakeRejected,
+    #[error("native runtime response mismatch: expected id {expected_id}, got id {actual_id} ({actual_type})")]
+    ResponseMismatch {
+        expected_id: String,
+        actual_id: String,
+        actual_type: String,
+    },
+    #[error("native runtime request rejected on {channel}: {code}: {message}")]
+    RequestRejected {
+        channel: String,
+        code: String,
+        message: String,
+    },
     #[error("native runtime bootstrap unsupported")]
     BootstrapUnsupported,
 }
@@ -107,9 +119,34 @@ impl NativeRuntimeClient {
             payload: Some(payload),
             error: None,
         }).await?;
-        let response = read_message(&mut self.stream).await?;
+        let response = loop {
+            let response = read_message(&mut self.stream).await?;
+            if response.message_type == MessageType::Event {
+                continue;
+            }
+            break response;
+        };
         if response.id.as_deref() != Some(&id) || response.message_type != MessageType::Response {
-            return Err(RuntimeSdkError::HandshakeRejected);
+            return Err(RuntimeSdkError::ResponseMismatch {
+                expected_id: id,
+                actual_id: response.id.unwrap_or_default(),
+                actual_type: format!("{:?}", response.message_type),
+            });
+        }
+        if response.ok != Some(true) {
+            return Err(RuntimeSdkError::RequestRejected {
+                channel: channel.to_string(),
+                code: response
+                    .error
+                    .as_ref()
+                    .map(|error| error.code.clone())
+                    .unwrap_or_default(),
+                message: response
+                    .error
+                    .as_ref()
+                    .map(|error| error.message.clone())
+                    .unwrap_or_default(),
+            });
         }
         Ok(response)
     }
@@ -155,6 +192,61 @@ async fn connect_stream(_address: &str) -> Result<BoxStream, RuntimeSdkError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ignores_asynchronous_events_before_the_matching_request_response() {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        runtime.block_on(async {
+            let (client_stream, server_stream) = tokio::io::duplex(4096);
+            let mut client = NativeRuntimeClient {
+                stream: Box::pin(client_stream),
+                next_id: 0,
+                plugin_id: "guyantools.test".into(),
+                generation: 7,
+            };
+            let server = tokio::spawn(async move {
+                let mut stream: BoxStream = Box::pin(server_stream);
+                let request = read_message(&mut stream).await.unwrap();
+                write_message(
+                    &mut stream,
+                    &Message {
+                        version: PROTOCOL_VERSION,
+                        message_type: MessageType::Event,
+                        id: None,
+                        channel: Some("theme.changed".into()),
+                        sequence: None,
+                        ok: None,
+                        payload: Some(serde_json::json!({"mode": "dark"})),
+                        error: None,
+                    },
+                )
+                .await
+                .unwrap();
+                write_message(
+                    &mut stream,
+                    &Message {
+                        version: PROTOCOL_VERSION,
+                        message_type: MessageType::Response,
+                        id: request.id,
+                        channel: None,
+                        sequence: None,
+                        ok: Some(true),
+                        payload: Some(serde_json::json!({"sessionId": "session-1"})),
+                        error: None,
+                    },
+                )
+                .await
+                .unwrap();
+            });
+
+            let response = client
+                .request("runtime.screenshot.session.take", serde_json::json!({}))
+                .await
+                .unwrap();
+            server.await.unwrap();
+            assert_eq!(response.payload, Some(serde_json::json!({"sessionId": "session-1"})));
+        });
+    }
 
     #[test]
     fn decodes_the_one_time_bootstrap_payload() {

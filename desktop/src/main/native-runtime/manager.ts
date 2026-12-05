@@ -153,20 +153,31 @@ class RuntimeHandle implements NativeRuntimeHandle {
     }
     if (message.type === 'request' && message.id) {
       void this.manager.handleRequest(this.pluginId, message).then(
-        (payload) => this.send({ version: 1, type: 'response', id: message.id, ok: true, payload }),
-        (error: unknown) => this.send({
-          version: 1,
-          type: 'response',
-          id: message.id,
-          ok: false,
-          error: {
-            code: error instanceof Error && error.message.startsWith('NATIVE_')
-              ? error.message.split(':')[0]
-              : 'NATIVE_RUNTIME_REQUEST_FAILED',
-            message: error instanceof Error ? error.message.slice(0, 1000) : 'Native request failed',
-            retryable: isRetryableNativeRequestError(error),
-          },
-        })
+        (payload) => {
+          this.send({ version: 1, type: 'response', id: message.id, ok: true, payload });
+        },
+        (error: unknown) => {
+          console.error('[native-runtime] request rejected', {
+            pluginId: this.pluginId,
+            generation: this.generation,
+            id: message.id,
+            channel: message.channel,
+            error: error instanceof Error ? error.message : String(error),
+          });
+          this.send({
+            version: 1,
+            type: 'response',
+            id: message.id,
+            ok: false,
+            error: {
+              code: error instanceof Error && error.message.startsWith('NATIVE_')
+                ? error.message.split(':')[0]
+                : 'NATIVE_RUNTIME_REQUEST_FAILED',
+              message: error instanceof Error ? error.message.slice(0, 1000) : 'Native request failed',
+              retryable: isRetryableNativeRequestError(error),
+            },
+          });
+        }
       ).catch((): void => {});
     }
   }

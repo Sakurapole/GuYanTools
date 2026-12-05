@@ -202,6 +202,21 @@ export class LocalEndpoint {
       payload?.tokensVersion === this.options.tokensVersion &&
       tokenMatches;
     if (!accepted) {
+      const rejectedFields = [
+        message.type !== 'request' ? 'type' : null,
+        !message.id ? 'id' : null,
+        message.channel !== 'runtime.handshake' ? 'channel' : null,
+        payload?.pluginId !== this.options.pluginId ? 'pluginId' : null,
+        payload?.generation !== this.options.generation ? 'generation' : null,
+        payload?.protocolVersion !== 1 ? 'protocolVersion' : null,
+        payload?.tokensVersion !== this.options.tokensVersion ? 'tokensVersion' : null,
+        !tokenMatches ? 'sessionToken' : null,
+      ].filter((field): field is string => field !== null);
+      console.error('[native-runtime] handshake rejected', {
+        pluginId: this.options.pluginId,
+        generation: this.options.generation,
+        rejectedFields,
+      });
       socket.write(
         frameBytes({
           version: 1,

@@ -9,6 +9,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
+use std::time::Duration;
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -112,6 +113,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (event_tx, event_rx) = mpsc::channel::<UiEvent>();
     thread::spawn(move || network_loop(command_rx, event_tx));
 
+    let bootstrap = match event_rx.recv_timeout(Duration::from_secs(10)) {
+        Ok(UiEvent::Bootstrap(bootstrap)) => bootstrap,
+        Ok(UiEvent::Error(error)) => return Err(error.into()),
+        Ok(_) => return Err("native screenshot bootstrap event invalid".into()),
+        Err(error) => {
+            return Err(format!("native screenshot bootstrap unavailable: {error}").into())
+        }
+    };
     let window = ScreenshotOverlay::new()?;
     let state = std::rc::Rc::new(std::cell::RefCell::new(SelectionState::default()));
     let session = std::rc::Rc::new(std::cell::RefCell::new(None::<Bootstrap>));
@@ -126,6 +135,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let drag_start = std::rc::Rc::new(std::cell::Cell::new(None::<Point>));
     let drag_original = std::rc::Rc::new(std::cell::RefCell::new(None::<Vec<Point>>));
     let image_scale = std::rc::Rc::new(std::cell::Cell::new((1.0f64, 1.0f64)));
+
+    configure_window_for_bootstrap(&window, &state, &bootstrap);
+    session.replace(Some(bootstrap));
 
     {
         let state = state.clone();
@@ -513,55 +525,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 };
                 match event {
                     UiEvent::Bootstrap(bootstrap) => {
-                        let window_display_id = bootstrap
-                            .windows
-                            .first()
-                            .and_then(|target| target.display_id);
-                        let display_id = window_display_id.unwrap_or(bootstrap.selected_display_id);
-                        if let Some(display) = bootstrap
-                            .displays
-                            .iter()
-                            .find(|display| display.id == display_id)
-                        {
-                            window.set_display_width(display.logical_bounds.width as f32);
-                            window.set_display_height(display.logical_bounds.height as f32);
-                            window.window().set_position(slint::PhysicalPosition::new(
-                                (display.logical_bounds.x * display.scale_factor) as i32,
-                                (display.logical_bounds.y * display.scale_factor) as i32,
-                            ));
-                            window.window().set_size(slint::PhysicalSize::new(
-                                (display.logical_bounds.width * display.scale_factor) as u32,
-                                (display.logical_bounds.height * display.scale_factor) as u32,
-                            ));
-                            if bootstrap.request.mode == CaptureMode::Fullscreen {
-                                window.set_has_selection(true);
-                                window.set_selection_x(0.0);
-                                window.set_selection_y(0.0);
-                                window.set_selection_width(display.logical_bounds.width as f32);
-                                window.set_selection_height(display.logical_bounds.height as f32);
-                                window.set_status("全屏捕获，点击确定".into());
-                            }
-                            if bootstrap.request.mode == CaptureMode::Window {
-                                if let Some(target) = bootstrap.windows.first() {
-                                    let x = target.bounds.x - display.logical_bounds.x;
-                                    let y = target.bounds.y - display.logical_bounds.y;
-                                    selection_for_timer.borrow_mut().start =
-                                        Some((x as f32, y as f32));
-                                    selection_for_timer.borrow_mut().current = Some((
-                                        (x + target.bounds.width) as f32,
-                                        (y + target.bounds.height) as f32,
-                                    ));
-                                    window.set_has_selection(true);
-                                    window.set_selection_x(x as f32);
-                                    window.set_selection_y(y as f32);
-                                    window.set_selection_width(target.bounds.width as f32);
-                                    window.set_selection_height(target.bounds.height as f32);
-                                    window.set_status(
-                                        format!("窗口: {}，点击确定", target.title).into(),
-                                    );
-                                }
-                            }
-                        }
+                        configure_window_for_bootstrap(&window, &selection_for_timer, &bootstrap);
                         session_for_timer.replace(Some(bootstrap));
                     }
                     UiEvent::Captured {
@@ -615,6 +579,66 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _ = command_tx.send(UiCommand::Cancel);
     let _ = PLUGIN_ID;
     Ok(())
+}
+
+fn configure_window_for_bootstrap(
+    window: &ScreenshotOverlay,
+    state: &std::cell::RefCell<SelectionState>,
+    bootstrap: &Bootstrap,
+) {
+    let window_display_id = bootstrap
+        .windows
+        .first()
+        .and_then(|target| target.display_id);
+    let display_id = window_display_id.unwrap_or(bootstrap.selected_display_id);
+    let Some(display) = bootstrap
+        .displays
+        .iter()
+        .find(|display| display.id == display_id)
+    else {
+        return;
+    };
+
+    window.set_display_width(display.logical_bounds.width as f32);
+    window.set_display_height(display.logical_bounds.height as f32);
+    window.window().set_position(slint::PhysicalPosition::new(
+        (display.logical_bounds.x * display.scale_factor).round() as i32,
+        (display.logical_bounds.y * display.scale_factor).round() as i32,
+    ));
+    window.window().set_size(slint::PhysicalSize::new(
+        (display.logical_bounds.width * display.scale_factor)
+            .round()
+            .max(1.0) as u32,
+        (display.logical_bounds.height * display.scale_factor)
+            .round()
+            .max(1.0) as u32,
+    ));
+
+    if bootstrap.request.mode == CaptureMode::Fullscreen {
+        window.set_has_selection(true);
+        window.set_selection_x(0.0);
+        window.set_selection_y(0.0);
+        window.set_selection_width(display.logical_bounds.width as f32);
+        window.set_selection_height(display.logical_bounds.height as f32);
+        window.set_status("全屏捕获，点击确定".into());
+    }
+    if bootstrap.request.mode == CaptureMode::Window {
+        if let Some(target) = bootstrap.windows.first() {
+            let x = target.bounds.x - display.logical_bounds.x;
+            let y = target.bounds.y - display.logical_bounds.y;
+            state.borrow_mut().start = Some((x as f32, y as f32));
+            state.borrow_mut().current = Some((
+                (x + target.bounds.width) as f32,
+                (y + target.bounds.height) as f32,
+            ));
+            window.set_has_selection(true);
+            window.set_selection_x(x as f32);
+            window.set_selection_y(y as f32);
+            window.set_selection_width(target.bounds.width as f32);
+            window.set_selection_height(target.bounds.height as f32);
+            window.set_status(format!("窗口: {}，点击确定", target.title).into());
+        }
+    }
 }
 
 fn load_slint_image(file_path: &str) -> Result<slint::Image, String> {

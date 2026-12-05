@@ -79,6 +79,14 @@ export async function spawnNativeRuntimeProcess(
   let stderr = '';
   child.stderr?.on('data', (chunk) => { stderr += chunk.toString(); });
   child.once('exit', (code) => {
+    if (stderr) {
+      console.error('[native-runtime] process stderr', {
+        pluginId: context.pluginId,
+        generation: context.generation,
+        code,
+        stderr: stderr.slice(-4000),
+      });
+    }
     if (!readySettled) rejectReady(new Error(`NATIVE_RUNTIME_EXITED_BEFORE_HANDSHAKE: ${code}${stderr ? `: ${stderr}` : ''}`));
   });
 
