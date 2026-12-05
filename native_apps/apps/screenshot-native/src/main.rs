@@ -109,6 +109,7 @@ impl SelectionState {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    configure_screenshot_backend()?;
     let (command_tx, command_rx) = mpsc::channel::<UiCommand>();
     let (event_tx, event_rx) = mpsc::channel::<UiEvent>();
     thread::spawn(move || network_loop(command_rx, event_tx));
@@ -242,6 +243,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     {
         let state = state.clone();
+        let session = session.clone();
         let editing = editing.clone();
         let drawing = drawing.clone();
         let scale = image_scale.clone();
@@ -356,7 +358,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         window.set_selection_y(rect.y as f32);
                         window.set_selection_width(rect.width as f32);
                         window.set_selection_height(rect.height as f32);
-                        window.set_status("已选择区域，点击确定".into());
+                        let bootstrap = session.borrow();
+                        if let Some(bootstrap) = bootstrap.as_ref() {
+                            if should_capture_on_region_release(bootstrap.request.mode, Some(rect))
+                            {
+                                window.set_status("正在捕获所选区域".into());
+                                let _ = submit_capture(bootstrap, rect, &command_tx);
+                            } else {
+                                window.set_status("已选择区域，点击确定".into());
+                            }
+                        }
                     }
                 }
             }
@@ -371,11 +382,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let Some(bootstrap) = session_ref.as_ref() else {
                 return;
             };
-            let display_id = bootstrap.selected_display_id;
             let Some(display) = bootstrap
                 .displays
                 .iter()
-                .find(|display| display.id == display_id)
+                .find(|display| display.id == bootstrap.selected_display_id)
             else {
                 return;
             };
@@ -388,19 +398,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 })
             });
             let Some(region) = region else { return };
-            let _ = command_tx.send(UiCommand::Capture {
-                display_id,
-                region: Rect {
-                    x: region.x + display.logical_bounds.x,
-                    y: region.y + display.logical_bounds.y,
-                    width: region.width,
-                    height: region.height,
-                },
-                source_window_id: (bootstrap.request.mode == CaptureMode::Window)
-                    .then(|| bootstrap.windows.first().map(|window| window.id.clone()))
-                    .flatten(),
-            });
-            let _ = display_id;
+            let _ = submit_capture(bootstrap, region, &command_tx);
         });
     }
     {
@@ -601,6 +599,14 @@ fn configure_window_for_bootstrap(
 
     window.set_display_width(display.logical_bounds.width as f32);
     window.set_display_height(display.logical_bounds.height as f32);
+    window.set_capture_mode(
+        match bootstrap.request.mode {
+            CaptureMode::Region => "region",
+            CaptureMode::Window => "window",
+            CaptureMode::Fullscreen => "fullscreen",
+        }
+        .into(),
+    );
     window.window().set_position(slint::PhysicalPosition::new(
         (display.logical_bounds.x * display.scale_factor).round() as i32,
         (display.logical_bounds.y * display.scale_factor).round() as i32,
@@ -639,6 +645,47 @@ fn configure_window_for_bootstrap(
             window.set_status(format!("窗口: {}，点击确定", target.title).into());
         }
     }
+}
+
+fn should_capture_on_region_release(mode: CaptureMode, region: Option<Rect>) -> bool {
+    mode == CaptureMode::Region && region.is_some()
+}
+
+fn submit_capture(bootstrap: &Bootstrap, region: Rect, command_tx: &Sender<UiCommand>) -> bool {
+    let Some(display) = bootstrap
+        .displays
+        .iter()
+        .find(|display| display.id == bootstrap.selected_display_id)
+    else {
+        return false;
+    };
+    command_tx
+        .send(UiCommand::Capture {
+            display_id: display.id,
+            region: Rect {
+                x: region.x + display.logical_bounds.x,
+                y: region.y + display.logical_bounds.y,
+                width: region.width,
+                height: region.height,
+            },
+            source_window_id: (bootstrap.request.mode == CaptureMode::Window)
+                .then(|| bootstrap.windows.first().map(|window| window.id.clone()))
+                .flatten(),
+        })
+        .is_ok()
+}
+
+#[cfg(windows)]
+fn configure_screenshot_backend() -> Result<(), slint::PlatformError> {
+    use slint::winit_030::winit::platform::windows::WindowAttributesExtWindows;
+    slint::BackendSelector::new()
+        .with_winit_window_attributes_hook(|attributes| attributes.with_skip_taskbar(true))
+        .select()
+}
+
+#[cfg(not(windows))]
+fn configure_screenshot_backend() -> Result<(), slint::PlatformError> {
+    Ok(())
 }
 
 fn load_slint_image(file_path: &str) -> Result<slint::Image, String> {
@@ -881,8 +928,97 @@ fn annotation_example() -> Annotation {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_annotation_tool;
-    use guyantools_native_screenshot_contract::{AnnotationTool, Point};
+    use super::{parse_annotation_tool, should_capture_on_region_release};
+    use guyantools_native_screenshot_contract::{AnnotationTool, CaptureMode, Point, Rect};
+    use slint::{
+        platform::{PointerEventButton, WindowEvent},
+        ComponentHandle, LogicalPosition,
+    };
+
+    #[test]
+    fn overlay_routes_toolbar_clicks_and_the_selection_drag_to_separate_handlers() {
+        use std::{cell::Cell, rc::Rc};
+
+        i_slint_backend_testing::init_no_event_loop();
+        let overlay = super::ScreenshotOverlay::new().unwrap();
+        overlay.show().unwrap();
+        let cancellations = Rc::new(Cell::new(0));
+        let cancelled = cancellations.clone();
+        overlay.on_cancel(move || cancelled.set(cancelled.get() + 1));
+        let confirmations = Rc::new(Cell::new(0));
+        let confirmed = confirmations.clone();
+        overlay.on_confirm(move || confirmed.set(confirmed.get() + 1));
+        let releases = Rc::new(Cell::new(0));
+        let released = releases.clone();
+        overlay.on_pointer_released(move |_, _| released.set(released.get() + 1));
+
+        let click = |x, y| {
+            let position = LogicalPosition::new(x, y);
+            overlay
+                .window()
+                .dispatch_event(WindowEvent::PointerPressed {
+                    position,
+                    button: PointerEventButton::Left,
+                });
+            overlay
+                .window()
+                .dispatch_event(WindowEvent::PointerReleased {
+                    position,
+                    button: PointerEventButton::Left,
+                });
+        };
+        click(870.0, 40.0);
+        assert_eq!(cancellations.get(), 1);
+        assert_eq!(releases.get(), 0);
+
+        overlay.set_capture_mode("fullscreen".into());
+        click(790.0, 40.0);
+        assert_eq!(confirmations.get(), 1);
+        assert_eq!(releases.get(), 0);
+
+        overlay.set_capture_mode("region".into());
+        overlay
+            .window()
+            .dispatch_event(WindowEvent::PointerPressed {
+                position: LogicalPosition::new(100.0, 140.0),
+                button: PointerEventButton::Left,
+            });
+        overlay.window().dispatch_event(WindowEvent::PointerMoved {
+            position: LogicalPosition::new(350.0, 300.0),
+        });
+        overlay
+            .window()
+            .dispatch_event(WindowEvent::PointerReleased {
+                position: LogicalPosition::new(350.0, 300.0),
+                button: PointerEventButton::Left,
+            });
+        assert_eq!(releases.get(), 1);
+        assert_eq!(confirmations.get(), 1);
+    }
+
+    #[test]
+    fn captures_region_selection_on_pointer_release_but_keeps_explicit_confirmation_for_other_modes(
+    ) {
+        let selection = Some(Rect {
+            x: 10.0,
+            y: 20.0,
+            width: 120.0,
+            height: 80.0,
+        });
+        assert!(should_capture_on_region_release(
+            CaptureMode::Region,
+            selection
+        ));
+        assert!(!should_capture_on_region_release(
+            CaptureMode::Window,
+            selection
+        ));
+        assert!(!should_capture_on_region_release(
+            CaptureMode::Fullscreen,
+            selection
+        ));
+        assert!(!should_capture_on_region_release(CaptureMode::Region, None));
+    }
 
     #[test]
     fn maps_every_shared_annotation_tool() {
