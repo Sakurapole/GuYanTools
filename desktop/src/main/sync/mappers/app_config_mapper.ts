@@ -84,6 +84,7 @@ export function sanitizeAppConfigForSync(config: AppConfig): AppConfig {
         ...config.features.knowledge,
         customAssetDirectory: '',
         libreOfficePath: '',
+        tldrawLicenseKey: '',
       },
       quickLaunch: {
         ...config.features.quickLaunch,

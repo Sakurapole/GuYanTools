@@ -1118,6 +1118,10 @@ function normalizeKnowledgeFeature(value: unknown): AppKnowledgeFeatureConfig {
       typeof value.libreOfficePath === 'string'
         ? value.libreOfficePath.trim()
         : defaults.libreOfficePath,
+    tldrawLicenseKey:
+      typeof value.tldrawLicenseKey === 'string'
+        ? value.tldrawLicenseKey.trim()
+        : defaults.tldrawLicenseKey,
     indexingEnabled:
       typeof value.indexingEnabled === 'boolean' ? value.indexingEnabled : defaults.indexingEnabled,
     maxImportFileSizeMb,

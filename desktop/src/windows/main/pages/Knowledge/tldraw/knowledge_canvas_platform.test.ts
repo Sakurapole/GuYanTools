@@ -83,8 +83,17 @@ describe('knowledge canvas platform integration', () => {
     expect(styleSource).toContain('backdrop-filter: blur');
   });
 
-  it('passes the tldraw license key to the canvas component', () => {
-    expect(appSource).toContain('const KNOWLEDGE_TLDRAW_LICENSE_KEY =');
-    expect(appSource).toContain('licenseKey={KNOWLEDGE_TLDRAW_LICENSE_KEY}');
+  it('passes the configured tldraw license key from settings instead of hardcoding it', () => {
+    const settingsSource = readFileSync(
+      resolve(process.cwd(), 'src/windows/main/pages/Settings.vue'),
+      'utf8'
+    );
+    expect(appSource).not.toContain('const KNOWLEDGE_TLDRAW_LICENSE_KEY =');
+    expect(appSource).toContain('licenseKey?: string;');
+    expect(appSource).toContain('licenseKey={licenseKey?.trim() || undefined}');
+    expect(styleSource).toContain('appConfigStore.config.features.knowledge.tldrawLicenseKey');
+    expect(styleSource).toContain('licenseKey: tldrawLicenseKey.value');
+    expect(settingsSource).toContain('tldrawLicenseKey');
+    expect(settingsSource).toContain('commitKnowledgeTldrawLicenseKey');
   });
 });

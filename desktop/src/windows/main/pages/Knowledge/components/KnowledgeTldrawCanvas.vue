@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { useAppConfigStore } from '../../../stores/app_config_store';
 import {
   normalizeKnowledgeTldrawSnapshot,
   type KnowledgeTldrawDocument,
@@ -23,9 +24,14 @@ const emit = defineEmits<{
   (event: 'zoom-change', value: number): void;
 }>();
 
+const appConfigStore = useAppConfigStore();
+const tldrawLicenseKey = computed(
+  () => appConfigStore.config.features.knowledge.tldrawLicenseKey?.trim() || undefined
+);
 const host = ref<HTMLElement | null>(null);
 let root: Root | null = null;
 let mountedPageId = '';
+let removeConfigListener: (() => void) | undefined;
 
 function renderIsland() {
   if (!root || !props.modelValue) return;
@@ -44,6 +50,7 @@ function renderIsland() {
       },
       zoom: props.zoom ?? 1,
       onZoomChange: (value) => emit('zoom-change', value),
+      licenseKey: tldrawLicenseKey.value,
     })
   );
   mountedPageId = props.pageId;
@@ -53,16 +60,21 @@ onMounted(() => {
   if (!host.value) return;
   root = createRoot(host.value);
   renderIsland();
+  removeConfigListener = window.appConfigApi?.onDidChange((nextConfig) => {
+    appConfigStore.hydrate(nextConfig);
+  });
 });
 
 watch(
-  () => [props.pageId, props.readonly, props.zoom] as const,
+  () => [props.pageId, props.readonly, props.zoom, tldrawLicenseKey.value] as const,
   () => {
     if (props.pageId !== mountedPageId || root) renderIsland();
   }
 );
 
 onBeforeUnmount(() => {
+  removeConfigListener?.();
+  removeConfigListener = undefined;
   root?.unmount();
   root = null;
   mountedPageId = '';

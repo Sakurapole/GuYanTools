@@ -217,6 +217,7 @@ export interface AppKnowledgeFeatureConfig {
   assetStorageMode: AppKnowledgeAssetStorageMode;
   customAssetDirectory: string;
   libreOfficePath: string;
+  tldrawLicenseKey: string;
   indexingEnabled: boolean;
   maxImportFileSizeMb: number;
   previewCacheTtlDays: number;
@@ -447,6 +448,7 @@ export function createDefaultAppConfig(): AppConfig {
         assetStorageMode: 'app-data',
         customAssetDirectory: '',
         libreOfficePath: '',
+        tldrawLicenseKey: '',
         indexingEnabled: true,
         maxImportFileSizeMb: 200,
         previewCacheTtlDays: 30,

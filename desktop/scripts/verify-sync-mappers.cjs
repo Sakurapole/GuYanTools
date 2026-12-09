@@ -21,6 +21,7 @@ const required = [
   "modelscopeApiToken: undefined",
   'customAssetDirectory: \'\',',
   'libreOfficePath: \'\',',
+  'tldrawLicenseKey: \'\',',
   'everythingEsPath: \'\',',
   'cwd: \'\'',
 ];

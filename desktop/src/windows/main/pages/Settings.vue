@@ -140,6 +140,10 @@ const knowledgePreviewCacheTtlDaysInput = ref(
 const knowledgeLibreOfficePathInput = ref(
   appConfigStore.config.features.knowledge.libreOfficePath || ''
 );
+const knowledgeTldrawLicenseKeyInput = ref(
+  appConfigStore.config.features.knowledge.tldrawLicenseKey || ''
+);
+const knowledgeTldrawLicenseKeyVisible = ref(false);
 const knowledgeCustomAssetDirectoryInput = ref(
   appConfigStore.config.features.knowledge.customAssetDirectory || ''
 );
@@ -1921,6 +1925,34 @@ async function commitKnowledgeLibreOfficePath() {
   });
 }
 
+async function commitKnowledgeTldrawLicenseKey() {
+  const nextLicenseKey = knowledgeTldrawLicenseKeyInput.value.trim();
+  knowledgeTldrawLicenseKeyInput.value = nextLicenseKey;
+  await appConfigStore.updateConfig({
+    features: {
+      knowledge: {
+        tldrawLicenseKey: nextLicenseKey,
+      },
+    },
+  });
+  notifySuccess(
+    nextLicenseKey ? '已保存 tldraw 许可证密钥' : '已清除 tldraw 许可证密钥',
+    '知识库设置'
+  );
+}
+
+async function clearKnowledgeTldrawLicenseKey() {
+  knowledgeTldrawLicenseKeyInput.value = '';
+  await appConfigStore.updateConfig({
+    features: {
+      knowledge: {
+        tldrawLicenseKey: '',
+      },
+    },
+  });
+  notifySuccess('已清除 tldraw 许可证密钥', '知识库设置');
+}
+
 async function commitKnowledgeMaxImportSize() {
   const numeric = Number(knowledgeMaxImportFileSizeMbInput.value);
   await appConfigStore.updateConfig({
@@ -2429,6 +2461,14 @@ watch(
   () => appConfigStore.config.features.knowledge.libreOfficePath,
   (value) => {
     knowledgeLibreOfficePathInput.value = value || '';
+  },
+  { immediate: true }
+);
+
+watch(
+  () => appConfigStore.config.features.knowledge.tldrawLicenseKey,
+  (value) => {
+    knowledgeTldrawLicenseKeyInput.value = value || '';
   },
   { immediate: true }
 );
@@ -4366,7 +4406,7 @@ function scriptTypeLabel(type: string) {
           >
             <div class="section-head section-head--standalone">
               <h2>知识库</h2>
-              <p>配置默认库、附件保存策略和预览缓存。</p>
+              <p>配置默认库、附件保存策略、预览缓存与画布授权。</p>
             </div>
 
             <div class="settings-form">
@@ -4511,6 +4551,59 @@ function scriptTypeLabel(type: string) {
                     >
                       {{ knowledgeClearingCache ? '清理中' : '立即清理' }}
                     </UiButton>
+                  </div>
+                </div>
+              </section>
+
+              <section class="settings-group">
+                <h3>画布授权</h3>
+                <div class="settings-row settings-row--wide">
+                  <div class="settings-row__label">
+                    <span>tldraw 许可证密钥</span>
+                    <small
+                      >用于配置知识库画布的 tldraw License Key；仅保存在本机，不会参与云同步。</small
+                    >
+                  </div>
+                  <div class="settings-row__control settings-row__control--wide">
+                    <div class="knowledge-license-row">
+                      <UiInput
+                        v-model="knowledgeTldrawLicenseKeyInput"
+                        class="knowledge-license-row__input"
+                        :type="knowledgeTldrawLicenseKeyVisible ? 'text' : 'password'"
+                        size="sm"
+                        placeholder="输入 tldraw license key"
+                        @keydown.enter.prevent="commitKnowledgeTldrawLicenseKey"
+                      />
+                      <UiButton
+                        variant="secondary"
+                        size="sm"
+                        @click="knowledgeTldrawLicenseKeyVisible = !knowledgeTldrawLicenseKeyVisible"
+                      >
+                        {{ knowledgeTldrawLicenseKeyVisible ? '隐藏' : '显示' }}
+                      </UiButton>
+                      <UiButton
+                        variant="primary"
+                        size="sm"
+                        :disabled="
+                          knowledgeTldrawLicenseKeyInput.trim() ===
+                          (appConfigStore.config.features.knowledge.tldrawLicenseKey || '').trim()
+                        "
+                        @click="commitKnowledgeTldrawLicenseKey"
+                      >
+                        保存
+                      </UiButton>
+                      <UiButton
+                        v-if="
+                          knowledgeTldrawLicenseKeyInput ||
+                          appConfigStore.config.features.knowledge.tldrawLicenseKey
+                        "
+                        variant="danger"
+                        size="sm"
+                        @click="clearKnowledgeTldrawLicenseKey"
+                      >
+                        清除
+                      </UiButton>
+                    </div>
                   </div>
                 </div>
               </section>
@@ -7167,6 +7260,18 @@ function scriptTypeLabel(type: string) {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.knowledge-license-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.knowledge-license-row__input {
+  flex: 1 1 220px;
+  min-width: 0;
 }
 
 .ffmpeg-path-display {
