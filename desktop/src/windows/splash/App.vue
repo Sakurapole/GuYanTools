@@ -1,31 +1,123 @@
 <template>
-  <main class="splash" :class="[`splash--${theme}`, { 'splash--exiting': isExiting }]" aria-label="GY Tools 启动界面">
-    <canvas ref="canvasRef" class="splash__canvas" aria-hidden="true"></canvas>
+  <main
+    id="splash-window"
+    ref="splashContainerRef"
+    class="splash-window"
+    :class="[
+      `splash-window--${theme}`,
+      {
+        'splash-window--exiting': isExitFading,
+        'splash-window--standalone': !hasElectronBridge,
+      },
+    ]"
+    role="region"
+    aria-label="GY Tools 3D 启动加载窗口"
+  >
+    <div class="top-bar" :class="{ 'top-bar--hidden': isExiting }">
+      <div class="interact-hint">
+        <span class="hint-icon" aria-hidden="true"></span>
+        <span>移动鼠标产生 3D 视差 · 按住拖拽可自由旋转视角</span>
+      </div>
+    </div>
 
-    <div class="splash__action" :class="{ 'splash__action--visible': isReady && !isExiting }">
-      <button
-        v-if="isReady && !isExiting"
-        type="button"
-        class="splash__enter"
-        @click="enterApp"
+    <canvas
+      id="particle-canvas"
+      ref="canvasRef"
+      aria-hidden="true"
+      @mousedown="handleCanvasMouseDown"
+      @mouseleave="handleCanvasMouseLeave"
+      @touchstart.passive="handleCanvasTouchStart"
+      @touchmove.passive="handleCanvasTouchMove"
+      @touchend="handleCanvasTouchEnd"
+      @touchcancel="handleCanvasTouchEnd"
+    ></canvas>
+
+    <div class="loader-overlay" :class="{ 'loader-overlay--exiting': isExiting }">
+      <div class="enter-slot">
+        <button
+          ref="enterButtonRef"
+          type="button"
+          class="enter-btn"
+          :class="{
+            'enter-btn--visible': isReady && !isExiting,
+            'enter-btn--busy': isEntering && !isExiting,
+          }"
+          :disabled="!isReady || isEntering || isExiting"
+          :tabindex="isReady && !isExiting ? 0 : -1"
+          title="点击或按 Enter / Space 进入应用"
+          @click="enterApp"
+        >
+          <svg
+            class="enter-btn__icon"
+            width="14"
+            height="14"
+            viewBox="0 0 16 16"
+            fill="none"
+            aria-hidden="true"
+          >
+            <path
+              d="M3.25 8H12.25M8.75 4.5L12.5 8L8.75 11.5"
+              stroke="currentColor"
+              stroke-width="1.6"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
+          <span class="enter-btn__label">{{
+            isEntering && !isExiting ? '正在进入...' : '进入应用'
+          }}</span>
+        </button>
+      </div>
+
+      <div
+        class="progress-track"
+        role="progressbar"
+        :aria-valuenow="loadingPercent"
+        aria-valuemin="0"
+        aria-valuemax="100"
       >
-        进入应用
-      </button>
+        <div class="progress-fill" :style="{ width: `${loadingPercent}%` }"></div>
+      </div>
+
+      <div class="status-row">
+        <span class="status-text">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="status-label">{{ statusLabel }}</span>
+        </span>
+        <span id="status-percent">{{ loadingPercent }}%</span>
+      </div>
+
+      <div class="version-tag" :class="{ 'version-tag--visible': isVersionVisible && !isExiting }">
+        {{ versionTag }}
+      </div>
     </div>
   </main>
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import {
+  formatSplashVersionTag,
   getSplashAnimationPhase,
   getSplashExitProgress,
+  getSplashLoadingProgress,
+  getSplashLoadingStatus,
+  shouldRevealSplashVersion,
+  SPLASH_EXIT_FADE_DELAY_MS,
+  SPLASH_FORMATION_READY_MS,
+  SPLASH_SCATTER_END_MS,
 } from './animation';
 
 type SplashTheme = 'light' | 'dark';
-type Rgb = [number, number, number];
+type RgbTuple = [number, number, number];
 
-type Particle = {
+type VoxelColor = {
+  r: number;
+  g: number;
+  b: number;
+};
+
+type VoxelParticle = {
   x: number;
   y: number;
   z: number;
@@ -36,20 +128,20 @@ type Particle = {
   ty: number;
   tz: number;
   nx: number;
-  depthRatio: number;
-  color: Rgb;
+  nz: number;
+  color: VoxelColor;
   baseSize: number;
+  alpha: number;
   delay: number;
   spring: number;
   friction: number;
   phase: number;
   warpSpeed: number;
-  alpha: number;
-  previousScreenX: number | null;
-  previousScreenY: number | null;
+  prevScreenX: number | null;
+  prevScreenY: number | null;
 };
 
-type Dust = {
+type StarDust = {
   x: number;
   y: number;
   z: number;
@@ -59,595 +151,864 @@ type Dust = {
   phase: number;
 };
 
-type PageShard = {
+type Point3D = {
   x: number;
   y: number;
-  width: number;
-  height: number;
-  velocityX: number;
-  velocityY: number;
-  rotation: number;
-  rotationSpeed: number;
-  alpha: number;
-  color: Rgb;
+  z: number;
 };
 
 type ThemePalette = {
   background: string;
-  backgroundRgb: Rgb;
-  stops: [Rgb, Rgb, Rgb];
-  text: string;
+  backgroundRgb: RgbTuple;
+  exitClearFill: string;
+  stops: [RgbTuple, RgbTuple, RgbTuple];
+  dustRgb: RgbTuple;
+  compositeMode: GlobalCompositeOperation;
+  depthShadeStrength: number;
+  depthCoolShift: number;
+  sheenRgbBoost: number;
+  glowMaxAlpha: number;
+  ringMaxAlpha: number;
 };
 
-const canvasRef = ref<HTMLCanvasElement | null>(null);
-const theme = ref<SplashTheme>(resolveTheme());
-const isReady = ref(false);
-const isExiting = ref(false);
+const TEXT_LOGO = 'GY Tools';
+const VOXEL_LAYERS = 3;
+const VOXEL_TOTAL_DEPTH = 30;
 
-const palettes: Record<SplashTheme, ThemePalette> = {
-  light: {
-    background: '#f7fbff',
-    backgroundRgb: [247, 251, 255],
-    stops: [
-      [13, 91, 135],
-      [47, 132, 190],
-      [24, 111, 177],
-    ],
-    text: '#1e465a',
-  },
+// Theme palettes aligned directly with desktop/src/windows/main/assets/theme.scss tokens
+const THEME_PALETTES: Record<SplashTheme, ThemePalette> = {
   dark: {
     background: '#101923',
     backgroundRgb: [16, 25, 35],
+    exitClearFill: 'rgba(16, 25, 35, 0.36)',
     stops: [
-      [104, 218, 255],
-      [153, 225, 255],
-      [220, 246, 255],
+      [63, 143, 202],
+      [102, 204, 255],
+      [168, 228, 255],
     ],
-    text: '#e5f5ff',
+    dustRgb: [220, 240, 255],
+    compositeMode: 'lighter',
+    depthShadeStrength: 0.48,
+    depthCoolShift: 0.12,
+    sheenRgbBoost: 125,
+    glowMaxAlpha: 0.12,
+    ringMaxAlpha: 0.24,
+  },
+  light: {
+    background: '#f7fbff',
+    backgroundRgb: [247, 251, 255],
+    exitClearFill: 'rgba(247, 251, 255, 0.38)',
+    stops: [
+      [30, 98, 156],
+      [79, 144, 225],
+      [44, 176, 238],
+    ],
+    dustRgb: [79, 144, 225],
+    compositeMode: 'source-over',
+    depthShadeStrength: 0.34,
+    depthCoolShift: 0.1,
+    sheenRgbBoost: 112,
+    glowMaxAlpha: 0.1,
+    ringMaxAlpha: 0.22,
   },
 };
 
-let animationFrame = 0;
+const splashContainerRef = ref<HTMLElement | null>(null);
+const canvasRef = ref<HTMLCanvasElement | null>(null);
+const enterButtonRef = ref<HTMLButtonElement | null>(null);
+
+const hasElectronBridge = Boolean(window.ipcRenderer);
+const theme = ref<SplashTheme>(resolveInitialTheme());
+const versionTag = ref<string>(resolveInitialVersionTag());
+const loadingPercent = ref(0);
+const isVersionVisible = ref(false);
+const isReady = ref(false);
+const isEntering = ref(false);
+const isExiting = ref(false);
+const isExitFading = ref(false);
+
+const statusLabel = computed(() =>
+  getSplashLoadingStatus(loadingPercent.value, {
+    isEntering: isEntering.value,
+    isExiting: isExiting.value,
+  })
+);
+
+let ctx: CanvasRenderingContext2D | null = null;
+let animationFrameId = 0;
 let resizeObserver: ResizeObserver | null = null;
-let removeConfigListener: (() => void) | undefined;
+let resizeDebounceTimer: number | undefined;
+let exitFadeTimer: number | undefined;
 let removeExitListener: (() => void) | undefined;
-let context: CanvasRenderingContext2D | null = null;
-let startedAt = 0;
-let lastFrameAt = 0;
-let exitStartedAt = 0;
+let removeConfigListener: (() => void) | undefined;
+
+let width = 0;
+let height = 0;
+let dpr = 1;
+let fov = 560;
+
+let particles: VoxelParticle[] = [];
+let starDust: StarDust[] = [];
+let orbitRingPoints: Point3D[] = [];
+
+let animStartTime = 0;
+let lastFrameTime = 0;
+let exitStartTime = 0;
 let exitNotified = false;
-let width = 1;
-let height = 1;
-let devicePixelRatio = 1;
-let particles: Particle[] = [];
-let dust: Dust[] = [];
-let pageShards: PageShard[] = [];
-let ringPoints: Array<{ x: number; y: number; z: number }> = [];
+
 let sheenProgress = -0.5;
 let nextSheenTime = 2.45;
 
+// Virtual 3D camera state (rotX: pitch, rotY: yaw, rotZ: roll, camZ: distance offset)
 const camera = {
-  pitch: 0.44,
-  yaw: -1.05,
-  roll: -0.09,
-  distance: 440,
+  rotX: 0.44,
+  rotY: -1.05,
+  rotZ: -0.09,
+  camZ: 440,
 };
 
+// Interactive 3D parallax, repulsion force field, and 360-degree orbit drag state
 const interaction = {
   mouseX: 0,
   mouseY: 0,
   normX: 0,
   normY: 0,
   pointerActive: false,
-  dragRotationX: 0,
-  dragRotationY: 0,
+  isDragging: false,
+  lastDragX: 0,
+  lastDragY: 0,
+  dragRotX: 0,
+  dragRotY: 0,
+  velRotX: 0,
+  velRotY: 0,
 };
 
-function resolveTheme(): SplashTheme {
-  return new URLSearchParams(window.location.search).get('theme') === 'dark' ? 'dark' : 'light';
+function resolveInitialTheme(): SplashTheme {
+  const rawTheme = new URLSearchParams(window.location.search).get('theme');
+  return rawTheme === 'dark' ? 'dark' : 'light';
 }
 
-function getPalette() {
-  return palettes[theme.value];
+function resolveInitialVersionTag(): string {
+  const rawVersion = new URLSearchParams(window.location.search).get('version');
+  return formatSplashVersionTag(rawVersion);
 }
 
-function clamp(value: number, min: number, max: number) {
-  return Math.max(min, Math.min(max, value));
+function syncDocumentThemeBackground(activeTheme: SplashTheme) {
+  const bg = THEME_PALETTES[activeTheme].background;
+  document.documentElement.style.backgroundColor = bg;
+  document.body.style.backgroundColor = bg;
 }
 
-function easeInOutQuart(value: number) {
-  const progress = clamp(value, 0, 1);
-  return progress < 0.5
-    ? 8 * progress ** 4
-    : 1 - ((-2 * progress + 2) ** 4) / 2;
+function clamp(val: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, val));
 }
 
-function interpolateColor(start: Rgb, end: Rgb, amount: number): Rgb {
-  return [
-    Math.round(start[0] + (end[0] - start[0]) * amount),
-    Math.round(start[1] + (end[1] - start[1]) * amount),
-    Math.round(start[2] + (end[2] - start[2]) * amount),
-  ];
+function easeInOutQuart(t: number): number {
+  const x = clamp(t, 0, 1);
+  return x < 0.5 ? 8 * x * x * x * x : 1 - (-2 * x + 2) ** 4 / 2;
 }
 
-function getVoxelColor(nx: number, depthRatio: number): Rgb {
-  const stops = getPalette().stops;
+// Compute horizontal gradient and Z-depth shaded voxel color
+function getVoxelColor(nx: number, nz: number, themeKey: SplashTheme): VoxelColor {
+  const palette = THEME_PALETTES[themeKey];
+  const stops = palette.stops;
   const scaled = clamp(nx, 0, 1) * (stops.length - 1);
-  const index = Math.min(stops.length - 2, Math.floor(scaled));
-  const color = interpolateColor(stops[index], stops[index + 1], scaled - index);
-  const shade = 1 - depthRatio * 0.32;
-  return [
-    Math.round(color[0] * shade),
-    Math.round(color[1] * shade),
-    Math.round(color[2] * (shade + depthRatio * 0.08)),
-  ];
-}
+  const idx = Math.floor(scaled);
+  const frac = scaled - idx;
+  const c1 = stops[idx];
+  const c2 = stops[Math.min(idx + 1, stops.length - 1)];
 
-function rotate3d(x: number, y: number, z: number, pitch: number, yaw: number, roll: number) {
-  const cosYaw = Math.cos(yaw);
-  const sinYaw = Math.sin(yaw);
-  const yawX = x * cosYaw - z * sinYaw;
-  const yawZ = x * sinYaw + z * cosYaw;
-
-  const cosPitch = Math.cos(pitch);
-  const sinPitch = Math.sin(pitch);
-  const pitchY = y * cosPitch - yawZ * sinPitch;
-  const pitchZ = y * sinPitch + yawZ * cosPitch;
-
-  const cosRoll = Math.cos(roll);
-  const sinRoll = Math.sin(roll);
+  const shade = 1 - nz * palette.depthShadeStrength;
   return {
-    x: yawX * cosRoll - pitchY * sinRoll,
-    y: yawX * sinRoll + pitchY * cosRoll,
-    z: pitchZ,
+    r: Math.round((c1[0] + (c2[0] - c1[0]) * frac) * shade),
+    g: Math.round((c1[1] + (c2[1] - c1[1]) * frac) * shade),
+    b: Math.min(
+      255,
+      Math.round((c1[2] + (c2[2] - c1[2]) * frac) * (shade + nz * palette.depthCoolShift))
+    ),
   };
 }
 
-function createTextParticles(preserveState = false) {
-  if (!context) return;
-  const offscreen = document.createElement('canvas');
-  const offscreenContext = offscreen.getContext('2d');
-  if (!offscreenContext) return;
+// Sequential Yaw (Y) -> Pitch (X) -> Roll (Z) 3D rotation
+function rotate3D(x: number, y: number, z: number, rx: number, ry: number, rz: number): Point3D {
+  const cosY = Math.cos(ry);
+  const sinY = Math.sin(ry);
+  const x1 = x * cosY - z * sinY;
+  const z1 = x * sinY + z * cosY;
 
-  offscreen.width = width;
-  offscreen.height = height;
-  const fontSize = Math.round(Math.min(width * 0.22, height * 0.4, 175));
+  const cosX = Math.cos(rx);
+  const sinX = Math.sin(rx);
+  const y2 = y * cosX - z1 * sinX;
+  const z2 = y * sinX + z1 * cosX;
+
+  const cosZ = Math.cos(rz);
+  const sinZ = Math.sin(rz);
+  const x3 = x1 * cosZ - y2 * sinZ;
+  const y3 = x1 * sinZ + y2 * cosZ;
+
+  return { x: x3, y: y3, z: z2 };
+}
+
+// Sample offscreen wordmark and extrude volumetric 3D voxel scene
+function build3DScene(preserveState = false) {
+  const offCanvas = document.createElement('canvas');
+  const offCtx = offCanvas.getContext('2d');
+  if (!offCtx) return;
+
+  offCanvas.width = Math.max(1, Math.floor(width));
+  offCanvas.height = Math.max(1, Math.floor(height));
+
+  // Scale font size dynamically across viewport dimensions while keeping 175px cap at desktop sizes
+  const fontSize = Math.round(Math.min(width * 0.16, height * 0.38, 175));
+  offCtx.clearRect(0, 0, offCanvas.width, offCanvas.height);
+  offCtx.fillStyle = '#ffffff';
+  offCtx.font = `800 ${fontSize}px 'Geist Variable', 'Inter', 'SF Pro Display', 'Segoe UI', system-ui, -apple-system, sans-serif`;
+  offCtx.textAlign = 'center';
+  offCtx.textBaseline = 'middle';
+  offCtx.fillText(TEXT_LOGO, width / 2, height / 2);
+
+  const imgData = offCtx.getImageData(0, 0, offCanvas.width, offCanvas.height).data;
   const step = Math.max(4, Math.round(fontSize / 27));
-  offscreenContext.font = `800 ${fontSize}px Inter, "Segoe UI", system-ui, sans-serif`;
-  offscreenContext.textAlign = 'center';
-  offscreenContext.textBaseline = 'middle';
-  offscreenContext.fillStyle = '#fff';
-  offscreenContext.fillText('GY Tools', width / 2, height * 0.46);
-
-  const image = offscreenContext.getImageData(0, 0, width, height).data;
   const basePoints: Array<{ x: number; y: number }> = [];
   let minX = Infinity;
   let maxX = -Infinity;
-  for (let y = 0; y < height; y += step) {
-    for (let x = 0; x < width; x += step) {
-      if (image[(y * width + x) * 4 + 3] < 128) continue;
-      const point = { x: x - width / 2, y: y - height * 0.46 };
-      basePoints.push(point);
-      minX = Math.min(minX, point.x);
-      maxX = Math.max(maxX, point.x);
+
+  for (let y = 0; y < offCanvas.height; y += step) {
+    for (let x = 0; x < offCanvas.width; x += step) {
+      if (imgData[(y * offCanvas.width + x) * 4 + 3] > 128) {
+        const cx = x - width / 2;
+        const cy = y - height / 2;
+        basePoints.push({ x: cx, y: cy });
+        if (cx < minX) minX = cx;
+        if (cx > maxX) maxX = cx;
+      }
     }
   }
 
   const spanX = Math.max(1, maxX - minX);
-  const nextParticles: Particle[] = [];
-  for (const point of basePoints) {
-    const nx = (point.x - minX) / spanX;
-    for (let layer = 0; layer < 3; layer += 1) {
-      const depthRatio = layer / 2;
+  const elapsedMs = animStartTime > 0 ? performance.now() - animStartTime : 0;
+  const snapToFormed = preserveState && elapsedMs >= SPLASH_FORMATION_READY_MS;
+  const reuseMidFlight =
+    preserveState && !snapToFormed && elapsedMs >= SPLASH_SCATTER_END_MS && particles.length > 0;
+
+  const previousParticles = particles;
+  const nextParticles: VoxelParticle[] = [];
+
+  for (let i = 0; i < basePoints.length; i += 1) {
+    const bp = basePoints[i];
+    const nx = (bp.x - minX) / spanX;
+
+    for (let l = 0; l < VOXEL_LAYERS; l += 1) {
+      const nz = VOXEL_LAYERS === 1 ? 0 : l / (VOXEL_LAYERS - 1);
+      const tz = (nz - 0.5) * VOXEL_TOTAL_DEPTH;
+
       const theta = Math.random() * Math.PI * 2;
       const phi = Math.acos(2 * Math.random() - 1);
       const radius = 140 + Math.random() * Math.max(width, height) * 0.72;
-      const current = preserveState && particles.length > nextParticles.length
-        ? particles[nextParticles.length]
+      const sx = radius * Math.sin(phi) * Math.cos(theta) * 1.25;
+      const sy = radius * Math.sin(phi) * Math.sin(theta) * 0.85;
+      const sz = (Math.random() - 0.5) * 950 - 120;
+
+      const prev = reuseMidFlight
+        ? previousParticles[nextParticles.length % previousParticles.length]
         : undefined;
+
+      const color = getVoxelColor(nx, nz, theme.value);
+      const baseSize = (nz === 0 ? 1.85 : 1.45) * (width > 960 ? 1.2 : 1.0) + Math.random() * 0.45;
+
       nextParticles.push({
-        x: current?.x ?? radius * Math.sin(phi) * Math.cos(theta) * 1.25,
-        y: current?.y ?? radius * Math.sin(phi) * Math.sin(theta) * 0.85,
-        z: current?.z ?? (Math.random() - 0.5) * 950 - 120,
-        vx: current?.vx ?? 0,
-        vy: current?.vy ?? 0,
-        vz: current?.vz ?? 0,
-        tx: point.x,
-        ty: point.y,
-        tz: (depthRatio - 0.5) * 30,
+        x: snapToFormed ? bp.x : (prev?.x ?? sx),
+        y: snapToFormed ? bp.y : (prev?.y ?? sy),
+        z: snapToFormed ? tz : (prev?.z ?? sz),
+        vx: prev?.vx ?? 0,
+        vy: prev?.vy ?? 0,
+        vz: prev?.vz ?? 0,
+        tx: bp.x,
+        ty: bp.y,
+        tz,
         nx,
-        depthRatio,
-        color: getVoxelColor(nx, depthRatio),
-        baseSize: (depthRatio === 0 ? 1.85 : 1.45) * (width > 960 ? 1.2 : 1) + Math.random() * 0.45,
-        delay: 0.52 + nx * 0.65 + depthRatio * 0.12 + Math.random() * 0.12,
+        nz,
+        color,
+        baseSize,
+        alpha: snapToFormed ? 1 : (prev?.alpha ?? 0),
+        delay: 0.52 + nx * 0.65 + nz * 0.12 + Math.random() * 0.12,
         spring: 0.052 + Math.random() * 0.025,
         friction: 0.81 + Math.random() * 0.05,
         phase: Math.random() * Math.PI * 2,
         warpSpeed: 18 + Math.random() * 28,
-        alpha: current?.alpha ?? 0,
-        previousScreenX: null,
-        previousScreenY: null,
+        prevScreenX: null,
+        prevScreenY: null,
       });
     }
   }
-  particles = nextParticles;
-}
 
-function createDust() {
-  dust = Array.from({ length: width > 960 ? 110 : 75 }, () => {
-    const radius = 180 + Math.random() * 380;
-    const angle = Math.random() * Math.PI * 2;
-    const latitude = (Math.random() - 0.5) * Math.PI;
+  particles = nextParticles;
+
+  const dustCount = width > 960 ? 110 : 75;
+  starDust = Array.from({ length: dustCount }, () => {
+    const r = 180 + Math.random() * 380;
+    const a = Math.random() * Math.PI * 2;
+    const b = (Math.random() - 0.5) * Math.PI;
     return {
-      x: Math.cos(angle) * Math.cos(latitude) * radius,
-      y: Math.sin(latitude) * radius * 0.72,
-      z: Math.sin(angle) * Math.cos(latitude) * radius,
+      x: Math.cos(a) * Math.cos(b) * r,
+      y: Math.sin(b) * r * 0.72,
+      z: Math.sin(a) * Math.cos(b) * r,
       size: Math.random() * 1.4 + 0.5,
       alpha: Math.random() * 0.35 + 0.08,
       speed: (Math.random() - 0.5) * 0.004,
       phase: Math.random() * Math.PI * 2,
     };
   });
-}
 
-function createRing() {
+  const ringSegments = 96;
   const ringRadiusX = Math.min(width, height) * 0.56;
-  ringPoints = Array.from({ length: 96 }, (_, index) => {
-    const angle = (index / 96) * Math.PI * 2;
-    return { x: Math.cos(angle) * ringRadiusX, y: 0, z: Math.sin(angle) * ringRadiusX * 0.78 };
+  const ringRadiusZ = ringRadiusX * 0.78;
+  orbitRingPoints = Array.from({ length: ringSegments }, (_, idx) => {
+    const angle = (idx / ringSegments) * Math.PI * 2;
+    return {
+      x: Math.cos(angle) * ringRadiusX,
+      y: 0,
+      z: Math.sin(angle) * ringRadiusZ,
+    };
   });
 }
 
-function createPageShards() {
-  const canvas = canvasRef.value;
-  if (!canvas || !context) return;
-
-  const snapshot = document.createElement('canvas');
-  snapshot.width = canvas.width;
-  snapshot.height = canvas.height;
-  const snapshotContext = snapshot.getContext('2d');
-  if (!snapshotContext) return;
-  snapshotContext.drawImage(canvas, 0, 0);
-
-  const button = document.querySelector<HTMLButtonElement>('.splash__enter');
-  if (button) {
-    const rect = button.getBoundingClientRect();
-    const style = getComputedStyle(button);
-    const x = rect.left * devicePixelRatio;
-    const y = rect.top * devicePixelRatio;
-    const buttonWidth = rect.width * devicePixelRatio;
-    const buttonHeight = rect.height * devicePixelRatio;
-    snapshotContext.fillStyle = style.backgroundColor;
-    snapshotContext.strokeStyle = style.borderColor;
-    snapshotContext.lineWidth = devicePixelRatio;
-    snapshotContext.beginPath();
-    snapshotContext.roundRect(x, y, buttonWidth, buttonHeight, 8 * devicePixelRatio);
-    snapshotContext.fill();
-    snapshotContext.stroke();
-    snapshotContext.fillStyle = style.color;
-    snapshotContext.font = `${style.fontWeight} ${parseFloat(style.fontSize) * devicePixelRatio}px ${style.fontFamily}`;
-    snapshotContext.textAlign = 'center';
-    snapshotContext.textBaseline = 'middle';
-    snapshotContext.fillText(button.textContent?.trim() ?? '', x + buttonWidth / 2, y + buttonHeight / 2);
-  }
-
-  const image = snapshotContext.getImageData(0, 0, snapshot.width, snapshot.height).data;
-  const cellSize = Math.max(20, Math.round(24 * devicePixelRatio));
-  pageShards = [];
-  for (let pixelY = 0; pixelY < snapshot.height; pixelY += cellSize) {
-    for (let pixelX = 0; pixelX < snapshot.width; pixelX += cellSize) {
-      const offset = (pixelY * snapshot.width + pixelX) * 4;
-      const color: Rgb = [image[offset], image[offset + 1], image[offset + 2]];
-      const x = pixelX / devicePixelRatio;
-      const y = pixelY / devicePixelRatio;
-      const nx = x / width - 0.5;
-      const ny = y / height - 0.5;
-      pageShards.push({
-        x,
-        y,
-        width: cellSize / devicePixelRatio + 1,
-        height: cellSize / devicePixelRatio + 1,
-        velocityX: 100 + nx * 210 + Math.random() * 160,
-        velocityY: ny * 110 + (Math.random() - 0.5) * 100,
-        rotation: (Math.random() - 0.5) * 0.2,
-        rotationSpeed: (Math.random() - 0.5) * 5,
-        alpha: 0.82 + Math.random() * 0.18,
-        color,
-      });
-    }
+function updateParticleColors() {
+  for (let i = 0; i < particles.length; i += 1) {
+    particles[i].color = getVoxelColor(particles[i].nx, particles[i].nz, theme.value);
   }
 }
 
 function resizeCanvas(preserveState = true) {
+  const container = splashContainerRef.value;
   const canvas = canvasRef.value;
-  if (!canvas || !context) return;
-  const rect = canvas.getBoundingClientRect();
-  width = Math.max(1, Math.floor(rect.width));
-  height = Math.max(1, Math.floor(rect.height));
-  devicePixelRatio = Math.min(window.devicePixelRatio || 1, 2);
-  canvas.width = Math.floor(width * devicePixelRatio);
-  canvas.height = Math.floor(height * devicePixelRatio);
-  context.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
-  createTextParticles(preserveState);
-  createDust();
-  createRing();
+  if (!container || !canvas || !ctx) return;
+
+  const rect = container.getBoundingClientRect();
+  const nextWidth = Math.max(1, Math.floor(rect.width));
+  const nextHeight = Math.max(1, Math.floor(rect.height));
+  const nextDpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  // Skip redundant observer triggers when dimensions have not changed
+  if (
+    preserveState &&
+    particles.length > 0 &&
+    nextWidth === width &&
+    nextHeight === height &&
+    nextDpr === dpr
+  ) {
+    return;
+  }
+
+  width = nextWidth;
+  height = nextHeight;
+  dpr = nextDpr;
+  fov = Math.max(460, Math.min(width, height) * 1.25);
+
+  canvas.width = Math.floor(width * dpr);
+  canvas.height = Math.floor(height * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  build3DScene(preserveState);
 }
 
-function drawBackground(elapsed: number) {
-  if (!context) return;
-  const palette = getPalette();
-  const centerX = width / 2;
-  const centerY = height * 0.46;
-  const [r, g, b] = palette.stops[0];
-  context.globalCompositeOperation = 'source-over';
-  context.fillStyle = palette.background;
-  context.fillRect(0, 0, width, height);
-  const glow = context.createRadialGradient(centerX, centerY, 8, centerX, centerY, Math.max(width, height) * 0.56);
-  glow.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${Math.min(0.11, elapsed * 0.06)})`);
-  glow.addColorStop(1, `rgba(${palette.backgroundRgb.join(', ')}, 0)`);
-  context.fillStyle = glow;
-  context.fillRect(0, 0, width, height);
-}
+function draw3DOrbitRing(elapsedSec: number, cx: number, cy: number, exitElapsed: number) {
+  if (!ctx || orbitRingPoints.length === 0) return;
 
-function drawRing(elapsed: number, exitProgress = 0) {
-  if (!context || ringPoints.length === 0) return;
-  const [r, g, b] = getVoxelColor(0.35, 0);
-  context.save();
-  context.globalCompositeOperation = theme.value === 'dark' ? 'lighter' : 'source-over';
-  context.strokeStyle = `rgba(${r}, ${g}, ${b}, ${Math.max(0, Math.min(0.24, elapsed * 0.12)) * (1 - exitProgress)})`;
-  context.lineWidth = 1;
-  context.beginPath();
+  const palette = THEME_PALETTES[theme.value];
+  const ringAlphaBase = isExiting.value
+    ? Math.max(0, palette.ringMaxAlpha * (1 - exitElapsed * 1.8))
+    : Math.min(palette.ringMaxAlpha, elapsedSec * 0.12);
+  if (ringAlphaBase <= 0.005) return;
+
+  const ringColor = getVoxelColor(0.35, 0, theme.value);
+  const spin = elapsedSec * 0.22;
+  const tiltX = 0.34;
+  const tiltZ = -0.22;
+
+  ctx.save();
+  ctx.globalCompositeOperation = palette.compositeMode;
+  ctx.strokeStyle = `rgba(${ringColor.r}, ${ringColor.g}, ${ringColor.b}, ${ringAlphaBase})`;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+
   let started = false;
-  for (let index = 0; index <= ringPoints.length; index += 1) {
-    const point = ringPoints[index % ringPoints.length];
-    const local = rotate3d(point.x, point.y, point.z, 0.34, elapsed * 0.22, -0.22);
-    const world = rotate3d(local.x, local.y, local.z, camera.pitch, camera.yaw, camera.roll);
-    const depth = 560 + world.z + camera.distance;
+  for (let i = 0; i <= orbitRingPoints.length; i += 1) {
+    const pt = orbitRingPoints[i % orbitRingPoints.length];
+    const local = rotate3D(pt.x, pt.y, pt.z, tiltX, spin, tiltZ);
+    const world = rotate3D(local.x, local.y, local.z, camera.rotX, camera.rotY, camera.rotZ);
+    const depth = fov + world.z + camera.camZ;
     if (depth <= 20) {
       started = false;
       continue;
     }
-    const scale = 560 / depth;
-    const x = width / 2 + world.x * scale;
-    const y = height * 0.46 + world.y * scale;
-    if (!started) context.moveTo(x, y);
-    else context.lineTo(x, y);
-    started = true;
-  }
-  context.stroke();
-  context.restore();
-}
-
-function drawDust(elapsed: number, delta: number, exitProgress: number) {
-  if (!context) return;
-  const [r, g, b] = getVoxelColor(0.5, 0);
-  context.globalCompositeOperation = theme.value === 'dark' ? 'lighter' : 'source-over';
-  for (const star of dust) {
-    const angle = star.speed * delta;
-    const nextX = star.x * Math.cos(angle) - star.z * Math.sin(angle);
-    const nextZ = star.x * Math.sin(angle) + star.z * Math.cos(angle);
-    star.x = nextX;
-    star.z = nextZ;
-    const rotated = rotate3d(star.x, star.y, star.z, camera.pitch * 0.65, camera.yaw * 0.65, camera.roll);
-    const depth = 560 + rotated.z + camera.distance;
-    if (depth <= 20) continue;
-    const scale = 560 / depth;
-    const alpha = star.alpha * (0.6 + Math.sin(elapsed * 2.1 + star.phase) * 0.4) * (1 - exitProgress);
-    context.fillStyle = `rgba(${r}, ${g}, ${b}, ${alpha})`;
-    context.beginPath();
-    context.arc(width / 2 + rotated.x * scale, height * 0.46 + rotated.y * scale, Math.max(0.4, star.size * scale), 0, Math.PI * 2);
-    context.fill();
-  }
-}
-
-function drawFormingParticles(elapsed: number, delta: number) {
-  if (!context) return;
-  context.globalCompositeOperation = theme.value === 'dark' ? 'lighter' : 'source-over';
-  const renderList: Array<{ particle: Particle; x: number; y: number; depth: number; scale: number }> = [];
-  const hover = Math.sin(elapsed * 1.8) * 4.5 * clamp((elapsed - 2) / 0.8, 0, 1);
-  for (const particle of particles) {
-    if (elapsed < particle.delay) {
-      const emerge = clamp(elapsed / Math.max(0.25, particle.delay), 0, 1);
-      particle.alpha = emerge * 0.65;
-      const swirl = 0.006 * delta;
-      const nextX = particle.x * Math.cos(swirl) - particle.z * Math.sin(swirl);
-      const nextZ = particle.x * Math.sin(swirl) + particle.z * Math.cos(swirl);
-      particle.x = nextX;
-      particle.z = nextZ;
+    const scale = fov / depth;
+    const sx = cx + world.x * scale;
+    const sy = cy + world.y * scale;
+    if (!started) {
+      ctx.moveTo(sx, sy);
+      started = true;
     } else {
-      const dx = particle.tx - particle.x;
-      const dy = particle.ty + hover - particle.y;
-      const dz = particle.tz - particle.z;
-      const distanceSq = dx * dx + dy * dy + dz * dz;
-      particle.vx += dx * particle.spring * delta;
-      particle.vy += dy * particle.spring * delta;
-      particle.vz += dz * particle.spring * delta;
-      if (distanceSq > 80) {
-        const distance = Math.sqrt(distanceSq);
-        const swirl = Math.min(0.6, distance * 0.004);
-        particle.vx += (-dz / distance) * swirl * delta;
-        particle.vz += (dx / distance) * swirl * delta;
-      }
-      particle.vx *= particle.friction ** delta;
-      particle.vy *= particle.friction ** delta;
-      particle.vz *= particle.friction ** delta;
-      particle.x += particle.vx * delta;
-      particle.y += particle.vy * delta;
-      particle.z += particle.vz * delta;
-      particle.alpha += (0.88 + Math.sin(elapsed * 3 + particle.phase) * 0.12 - particle.alpha) * 0.14 * delta;
+      ctx.lineTo(sx, sy);
     }
-
-    const rotated = rotate3d(particle.x, particle.y, particle.z, camera.pitch, camera.yaw, camera.roll);
-    const depth = 560 + rotated.z + camera.distance;
-    if (depth <= 18 || particle.alpha <= 0.01) continue;
-    const scale = 560 / depth;
-    renderList.push({ particle, x: width / 2 + rotated.x * scale, y: height * 0.46 + rotated.y * scale, depth, scale });
   }
 
-  renderList.sort((left, right) => right.depth - left.depth);
-  for (const item of renderList) {
-    const particle = item.particle;
-    const [r, g, b] = particle.color;
-    let sheenBoost = 0;
-    if (sheenProgress > -0.35 && sheenProgress < 1.45) {
-      const distance = Math.abs(particle.nx + particle.depthRatio * 0.18 - sheenProgress);
-      if (distance < 0.15) sheenBoost = 1 - distance / 0.15;
-    }
-    const alpha = clamp(particle.alpha * clamp(item.scale * 0.95, 0.18, 1.15) + sheenBoost * 0.32, 0, 1);
-    context.fillStyle = `rgba(${Math.min(255, r + sheenBoost * 125)}, ${Math.min(255, g + sheenBoost * 125)}, ${Math.min(255, b + sheenBoost * 125)}, ${alpha})`;
-    context.beginPath();
-    context.arc(item.x, item.y, Math.max(0.5, (particle.baseSize + sheenBoost) * item.scale), 0, Math.PI * 2);
-    context.fill();
-  }
+  ctx.stroke();
+  ctx.restore();
 }
 
-function drawExitParticles(delta: number, progress: number) {
-  if (!context) return;
-  context.globalCompositeOperation = theme.value === 'dark' ? 'lighter' : 'source-over';
-  const renderList: Array<{ particle: Particle; x: number; y: number; depth: number; scale: number }> = [];
-  for (const particle of particles) {
-    particle.z -= particle.warpSpeed * delta * (1 + progress * 2.8);
-    particle.x *= 1 + 0.014 * delta;
-    particle.y *= 1 + 0.014 * delta;
-    particle.alpha = Math.max(0, 1 - progress * 1.45);
-    const rotated = rotate3d(particle.x, particle.y, particle.z, camera.pitch, camera.yaw, camera.roll);
-    const depth = 560 + rotated.z + camera.distance;
-    if (depth <= 18) continue;
-    const scale = 560 / depth;
-    renderList.push({ particle, x: width / 2 + rotated.x * scale, y: height * 0.46 + rotated.y * scale, depth, scale });
+function syncTimelineState(elapsedMs: number) {
+  if (!isVersionVisible.value && shouldRevealSplashVersion(elapsedMs)) {
+    isVersionVisible.value = true;
   }
-  renderList.sort((left, right) => right.depth - left.depth);
-  for (const item of renderList) {
-    const particle = item.particle;
-    const [r, g, b] = particle.color;
-    const alpha = clamp(particle.alpha * item.scale, 0, 1);
-    if (particle.previousScreenX !== null && particle.previousScreenY !== null) {
-      context.strokeStyle = `rgba(${r}, ${g}, ${b}, ${alpha * 0.9})`;
-      context.lineWidth = Math.max(0.8, particle.baseSize * item.scale);
-      context.beginPath();
-      context.moveTo(particle.previousScreenX, particle.previousScreenY);
-      context.lineTo(item.x, item.y);
-      context.stroke();
-    }
-    context.fillStyle = `rgba(${r}, ${g}, ${b}, ${alpha})`;
-    context.beginPath();
-    context.arc(item.x, item.y, Math.max(0.5, particle.baseSize * item.scale), 0, Math.PI * 2);
-    context.fill();
-    particle.previousScreenX = item.x;
-    particle.previousScreenY = item.y;
-  }
-}
 
-function drawPageShards(progress: number, seconds: number) {
-  if (!context) return;
-  context.globalCompositeOperation = 'source-over';
-  const [accentRed, accentGreen, accentBlue] = getPalette().stops[0];
-  for (const shard of pageShards) {
-    shard.x += shard.velocityX * seconds;
-    shard.y += shard.velocityY * seconds;
-    shard.velocityX += 46 * seconds;
-    shard.velocityY += 20 * seconds;
-    shard.rotation += shard.rotationSpeed * seconds;
-    const [r, g, b] = shard.color;
-    context.save();
-    context.translate(shard.x + shard.width / 2, shard.y + shard.height / 2);
-    context.rotate(shard.rotation);
-    context.fillStyle = `rgba(${r}, ${g}, ${b}, ${shard.alpha * (1 - progress)})`;
-    context.fillRect(-shard.width / 2, -shard.height / 2, shard.width, shard.height);
-    context.strokeStyle = `rgba(${accentRed}, ${accentGreen}, ${accentBlue}, ${0.12 * (1 - progress)})`;
-    context.lineWidth = 0.65;
-    context.strokeRect(-shard.width / 2, -shard.height / 2, shard.width, shard.height);
-    context.restore();
+  if (isExiting.value) {
+    if (loadingPercent.value !== 100) {
+      loadingPercent.value = 100;
+    }
+    return;
+  }
+
+  const nextPercent = getSplashLoadingProgress(elapsedMs);
+  if (nextPercent !== loadingPercent.value) {
+    loadingPercent.value = nextPercent;
+  }
+
+  if (!isReady.value && getSplashAnimationPhase(elapsedMs) === 'ready') {
+    isReady.value = true;
+    void nextTick(() => {
+      enterButtonRef.value?.focus({ preventScroll: true });
+    });
   }
 }
 
 function render(now: number) {
-  if (!context) return;
-  const elapsed = (now - startedAt) / 1000;
-  const delta = Math.min((now - (lastFrameAt || now)) / 16.667, 2.2);
-  const seconds = Math.min((now - (lastFrameAt || now)) / 1000, 0.04);
-  lastFrameAt = now;
-  const phase = getSplashAnimationPhase(elapsed * 1000);
-  const exitProgress = isExiting.value ? getSplashExitProgress(now - exitStartedAt) : 0;
+  if (!ctx) return;
 
-  if (!isExiting.value) {
-    drawBackground(elapsed);
-    const intro = easeInOutQuart((elapsed - 0.35) / 2.05);
-    const targetPitch = 0.44 * (1 - intro) + interaction.dragRotationX;
-    const targetYaw = -1.05 * (1 - intro) + interaction.dragRotationY;
-    const targetRoll = -0.09 * (1 - intro);
-    const targetDistance = 440 * (1 - intro);
-    camera.pitch += (targetPitch - camera.pitch) * 0.11 * delta;
-    camera.yaw += (targetYaw - camera.yaw) * 0.11 * delta;
-    camera.roll += (targetRoll - camera.roll) * 0.11 * delta;
-    camera.distance += (targetDistance - camera.distance) * 0.11 * delta;
-    drawRing(elapsed);
-    drawDust(elapsed, delta, 0);
-    if (elapsed >= nextSheenTime) {
-      sheenProgress = -0.35;
-      nextSheenTime = elapsed + 4.2;
-    }
-    if (sheenProgress < 1.45) sheenProgress += 0.024 * delta;
-    drawFormingParticles(elapsed, delta);
-    if (phase === 'ready' && !isReady.value) isReady.value = true;
-  } else {
-    context.clearRect(0, 0, width, height);
-    drawPageShards(exitProgress, seconds);
-    drawRing((now - startedAt) / 1000, exitProgress);
-    drawExitParticles(delta, exitProgress);
-    if (exitProgress >= 1 && !exitNotified) {
-      exitNotified = true;
-      window.ipcRenderer?.send('splash-exit-finished');
-      return;
-    }
+  if (!animStartTime) animStartTime = now;
+  const dt = Math.min((now - (lastFrameTime || now)) / 16.667, 2.2);
+  lastFrameTime = now;
+
+  const elapsedMs = now - animStartTime;
+  const elapsedSec = elapsedMs / 1000;
+  const exitElapsedMs = isExiting.value ? now - exitStartTime : 0;
+  const exitElapsed = exitElapsedMs / 1000;
+  const palette = THEME_PALETTES[theme.value];
+  const cx = width / 2;
+  const cy = height * 0.45;
+
+  // 1) Clear background (use semi-transparent fill during warp exit to produce motion-blur trails)
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.fillStyle = isExiting.value ? palette.exitClearFill : palette.background;
+  ctx.fillRect(0, 0, width, height);
+
+  // Radial ambient center glow
+  const centerCol = getVoxelColor(0.5, 0, theme.value);
+  const glowAlpha = isExiting.value
+    ? Math.max(0, palette.glowMaxAlpha * (1 - exitElapsed * 1.4))
+    : Math.min(palette.glowMaxAlpha, elapsedSec * 0.06);
+  const bgGrad = ctx.createRadialGradient(cx, cy, 8, cx, cy, Math.max(width, height) * 0.56);
+  bgGrad.addColorStop(0, `rgba(${centerCol.r}, ${centerCol.g}, ${centerCol.b}, ${glowAlpha})`);
+  bgGrad.addColorStop(
+    1,
+    `rgba(${palette.backgroundRgb[0]}, ${palette.backgroundRgb[1]}, ${palette.backgroundRgb[2]}, 0)`
+  );
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, width, height);
+
+  // 2) Update virtual 3D camera choreography, inertia decay, breathing, and mouse parallax
+  const introT = easeInOutQuart((elapsedSec - 0.35) / 2.05);
+  const introRotX = 0.44 * (1 - introT);
+  const introRotY = -1.05 * (1 - introT);
+  const introRotZ = -0.09 * (1 - introT);
+  const introCamZ = 440 * (1 - introT);
+
+  if (!interaction.isDragging) {
+    interaction.dragRotY += interaction.velRotY * dt;
+    interaction.dragRotX += interaction.velRotX * dt;
+    interaction.velRotY *= 0.92 ** dt;
+    interaction.velRotX *= 0.92 ** dt;
+    interaction.dragRotX = clamp(interaction.dragRotX, -1.25, 1.25);
   }
 
-  animationFrame = window.requestAnimationFrame(render);
+  const floatBlend = clamp((elapsedSec - 2.0) / 0.8, 0, 1);
+  const breathX = Math.sin(elapsedSec * 1.1) * 0.045 * floatBlend;
+  const breathY = Math.cos(elapsedSec * 0.85) * 0.065 * floatBlend;
+  const parallaxY = (interaction.pointerActive ? interaction.normX * 0.34 : 0) * floatBlend;
+  const parallaxX = (interaction.pointerActive ? -interaction.normY * 0.24 : 0) * floatBlend;
+
+  const targetRotX = introRotX + interaction.dragRotX + breathX + parallaxX;
+  const targetRotY = introRotY + interaction.dragRotY + breathY + parallaxY;
+  const targetRotZ = introRotZ;
+
+  const camLerp = 0.11 * dt;
+  camera.rotX += (targetRotX - camera.rotX) * camLerp;
+  camera.rotY += (targetRotY - camera.rotY) * camLerp;
+  camera.rotZ += (targetRotZ - camera.rotZ) * camLerp;
+  camera.camZ += (introCamZ - camera.camZ) * camLerp;
+
+  // 3) Draw tilted spinning 3D hairline orbit ring
+  draw3DOrbitRing(elapsedSec, cx, cy, exitElapsed);
+
+  // 4) Draw 3D orbiting star dust
+  ctx.globalCompositeOperation = palette.compositeMode;
+  const [dustR, dustG, dustB] = palette.dustRgb;
+  for (let i = 0; i < starDust.length; i += 1) {
+    const s = starDust[i];
+    const cosS = Math.cos(s.speed * dt);
+    const sinS = Math.sin(s.speed * dt);
+    const nx = s.x * cosS - s.z * sinS;
+    const nz = s.x * sinS + s.z * cosS;
+    s.x = nx;
+    s.z = nz;
+
+    const rot = rotate3D(s.x, s.y, s.z, camera.rotX * 0.65, camera.rotY * 0.65, camera.rotZ);
+    const depth = fov + rot.z + camera.camZ;
+    if (depth <= 20) continue;
+
+    const scale = fov / depth;
+    const sx = cx + rot.x * scale;
+    const sy = cy + rot.y * scale;
+    const twinkle = 0.6 + 0.4 * Math.sin(elapsedSec * 2.1 + s.phase);
+    const alpha =
+      s.alpha *
+      twinkle *
+      clamp(scale * 0.9, 0.1, 1) *
+      (isExiting.value ? Math.max(0, 1 - exitElapsed * 1.5) : 1);
+
+    ctx.fillStyle = `rgba(${dustR}, ${dustG}, ${dustB}, ${alpha})`;
+    ctx.beginPath();
+    ctx.arc(sx, sy, Math.max(0.4, s.size * scale), 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 5) Advance periodic 3D specular sheen sweep
+  if (!isExiting.value && elapsedSec >= nextSheenTime) {
+    sheenProgress = -0.35;
+    nextSheenTime = elapsedSec + 4.2;
+  }
+  if (sheenProgress < 1.45) {
+    sheenProgress += 0.024 * dt;
+  }
+
+  // 6) Update 3D physics of volumetric text particles and project to screen space
+  const renderList: Array<{
+    p: VoxelParticle;
+    sx: number;
+    sy: number;
+    depth: number;
+    scale: number;
+  }> = [];
+  const hoverYOffset = Math.sin(elapsedSec * 1.8) * 4.5 * floatBlend;
+
+  for (let i = 0; i < particles.length; i += 1) {
+    const p = particles[i];
+
+    if (isExiting.value) {
+      // Phase 4: Hyperspace warp dissolution flying toward the camera
+      p.z -= p.warpSpeed * dt * (1 + exitElapsed * 2.8);
+      p.x *= 1 + 0.014 * dt;
+      p.y *= 1 + 0.014 * dt;
+      p.alpha = Math.max(0, 1 - exitElapsed * 1.45);
+    } else if (elapsedSec < p.delay) {
+      // Phase 1: Deep-space nebula scatter with slow swirl fade-in
+      const emergeT = clamp(elapsedSec / Math.max(0.25, p.delay), 0, 1);
+      p.alpha = emergeT * 0.65;
+      const swirl = 0.006 * dt;
+      const cosA = Math.cos(swirl);
+      const sinA = Math.sin(swirl);
+      const rx = p.x * cosA - p.z * sinA;
+      const rz = p.x * sinA + p.z * cosA;
+      p.x = rx;
+      p.z = rz;
+    } else {
+      // Phases 2 & 3: 3D spiral spring convergence and hovering shimmer
+      const dx = p.tx - p.x;
+      const dy = p.ty + hoverYOffset - p.y;
+      const dz = p.tz - p.z;
+      const distSq = dx * dx + dy * dy + dz * dz;
+
+      p.vx += dx * p.spring * dt;
+      p.vy += dy * p.spring * dt;
+      p.vz += dz * p.spring * dt;
+
+      if (distSq > 80) {
+        const dist = Math.sqrt(distSq);
+        const swirl = Math.min(0.6, dist * 0.004);
+        p.vx += (-dz / dist) * swirl * dt;
+        p.vz += (dx / dist) * swirl * dt;
+      }
+
+      p.vx *= p.friction ** dt;
+      p.vy *= p.friction ** dt;
+      p.vz *= p.friction ** dt;
+
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.z += p.vz * dt;
+
+      const shimmer = 0.88 + 0.12 * Math.sin(elapsedSec * 3.0 + p.phase);
+      p.alpha += (shimmer - p.alpha) * 0.14 * dt;
+    }
+
+    if (p.alpha <= 0.01) continue;
+
+    const rot = rotate3D(p.x, p.y, p.z, camera.rotX, camera.rotY, camera.rotZ);
+    const depth = fov + rot.z + camera.camZ;
+    if (depth <= 18) continue;
+
+    const scale = fov / depth;
+    const sx = cx + rot.x * scale;
+    const sy = cy + rot.y * scale;
+
+    // Phase 3 mouse 3D repulsion force field (active when not dragging)
+    if (
+      !isExiting.value &&
+      !interaction.isDragging &&
+      interaction.pointerActive &&
+      elapsedSec > 1.8
+    ) {
+      const mdx = sx - interaction.mouseX;
+      const mdy = sy - interaction.mouseY;
+      const mDistSq = mdx * mdx + mdy * mdy;
+      const repelR = 76;
+      if (mDistSq < repelR * repelR && mDistSq > 0.1) {
+        const mDist = Math.sqrt(mDistSq);
+        const push = ((repelR - mDist) / repelR) * 3.4;
+        p.vx += (mdx / mDist) * push * dt;
+        p.vy += (mdy / mDist) * push * dt;
+        p.vz -= push * 0.85 * dt;
+      }
+    }
+
+    renderList.push({ p, sx, sy, depth, scale });
+  }
+
+  // 7) Painter's Algorithm back-to-front Z-depth sort for accurate 3D occlusion
+  renderList.sort((a, b) => b.depth - a.depth);
+
+  for (let i = 0; i < renderList.length; i += 1) {
+    const item = renderList[i];
+    const p = item.p;
+    const depthAlpha = clamp(item.scale * 0.95, 0.18, 1.15);
+
+    let sheenBoost = 0;
+    if (!isExiting.value && sheenProgress > -0.35 && sheenProgress < 1.45) {
+      const wavePos = p.nx + p.nz * 0.18;
+      const distToSheen = Math.abs(wavePos - sheenProgress);
+      if (distToSheen < 0.15) {
+        sheenBoost = 1 - distToSheen / 0.15;
+      }
+    }
+
+    const boost = sheenBoost * palette.sheenRgbBoost;
+    const r = Math.min(255, Math.round(p.color.r + boost));
+    const g = Math.min(255, Math.round(p.color.g + boost));
+    const b = Math.min(255, Math.round(p.color.b + boost));
+    const drawAlpha = clamp(p.alpha * depthAlpha + sheenBoost * 0.45, 0, 1);
+    const drawSize = Math.max(0.5, (p.baseSize + sheenBoost * 1.1) * item.scale);
+
+    if (isExiting.value && p.prevScreenX !== null && p.prevScreenY !== null) {
+      ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${drawAlpha * 0.85})`;
+      ctx.lineWidth = Math.max(0.8, drawSize * 0.95);
+      ctx.beginPath();
+      ctx.moveTo(p.prevScreenX, p.prevScreenY);
+      ctx.lineTo(item.sx, item.sy);
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${drawAlpha})`;
+      ctx.beginPath();
+      ctx.arc(item.sx, item.sy, drawSize, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    p.prevScreenX = item.sx;
+    p.prevScreenY = item.sy;
+  }
+
+  // 8) Sync progress bar, status label, version reveal, and exit completion
+  syncTimelineState(elapsedMs);
+
+  if (isExiting.value && getSplashExitProgress(exitElapsedMs) >= 1 && !exitNotified) {
+    exitNotified = true;
+    window.ipcRenderer?.send('splash-exit-finished');
+    return;
+  }
+
+  animationFrameId = window.requestAnimationFrame(render);
 }
 
-function updateTheme(nextTheme: unknown) {
-  if (nextTheme !== 'light' && nextTheme !== 'dark' || isExiting.value) return;
+function updatePointerCoords(clientX: number, clientY: number) {
+  const canvas = canvasRef.value;
+  if (!canvas) return;
+  const rect = canvas.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return;
+
+  interaction.mouseX = clientX - rect.left;
+  interaction.mouseY = clientY - rect.top;
+  interaction.normX = clamp((interaction.mouseX / rect.width) * 2 - 1, -1, 1);
+  interaction.normY = clamp((interaction.mouseY / rect.height) * 2 - 1, -1, 1);
+  interaction.pointerActive = true;
+}
+
+function handleCanvasMouseDown(event: MouseEvent) {
+  if (event.button !== 0 || isExiting.value) return;
+  interaction.isDragging = true;
+  interaction.lastDragX = event.clientX;
+  interaction.lastDragY = event.clientY;
+  interaction.velRotX = 0;
+  interaction.velRotY = 0;
+  updatePointerCoords(event.clientX, event.clientY);
+}
+
+function handleWindowMouseMove(event: MouseEvent) {
+  if (isExiting.value) return;
+  if (interaction.isDragging) {
+    const dx = event.clientX - interaction.lastDragX;
+    const dy = event.clientY - interaction.lastDragY;
+    interaction.lastDragX = event.clientX;
+    interaction.lastDragY = event.clientY;
+
+    interaction.velRotY = dx * 0.0075;
+    interaction.velRotX = -dy * 0.0075;
+    interaction.dragRotY += interaction.velRotY;
+    interaction.dragRotX = clamp(interaction.dragRotX + interaction.velRotX, -1.25, 1.25);
+  }
+  updatePointerCoords(event.clientX, event.clientY);
+}
+
+function handleWindowMouseUp() {
+  interaction.isDragging = false;
+}
+
+function handleCanvasMouseLeave() {
+  if (!interaction.isDragging) {
+    interaction.pointerActive = false;
+  }
+}
+
+function handleCanvasTouchStart(event: TouchEvent) {
+  if (isExiting.value) return;
+  if (event.touches.length === 1) {
+    interaction.isDragging = true;
+    interaction.lastDragX = event.touches[0].clientX;
+    interaction.lastDragY = event.touches[0].clientY;
+    interaction.velRotX = 0;
+    interaction.velRotY = 0;
+    updatePointerCoords(event.touches[0].clientX, event.touches[0].clientY);
+  }
+}
+
+function handleCanvasTouchMove(event: TouchEvent) {
+  if (isExiting.value) return;
+  if (event.touches.length === 1 && interaction.isDragging) {
+    const dx = event.touches[0].clientX - interaction.lastDragX;
+    const dy = event.touches[0].clientY - interaction.lastDragY;
+    interaction.lastDragX = event.touches[0].clientX;
+    interaction.lastDragY = event.touches[0].clientY;
+    interaction.velRotY = dx * 0.008;
+    interaction.velRotX = -dy * 0.008;
+    interaction.dragRotY += interaction.velRotY;
+    interaction.dragRotX = clamp(interaction.dragRotX + interaction.velRotX, -1.25, 1.25);
+    updatePointerCoords(event.touches[0].clientX, event.touches[0].clientY);
+  }
+}
+
+function handleCanvasTouchEnd() {
+  interaction.isDragging = false;
+  interaction.pointerActive = false;
+}
+
+function handleWindowResize() {
+  window.clearTimeout(resizeDebounceTimer);
+  resizeDebounceTimer = window.setTimeout(() => resizeCanvas(true), 80);
+}
+
+function handleWindowKeyDown(event: KeyboardEvent) {
+  if (!isReady.value || isEntering.value || isExiting.value) return;
+  if (event.key === 'Enter' || event.key === ' ') {
+    event.preventDefault();
+    enterApp();
+  }
+}
+
+function applyTheme(nextTheme: unknown) {
+  if ((nextTheme !== 'light' && nextTheme !== 'dark') || isExiting.value) return;
+  if (theme.value === nextTheme) return;
   theme.value = nextTheme;
-  createTextParticles(true);
-  createDust();
+  syncDocumentThemeBackground(nextTheme);
+  updateParticleColors();
 }
 
 function enterApp() {
-  if (!isReady.value || isExiting.value) return;
-  window.ipcRenderer?.send('splash-enter-app');
+  if (!isReady.value || isEntering.value || isExiting.value) return;
+  isEntering.value = true;
+  if (window.ipcRenderer) {
+    window.ipcRenderer.send('splash-enter-app');
+  } else {
+    startExit();
+  }
 }
 
 function startExit() {
   if (isExiting.value) return;
-  createPageShards();
   isExiting.value = true;
-  isReady.value = false;
-  exitStartedAt = performance.now();
+  isEntering.value = true;
+  interaction.isDragging = false;
+  exitStartTime = performance.now();
   exitNotified = false;
+
+  window.clearTimeout(exitFadeTimer);
+  exitFadeTimer = window.setTimeout(() => {
+    if (isExiting.value) {
+      isExitFading.value = true;
+    }
+  }, SPLASH_EXIT_FADE_DELAY_MS);
 }
 
 onMounted(() => {
+  syncDocumentThemeBackground(theme.value);
+
   const canvas = canvasRef.value;
-  if (!canvas) return;
-  context = canvas.getContext('2d');
-  if (!context) return;
-  resizeObserver = new ResizeObserver(() => resizeCanvas(true));
-  resizeObserver.observe(canvas);
+  const container = splashContainerRef.value;
+  if (!canvas || !container) return;
+
+  ctx = canvas.getContext('2d', { alpha: false });
+  if (!ctx) return;
+
   resizeCanvas(false);
-  startedAt = performance.now();
-  animationFrame = window.requestAnimationFrame(render);
+  animStartTime = performance.now();
+  animationFrameId = window.requestAnimationFrame(render);
+
+  resizeObserver = new ResizeObserver(() => {
+    window.clearTimeout(resizeDebounceTimer);
+    resizeDebounceTimer = window.setTimeout(() => resizeCanvas(true), 60);
+  });
+  resizeObserver.observe(container);
+
+  window.addEventListener('mousemove', handleWindowMouseMove);
+  window.addEventListener('mouseup', handleWindowMouseUp);
+  window.addEventListener('resize', handleWindowResize);
+  window.addEventListener('keydown', handleWindowKeyDown);
+
   removeExitListener = window.ipcRenderer?.on('splash-start-exit', startExit);
   removeConfigListener = window.ipcRenderer?.on(
     'app-config:changed',
-    (config: { appearance?: { theme?: unknown } }) => updateTheme(config.appearance?.theme)
+    (config: { appearance?: { theme?: unknown } }) => applyTheme(config?.appearance?.theme)
   );
 });
 
 onBeforeUnmount(() => {
-  window.cancelAnimationFrame(animationFrame);
+  window.cancelAnimationFrame(animationFrameId);
+  window.clearTimeout(resizeDebounceTimer);
+  window.clearTimeout(exitFadeTimer);
   resizeObserver?.disconnect();
-  removeConfigListener?.();
+  window.removeEventListener('mousemove', handleWindowMouseMove);
+  window.removeEventListener('mouseup', handleWindowMouseUp);
+  window.removeEventListener('resize', handleWindowResize);
+  window.removeEventListener('keydown', handleWindowKeyDown);
   removeExitListener?.();
+  removeConfigListener?.();
 });
 </script>
 
@@ -658,94 +1019,341 @@ body,
   width: 100%;
   height: 100%;
   margin: 0;
+  padding: 0;
   overflow: hidden;
-}
-
-body {
-  background: transparent;
+  user-select: none;
+  -webkit-user-select: none;
 }
 </style>
 
 <style scoped>
-.splash {
-  --splash-background: #f7fbff;
-  --splash-primary: #0d5b87;
-  --splash-secondary: #2f84be;
-  --splash-text: #1e465a;
+.splash-window {
+  --font-sans: var(
+    --app-font-sans,
+    'Geist Variable',
+    'Inter',
+    'SF Pro Display',
+    'Segoe UI',
+    system-ui,
+    -apple-system,
+    sans-serif
+  );
+  --font-mono: var(
+    --app-font-mono,
+    'Geist Mono Variable',
+    'JetBrains Mono',
+    'Cascadia Mono',
+    Consolas,
+    monospace
+  );
   position: relative;
   width: 100%;
   height: 100%;
   overflow: hidden;
-  color: var(--splash-text);
-  background: transparent;
-  isolation: isolate;
+  font-family: var(--font-sans);
+  background: radial-gradient(ellipse at 50% 42%, var(--bg-splash-center) 0%, var(--bg-splash) 74%);
+  color: var(--text-primary);
+  transition:
+    opacity 0.65s cubic-bezier(0.4, 0, 0.2, 1),
+    transform 0.65s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
-.splash--dark {
-  --splash-background: #101923;
-  --splash-primary: #68daff;
-  --splash-secondary: #99e1ff;
-  --splash-text: #e5f5ff;
+.splash-window--dark {
+  --bg-splash: #101923;
+  --bg-splash-center: #182736;
+  --top-highlight: rgba(220, 240, 255, 0.2);
+  --accent-primary: #66ccff;
+  --accent-secondary: #8ad9ff;
+  --accent-glow: rgba(102, 204, 255, 0.36);
+  --accent-glow-strong: rgba(102, 204, 255, 0.56);
+  --text-primary: rgba(220, 240, 255, 0.94);
+  --text-muted: rgba(220, 240, 255, 0.62);
+  --text-hint: rgba(220, 240, 255, 0.38);
+  --text-version: rgba(220, 240, 255, 0.36);
+  --track-bg: rgba(220, 240, 255, 0.1);
+  --btn-bg: rgba(102, 204, 255, 0.16);
+  --btn-hover-bg: rgba(102, 204, 255, 0.26);
+  --btn-border: rgba(102, 204, 255, 0.44);
+  --btn-hover-border: rgba(138, 217, 255, 0.72);
+  --btn-text: #eaf7ff;
+  --btn-shadow: 0 8px 24px -4px rgba(102, 204, 255, 0.28);
+  --btn-hover-shadow: 0 10px 30px -4px rgba(102, 204, 255, 0.42);
 }
 
-.splash__canvas {
+.splash-window--light {
+  --bg-splash: #f7fbff;
+  --bg-splash-center: #ffffff;
+  --top-highlight: rgba(92, 157, 237, 0.22);
+  --accent-primary: #4f90e1;
+  --accent-secondary: #66ccff;
+  --accent-glow: rgba(92, 157, 237, 0.24);
+  --accent-glow-strong: rgba(92, 157, 237, 0.44);
+  --text-primary: rgba(30, 70, 90, 0.92);
+  --text-muted: rgba(30, 70, 90, 0.65);
+  --text-hint: rgba(30, 70, 90, 0.48);
+  --text-version: rgba(30, 70, 90, 0.44);
+  --track-bg: rgba(30, 70, 90, 0.1);
+  --btn-bg: rgba(102, 204, 255, 0.24);
+  --btn-hover-bg: rgba(102, 204, 255, 0.38);
+  --btn-border: rgba(92, 157, 237, 0.42);
+  --btn-hover-border: rgba(79, 144, 225, 0.68);
+  --btn-text: #1e465a;
+  --btn-shadow: 0 8px 22px -4px rgba(92, 157, 237, 0.2);
+  --btn-hover-shadow: 0 10px 28px -4px rgba(92, 157, 237, 0.32);
+}
+
+.splash-window::before {
+  content: '';
   position: absolute;
-  inset: 0;
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
-.splash__action {
-  position: absolute;
-  right: 0;
-  bottom: clamp(28px, 6vh, 56px);
-  left: 0;
-  z-index: 2;
-  display: flex;
-  justify-content: center;
-  min-height: 44px;
+  top: 0;
+  left: 10%;
+  right: 10%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--top-highlight), transparent);
+  z-index: 4;
   pointer-events: none;
 }
 
-.splash__enter {
-  min-width: 132px;
-  height: 44px;
-  padding: 0 24px;
-  border: 1px solid color-mix(in srgb, var(--splash-primary) 62%, transparent);
-  border-radius: 8px;
-  color: var(--splash-text);
-  background: color-mix(in srgb, var(--splash-primary) 18%, var(--splash-background));
-  box-shadow: 0 8px 24px color-mix(in srgb, var(--splash-primary) 22%, transparent);
-  cursor: pointer;
-  font: inherit;
-  font-size: 14px;
-  font-weight: 650;
-  opacity: 0;
-  transform: translateY(8px);
-  transition: opacity 350ms ease, transform 350ms ease, background 180ms ease, box-shadow 180ms ease;
+.splash-window--exiting {
+  transform: scale(1.04);
+  pointer-events: none;
 }
 
-.splash__action--visible {
+.splash-window--exiting.splash-window--standalone {
+  opacity: 0;
+}
+
+#particle-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  position: relative;
+  z-index: 1;
+  cursor: grab;
+  -webkit-app-region: no-drag;
+}
+
+#particle-canvas:active {
+  cursor: grabbing;
+}
+
+.top-bar {
+  position: absolute;
+  top: 16px;
+  left: 20px;
+  right: 20px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  pointer-events: none;
+  transition:
+    opacity 0.28s ease,
+    transform 0.28s ease;
+}
+
+.top-bar--hidden {
+  opacity: 0;
+  transform: translateY(-4px);
+}
+
+.interact-hint {
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--text-hint);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.hint-icon {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent-primary);
+  opacity: 0.78;
+  box-shadow: 0 0 8px var(--accent-primary);
+}
+
+.loader-overlay {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: clamp(20px, 3.6vh, 32px);
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 11px;
+  pointer-events: none;
+  padding: 0 32px;
+  transition:
+    opacity 0.32s ease,
+    transform 0.32s ease;
+}
+
+.loader-overlay--exiting {
+  opacity: 0;
+  transform: translateY(6px);
+}
+
+.enter-slot {
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 4px;
+}
+
+.enter-btn {
+  appearance: none;
+  height: 36px;
+  padding: 0 20px;
+  border-radius: 999px;
+  border: 1px solid var(--btn-border);
+  background: var(--btn-bg);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: var(--btn-text);
+  box-shadow: var(--btn-shadow);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  opacity: 0;
+  transform: translateY(8px) scale(0.97);
+  pointer-events: none;
+  -webkit-app-region: no-drag;
+  transition:
+    opacity 0.36s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.36s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.enter-btn--visible {
+  opacity: 1;
+  transform: translateY(0) scale(1);
   pointer-events: auto;
 }
 
-.splash__action--visible .splash__enter {
+.enter-btn--visible:hover:not(:disabled) {
+  background: var(--btn-hover-bg);
+  border-color: var(--btn-hover-border);
+  box-shadow: var(--btn-hover-shadow);
+}
+
+.enter-btn--visible:hover:not(:disabled) .enter-btn__icon {
+  transform: translateX(2px);
+}
+
+.enter-btn--visible:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.enter-btn:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 3px;
+}
+
+.enter-btn--busy {
+  cursor: wait;
+  opacity: 0.78;
+}
+
+.enter-btn__icon {
+  flex-shrink: 0;
+  transition: transform 0.2s ease;
+}
+
+.progress-track {
+  width: min(290px, 70%);
+  height: 2px;
+  background: var(--track-bg);
+  border-radius: 999px;
+  overflow: hidden;
+  position: relative;
+}
+
+.progress-fill {
+  width: 0%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent-primary), var(--accent-secondary));
+  box-shadow: 0 0 14px var(--accent-glow-strong);
+  transition: width 0.22s ease-out;
+}
+
+.status-row {
+  width: min(290px, 70%);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.09em;
+  color: var(--text-muted);
+}
+
+.status-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.status-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent-primary);
+  box-shadow: 0 0 8px var(--accent-primary);
+  animation: pulseDot 1.4s ease-in-out infinite;
+}
+
+@keyframes pulseDot {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.2);
+  }
+}
+
+.version-tag {
+  margin-top: 1px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  color: var(--text-version);
+  opacity: 0;
+  transform: translateY(5px);
+  transition:
+    opacity 0.65s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.version-tag--visible {
   opacity: 1;
   transform: translateY(0);
 }
 
-.splash__enter:hover {
-  background: color-mix(in srgb, var(--splash-primary) 30%, var(--splash-background));
-  box-shadow: 0 10px 28px color-mix(in srgb, var(--splash-primary) 32%, transparent);
+@media (max-width: 820px) {
+  .interact-hint {
+    font-size: 10px;
+  }
 }
 
-.splash__enter:focus-visible {
-  outline: 2px solid var(--splash-secondary);
-  outline-offset: 3px;
-}
-
-.splash__enter:active {
-  transform: translateY(1px);
+@media (prefers-reduced-motion: reduce) {
+  .status-dot {
+    animation: none;
+  }
 }
 </style>
