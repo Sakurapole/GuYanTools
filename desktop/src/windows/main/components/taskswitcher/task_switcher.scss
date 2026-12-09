@@ -567,7 +567,9 @@
   flex: 0 0 auto;
   border-radius: var(--ui-radius-xs);
   pointer-events: auto;
-  transform: none;
+  transform: rotateY(var(--task-rail-tilt)) translateZ(var(--task-depth, 0px))
+    translateX(var(--task-shift, 0px));
+  transform-origin: center top;
   box-shadow:
     0 5px 10px rgba(24, 52, 76, 0.1),
     0 2px 4px rgba(24, 52, 76, 0.07);
@@ -580,8 +582,11 @@
 
 .task-switcher__rail .task-switcher__card:hover,
 .task-switcher__rail .task-switcher__card:focus-visible {
+  --task-rail-tilt: 0deg;
+
   z-index: 1;
-  transform: translateY(-1px);
+  transform: rotateY(var(--task-rail-tilt)) translateZ(calc(var(--task-depth, 0px) + 10px))
+    translateX(0);
   box-shadow:
     0 8px 14px rgba(24, 52, 76, 0.13),
     0 3px 6px rgba(24, 52, 76, 0.08);
@@ -589,7 +594,8 @@
 
 .task-switcher__rail .task-switcher__card.is-active {
   z-index: 2;
-  transform: scale(1.02);
+  transform: rotateY(var(--task-rail-tilt)) translateZ(calc(var(--task-depth, 0px) + 18px))
+    translateX(0) scale(1.02);
   border-color: var(--ui-border-accent);
   box-shadow:
     0 0 0 2px color-mix(in srgb, var(--ui-border-accent) 80%, transparent),
