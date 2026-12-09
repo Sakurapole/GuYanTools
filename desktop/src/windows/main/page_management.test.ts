@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   getPageIcon,
@@ -27,5 +29,17 @@ describe('page management configuration', () => {
 
     expect(getPageIcon('terminal', config, 'terminal')).toBe('terminal');
     expect(getPageKeepAlive('terminal', config, false)).toBe(false);
+  });
+
+  it('imports APP_INTERNAL_FUNCTIONS in Settings.vue for pageManagementRows', () => {
+    const settingsSource = readFileSync(
+      resolve(__dirname, './pages/Settings.vue'),
+      'utf8'
+    );
+
+    expect(settingsSource).toMatch(
+      /import\s*\{[\s\S]*?\bAPP_INTERNAL_FUNCTIONS\b[\s\S]*?\}\s*from\s*['"]@\/contracts\/app_config['"]/
+    );
+    expect(settingsSource).toContain('APP_INTERNAL_FUNCTIONS.filter(');
   });
 });

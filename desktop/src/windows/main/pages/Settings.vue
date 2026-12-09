@@ -10,6 +10,7 @@ import type {
   LocalNetworkInterfaceOption,
 } from '@/contracts/app_config';
 import {
+  APP_INTERNAL_FUNCTIONS,
   createDefaultAppConfig,
   createDefaultSettingsTabPersonalization,
 } from '@/contracts/app_config';
