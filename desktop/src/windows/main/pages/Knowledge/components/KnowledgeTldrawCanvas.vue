@@ -14,11 +14,13 @@ const props = defineProps<{
   dirty?: boolean;
   saving?: boolean;
   readonly?: boolean;
+  zoom?: number;
 }>();
 
 const emit = defineEmits<{
   (event: 'update:modelValue', value: KnowledgeTldrawDocument): void;
   (event: 'save'): void;
+  (event: 'zoom-change', value: number): void;
 }>();
 
 const host = ref<HTMLElement | null>(null);
@@ -40,6 +42,8 @@ function renderIsland() {
           updatedAt: new Date().toISOString(),
         });
       },
+      zoom: props.zoom ?? 1,
+      onZoomChange: (value) => emit('zoom-change', value),
     })
   );
   mountedPageId = props.pageId;
@@ -52,7 +56,7 @@ onMounted(() => {
 });
 
 watch(
-  () => [props.pageId, props.readonly] as const,
+  () => [props.pageId, props.readonly, props.zoom] as const,
   () => {
     if (props.pageId !== mountedPageId || root) renderIsland();
   }

@@ -34,13 +34,6 @@ export function exportAppConfigForSync(
         updatedAt
       ),
       createEnvelope(
-        'app.bottom_bar',
-        'bottom_bar',
-        input.ownerDeviceId,
-        safeConfig.bottomBar,
-        updatedAt
-      ),
-      createEnvelope(
         'app.shortcuts',
         'shortcuts',
         input.ownerDeviceId,

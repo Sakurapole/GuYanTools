@@ -13,7 +13,6 @@ const required = [
   'createAppConfigPatchFromSyncProfile',
   "'app.profile'",
   "'app.appearance'",
-  "'app.bottom_bar'",
   "'app.shortcuts'",
   "'app.features'",
   "apiKey: undefined",

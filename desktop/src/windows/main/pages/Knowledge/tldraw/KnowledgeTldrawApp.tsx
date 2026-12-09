@@ -128,6 +128,8 @@ export interface KnowledgeTldrawAppProps {
   snapshot: TLStoreSnapshot;
   readonly: boolean;
   onDocumentChange: (snapshot: TLStoreSnapshot) => void;
+  zoom?: number;
+  onZoomChange?: (zoom: number) => void;
 }
 
 type ToolDragState = {
@@ -552,6 +554,8 @@ function KnowledgeTldrawAppContent({
   snapshot,
   readonly,
   onDocumentChange,
+  zoom = 1,
+  onZoomChange,
 }: KnowledgeTldrawAppProps) {
   const { setSelectedShapeId } = useKnowledgeRichTextContext();
   const editorRef = useRef<Editor | null>(null);
@@ -590,9 +594,16 @@ function KnowledgeTldrawAppContent({
   const emitRef = useRef(onDocumentChange);
   emitRef.current = onDocumentChange;
 
+  useEffect(() => {
+    const editor = editorRef.current;
+    if (!editor || Math.abs(editor.getCamera().z - zoom) < 0.001) return;
+    editor.setCamera({ ...editor.getCamera(), z: zoom });
+  }, [zoom]);
+
   const onMount = useCallback(
     (editor: Editor) => {
       editorRef.current = editor;
+      editor.setCamera({ ...editor.getCamera(), z: zoom });
       enableKnowledgeCanvasSnapping(editor);
       let timer: ReturnType<typeof setTimeout> | undefined;
       const documentDispose = editor.store.listen(
@@ -620,10 +631,21 @@ function KnowledgeTldrawAppContent({
         source: 'all',
         scope: 'all',
       });
+      let lastZoom = zoom;
+      const zoomDispose = editor.store.listen(
+        () => {
+          const nextZoom = editor.getCamera().z;
+          if (Math.abs(nextZoom - lastZoom) < 0.001) return;
+          lastZoom = nextZoom;
+          onZoomChange?.(nextZoom);
+        },
+        { source: 'all', scope: 'all' }
+      );
       updateSelection();
       return () => {
         documentDispose();
         selectionDispose();
+        zoomDispose();
         if (timer) clearTimeout(timer);
         setSelectedShapeCount(0);
         setSelectedKnowledgeShapeCount(0);

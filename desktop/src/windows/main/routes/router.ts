@@ -108,7 +108,7 @@ export function registerPluginRoutes(pluginPages: PluginPageDescriptor[]) {
         pluginId: page.pluginId,
         pageId: page.pageId,
         showDevToolsButton: page.showDevToolsButton === true,
-        icon: page.icon ?? 'plugins',
+        icon: page.icon ?? 'iconify:lucide:puzzle',
       },
     });
   }

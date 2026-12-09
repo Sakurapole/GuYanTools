@@ -19,7 +19,7 @@ export type AppSettingsTabId =
   | 'knowledge'
   | 'quick-launch'
   | 'shortcuts';
-export type AppBottomBarTabId =
+export type AppPageId =
   | 'home'
   | 'android-tools'
   | 'terminal'
@@ -37,19 +37,8 @@ export const APP_CONFIG_VERSION = 1;
 export const SYSTEM_FONT_OPTION_VALUE = 'system-default';
 export const SYSTEM_FONT_STACK =
   "'Geist Variable', system-ui, -apple-system, 'Segoe UI', sans-serif";
-export const APP_BOTTOM_BAR_REQUIRED_TAB_IDS: AppBottomBarTabId[] = ['home', 'settings'];
-export const APP_BOTTOM_BAR_DEFAULT_VISIBLE_TAB_IDS: AppBottomBarTabId[] = [
-  'home',
-  'terminal',
-  'settings',
-  'ftp',
-  'knowledge',
-  'devtools',
-  'ui-migration',
-];
-
 export interface AppInternalFunctionDefinition {
-  id: AppBottomBarTabId;
+  id: AppPageId;
   label: string;
   route: string;
   icon: string;
@@ -62,7 +51,7 @@ export const APP_INTERNAL_FUNCTIONS: AppInternalFunctionDefinition[] = [
     id: 'home',
     label: '首页',
     route: '/home',
-    icon: 'home',
+    icon: 'iconify:lucide:house',
     description: '工具组件、快捷入口和工作区。',
   },
   {
@@ -76,63 +65,63 @@ export const APP_INTERNAL_FUNCTIONS: AppInternalFunctionDefinition[] = [
     id: 'terminal',
     label: '终端',
     route: '/terminal',
-    icon: 'terminal',
+    icon: 'iconify:lucide:terminal',
     description: '本地终端、SSH 会话和端口转发。',
   },
   {
     id: 'settings',
     label: '设置',
     route: '/settings',
-    icon: 'settings',
+    icon: 'iconify:lucide:settings',
     description: '应用基础配置、插件、终端与快捷键。',
   },
   {
     id: 'ftp',
     label: '传输',
     route: '/ftp',
-    icon: 'ftp',
+    icon: 'iconify:lucide:folder-sync',
     description: 'FTP/SFTP 文件浏览、同步与传输队列。',
   },
   {
     id: 'plugins',
     label: '插件',
     route: '/plugins',
-    icon: 'plugins',
+    icon: 'iconify:lucide:puzzle',
     description: '插件安装、启停和运行状态。',
   },
   {
     id: 'todo',
     label: '待办',
     route: '/todo',
-    icon: 'todo',
+    icon: 'iconify:lucide:circle-check',
     description: '任务列表、详情和日程整理。',
   },
   {
     id: 'knowledge',
     label: '知识库',
     route: '/knowledge',
-    icon: 'knowledge',
+    icon: 'iconify:lucide:library',
     description: '本地资料、笔记、附件和检索入口。',
   },
   {
     id: 'ai',
     label: 'AI',
     route: '/ai',
-    icon: 'ai',
+    icon: 'iconify:lucide:sparkles',
     description: 'AI 问答、模型配置和后续 Agent 入口。',
   },
   {
     id: 'script-editor',
     label: '脚本编辑器',
     route: '/script-editor',
-    icon: 'script',
+    icon: 'iconify:lucide:file-code-2',
     description: '管理 WebView 注入脚本。',
   },
   {
     id: 'devtools',
     label: '调试',
     route: '/devtools',
-    icon: 'devtools',
+    icon: 'iconify:lucide:bug',
     description: '开发环境调试工具。',
     devOnly: true,
   },
@@ -140,7 +129,7 @@ export const APP_INTERNAL_FUNCTIONS: AppInternalFunctionDefinition[] = [
     id: 'ui-migration',
     label: '组件对比',
     route: '/devtools/ui-migration',
-    icon: 'devtools',
+    icon: 'iconify:lucide:component',
     description: 'Vue 兼容适配器与原生 Custom Element 的交互和外观对比。',
     devOnly: true,
   },
@@ -204,6 +193,15 @@ export interface AppSettingsFeatureConfig {
   tabs: Record<AppSettingsTabId, AppSettingsTabPersonalizationConfig>;
 }
 
+export interface AppPageCustomization {
+  icon: string;
+  keepAlive: boolean;
+}
+
+export interface AppPageManagementConfig {
+  pages: Record<string, Partial<AppPageCustomization>>;
+}
+
 export interface MultiDeviceClipboardFeatureConfig {
   enabled: boolean;
   deviceName: string;
@@ -254,37 +252,10 @@ export interface AppToolsConfig {
   androidToolchainPath: string;
 }
 
-export interface AppBottomBarConfig {
-  defaultVisibleTabIds: AppBottomBarTabId[];
-  tabDisplay: Partial<Record<AppBottomBarTabId, AppBottomBarTabDisplayConfig>>;
-  pinnedWebviews: AppBottomBarPinnedWebviewTab[];
-  collections: AppBottomBarCollection[];
-}
-
-export interface AppBottomBarTabDisplayConfig {
-  iconOnly: boolean;
-  collectionId: string;
-}
-
-export interface AppBottomBarPinnedWebviewTab {
-  id: string;
-  title: string;
-  url: string;
-  faviconUrl: string;
-  iconOnly: boolean;
-  collectionId: string;
-}
-
-export interface AppBottomBarCollection {
-  id: string;
-  name: string;
-  icon: string;
-}
-
 export interface AppConfig {
   version: number;
   appearance: AppAppearanceConfig;
-  bottomBar: AppBottomBarConfig;
+  pageManagement: AppPageManagementConfig;
   features: AppFeaturesConfig;
   shortcuts: AppShortcutsConfig;
   plugins: AppPluginsConfig;
@@ -300,7 +271,7 @@ export interface LocalFontOption {
 
 export interface AppConfigPatch {
   appearance?: Partial<AppAppearanceConfig>;
-  bottomBar?: Partial<AppBottomBarConfig>;
+  pageManagement?: Partial<AppPageManagementConfig>;
   features?: {
     aiAgent?: Partial<AiAgentFeatureConfig>;
     settings?: {
@@ -423,11 +394,8 @@ export function createDefaultAppConfig(): AppConfig {
       codeFontFamily: SYSTEM_FONT_OPTION_VALUE,
       baseFontSize: 16,
     },
-    bottomBar: {
-      defaultVisibleTabIds: [...APP_BOTTOM_BAR_DEFAULT_VISIBLE_TAB_IDS],
-      tabDisplay: {},
-      pinnedWebviews: [],
-      collections: [],
+    pageManagement: {
+      pages: {},
     },
     features: {
       aiAgent: createDefaultAiAgentFeatureConfig(),

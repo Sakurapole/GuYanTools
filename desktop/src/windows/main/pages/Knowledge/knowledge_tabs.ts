@@ -6,6 +6,8 @@ export interface KnowledgeTab {
   title: string;
   pageType: KnowledgePageType;
   dirty: boolean;
+  imageZoom: number;
+  canvasZoom: number;
   editorMountId?: string;
   embeddedEditor?: {
     pluginId: string;
@@ -30,7 +32,18 @@ export function openKnowledgeTab(tabs: KnowledgeTab[], nextTab: KnowledgeTab): K
   if (tabs.some((tab) => tab.id === nextTab.id)) {
     return { tabs, activeTabId: nextTab.id };
   }
-  return { tabs: [...tabs, nextTab], activeTabId: nextTab.id };
+  const saved = readKnowledgeTabZoom(nextTab.id);
+  return {
+    tabs: [
+      ...tabs,
+      {
+        ...nextTab,
+        imageZoom: saved?.imageZoom ?? nextTab.imageZoom,
+        canvasZoom: saved?.canvasZoom ?? nextTab.canvasZoom,
+      },
+    ],
+    activeTabId: nextTab.id,
+  };
 }
 
 export function closeKnowledgeTab(
@@ -56,4 +69,63 @@ export function setKnowledgeTabDirty(
   dirty: boolean
 ): KnowledgeTab[] {
   return tabs.map((tab) => (tab.id === tabId ? { ...tab, dirty } : tab));
+}
+
+export function setKnowledgeTabZoom(
+  tabs: KnowledgeTab[],
+  tabId: string,
+  patch: Partial<Pick<KnowledgeTab, 'imageZoom' | 'canvasZoom'>>
+): KnowledgeTab[] {
+  const nextTabs = tabs.map((tab) =>
+    tab.id === tabId
+      ? {
+          ...tab,
+          imageZoom: clampZoom(patch.imageZoom ?? tab.imageZoom),
+          canvasZoom: clampZoom(patch.canvasZoom ?? tab.canvasZoom),
+        }
+      : tab
+  );
+  const updated = nextTabs.find((tab) => tab.id === tabId);
+  if (updated) writeKnowledgeTabZoom(updated);
+  return nextTabs;
+}
+
+const KNOWLEDGE_TAB_ZOOM_STORAGE_KEY = 'guyantools.knowledge-tab-zoom';
+
+function clampZoom(value: number) {
+  return Number.isFinite(value) ? Math.min(3, Math.max(0.5, value)) : 1;
+}
+
+function readKnowledgeTabZoomMap(): Record<string, { imageZoom: number; canvasZoom: number }> {
+  try {
+    const raw = window.localStorage.getItem(KNOWLEDGE_TAB_ZOOM_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export function readKnowledgeTabZoom(
+  tabId: string
+): { imageZoom: number; canvasZoom: number } | null {
+  const value = readKnowledgeTabZoomMap()[tabId];
+  if (!value || typeof value !== 'object') return null;
+  return {
+    imageZoom: clampZoom(value.imageZoom),
+    canvasZoom: clampZoom(value.canvasZoom),
+  };
+}
+
+function writeKnowledgeTabZoom(tab: KnowledgeTab) {
+  try {
+    const values = readKnowledgeTabZoomMap();
+    values[tab.id] = {
+      imageZoom: clampZoom(tab.imageZoom),
+      canvasZoom: clampZoom(tab.canvasZoom),
+    };
+    window.localStorage.setItem(KNOWLEDGE_TAB_ZOOM_STORAGE_KEY, JSON.stringify(values));
+  } catch {
+    // The tab keeps its current zoom for this session when storage is unavailable.
+  }
 }

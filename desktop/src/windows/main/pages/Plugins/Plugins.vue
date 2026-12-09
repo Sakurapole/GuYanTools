@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { registerPluginRoutes } from '../../routes/router';
 import { useGlobalStore } from '../../stores/global_store';
-import { bottombarHeight, topbarHeight } from '../../constants/layout';
+import { topbarHeight } from '../../constants/layout';
 import type {
   InstalledPluginRecord,
   MarketplaceCacheRecord,
@@ -30,7 +30,7 @@ import { useConfirmDialog } from '../../composables/useConfirmDialog';
 import PluginPermissionDialog from './PluginPermissionDialog.vue';
 import { getPluginPageDescriptors } from './plugin_page_links';
 import { useBarStore } from '../../stores/bar_store';
-import { syncRouteToBottomBar } from '../../route_tab_sync';
+import { syncRouteToPageTabs } from '../../route_tab_sync';
 import PluginJobPanel from './PluginJobPanel.vue';
 import PluginDebugPanel from './PluginDebugPanel.vue';
 import { serializeApprovedPermissions } from './plugin_install_serialization';
@@ -61,7 +61,7 @@ const marketplacePage = ref(1);
 const marketplacePageSize = ref(12);
 const drawerOffsetStyle = {
   '--gt-drawer-top-offset': `${topbarHeight}px`,
-  '--gt-drawer-bottom-offset': `${bottombarHeight}px`,
+  '--gt-drawer-bottom-offset': '0px',
 };
 const statusFilter = ref<PluginStatusFilter>('all');
 const categoryFilter = ref<PluginCategory>('all');
@@ -425,7 +425,7 @@ async function runInstall(task: () => Promise<void>, pluginId?: string) {
 }
 
 function openPluginPage(page: PluginPageDescriptor) {
-  syncRouteToBottomBar(
+  syncRouteToPageTabs(
     {
       fullPath: page.routePath,
       meta: { pluginId: page.pluginId, pageId: page.pageId, title: page.title, icon: page.icon },

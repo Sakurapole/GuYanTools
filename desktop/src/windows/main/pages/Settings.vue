@@ -1,9 +1,6 @@
 <script lang="ts" setup>
-import { findUiControl } from '@/windows/main/components/ui/ui_control';
 import type { AiAgentMode, AiInteractionMode } from '@/contracts/ai';
 import type {
-  AppBottomBarTabId,
-  AppBottomBarPinnedWebviewTab,
   AppConfigPatch,
   AppKnowledgeAssetStorageMode,
   AppLanguage,
@@ -13,8 +10,6 @@ import type {
   LocalNetworkInterfaceOption,
 } from '@/contracts/app_config';
 import {
-  APP_BOTTOM_BAR_REQUIRED_TAB_IDS,
-  APP_INTERNAL_FUNCTIONS,
   createDefaultAppConfig,
   createDefaultSettingsTabPersonalization,
 } from '@/contracts/app_config';
@@ -50,6 +45,7 @@ import UiFontPicker from '../components/ui/UiFontPicker.vue';
 import UiIconButton from '../components/ui/UiIconButton.vue';
 import UiInput from '../components/ui/UiInput.vue';
 import IconRenderer from '../components/ui/IconRenderer.vue';
+import IconPicker from '../components/ui/IconPicker.vue';
 import UiPanelHeader from '../components/ui/UiPanelHeader.vue';
 import UiPersonalizationConfig from '../components/ui/UiPersonalizationConfig.vue';
 import UiScrollbar from '../components/ui/UiScrollbar.vue';
@@ -57,13 +53,11 @@ import UiSelect from '../components/ui/UiSelect.vue';
 import UiSliderField from '../components/ui/UiSliderField.vue';
 import UiTabs, { type UiTabItem } from '../components/ui/UiTabs.vue';
 import UiTextarea from '../components/ui/UiTextarea.vue';
-import UiTransferBox from '../components/ui/UiTransferBox.vue';
 import WebViewKeepAliveList from '../components/webview/WebViewKeepAliveList.vue';
 import { useTheme } from '../composables/theme';
 import { useConfirmDialog } from '../composables/useConfirmDialog';
 import { notifyError, notifySuccess } from '../composables/useInAppNotification';
 import { useAppConfigStore } from '../stores/app_config_store';
-import { useBarStore } from '../stores/bar_store';
 import { useGlobalStore } from '../stores/global_store';
 import { useSettingStore, type SettingsTabKey } from '../stores/settings_store';
 import { useSshStore } from '../stores/ssh_store';
@@ -75,7 +69,6 @@ import AiSettingsPanel from './AI/components/AiSettingsPanel.vue';
 const settingsStore = useSettingStore();
 const syncStore = useSyncStore();
 const appConfigStore = useAppConfigStore();
-const barStore = useBarStore();
 const globalStore = useGlobalStore();
 const updaterStore = useUpdaterStore();
 const sshStore = useSshStore();
@@ -85,12 +78,6 @@ const defaultConfig = createDefaultAppConfig();
 const defaultShortcuts = defaultConfig.shortcuts;
 const defaultQuickLaunchConfig = defaultConfig.features.quickLaunch;
 
-type TransferBoxItem = {
-  key: string;
-  label: string;
-  description?: string;
-  locked?: boolean;
-};
 
 const FTP_PREFERENCES_STORAGE_KEY = 'guyantools.ftp.preferences';
 const FTP_THUMBNAIL_STORAGE_KEY = 'guyantools.ftp.thumbnail-preferences';
@@ -240,7 +227,7 @@ const syncBoundarySections: SyncBoundarySection[] = [
     title: '会同步的内容',
     hint: 'WebDAV 和自建后端都使用同一套同步对象。',
     items: [
-      '应用配置：外观、底栏、快捷键、功能配置和配置档案。',
+      '应用配置：外观、页面管理、快捷键、功能配置和配置档案。',
       '知识库：库、空间、文件夹、页面、附件元数据、标签和链接。',
       'AI 元数据：助手、服务商和模型配置。',
       '知识库附件文件：通过内容哈希同步文件本身。',
@@ -308,80 +295,40 @@ const themeOptions = [
   { label: '深色主题', value: 'dark' },
 ];
 
-const bottomBarTabOptions = computed(() =>
+const pageManagementRows = computed(() =>
   APP_INTERNAL_FUNCTIONS.filter((item) => !item.devOnly || import.meta.env.DEV).map((item) => ({
-    id: item.id,
-    label: item.label,
-    description: item.description,
-    locked: APP_BOTTOM_BAR_REQUIRED_TAB_IDS.includes(item.id),
+    ...item,
+    icon: appConfigStore.config.pageManagement.pages[item.route]?.icon || item.icon,
+    keepAlive:
+      appConfigStore.config.pageManagement.pages[item.route]?.keepAlive ??
+      ['home', 'android-tools', 'terminal', 'ftp', 'todo', 'knowledge', 'ai'].includes(item.id),
   }))
 );
+const pageIconPickerVisible = ref(false);
+const pageIconPickerTarget = ref<{ route: string; icon: string } | null>(null);
 
-const bottomBarTransferItems = computed<TransferBoxItem[]>(() =>
-  bottomBarTabOptions.value.map((item) => ({
-    key: item.id,
-    label: item.label,
-    description: item.description,
-    locked: item.locked,
-  }))
-);
+function openPageIconPicker(route: string, icon: string) {
+  pageIconPickerTarget.value = { route, icon };
+  pageIconPickerVisible.value = true;
+}
 
-const bottomBarVisibleTabIds = computed(() => {
-  const validIds = new Set(bottomBarTabOptions.value.map((item) => item.id));
-  const seen = new Set<AppBottomBarTabId>();
-  const result: AppBottomBarTabId[] = [];
+async function updatePageCustomization(
+  route: string,
+  patch: Partial<{ icon: string; keepAlive: boolean }>
+) {
+  const current = appConfigStore.config.pageManagement.pages[route] ?? {};
+  await appConfigStore.updateConfig({
+    pageManagement: {
+      pages: { [route]: { ...current, ...patch } },
+    },
+  });
+}
 
-  for (const tabId of appConfigStore.config.bottomBar.defaultVisibleTabIds) {
-    if (validIds.has(tabId) && !seen.has(tabId)) {
-      seen.add(tabId);
-      result.push(tabId);
-    }
-  }
-
-  for (const tabId of APP_BOTTOM_BAR_REQUIRED_TAB_IDS) {
-    if (validIds.has(tabId) && !seen.has(tabId)) {
-      seen.add(tabId);
-      result.push(tabId);
-    }
-  }
-
-  return result;
-});
-
-const bottomBarVisibleSummary = computed(() => {
-  const labelMap = new Map(bottomBarTabOptions.value.map((tab) => [tab.id, tab.label]));
-  const labels = bottomBarVisibleTabIds.value
-    .map((tabId) => labelMap.get(tabId))
-    .filter((label): label is string => Boolean(label));
-  return labels.length ? `默认显示：${labels.join('、')}` : '默认显示：首页、设置';
-});
-
-const bottomBarCollectionOptions = computed(() => [
-  { label: '不加入集合', value: '' },
-  ...appConfigStore.config.bottomBar.collections.map((collection) => ({
-    label: collection.name,
-    value: collection.id,
-  })),
-]);
-
-const bottomBarInternalDisplayRows = computed(() =>
-  bottomBarVisibleTabIds.value.map((tabId) => {
-    const option = bottomBarTabOptions.value.find((item) => item.id === tabId);
-    const display = appConfigStore.config.bottomBar.tabDisplay[tabId];
-    return {
-      id: tabId,
-      label: option?.label ?? tabId,
-      description: option?.description ?? '',
-      icon:
-        APP_INTERNAL_FUNCTIONS.find((item) => item.id === tabId)?.icon ?? 'iconify:lucide:square',
-      iconOnly: display?.iconOnly === true,
-      collectionId: display?.collectionId ?? '',
-    };
-  })
-);
-
-const bottomBarPinnedWebviews = computed(() => appConfigStore.config.bottomBar.pinnedWebviews);
-const bottomBarCollections = computed(() => appConfigStore.config.bottomBar.collections);
+async function handlePageIconConfirm(icon: string) {
+  const target = pageIconPickerTarget.value;
+  if (target) await updatePageCustomization(target.route, { icon });
+  pageIconPickerVisible.value = false;
+}
 
 const orderedNetworkInterfaces = computed(() => {
   const priority =
@@ -973,81 +920,6 @@ async function handleLanguageChange(value: string) {
       language: value as AppLanguage,
     },
   });
-}
-
-async function handleBottomBarVisibleTabsChange(value: string[]) {
-  const validIds = new Set(bottomBarTabOptions.value.map((tab) => tab.id));
-  const seen = new Set<AppBottomBarTabId>();
-  const nextIds: AppBottomBarTabId[] = [];
-  let candidateIds = value;
-  for (const requiredId of APP_BOTTOM_BAR_REQUIRED_TAB_IDS) {
-    if (validIds.has(requiredId) && !candidateIds.includes(requiredId)) {
-      candidateIds = [...candidateIds, requiredId];
-    }
-  }
-
-  for (const id of candidateIds) {
-    if (!validIds.has(id as AppBottomBarTabId) || seen.has(id as AppBottomBarTabId)) {
-      continue;
-    }
-
-    const tabId = id as AppBottomBarTabId;
-    seen.add(tabId);
-    nextIds.push(tabId);
-  }
-
-  await barStore.updateVisibleFixedTabs(nextIds);
-}
-
-async function handleBottomBarInternalIconOnlyChange(tabId: AppBottomBarTabId, iconOnly: boolean) {
-  await barStore.updateTabIconOnly(tabId, iconOnly);
-}
-
-async function handleBottomBarInternalCollectionChange(
-  tabId: AppBottomBarTabId,
-  collectionId: string
-) {
-  await barStore.updateTabCollection(tabId, collectionId);
-}
-
-async function updatePinnedWebview(pinnedId: string, patch: Partial<AppBottomBarPinnedWebviewTab>) {
-  await barStore.updatePinnedWebviewTab(pinnedId, patch);
-}
-
-async function handlePinnedWebviewTitleChange(pinnedId: string, title: string) {
-  const trimmed = title.trim();
-  if (!trimmed) return;
-  await updatePinnedWebview(pinnedId, { title: trimmed });
-}
-
-async function handlePinnedWebviewTitleBlur(pinnedId: string, event: FocusEvent) {
-  const title = findUiControl(event)?.value ?? '';
-  await handlePinnedWebviewTitleChange(pinnedId, title);
-}
-
-async function handlePinnedWebviewIconOnlyChange(pinnedId: string, iconOnly: boolean) {
-  await updatePinnedWebview(pinnedId, { iconOnly });
-}
-
-async function handlePinnedWebviewCollectionChange(pinnedId: string, collectionId: string) {
-  await updatePinnedWebview(pinnedId, { collectionId });
-}
-
-async function handleUnpinWebview(pinnedId: string) {
-  await barStore.unpinWebviewTab(pinnedId);
-}
-
-async function handleCollectionNameChange(collectionId: string, name: string) {
-  await barStore.updateCollectionName(collectionId, name);
-}
-
-async function handleCollectionNameBlur(collectionId: string, event: FocusEvent) {
-  const name = findUiControl(event)?.value ?? '';
-  await handleCollectionNameChange(collectionId, name);
-}
-
-async function handleDeleteBottomBarCollection(collectionId: string) {
-  await barStore.deleteCollection(collectionId);
 }
 
 type AiAgentFeaturePatch = NonNullable<NonNullable<AppConfigPatch['features']>['aiAgent']>;
@@ -3004,189 +2876,41 @@ function scriptTypeLabel(type: string) {
                 </div>
                 <div class="settings-row settings-row--wide">
                   <div class="settings-row__label">
-                    <span>底栏默认标签</span>
-                    <small>控制应用底栏启动后默认显示的固定标签。</small>
+                    <span>页面管理</span>
+                    <small>为页面切换器配置图标与页面保活。</small>
                   </div>
                   <div class="settings-row__control settings-row__control--wide">
-                    <UiTransferBox
-                      :model-value="bottomBarVisibleTabIds"
-                      :items="bottomBarTransferItems"
-                      source-title="所有内部功能"
-                      target-title="固定显示"
-                      target-empty-text="至少保留首页和设置"
-                      @update:modelValue="handleBottomBarVisibleTabsChange"
-                    />
-                    <div class="settings-inline-badges settings-inline-badges--mt">
-                      <span class="settings-badge settings-badge--accent">{{
-                        bottomBarVisibleSummary
-                      }}</span>
-                      <span class="settings-badge">右侧上下顺序同步为底栏显示顺序</span>
-                    </div>
-                  </div>
-                </div>
-                <div class="settings-row settings-row--wide">
-                  <div class="settings-row__label">
-                    <span>底栏标签显示</span>
-                    <small>为固定标签配置图标模式和集合归属。</small>
-                  </div>
-                  <div class="settings-row__control settings-row__control--wide">
-                    <div class="bottom-bar-manager">
+                    <div class="page-management-list">
                       <div
-                        v-if="bottomBarInternalDisplayRows.length"
-                        class="bottom-bar-manager__list"
+                        v-for="page in pageManagementRows"
+                        :key="page.route"
+                        class="page-management-row"
                       >
-                        <div
-                          v-for="tab in bottomBarInternalDisplayRows"
-                          :key="tab.id"
-                          class="bottom-bar-manager__row"
-                        >
-                          <div class="bottom-bar-manager__main">
-                            <strong>{{ tab.label }}</strong>
-                            <span>{{ tab.description }}</span>
-                          </div>
-                          <div class="bottom-bar-manager__controls">
-                            <UiCheckbox
-                              :model-value="tab.iconOnly"
-                              size="sm"
-                              @update:modelValue="
-                                handleBottomBarInternalIconOnlyChange(tab.id, $event)
-                              "
-                            >
-                              图标按钮
-                            </UiCheckbox>
-                            <UiSelect
-                              :model-value="tab.collectionId"
-                              :options="bottomBarCollectionOptions"
-                              @update:modelValue="
-                                handleBottomBarInternalCollectionChange(tab.id, $event)
-                              "
-                            />
-                          </div>
+                        <div class="page-management-row__identity">
+                          <span class="page-management-row__icon">
+                            <IconRenderer :icon="page.icon" :size="18" />
+                          </span>
+                          <span>{{ page.label }}</span>
                         </div>
-                      </div>
-                      <div v-else class="bottom-bar-manager__empty">暂无可配置的固定标签。</div>
-                    </div>
-                  </div>
-                </div>
-                <div class="settings-row settings-row--wide">
-                  <div class="settings-row__label">
-                    <span>常驻网页标签</span>
-                    <small>从 WebView 页面固定到底栏的网页入口。</small>
-                  </div>
-                  <div class="settings-row__control settings-row__control--wide">
-                    <div class="bottom-bar-manager">
-                      <div v-if="bottomBarPinnedWebviews.length" class="bottom-bar-manager__list">
-                        <div
-                          v-for="item in bottomBarPinnedWebviews"
-                          :key="item.id"
-                          class="bottom-bar-manager__row"
-                        >
-                          <div class="bottom-bar-manager__main bottom-bar-manager__main--webview">
-                            <IconRenderer
-                              :icon="
-                                item.faviconUrl
-                                  ? `image:${item.faviconUrl}`
-                                  : 'iconify:lucide:globe-2'
-                              "
-                              :size="18"
-                              color="currentColor"
-                            />
-                            <div class="bottom-bar-manager__text">
-                              <UiInput
-                                :model-value="item.title"
-                                size="sm"
-                                @blur="handlePinnedWebviewTitleBlur(item.id, $event)"
-                              />
-                              <span>{{ item.url }}</span>
-                            </div>
-                          </div>
-                          <div class="bottom-bar-manager__controls">
-                            <UiCheckbox
-                              :model-value="item.iconOnly"
-                              size="sm"
-                              @update:modelValue="
-                                handlePinnedWebviewIconOnlyChange(item.id, $event)
-                              "
-                            >
-                              图标按钮
-                            </UiCheckbox>
-                            <UiSelect
-                              :model-value="item.collectionId"
-                              :options="bottomBarCollectionOptions"
-                              @update:modelValue="
-                                handlePinnedWebviewCollectionChange(item.id, $event)
-                              "
-                            />
-                            <UiIconButton
-                              variant="danger"
-                              size="sm"
-                              shape="square"
-                              title="取消固定"
-                              @click="handleUnpinWebview(item.id)"
-                            >
-                              <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
-                                <path
-                                  d="M5 2.5h6l-.8 4.2 2.3 2.3v1H8.7V14H7.3v-4H3.5V9l2.3-2.3L5 2.5zM3 3l10 10"
-                                  stroke="currentColor"
-                                  stroke-width="1.35"
-                                  stroke-linecap="round"
-                                  stroke-linejoin="round"
-                                />
-                              </svg>
-                            </UiIconButton>
-                          </div>
+                        <div class="page-management-row__controls">
+                          <UiIconButton
+                            variant="secondary"
+                            size="sm"
+                            shape="square"
+                            :title="`设置${page.label}图标`"
+                            :aria-label="`设置${page.label}图标`"
+                            @click="openPageIconPicker(page.route, page.icon)"
+                          >
+                            <IconRenderer icon="iconify:lucide:pencil" :size="15" />
+                          </UiIconButton>
+                          <UiCheckbox
+                            :model-value="page.keepAlive"
+                            size="sm"
+                            @update:modelValue="updatePageCustomization(page.route, { keepAlive: $event })"
+                          >
+                            保活
+                          </UiCheckbox>
                         </div>
-                      </div>
-                      <div v-else class="bottom-bar-manager__empty">
-                        打开网页后，可从 WebView 工具栏固定到底栏。
-                      </div>
-                    </div>
-                  </div>
-                </div>
-                <div class="settings-row settings-row--wide">
-                  <div class="settings-row__label">
-                    <span>底栏集合</span>
-                    <small>底栏标签默认拖拽排序；按住 Shift 拖到另一个标签上可合并为集合。</small>
-                  </div>
-                  <div class="settings-row__control settings-row__control--wide">
-                    <div class="bottom-bar-manager">
-                      <div v-if="bottomBarCollections.length" class="bottom-bar-manager__list">
-                        <div
-                          v-for="collection in bottomBarCollections"
-                          :key="collection.id"
-                          class="bottom-bar-manager__row"
-                        >
-                          <div class="bottom-bar-manager__main">
-                            <UiInput
-                              :model-value="collection.name"
-                              size="sm"
-                              @blur="handleCollectionNameBlur(collection.id, $event)"
-                            />
-                            <span>悬浮集合按钮时显示上方图标面板。</span>
-                          </div>
-                          <div class="bottom-bar-manager__controls">
-                            <UiIconButton
-                              variant="danger"
-                              size="sm"
-                              shape="square"
-                              title="删除集合"
-                              @click="handleDeleteBottomBarCollection(collection.id)"
-                            >
-                              <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
-                                <path
-                                  d="M3 4h10M6 4V2.8h4V4m-5.5 2 .5 7h6l.5-7M7 7.5v4M9 7.5v4"
-                                  stroke="currentColor"
-                                  stroke-width="1.35"
-                                  stroke-linecap="round"
-                                  stroke-linejoin="round"
-                                />
-                              </svg>
-                            </UiIconButton>
-                          </div>
-                        </div>
-                      </div>
-                      <div v-else class="bottom-bar-manager__empty">
-                        按住 Shift 将底栏标签拖到另一个标签上即可创建集合。
                       </div>
                     </div>
                   </div>
@@ -6179,6 +5903,14 @@ function scriptTypeLabel(type: string) {
       :teleported="false"
       :fixed="false"
     />
+
+    <IconPicker
+      v-if="pageIconPickerTarget"
+      v-model="pageIconPickerTarget.icon"
+      :visible="pageIconPickerVisible"
+      @update:modelValue="handlePageIconConfirm"
+      @close="pageIconPickerVisible = false"
+    />
   </UiScrollbar>
 </template>
 
@@ -6246,89 +5978,51 @@ function scriptTypeLabel(type: string) {
   box-sizing: border-box;
 }
 
-.bottom-bar-manager {
+.page-management-list {
   display: flex;
   flex-direction: column;
   gap: 8px;
   width: 100%;
 }
 
-.bottom-bar-manager__list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.bottom-bar-manager__row {
+.page-management-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   min-width: 0;
-  padding: 10px 12px;
+  padding: 8px 10px;
   border: var(--ui-border-width-thin) solid var(--ui-border-subtle);
   border-radius: var(--ui-radius-sm);
   background: var(--ui-surface-panel-muted);
 }
 
-.bottom-bar-manager__main {
+.page-management-row__identity,
+.page-management-row__controls {
   display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-
-  strong {
-    color: var(--ui-text-primary);
-    font-size: 13px;
-    font-weight: 700;
-  }
-
-  span {
-    min-width: 0;
-    overflow: hidden;
-    color: var(--ui-text-muted);
-    font-size: 12px;
-    line-height: 1.45;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-}
-
-.bottom-bar-manager__main--webview {
-  flex-direction: row;
   align-items: center;
-  gap: 10px;
-  color: var(--ui-text-secondary);
-}
-
-.bottom-bar-manager__text {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
-
-.bottom-bar-manager__controls {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: flex-end;
   gap: 8px;
-
-  :is(gt-select) {
-    min-width: 140px;
-  }
 }
 
-.bottom-bar-manager__empty {
-  padding: 12px;
-  border: var(--ui-border-width-thin) dashed var(--ui-border-subtle);
-  border-radius: var(--ui-radius-sm);
-  background: var(--ui-surface-panel-muted);
-  color: var(--ui-text-muted);
-  font-size: 12px;
+.page-management-row__identity {
+  min-width: 0;
+  color: var(--ui-text-primary);
+  font-size: var(--ui-font-size-sm);
+}
+
+.page-management-row__icon {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  place-items: center;
+  border: var(--ui-border-width-thin) solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-xs);
+  background: var(--ui-surface-panel);
+}
+
+.page-management-row__controls {
+  flex: 0 0 auto;
 }
 
 .page-title-row {

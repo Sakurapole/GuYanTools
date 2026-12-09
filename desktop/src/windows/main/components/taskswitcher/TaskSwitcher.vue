@@ -33,6 +33,7 @@ import {
   TASK_SWITCHER_TRANSITION_MS,
 } from './task_switcher_transition';
 import { getTaskSwitcherScrollTop } from './task_switcher_scroll';
+import { shouldStartHorizontalTaskDrag } from './task_switcher_drag';
 
 interface ScrollbarHandle {
   scrollBy(options: ScrollToOptions): Promise<void>;
@@ -329,7 +330,12 @@ function onHorizontalWheel(event: WheelEvent) {
 function onHorizontalPointerDown(event: PointerEvent) {
   if (mode.value !== 'horizontal' || event.button !== 0) return;
   const target = event.target;
-  if (target instanceof Element && target.closest('.task-switcher__close')) return;
+  if (
+    target instanceof Element &&
+    !shouldStartHorizontalTaskDrag({ closest: (selector) => target.closest(selector) })
+  ) {
+    return;
+  }
   if (
     event
       .composedPath()

@@ -6,8 +6,6 @@ import { dbManager } from '@/core/database';
 import { APP_CONFIG_FILE } from '../constants/paths';
 import type {
   AppAppearanceConfig,
-  AppBottomBarConfig,
-  AppBottomBarTabId,
   AppConfig,
   AppConfigPatch,
   AppFeaturesConfig,
@@ -50,8 +48,6 @@ import type {
 } from '@/contracts/terminal';
 import type { AppWebConfig, ChromeExtensionRecord, WebScriptRule } from '@/contracts/webview';
 import {
-  APP_BOTTOM_BAR_REQUIRED_TAB_IDS,
-  APP_INTERNAL_FUNCTIONS,
   createDefaultAiAgentFeatureConfig,
   createDefaultAndroidInputConfig,
   createDefaultAppConfig,
@@ -228,125 +224,20 @@ function normalizeBaseFontSize(value: unknown): number {
   return Math.min(24, Math.max(12, Math.round(numeric)));
 }
 
-function normalizeBottomBar(value: unknown): AppBottomBarConfig {
-  const defaults = createDefaultAppConfig().bottomBar;
-  const rawIds =
-    isRecord(value) && Array.isArray(value.defaultVisibleTabIds)
-      ? value.defaultVisibleTabIds
-      : defaults.defaultVisibleTabIds;
-  const allowedIds = new Set<AppBottomBarTabId>(APP_INTERNAL_FUNCTIONS.map((item) => item.id));
-  const seen = new Set<AppBottomBarTabId>();
-  const defaultVisibleTabIds: AppBottomBarTabId[] = [];
+function normalizePageManagement(value: unknown): AppConfig['pageManagement'] {
+  const pages: AppConfig['pageManagement']['pages'] = {};
+  if (!isRecord(value) || !isRecord(value.pages)) return { pages };
 
-  for (const id of rawIds) {
-    if (typeof id !== 'string' || !allowedIds.has(id as AppBottomBarTabId)) {
-      continue;
-    }
-
-    const tabId = id as AppBottomBarTabId;
-    if (!seen.has(tabId)) {
-      seen.add(tabId);
-      defaultVisibleTabIds.push(tabId);
-    }
+  for (const [routePath, rawConfig] of Object.entries(value.pages)) {
+    if (!routePath.startsWith('/') || !isRecord(rawConfig)) continue;
+    const pageConfig: AppConfig['pageManagement']['pages'][string] = {};
+    const icon = normalizeInlineMedia(rawConfig.icon).trim();
+    if (icon) pageConfig.icon = icon;
+    if (typeof rawConfig.keepAlive === 'boolean') pageConfig.keepAlive = rawConfig.keepAlive;
+    if (Object.keys(pageConfig).length > 0) pages[routePath] = pageConfig;
   }
 
-  for (const tabId of APP_BOTTOM_BAR_REQUIRED_TAB_IDS) {
-    if (!seen.has(tabId)) {
-      defaultVisibleTabIds.push(tabId);
-    }
-  }
-
-  return {
-    defaultVisibleTabIds,
-    tabDisplay: normalizeBottomBarTabDisplay(value),
-    pinnedWebviews: normalizeBottomBarPinnedWebviews(value),
-    collections: normalizeBottomBarCollections(value),
-  };
-}
-
-function normalizeBottomBarTabDisplay(value: unknown): AppBottomBarConfig['tabDisplay'] {
-  if (!isRecord(value) || !isRecord(value.tabDisplay)) {
-    return {};
-  }
-
-  const allowedIds = new Set<AppBottomBarTabId>(APP_INTERNAL_FUNCTIONS.map((item) => item.id));
-  const result: AppBottomBarConfig['tabDisplay'] = {};
-  for (const [id, config] of Object.entries(value.tabDisplay)) {
-    if (!allowedIds.has(id as AppBottomBarTabId) || !isRecord(config)) {
-      continue;
-    }
-
-    result[id as AppBottomBarTabId] = {
-      iconOnly: config.iconOnly === true,
-      collectionId: typeof config.collectionId === 'string' ? config.collectionId.trim() : '',
-    };
-  }
-
-  return result;
-}
-
-function normalizeBottomBarPinnedWebviews(value: unknown): AppBottomBarConfig['pinnedWebviews'] {
-  if (!isRecord(value) || !Array.isArray(value.pinnedWebviews)) {
-    return [];
-  }
-
-  const result: AppBottomBarConfig['pinnedWebviews'] = [];
-  const seenIds = new Set<string>();
-  const seenUrls = new Set<string>();
-  for (const item of value.pinnedWebviews) {
-    if (!isRecord(item)) {
-      continue;
-    }
-
-    const id = typeof item.id === 'string' ? item.id.trim() : '';
-    const title = typeof item.title === 'string' ? item.title.trim() : '';
-    const url = typeof item.url === 'string' ? item.url.trim() : '';
-    if (!id || !url || seenIds.has(id) || seenUrls.has(url)) {
-      continue;
-    }
-
-    seenIds.add(id);
-    seenUrls.add(url);
-    result.push({
-      id,
-      title: title || url,
-      url,
-      faviconUrl: typeof item.faviconUrl === 'string' ? item.faviconUrl.trim() : '',
-      iconOnly: item.iconOnly === true,
-      collectionId: typeof item.collectionId === 'string' ? item.collectionId.trim() : '',
-    });
-  }
-
-  return result;
-}
-
-function normalizeBottomBarCollections(value: unknown): AppBottomBarConfig['collections'] {
-  if (!isRecord(value) || !Array.isArray(value.collections)) {
-    return [];
-  }
-
-  const result: AppBottomBarConfig['collections'] = [];
-  const seenIds = new Set<string>();
-  for (const item of value.collections) {
-    if (!isRecord(item)) {
-      continue;
-    }
-
-    const id = typeof item.id === 'string' ? item.id.trim() : '';
-    const name = typeof item.name === 'string' ? item.name.trim() : '';
-    if (!id || seenIds.has(id)) {
-      continue;
-    }
-
-    seenIds.add(id);
-    result.push({
-      id,
-      name: name || '集合',
-      icon: typeof item.icon === 'string' ? item.icon.trim() : '',
-    });
-  }
-
-  return result;
+  return { pages };
 }
 
 function normalizePluginItems(value: unknown): AppPluginsConfig['items'] {
@@ -1696,7 +1587,7 @@ function normalizeAppConfig(value: unknown): AppConfig {
   return {
     version: defaults.version,
     appearance: normalizeAppearance(value.appearance),
-    bottomBar: normalizeBottomBar(value.bottomBar),
+    pageManagement: normalizePageManagement(value.pageManagement),
     features: normalizeFeatures(value.features),
     shortcuts: normalizeShortcuts(value.shortcuts),
     plugins: normalizePlugins(value.plugins),
@@ -1713,9 +1604,13 @@ function mergeConfig(current: AppConfig, patch: AppConfigPatch): AppConfig {
       ...current.appearance,
       ...(patch.appearance ?? {}),
     },
-    bottomBar: normalizeBottomBar({
-      ...current.bottomBar,
-      ...(patch.bottomBar ?? {}),
+    pageManagement: normalizePageManagement({
+      ...current.pageManagement,
+      ...(patch.pageManagement ?? {}),
+      pages: {
+        ...current.pageManagement.pages,
+        ...(patch.pageManagement?.pages ?? {}),
+      },
     }),
     features: {
       aiAgent: normalizeAiAgentFeature({
