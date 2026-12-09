@@ -11,12 +11,16 @@
       },
     ]"
     role="region"
-    aria-label="GY Tools 3D 启动加载窗口"
+    :aria-label="language === 'en' ? 'GY Tools 3D Startup Window' : 'GY Tools 3D 启动加载窗口'"
   >
     <div class="top-bar" :class="{ 'top-bar--hidden': isExiting }">
       <div class="interact-hint">
         <span class="hint-icon" aria-hidden="true"></span>
-        <span>移动鼠标产生 3D 视差 · 按住拖拽可自由旋转视角</span>
+        <span>{{
+          language === 'en'
+            ? 'Move pointer for 3D parallax · Drag to orbit freely'
+            : '移动鼠标产生 3D 视差 · 按住拖拽可自由旋转视角'
+        }}</span>
       </div>
     </div>
 
@@ -44,7 +48,11 @@
           }"
           :disabled="!isReady || isEntering || isExiting"
           :tabindex="isReady && !isExiting ? 0 : -1"
-          title="点击或按 Enter / Space 进入应用"
+          :title="
+            language === 'en'
+              ? 'Click or press Enter / Space to launch'
+              : '点击或按 Enter / Space 进入应用'
+          "
           @click="enterApp"
         >
           <svg
@@ -63,9 +71,7 @@
               stroke-linejoin="round"
             />
           </svg>
-          <span class="enter-btn__label">{{
-            isEntering && !isExiting ? '正在进入...' : '进入应用'
-          }}</span>
+          <span class="enter-btn__label">{{ enterButtonLabel }}</span>
         </button>
       </div>
 
@@ -96,16 +102,21 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import type { AppLanguage } from '@/contracts/app_config';
+import type { SplashStartupProgressPayload } from '@/contracts/splash';
 import {
+  advanceSplashStartupProgress,
+  createSplashStartupProgress,
   formatSplashVersionTag,
+  getFallbackSplashStartupProgress,
   getSplashAnimationPhase,
   getSplashExitProgress,
-  getSplashLoadingProgress,
   getSplashLoadingStatus,
   shouldRevealSplashVersion,
   SPLASH_EXIT_FADE_DELAY_MS,
   SPLASH_FORMATION_READY_MS,
   SPLASH_SCATTER_END_MS,
+  stepDisplayedSplashProgress,
 } from './animation';
 
 type SplashTheme = 'light' | 'dark';
@@ -217,9 +228,13 @@ const splashContainerRef = ref<HTMLElement | null>(null);
 const canvasRef = ref<HTMLCanvasElement | null>(null);
 const enterButtonRef = ref<HTMLButtonElement | null>(null);
 
-const hasElectronBridge = Boolean(window.ipcRenderer);
+const hasElectronBridge = Boolean(window.splashApi || window.ipcRenderer);
 const theme = ref<SplashTheme>(resolveInitialTheme());
+const language = ref<AppLanguage>(resolveInitialLanguage());
 const versionTag = ref<string>(resolveInitialVersionTag());
+const startupProgress = ref<SplashStartupProgressPayload>(
+  createSplashStartupProgress('database-config')
+);
 const loadingPercent = ref(0);
 const isVersionVisible = ref(false);
 const isReady = ref(false);
@@ -228,19 +243,30 @@ const isExiting = ref(false);
 const isExitFading = ref(false);
 
 const statusLabel = computed(() =>
-  getSplashLoadingStatus(loadingPercent.value, {
+  getSplashLoadingStatus(startupProgress.value, {
+    language: language.value,
+    displayedPercent: loadingPercent.value,
     isEntering: isEntering.value,
     isExiting: isExiting.value,
   })
 );
+
+const enterButtonLabel = computed(() => {
+  if (language.value === 'en') {
+    return isEntering.value && !isExiting.value ? 'Launching...' : 'Enter App';
+  }
+  return isEntering.value && !isExiting.value ? '正在进入...' : '进入应用';
+});
 
 let ctx: CanvasRenderingContext2D | null = null;
 let animationFrameId = 0;
 let resizeObserver: ResizeObserver | null = null;
 let resizeDebounceTimer: number | undefined;
 let exitFadeTimer: number | undefined;
+let removeProgressListener: (() => void) | undefined;
 let removeExitListener: (() => void) | undefined;
 let removeConfigListener: (() => void) | undefined;
+let displayedPercentFloat = 0;
 
 let width = 0;
 let height = 0;
@@ -286,6 +312,11 @@ const interaction = {
 function resolveInitialTheme(): SplashTheme {
   const rawTheme = new URLSearchParams(window.location.search).get('theme');
   return rawTheme === 'dark' ? 'dark' : 'light';
+}
+
+function resolveInitialLanguage(): AppLanguage {
+  const rawLang = new URLSearchParams(window.location.search).get('lang');
+  return rawLang === 'en' ? 'en' : 'zh';
 }
 
 function resolveInitialVersionTag(): string {
@@ -557,24 +588,39 @@ function draw3DOrbitRing(elapsedSec: number, cx: number, cy: number, exitElapsed
   ctx.restore();
 }
 
-function syncTimelineState(elapsedMs: number) {
+function syncTimelineState(elapsedMs: number, dt: number) {
   if (!isVersionVisible.value && shouldRevealSplashVersion(elapsedMs)) {
     isVersionVisible.value = true;
   }
 
   if (isExiting.value) {
+    displayedPercentFloat = 100;
     if (loadingPercent.value !== 100) {
       loadingPercent.value = 100;
     }
     return;
   }
 
-  const nextPercent = getSplashLoadingProgress(elapsedMs);
+  if (!hasElectronBridge) {
+    startupProgress.value = getFallbackSplashStartupProgress(elapsedMs);
+  }
+
+  displayedPercentFloat = stepDisplayedSplashProgress(
+    displayedPercentFloat,
+    startupProgress.value.percent,
+    dt
+  );
+  const nextPercent = Math.round(displayedPercentFloat);
   if (nextPercent !== loadingPercent.value) {
     loadingPercent.value = nextPercent;
   }
 
-  if (!isReady.value && getSplashAnimationPhase(elapsedMs) === 'ready') {
+  if (
+    !isReady.value &&
+    startupProgress.value.ready &&
+    loadingPercent.value >= 100 &&
+    getSplashAnimationPhase(elapsedMs) === 'ready'
+  ) {
     isReady.value = true;
     void nextTick(() => {
       enterButtonRef.value?.focus({ preventScroll: true });
@@ -826,12 +872,16 @@ function render(now: number) {
     p.prevScreenY = item.sy;
   }
 
-  // 8) Sync progress bar, status label, version reveal, and exit completion
-  syncTimelineState(elapsedMs);
+  // 8) Sync real startup progress bar, status label, version reveal, and exit completion
+  syncTimelineState(elapsedMs, dt);
 
   if (isExiting.value && getSplashExitProgress(exitElapsedMs) >= 1 && !exitNotified) {
     exitNotified = true;
-    window.ipcRenderer?.send('splash-exit-finished');
+    if (window.splashApi) {
+      window.splashApi.notifyExitFinished();
+    } else {
+      window.ipcRenderer?.send('splash-exit-finished');
+    }
     return;
   }
 
@@ -940,10 +990,22 @@ function applyTheme(nextTheme: unknown) {
   updateParticleColors();
 }
 
+function applyLanguage(nextLanguage: unknown) {
+  if ((nextLanguage !== 'zh' && nextLanguage !== 'en') || isExiting.value) return;
+  language.value = nextLanguage;
+}
+
+function applyStartupProgress(payload?: SplashStartupProgressPayload | null) {
+  if (!payload) return;
+  startupProgress.value = advanceSplashStartupProgress(startupProgress.value, payload.stage);
+}
+
 function enterApp() {
   if (!isReady.value || isEntering.value || isExiting.value) return;
   isEntering.value = true;
-  if (window.ipcRenderer) {
+  if (window.splashApi) {
+    window.splashApi.enterApp();
+  } else if (window.ipcRenderer) {
     window.ipcRenderer.send('splash-enter-app');
   } else {
     startExit();
@@ -991,10 +1053,23 @@ onMounted(() => {
   window.addEventListener('resize', handleWindowResize);
   window.addEventListener('keydown', handleWindowKeyDown);
 
-  removeExitListener = window.ipcRenderer?.on('splash-start-exit', startExit);
+  if (window.splashApi) {
+    removeProgressListener = window.splashApi.onProgress(applyStartupProgress);
+    void window.splashApi
+      .getProgress()
+      .then(applyStartupProgress)
+      .catch(() => undefined);
+    removeExitListener = window.splashApi.onStartExit(startExit);
+  } else {
+    removeExitListener = window.ipcRenderer?.on('splash-start-exit', startExit);
+  }
+
   removeConfigListener = window.ipcRenderer?.on(
     'app-config:changed',
-    (config: { appearance?: { theme?: unknown } }) => applyTheme(config?.appearance?.theme)
+    (config: { appearance?: { theme?: unknown; language?: unknown } }) => {
+      applyTheme(config?.appearance?.theme);
+      applyLanguage(config?.appearance?.language);
+    }
   );
 });
 
@@ -1007,6 +1082,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('mouseup', handleWindowMouseUp);
   window.removeEventListener('resize', handleWindowResize);
   window.removeEventListener('keydown', handleWindowKeyDown);
+  removeProgressListener?.();
   removeExitListener?.();
   removeConfigListener?.();
 });
@@ -1272,7 +1348,7 @@ body,
 }
 
 .progress-track {
-  width: min(290px, 70%);
+  width: min(340px, 78%);
   height: 2px;
   background: var(--track-bg);
   border-radius: 999px;
@@ -1290,23 +1366,38 @@ body,
 }
 
 .status-row {
-  width: min(290px, 70%);
+  width: min(340px, 78%);
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
   font-family: var(--font-mono);
   font-size: 10.5px;
-  letter-spacing: 0.09em;
+  letter-spacing: 0.06em;
   color: var(--text-muted);
 }
 
 .status-text {
+  min-width: 0;
+  flex: 1;
   display: inline-flex;
   align-items: center;
   gap: 7px;
 }
 
+#status-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#status-percent {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
 .status-dot {
+  flex-shrink: 0;
   width: 5px;
   height: 5px;
   border-radius: 50%;

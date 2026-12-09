@@ -71,10 +71,14 @@ async function bootstrap() {
   await router.isReady();
   syncRouteToPageTabs(router.currentRoute.value, barStore);
   app.mount('#guyan-tools');
+  window.splashApi?.notifyMainRendererReady();
 
   // Font enumeration can be slow on Windows and is only needed by Settings.
   // Keep it out of the first renderer paint and page navigation path.
   void appConfigStore.loadLocalFonts().catch((): void => undefined);
 }
 
-void bootstrap();
+void bootstrap().catch((error) => {
+  console.error('Failed to bootstrap main renderer:', error);
+  window.splashApi?.notifyMainRendererReady();
+});

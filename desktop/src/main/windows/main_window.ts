@@ -1,5 +1,6 @@
 import { app, BrowserWindow, ipcMain } from 'electron';
 import path from 'path';
+import type { AppTheme } from '@/contracts/app_config';
 import { dbManager } from '../../core/database';
 import { waitForDevServer } from './wait_for_dev_server';
 import { resolveWindowIconPath } from './window_icon';
@@ -8,16 +9,41 @@ import { MAIN_WINDOW_BOUNDS } from './window_dimensions';
 export default () => {
   let mainWindow: BrowserWindow;
   let isQuitting = false;
+  let windowControlIpcRegistered = false;
 
   app.on('before-quit', () => {
     isQuitting = true;
   });
 
-  const init = async () => {
-    await createWindow();
+  const bindWindowControlIpc = () => {
+    if (windowControlIpcRegistered) return;
+    windowControlIpcRegistered = true;
+
+    ipcMain.on('main-renderer-minimize', () => {
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      mainWindow.minimize();
+    });
+
+    ipcMain.on('main-renderer-maximize', () => {
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      if (mainWindow.isMaximized()) {
+        mainWindow.unmaximize();
+      } else {
+        mainWindow.maximize();
+      }
+    });
+
+    ipcMain.on('main-renderer-close', () => {
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      mainWindow.close();
+    });
   };
 
-  const createWindow = async () => {
+  const createShell = async (theme: AppTheme = 'light') => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      return mainWindow;
+    }
+
     if (!dbManager.isInitialized()) {
       try {
         await dbManager.initialize();
@@ -27,75 +53,56 @@ export default () => {
       }
     }
 
-    // Create the browser window.
+    // Create the hidden browser window shell before loading content so splash can attach immediately.
     mainWindow = new BrowserWindow({
       ...MAIN_WINDOW_BOUNDS,
+      backgroundColor: theme === 'dark' ? '#101923' : '#f7fbff',
       icon: resolveWindowIconPath(),
       webPreferences: {
         preload: path.join(__dirname, 'preload.js'),
         webviewTag: true,
       },
       frame: false,
-      show: false, // 初始不显示，等待splash结束后显示
+      show: false,
     });
-
-    // and load the index.html of the app.
-    if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
-      const mainWindowUrl = `${MAIN_WINDOW_VITE_DEV_SERVER_URL}/index.html`;
-      await waitForDevServer(mainWindowUrl);
-      await mainWindow.loadURL(mainWindowUrl);
-    } else {
-      await mainWindow.loadFile(
-        path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`)
-      );
-    }
-
-    // Open the DevTools.
-    // mainWindow.webContents.openDevTools();
-
-    // console.log(global.LOCAL_PLUGINS);
-    // console.log(global.LOCAL_PLUGINS.plguins[0].name, global.LOCAL_PLUGINS.plguins[0].main);
-    // const pluginWebContentsView = await global.LOCAL_PLUGINS.getPluginWebContentsView(global.LOCAL_PLUGINS.plguins[0], { width: 1366, height: 768, x: 0, y: 0 });
-    // mainWindow.contentView.addChildView(pluginWebContentsView);
 
     mainWindow.on('close', (event) => {
       if (isQuitting) return;
-
-      // 阻止窗口关闭
       event.preventDefault();
-      // 最小化窗口而不是关闭
       mainWindow.hide();
     });
 
-    // 监听窗口关闭事件
     mainWindow.on('closed', () => {
-      mainWindow = null; // 清理引用
+      mainWindow = null as unknown as BrowserWindow;
     });
 
-    ipcMain.on('main-renderer-minimize', () => {
-      // 最小化窗口时的处理逻辑
-      mainWindow.minimize();
-    });
+    bindWindowControlIpc();
+    return mainWindow;
+  };
 
-    ipcMain.on('main-renderer-maximize', () => {
-      // 切换窗口最大化状态
-      if (mainWindow.isMaximized()) {
-        mainWindow.unmaximize();
-      } else {
-        mainWindow.maximize();
-      }
-    });
+  const loadContent = async (theme: AppTheme = 'light') => {
+    const targetWindow = await createShell(theme);
 
-    ipcMain.on('main-renderer-close', () => {
-      // 关闭窗口时的处理逻辑
-      mainWindow.close();
-    });
+    if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
+      const mainWindowUrl = `${MAIN_WINDOW_VITE_DEV_SERVER_URL}/index.html`;
+      await waitForDevServer(mainWindowUrl);
+      await targetWindow.loadURL(mainWindowUrl);
+    } else {
+      await targetWindow.loadFile(
+        path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`)
+      );
+    }
+  };
+
+  const init = async (theme: AppTheme = 'light') => {
+    await createShell(theme);
+    await loadContent(theme);
   };
 
   const getWindow = () => mainWindow;
 
   const showWindow = () => {
-    if (!mainWindow) return;
+    if (!mainWindow || mainWindow.isDestroyed()) return;
     if (mainWindow.isMinimized()) {
       mainWindow.restore();
     }
@@ -119,6 +126,8 @@ export default () => {
   };
 
   return {
+    createShell,
+    loadContent,
     init,
     getWindow,
     showWindow,

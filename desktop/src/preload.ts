@@ -1027,6 +1027,26 @@ contextBridge.exposeInMainWorld('ftpApi', ftpApi);
 
 import type { TrayApi } from '@/contracts/tray';
 import type { ProcessManagerApi } from '@/contracts/process_manager';
+import type { SplashApi, SplashStartupProgressPayload } from '@/contracts/splash';
+
+const splashApi: SplashApi = {
+  getProgress: () => ipcRenderer.invoke('splash:get-progress'),
+  onProgress: (listener: (payload: SplashStartupProgressPayload) => void) => {
+    const wrapped = (_event: Electron.IpcRendererEvent, payload: SplashStartupProgressPayload) =>
+      listener(payload);
+    ipcRenderer.on('splash:progress', wrapped);
+    return () => ipcRenderer.removeListener('splash:progress', wrapped);
+  },
+  enterApp: () => ipcRenderer.send('splash:enter-app'),
+  onStartExit: (listener: () => void) => {
+    const wrapped = () => listener();
+    ipcRenderer.on('splash:start-exit', wrapped);
+    return () => ipcRenderer.removeListener('splash:start-exit', wrapped);
+  },
+  notifyExitFinished: () => ipcRenderer.send('splash:exit-finished'),
+  notifyMainRendererReady: () => ipcRenderer.send('splash:main-renderer-ready'),
+};
+contextBridge.exposeInMainWorld('splashApi', splashApi);
 
 const trayApi: TrayApi = {
   quit: () => ipcRenderer.send('tray:quit'),

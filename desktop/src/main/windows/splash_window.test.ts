@@ -6,17 +6,21 @@ import {
   MAIN_WINDOW_BOUNDS,
 } from './window_dimensions';
 import {
+  advanceSplashStartupProgress,
+  createSplashStartupProgress,
   formatSplashVersionTag,
+  getFallbackSplashStartupProgress,
   getSplashAnimationPhase,
   getSplashExitProgress,
-  getSplashLoadingProgress,
   getSplashLoadingStatus,
   getSplashWindowExitOpacity,
   shouldRevealSplashVersion,
   SPLASH_EXIT_DURATION_MS,
   SPLASH_EXIT_FADE_DELAY_MS,
   SPLASH_FORMATION_READY_MS,
+  SPLASH_STARTUP_STAGES,
   SPLASH_VERSION_FADE_IN_MS,
+  stepDisplayedSplashProgress,
 } from '../../windows/splash/animation';
 import {
   bindSplashBoundsToOwner,
@@ -131,17 +135,63 @@ describe('splash window bounds and lifecycle', () => {
     expect(getSplashAnimationPhase(SPLASH_FORMATION_READY_MS)).toBe('ready');
   });
 
-  it('advances eased loading progress and status labels across startup milestones', () => {
-    expect(getSplashLoadingProgress(0)).toBe(0);
-    expect(getSplashLoadingProgress(SPLASH_FORMATION_READY_MS / 2)).toBeGreaterThan(50);
-    expect(getSplashLoadingProgress(SPLASH_FORMATION_READY_MS)).toBe(100);
+  it('defines strictly monotonic real startup stages and prevents stage regression', () => {
+    for (let i = 1; i < SPLASH_STARTUP_STAGES.length; i += 1) {
+      expect(SPLASH_STARTUP_STAGES[i].percent).toBeGreaterThan(
+        SPLASH_STARTUP_STAGES[i - 1].percent
+      );
+    }
+    expect(SPLASH_STARTUP_STAGES.at(-1)?.id).toBe('ready');
+    expect(SPLASH_STARTUP_STAGES.at(-1)?.ready).toBe(true);
+    expect(SPLASH_STARTUP_STAGES.at(-1)?.percent).toBe(100);
 
-    expect(getSplashLoadingStatus(10)).toBe('Initializing kernel...');
-    expect(getSplashLoadingStatus(50)).toBe('Building 3D shaders...');
-    expect(getSplashLoadingStatus(85)).toBe('Starting GY Tools...');
-    expect(getSplashLoadingStatus(100)).toBe('Ready');
-    expect(getSplashLoadingStatus(100, { isEntering: true })).toBe('Launching GY Tools...');
-    expect(getSplashLoadingStatus(100, { isExiting: true })).toBe('Launching GY Tools...');
+    let progress = createSplashStartupProgress('database-config');
+    expect(progress).toEqual({ stage: 'database-config', percent: 10, ready: false });
+
+    progress = advanceSplashStartupProgress(progress, 'plugin-host');
+    expect(progress).toEqual({ stage: 'plugin-host', percent: 52, ready: false });
+
+    // Out-of-order earlier stages must not move real progress backward
+    progress = advanceSplashStartupProgress(progress, 'android-toolchain');
+    expect(progress).toEqual({ stage: 'plugin-host', percent: 52, ready: false });
+
+    progress = advanceSplashStartupProgress(progress, 'ready');
+    expect(progress).toEqual({ stage: 'ready', percent: 100, ready: true });
+  });
+
+  it('maps real startup stages to localized status labels and caps displayed progress', () => {
+    const pluginStage = createSplashStartupProgress('plugin-host');
+    expect(getSplashLoadingStatus(pluginStage, { language: 'zh' })).toBe(
+      '正在加载插件宿主与扩展...'
+    );
+    expect(getSplashLoadingStatus(pluginStage, { language: 'en' })).toBe(
+      'Loading plugin host & extensions...'
+    );
+
+    // Visual catch-up never exceeds the real reported target percentage
+    let displayed = 10;
+    for (let frame = 0; frame < 60; frame += 1) {
+      displayed = stepDisplayedSplashProgress(displayed, pluginStage.percent, 1);
+      expect(displayed).toBeLessThanOrEqual(pluginStage.percent);
+    }
+    expect(displayed).toBe(pluginStage.percent);
+
+    // While visual counter is still catching up to 100%, hold non-ready stage copy
+    const readyStage = createSplashStartupProgress('ready');
+    expect(getSplashLoadingStatus(readyStage, { language: 'zh', displayedPercent: 88 })).toBe(
+      '正在加载主窗口界面资源...'
+    );
+    expect(getSplashLoadingStatus(readyStage, { language: 'zh', displayedPercent: 100 })).toBe(
+      '应用启动完成，准备就绪'
+    );
+    expect(getSplashLoadingStatus(readyStage, { language: 'zh', isEntering: true })).toBe(
+      '正在进入 GY Tools...'
+    );
+    expect(getSplashLoadingStatus(readyStage, { language: 'en', isExiting: true })).toBe(
+      'Launching GY Tools...'
+    );
+
+    expect(getFallbackSplashStartupProgress(SPLASH_FORMATION_READY_MS).ready).toBe(true);
   });
 
   it('reveals and normalizes the bottom version tag during playback', () => {
