@@ -22,6 +22,10 @@ import {
   shouldSuppressTerminalResponses,
 } from './terminal-buffer-replay';
 import {
+  BoundedTerminalWriteQueue,
+  terminalOutputDelta,
+} from '@/windows/main/composables/terminal-output-buffer';
+import {
   findTerminalPathLinks,
   resolveTerminalPath,
   terminalBufferLineIndex,
@@ -59,6 +63,8 @@ const props = withDefaults(
      * window.terminalApi.resizeSession().
      */
     resizeHandler?: (cols: number, rows: number) => void | Promise<void>;
+    outputPausedHandler?: (paused: boolean) => void | Promise<void>;
+    streamingOutput?: boolean;
     autoFocus?: boolean;
     copyShortcut?: string;
     pasteShortcut?: string;
@@ -76,6 +82,8 @@ const props = withDefaults(
     bgStyle: () => ({}),
     writeHandler: undefined,
     resizeHandler: undefined,
+    outputPausedHandler: undefined,
+    streamingOutput: false,
     autoFocus: true,
     copyShortcut: 'CommandOrControl+Shift+C',
     pasteShortcut: 'CommandOrControl+Shift+V',
@@ -90,6 +98,7 @@ const props = withDefaults(
 const emit = defineEmits<{
   rendererFallback: [mode: Exclude<TerminalRendererMode, 'webgl'>];
   searchResults: [value: ISearchResultChangeEvent];
+  ready: [];
 }>();
 
 const hostRef = ref<HTMLElement | null>(null);
@@ -106,7 +115,10 @@ let resizeObserver: ResizeObserver | null = null;
 let lastRenderedBuffer = '';
 let hasRenderedBuffer = false;
 let wasmDecoderAvailability: Promise<boolean> | null = null;
-let renderQueue = Promise.resolve();
+const renderQueue = new BoundedTerminalWriteQueue();
+let renderDrainScheduled = false;
+let renderWriteInFlight = false;
+let outputPaused = false;
 // Historical buffers may contain Vim's terminal queries; never answer those back to the shell.
 let suppressTerminalResponses = false;
 const _TRANSPARENT_BG = 'rgba(0, 0, 0, 0)';
@@ -666,40 +678,67 @@ function handleShortcutKey(event: KeyboardEvent): boolean {
   return true;
 }
 
-function enqueueTerminalWrite(data: string, suppressResponses = false) {
-  if (!terminal || !data) {
-    return Promise.resolve();
-  }
+function scheduleTerminalWriteDrain() {
+  if (renderDrainScheduled) return;
+  renderDrainScheduled = true;
+  window.requestAnimationFrame(() => {
+    renderDrainScheduled = false;
+    drainTerminalWriteQueue();
+  });
+}
+
+function drainTerminalWriteQueue() {
+  if (!terminal || renderWriteInFlight || !renderQueue.hasPending()) return;
 
   const targetTerminal = terminal;
-  renderQueue = renderQueue.then(
-    () =>
-      new Promise<void>((resolve) => {
-        if (!targetTerminal) {
-          resolve();
-          return;
-        }
+  const batch = renderQueue.take();
+  renderWriteInFlight = true;
+  if (batch.reset) targetTerminal.reset();
 
-        const previousSuppression = suppressTerminalResponses;
-        suppressTerminalResponses = suppressResponses;
-        const restoreInput = setTerminalReplayInputSuppressed(targetTerminal, suppressResponses);
+  const previousSuppression = suppressTerminalResponses;
+  suppressTerminalResponses = batch.suppressResponses;
+  const restoreInput = setTerminalReplayInputSuppressed(targetTerminal, batch.suppressResponses);
 
-        try {
-          targetTerminal.write(data, () => {
-            restoreInput();
-            suppressTerminalResponses = previousSuppression;
-            resolve();
-          });
-        } catch (error) {
-          restoreInput();
-          suppressTerminalResponses = previousSuppression;
-          console.warn('[TerminalViewport] Failed to render terminal buffer:', error);
-          resolve();
-        }
-      })
-  );
+  const finish = () => {
+    restoreInput();
+    suppressTerminalResponses = previousSuppression;
+    renderWriteInFlight = false;
+    updateOutputBackpressure(renderQueue.completeWrite());
+    if (renderQueue.hasPending()) scheduleTerminalWriteDrain();
+  };
 
-  return renderQueue;
+  try {
+    targetTerminal.write(batch.data, finish);
+  } catch (error) {
+    console.warn('[TerminalViewport] Failed to render terminal buffer:', error);
+    finish();
+  }
+}
+
+function enqueueTerminalWrite(data: string, suppressResponses = false, reset = false) {
+  if (!terminal || (!data && !reset)) return;
+  updateOutputBackpressure(renderQueue.enqueue(data, suppressResponses, reset));
+  scheduleTerminalWriteDrain();
+}
+
+function updateOutputBackpressure(paused: boolean) {
+  if (outputPaused === paused) return;
+  outputPaused = paused;
+  void props.outputPausedHandler?.(paused);
+}
+
+function writeOutput(data: string) {
+  if (!props.streamingOutput || !data) return;
+  enqueueTerminalWrite(data);
+}
+
+function clearOutput() {
+  if (!terminal) return;
+  renderQueue.enqueue('', false, true);
+  updateOutputBackpressure(renderQueue.isPaused);
+  lastRenderedBuffer = '';
+  hasRenderedBuffer = true;
+  scheduleTerminalWriteDrain();
 }
 
 function renderBuffer(nextBuffer: string) {
@@ -712,26 +751,16 @@ function renderBuffer(nextBuffer: string) {
   );
   if (!hasRenderedBuffer) {
     if (nextBuffer) {
-      void enqueueTerminalWrite(nextBuffer, replayingBuffer);
+      enqueueTerminalWrite(nextBuffer, replayingBuffer);
     }
     lastRenderedBuffer = nextBuffer;
     hasRenderedBuffer = true;
     return;
   }
 
-  if (nextBuffer.startsWith(lastRenderedBuffer)) {
-    const delta = nextBuffer.slice(lastRenderedBuffer.length);
-    if (delta) {
-      void enqueueTerminalWrite(delta);
-    }
-    lastRenderedBuffer = nextBuffer;
-    return;
-  }
-
-  terminal.reset();
-  lastRenderedBuffer = '';
-  if (nextBuffer) {
-    void enqueueTerminalWrite(nextBuffer, replayingBuffer);
+  const delta = terminalOutputDelta(lastRenderedBuffer, nextBuffer);
+  if (delta.data) {
+    enqueueTerminalWrite(delta.data, replayingBuffer, delta.reset);
   }
   lastRenderedBuffer = nextBuffer;
   hasRenderedBuffer = true;
@@ -833,24 +862,30 @@ defineExpose({
   restoreViewport,
   findNext,
   findPrevious,
+  writeOutput,
+  clearOutput,
 });
 
 watch(
   () => props.buffer,
   (value) => {
+    if (props.streamingOutput) return;
     renderBuffer(value);
   },
   { flush: 'post' }
 );
 
 // Live-update xterm theme + viewport background when scheme changes
-watch(() => [props.fontFamily, props.fontSize, props.fontWeight], () => {
-  if (!terminal) return;
-  terminal.options.fontFamily = props.fontFamily;
-  terminal.options.fontSize = props.fontSize;
-  terminal.options.fontWeight = props.fontWeight;
-  fitTerminal();
-});
+watch(
+  () => [props.fontFamily, props.fontSize, props.fontWeight],
+  () => {
+    if (!terminal) return;
+    terminal.options.fontFamily = props.fontFamily;
+    terminal.options.fontSize = props.fontSize;
+    terminal.options.fontWeight = props.fontWeight;
+    fitTerminal();
+  }
+);
 
 watch(
   () => [props.colorSchemeId, props.bgStyle?.textColor],
@@ -879,7 +914,10 @@ onMounted(async () => {
   }
   await nextTick();
   fitTerminal();
-  renderBuffer(props.buffer);
+  if (!props.streamingOutput) {
+    renderBuffer(props.buffer);
+  }
+  emit('ready');
   await sendResize();
 
   resizeObserver = new ResizeObserver(() => {
@@ -895,7 +933,10 @@ onBeforeUnmount(() => {
   searchResultsDisposable = null;
   pathLinksDisposable?.dispose();
   pathLinksDisposable = null;
-  renderQueue = Promise.resolve();
+  renderQueue.clear();
+  updateOutputBackpressure(false);
+  renderDrainScheduled = false;
+  renderWriteInFlight = false;
   suppressTerminalResponses = false;
   hasRenderedBuffer = false;
   terminal?.dispose();

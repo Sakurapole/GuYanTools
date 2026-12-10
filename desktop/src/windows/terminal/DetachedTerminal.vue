@@ -2,7 +2,11 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useDetachedTerminalStore } from './detached_terminal_store';
 import { useAppConfigStore } from '@/windows/main/stores/app_config_store';
-import type { DetachedTerminalSessionKind, TerminalProfileAppearance, TerminalRendererMode } from '@/contracts/terminal';
+import type {
+  DetachedTerminalSessionKind,
+  TerminalProfileAppearance,
+  TerminalRendererMode,
+} from '@/contracts/terminal';
 import TerminalViewport from '@/windows/main/pages/Terminal/TerminalViewport.vue';
 import TerminalSearchPanel from '@/windows/main/pages/Terminal/TerminalSearchPanel.vue';
 import DetachedTerminalToolbar from './DetachedTerminalToolbar.vue';
@@ -26,6 +30,8 @@ const store = useDetachedTerminalStore();
 const appConfigStore = useAppConfigStore();
 
 const viewportRef = ref<InstanceType<typeof TerminalViewport> | null>(null);
+let removeOutputListener: (() => void) | null = null;
+let viewportReady = false;
 const searchPanelRef = ref<InstanceType<typeof TerminalSearchPanel> | null>(null);
 const searchVisible = ref(false);
 const searchQuery = ref('');
@@ -42,13 +48,26 @@ const colorSchemeId = computed(
 const writeHandler = computed(() => (store.sessionKind === 'ssh' ? store.write : undefined));
 const resizeHandler = computed(() => (store.sessionKind === 'ssh' ? store.resize : undefined));
 
+function handleOutputPaused(paused: boolean) {
+  return store.setOutputPaused(paused);
+}
+
+function handleViewportReady() {
+  viewportReady = true;
+  if (store.sessionKind === 'ssh' && store.buffer) {
+    viewportRef.value?.writeOutput(store.buffer);
+  }
+}
+
 const terminalAppearance = computed<TerminalProfileAppearance>(() => {
   const config = appConfigStore.config.features.terminal;
   let appearance: TerminalProfileAppearance | undefined;
   if (store.sessionKind === 'ssh') {
     const profile = store.sshProfiles.find((item) => item.id === store.profileId);
     try {
-      const terminal = profile?.terminalConfigJson ? JSON.parse(profile.terminalConfigJson) as Record<string, unknown> : {};
+      const terminal = profile?.terminalConfigJson
+        ? (JSON.parse(profile.terminalConfigJson) as Record<string, unknown>)
+        : {};
       const parsed = (terminal.appearance ?? terminal) as Record<string, unknown>;
       const background = parsed.background as TerminalProfileAppearance['background'] | undefined;
       appearance = {
@@ -56,11 +75,16 @@ const terminalAppearance = computed<TerminalProfileAppearance>(() => {
         fontSize: typeof parsed.fontSize === 'number' ? parsed.fontSize : 14,
         fontWeight: typeof parsed.fontWeight === 'number' ? parsed.fontWeight : 400,
         background: background ?? {
-          type: config.viewportBgType ?? 'color', color: config.viewportBgColor ?? '',
-          image: config.viewportBgImage ?? '', video: config.viewportBgVideo ?? '', style: config.viewportBgStyle ?? {},
+          type: config.viewportBgType ?? 'color',
+          color: config.viewportBgColor ?? '',
+          image: config.viewportBgImage ?? '',
+          video: config.viewportBgVideo ?? '',
+          style: config.viewportBgStyle ?? {},
         },
       };
-    } catch { /* Ignore invalid legacy terminal metadata. */ }
+    } catch {
+      /* Ignore invalid legacy terminal metadata. */
+    }
   } else {
     const local = config.localProfiles.find((profile) => profile.id === store.profileId);
     const system = config.systemProfileOverrides.find((profile) => profile.id === store.profileId);
@@ -72,12 +96,18 @@ const terminalAppearance = computed<TerminalProfileAppearance>(() => {
     fontFamily: appearance?.fontFamily || 'Consolas, "Cascadia Mono", "JetBrains Mono", monospace',
     fontSize: appearance?.fontSize ?? 14,
     fontWeight: appearance?.fontWeight ?? 400,
-    background: hasBackground ? background! : {
-      type: config.viewportBgType ?? 'color', color: config.viewportBgColor ?? '',
-      image: config.viewportBgImage ?? '', video: config.viewportBgVideo ?? '', style: config.viewportBgStyle ?? {},
-    },
+    background: hasBackground
+      ? background!
+      : {
+          type: config.viewportBgType ?? 'color',
+          color: config.viewportBgColor ?? '',
+          image: config.viewportBgImage ?? '',
+          video: config.viewportBgVideo ?? '',
+          style: config.viewportBgStyle ?? {},
+        },
   };
-});const termBgType = computed(() => terminalAppearance.value.background.type);
+});
+const termBgType = computed(() => terminalAppearance.value.background.type);
 const termBgColor = computed(() => terminalAppearance.value.background.color);
 const termBgImage = computed(() => terminalAppearance.value.background.image);
 const termBgVideo = computed(() => terminalAppearance.value.background.video);
@@ -211,6 +241,11 @@ function handleRendererFallback(nextMode: Exclude<TerminalRendererMode, 'webgl'>
 
 // ── Lifecycle ─────────────────────────────────────────────────
 onMounted(async () => {
+  removeOutputListener = store.onOutput((event) => {
+    if (!viewportReady) return;
+    if (event.clear) viewportRef.value?.clearOutput();
+    else if (event.data) viewportRef.value?.writeOutput(event.data);
+  });
   await store.initialize(
     props.sessionId,
     props.target,
@@ -220,6 +255,9 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+  removeOutputListener?.();
+  removeOutputListener = null;
+  viewportReady = false;
   store.dispose();
 });
 </script>
@@ -351,6 +389,9 @@ onBeforeUnmount(() => {
         :paste-shortcut="appConfigStore.config.shortcuts.internal.terminalPaste"
         :write-handler="writeHandler"
         :resize-handler="resizeHandler"
+        :streaming-output="store.sessionKind === 'ssh'"
+        :output-paused-handler="store.sessionKind === 'ssh' ? handleOutputPaused : undefined"
+        @ready="handleViewportReady"
         @renderer-fallback="handleRendererFallback"
         @search-results="handleSearchResults"
       />

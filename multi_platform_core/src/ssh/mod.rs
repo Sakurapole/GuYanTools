@@ -29,12 +29,14 @@ pub(super) type RemoteForwardMapping = Arc<RwLock<HashMap<(String, u32), (String
 pub(super) enum SshChannelCommand {
     Data(Vec<u8>),
     Resize { rows: u32, cols: u32 },
+    SetOutputPaused(bool),
     Close,
 }
 
 pub(super) struct SshSession {
     pub(in crate::ssh) descriptor: Mutex<self::models::SshSessionDescriptor>,
     pub(in crate::ssh) channel_tx: tokio::sync::mpsc::Sender<SshChannelCommand>,
+    pub(in crate::ssh) output_generation: std::sync::atomic::AtomicU64,
     pub(in crate::ssh) ssh_handle:
         Arc<tokio::sync::Mutex<Option<russh::client::Handle<SshClientHandler>>>>,
     pub(in crate::ssh) active_forwards: Arc<RwLock<HashMap<String, PortForwardHandle>>>,

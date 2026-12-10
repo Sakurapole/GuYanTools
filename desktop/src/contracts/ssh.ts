@@ -221,13 +221,22 @@ export interface ExportSshManagedKeyData {
 // sessionId is prefixed with "ssh-" to distinguish from local sessions.
 
 export interface SshEventEnvelope {
-  eventType: 'data' | 'state' | 'exit' | 'error' | 'forward-state' | 'forward-error' | string;
+  eventType:
+    | 'data'
+    | 'state'
+    | 'exit'
+    | 'error'
+    | 'forward-state'
+    | 'forward-error'
+    | 'buffer-clear'
+    | string;
   sessionId: string;
   data?: string;
   status?: SshSessionStatus | string;
   attachedTarget?: string;
   message?: string;
   exitCode?: number;
+  bufferGeneration?: number;
 }
 
 // ── Port forwarding ───────────────────────────────────────────
@@ -320,7 +329,9 @@ export interface SshApi {
   disconnect: (sessionId: string) => Promise<void>;
   detachToWindow: (sessionId: string, label?: string) => Promise<void>;
   getBuffer: (sessionId: string) => Promise<string>;
-  clearBuffer: (sessionId: string) => Promise<void>;
+  getBufferSnapshot: (sessionId: string) => Promise<{ buffer: string; bufferGeneration: number }>;
+  clearBuffer: (sessionId: string) => Promise<number>;
+  setOutputPaused: (sessionId: string, paused: boolean) => Promise<void>;
 
   // I/O (writes go through the same pipe as terminal writes)
   write: (sessionId: string, data: string) => Promise<void>;

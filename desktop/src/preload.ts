@@ -842,7 +842,11 @@ const sshApi: SshApi = {
   detachToWindow: (sessionId: string, label?: string) =>
     ipcRenderer.invoke('terminal:detach-to-window', sessionId, 'ssh', label ?? ''),
   getBuffer: (sessionId: string) => ipcRenderer.invoke('ssh:get-buffer', sessionId),
+  getBufferSnapshot: (sessionId: string) =>
+    ipcRenderer.invoke('ssh:get-buffer-snapshot', sessionId),
   clearBuffer: (sessionId: string) => ipcRenderer.invoke('ssh:clear-buffer', sessionId),
+  setOutputPaused: (sessionId: string, paused: boolean) =>
+    ipcRenderer.invoke('ssh:set-output-paused', sessionId, paused),
 
   // I/O
   write: (sessionId: string, data: string) => ipcRenderer.invoke('ssh:write', sessionId, data),

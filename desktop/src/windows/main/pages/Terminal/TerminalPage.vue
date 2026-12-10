@@ -1,13 +1,5 @@
 <script setup lang="ts">
-import {
-  computed,
-  nextTick,
-  onActivated,
-  onBeforeUnmount,
-  onMounted,
-  ref,
-  watch,
-} from 'vue';
+import { computed, nextTick, onActivated, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import MainPageLayout from '@/windows/main/components/layout/MainPageLayout.vue';
 import UiButton from '@/windows/main/components/ui/UiButton.vue';
@@ -90,6 +82,8 @@ type MainPageLayoutExpose = {
 };
 
 const viewportRefs = new Map<string, InstanceType<typeof TerminalViewport>>();
+const streamingViewportKeys = new Set<string>();
+let removeSshOutputListener: (() => void) | null = null;
 const searchPanelRef = ref<InstanceType<typeof TerminalSearchPanel> | null>(null);
 const terminalLayoutRef = ref<MainPageLayoutExpose | null>(null);
 const handledTerminalOpenRequestIds = new Set<string>();
@@ -462,10 +456,14 @@ async function duplicateLocalProfile(profile: TerminalProfile) {
     id = `${baseId}-${suffix}`;
     suffix += 1;
   }
-  const background = profile.appearance?.background ?? profile.background ?? getGlobalTerminalBackground();
+  const background =
+    profile.appearance?.background ?? profile.background ?? getGlobalTerminalBackground();
   const copied = {
     id,
-    label: duplicateLabel(profile.label, terminalStore.profiles.map((item) => item.label)),
+    label: duplicateLabel(
+      profile.label,
+      terminalStore.profiles.map((item) => item.label)
+    ),
     command: profile.command,
     args: [...profile.args],
     cwd: profile.cwd ?? '',
@@ -518,8 +516,7 @@ async function deleteLocalProfile(profile: TerminalProfile) {
     features: {
       terminal: {
         localProfiles: terminal.localProfiles.filter((item) => item.id !== profile.id),
-        defaultProfileId:
-          terminal.defaultProfileId === profile.id ? '' : terminal.defaultProfileId,
+        defaultProfileId: terminal.defaultProfileId === profile.id ? '' : terminal.defaultProfileId,
       },
     },
   });
@@ -535,12 +532,14 @@ function openLocalProfileContextMenu(profile: TerminalProfile, event: MouseEvent
       action: () => void createSession(profile.id),
     },
     ...(typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent)
-      ? [{
-          id: `local-profile-admin-${profile.id}`,
-          label: '通过管理员打开',
-          icon: AddIcon,
-          action: () => void createSession(profile.id, true),
-        }]
+      ? [
+          {
+            id: `local-profile-admin-${profile.id}`,
+            label: '通过管理员打开',
+            icon: AddIcon,
+            action: () => void createSession(profile.id, true),
+          },
+        ]
       : []),
     {
       id: `local-profile-edit-${profile.id}`,
@@ -589,11 +588,13 @@ function openSshProfileContextMenu(payload: { profile: SshProfile; x: number; y:
       action: () => void handleSshConnect(profile),
     },
     ...(linkedSession
-      ? [{
-          id: `ssh-focus-${profile.id}`,
-          label: '切换到已连接会话',
-          action: () => handleSshFocusSession(linkedSession),
-        }]
+      ? [
+          {
+            id: `ssh-focus-${profile.id}`,
+            label: '切换到已连接会话',
+            action: () => handleSshFocusSession(linkedSession),
+          },
+        ]
       : []),
     {
       id: `ssh-edit-${profile.id}`,
@@ -622,7 +623,10 @@ function openSshProfileContextMenu(payload: { profile: SshProfile; x: number; y:
 async function duplicateSshProfile(profile: SshProfile) {
   const folderId = profile.folderId ?? '';
   const copied = await sshStore.createProfile({
-    label: duplicateLabel(profile.label, sshStore.profiles.map((item) => item.label)),
+    label: duplicateLabel(
+      profile.label,
+      sshStore.profiles.map((item) => item.label)
+    ),
     host: profile.host,
     port: profile.port,
     username: profile.username,
@@ -919,7 +923,7 @@ const activeToolbarSession = computed<TerminalSessionDescriptor | null>(() => {
 });
 
 function terminalPaneWorkingDirectory(pane: TerminalPane) {
-  return pane.kind === 'local' ? (pane.session as TerminalSessionDescriptor).cwd ?? '' : '';
+  return pane.kind === 'local' ? ((pane.session as TerminalSessionDescriptor).cwd ?? '') : '';
 }
 const visibleTerminalPanes = computed<TerminalPane[]>(() => {
   const activePane = activeTerminalPane.value;
@@ -1171,7 +1175,27 @@ function setViewportRef(key: string, instance: unknown) {
     viewportRefs.set(key, instance);
     return;
   }
+  streamingViewportKeys.delete(key);
   viewportRefs.delete(key);
+}
+
+function handleViewportReady(key: string) {
+  streamingViewportKeys.add(key);
+  const pane = terminalPanes.value.find((item) => item.key === key);
+  if (pane?.kind === 'ssh') {
+    const viewport = viewportRefs.get(key);
+    const history = sshStore.getBuffer(pane.sessionId);
+    if (viewport && history) viewport.writeOutput(history);
+  }
+}
+
+function handleSshOutput(event: { sessionId: string; data?: string; clear?: boolean }) {
+  const key = makePaneKey('ssh', event.sessionId);
+  if (!streamingViewportKeys.has(key)) return;
+  const viewport = viewportRefs.get(key);
+  if (!viewport) return;
+  if (event.clear) viewport.clearOutput();
+  else if (event.data) viewport.writeOutput(event.data);
 }
 
 function getActiveViewportRef() {
@@ -1371,19 +1395,38 @@ function parseSshTerminalAppearance(profile: SshProfile | null): TerminalProfile
   try {
     const value = JSON.parse(profile.terminalConfigJson) as Record<string, unknown>;
     const appearance = (value.appearance ?? value) as Record<string, unknown>;
-    const background = (appearance.background ?? value.background) as TerminalBackgroundConfig | undefined;
+    const background = (appearance.background ?? value.background) as
+      TerminalBackgroundConfig | undefined;
     if (appearance.backgroundMode === 'global') {
       return {
         ...getDefaultTerminalAppearance(),
-        fontFamily: typeof appearance.fontFamily === 'string' ? appearance.fontFamily : getDefaultTerminalAppearance().fontFamily,
-        fontSize: typeof appearance.fontSize === 'number' ? appearance.fontSize : getDefaultTerminalAppearance().fontSize,
-        fontWeight: typeof appearance.fontWeight === 'number' ? appearance.fontWeight : getDefaultTerminalAppearance().fontWeight,
+        fontFamily:
+          typeof appearance.fontFamily === 'string'
+            ? appearance.fontFamily
+            : getDefaultTerminalAppearance().fontFamily,
+        fontSize:
+          typeof appearance.fontSize === 'number'
+            ? appearance.fontSize
+            : getDefaultTerminalAppearance().fontSize,
+        fontWeight:
+          typeof appearance.fontWeight === 'number'
+            ? appearance.fontWeight
+            : getDefaultTerminalAppearance().fontWeight,
       };
     }
     return {
-      fontFamily: typeof appearance.fontFamily === 'string' ? appearance.fontFamily : getDefaultTerminalAppearance().fontFamily,
-      fontSize: typeof appearance.fontSize === 'number' ? appearance.fontSize : getDefaultTerminalAppearance().fontSize,
-      fontWeight: typeof appearance.fontWeight === 'number' ? appearance.fontWeight : getDefaultTerminalAppearance().fontWeight,
+      fontFamily:
+        typeof appearance.fontFamily === 'string'
+          ? appearance.fontFamily
+          : getDefaultTerminalAppearance().fontFamily,
+      fontSize:
+        typeof appearance.fontSize === 'number'
+          ? appearance.fontSize
+          : getDefaultTerminalAppearance().fontSize,
+      fontWeight:
+        typeof appearance.fontWeight === 'number'
+          ? appearance.fontWeight
+          : getDefaultTerminalAppearance().fontWeight,
       background: background?.type ? background : getDefaultTerminalAppearance().background,
     };
   } catch {
@@ -1401,7 +1444,11 @@ function resolvePaneAppearance(pane: TerminalPane): TerminalProfileAppearance {
         getDefaultTerminalAppearance().fontFamily
       );
     }
-    if (profile?.background && (profile.background.color || profile.background.image || profile.background.video)) return { ...getDefaultTerminalAppearance(), background: profile.background };
+    if (
+      profile?.background &&
+      (profile.background.color || profile.background.image || profile.background.video)
+    )
+      return { ...getDefaultTerminalAppearance(), background: profile.background };
   }
   if (pane.kind === 'ssh') {
     const appearance = parseSshTerminalAppearance(
@@ -2313,6 +2360,7 @@ onActivated(() => {
 });
 
 onMounted(() => {
+  removeSshOutputListener = sshStore.onOutput(handleSshOutput);
   void window.workspaceWindowApi?.getContext().then((context) => {
     workspaceWindowContext.value = context;
   });
@@ -2351,6 +2399,8 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  removeSshOutputListener?.();
+  removeSshOutputListener = null;
   persistTerminalWorkspaceWindowState();
   window.clearTimeout(terminalWorkspaceWindowStateTimer);
   removeWorkspaceWindowStateListener?.();
@@ -2491,7 +2541,9 @@ onBeforeUnmount(() => {
                 "
                 :disabled="isSshProfileConnecting(profile.id)"
                 @click="handleSshConnect(profile)"
-                @contextmenu.prevent="openSshProfileContextMenu({ profile, x: $event.clientX, y: $event.clientY })"
+                @contextmenu.prevent="
+                  openSshProfileContextMenu({ profile, x: $event.clientX, y: $event.clientY })
+                "
               >
                 <span
                   v-if="profile.color"
@@ -2803,6 +2855,7 @@ onBeforeUnmount(() => {
             :copy-shortcut="appConfigStore.config.shortcuts.internal.terminalCopy"
             :paste-shortcut="appConfigStore.config.shortcuts.internal.terminalPaste"
             :auto-focus="item.pane.key === activeTerminalPane?.key"
+            :streaming-output="item.pane.kind === 'ssh'"
             :write-handler="
               item.pane.kind === 'ssh'
                 ? (data: string) => sshStore.write(item.pane.sessionId, data)
@@ -2814,7 +2867,13 @@ onBeforeUnmount(() => {
                     sshStore.resizeSession({ sessionId: item.pane.sessionId, cols, rows })
                 : undefined
             "
+            :output-paused-handler="
+              item.pane.kind === 'ssh'
+                ? (paused: boolean) => sshStore.setOutputPaused(item.pane.sessionId, paused)
+                : undefined
+            "
             @renderer-fallback="handleRendererFallback"
+            @ready="handleViewportReady(item.pane.key)"
             @search-results="
               item.pane.key === activeTerminalPane?.key ? handleSearchResults($event) : undefined
             "
