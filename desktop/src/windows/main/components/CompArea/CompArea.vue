@@ -377,7 +377,7 @@ async function handleItemOpen(item: GridItem) {
     if (action.type === 'external_app' && action.target) {
       await window.shellApi.openPath(action.target);
     } else if (action.type === 'internal_route' && action.target) {
-      // 添加可关闭的页面 tab 并导航
+      // 添加到底栏（可关闭）并导航
       barStore.openTab(action.target, item.label || '页面', item.icon);
       await router.push(action.target);
     } else if (action.type === 'plugin_page' && action.pluginId && action.pageId) {

@@ -1,6 +1,5 @@
 import { computed, ref, type Ref } from 'vue';
 import type { GridConfig, GridItem } from '../types/grid';
-import { getHomeGridGeometry } from './home_grid_geometry';
 
 /**
  * 网格布局计算 composable
@@ -8,28 +7,17 @@ import { getHomeGridGeometry } from './home_grid_geometry';
  */
 export function useGridLayout(
   viewport: Ref<HTMLElement | null>,
-  items: Readonly<Ref<GridItem[]>>,
+  compArea: Ref<HTMLElement | null>,
   config: GridConfig
 ) {
   const unitSize = ref(config.FIXED_UNIT_SIZE);
   const rowNum = ref(12);
   const colNum = ref(config.FIXED_COLUMNS);
-  const viewportWidth = ref(config.MIN_VIEWPORT_WIDTH);
+  const horizontalOffset = ref(config.GRID_PADDING);
+  const canvasWidth = ref(config.MIN_VIEWPORT_WIDTH);
   const canvasHeight = ref(config.MIN_VIEWPORT_HEIGHT);
 
   const cellSize = computed(() => unitSize.value + config.GRID_GAP);
-  const geometry = computed(() =>
-    getHomeGridGeometry(
-      viewportWidth.value,
-      unitSize.value,
-      config.GRID_GAP,
-      config.GRID_PADDING,
-      items.value.filter((item) => !item.hidden),
-      config.FIXED_COLUMNS
-    )
-  );
-  const horizontalOffset = computed(() => geometry.value.offset);
-  const canvasWidth = computed(() => geometry.value.width);
 
   const compAreaStyle = computed(() => {
     const cell = `${cellSize.value}px`;
@@ -77,8 +65,8 @@ export function useGridLayout(
     const cell = nextUnit + config.GRID_GAP;
 
     // 横向：根据 viewport 宽度动态计算列数（窗口越宽列越多）
-    viewportWidth.value = viewportElement.clientWidth;
-    const availableWidth = Math.max(viewportWidth.value, config.MIN_VIEWPORT_WIDTH);
+    const viewportWidth = viewportElement.clientWidth;
+    const availableWidth = Math.max(viewportWidth, config.MIN_VIEWPORT_WIDTH);
     const dynamicCols =
       cell > 0
         ? Math.max(
@@ -87,6 +75,16 @@ export function useGridLayout(
           )
         : config.FIXED_COLUMNS;
     colNum.value = Math.max(config.FIXED_COLUMNS, dynamicCols);
+
+    // 画布宽度 = 实际列数所需的宽度与 viewport 取大值
+    const gridNativeWidth =
+      colNum.value * nextUnit +
+      config.GRID_GAP * Math.max(0, colNum.value - 1) +
+      config.GRID_PADDING * 2;
+    canvasWidth.value = Math.max(viewportWidth, gridNativeWidth, config.MIN_VIEWPORT_WIDTH);
+
+    // 左对齐，让 widget 从最左上角开始排列
+    horizontalOffset.value = config.GRID_PADDING;
 
     // 纵向：根据 viewport 高度计算可视行数（初始值，后续会被 expandRowsForContent 扩展）
     const viewportHeight = viewportElement.clientHeight;
