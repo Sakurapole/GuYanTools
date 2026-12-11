@@ -25,7 +25,7 @@ export function useGridLayout(
       config.GRID_GAP,
       config.GRID_PADDING,
       items.value.filter((item) => !item.hidden),
-      colNum.value
+      config.FIXED_COLUMNS
     )
   );
   const horizontalOffset = computed(() => geometry.value.offset);
