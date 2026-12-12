@@ -2,7 +2,7 @@ import '@fontsource-variable/geist';
 import '@fontsource-variable/geist-mono';
 import 'katex/dist/katex.min.css';
 import { createPinia } from 'pinia';
-import { createApp } from 'vue';
+import { createApp, nextTick } from 'vue';
 import App from './App.vue';
 import ripple from './directives/ripple';
 import tooltip from './directives/tooltip';
@@ -20,10 +20,16 @@ import zh from './i18n/zh';
 import { createDefaultAppConfig } from '@/contracts/app_config';
 import { createI18n } from 'vue-i18n';
 
+function reportSplashProgress(percent: number) {
+  window.splashApi?.reportMainRendererProgress(percent);
+}
+
 async function bootstrap() {
+  reportSplashProgress(0);
   const initialConfig = window.appConfigApi
     ? await window.appConfigApi.getConfig()
     : createDefaultAppConfig();
+  reportSplashProgress(20);
 
   const i18n = createI18n({
     locale: initialConfig.appearance.language,
@@ -39,6 +45,7 @@ async function bootstrap() {
     const pluginPages = await window.pluginHostApi.listPages();
     registerPluginRoutes(pluginPages);
   }
+  reportSplashProgress(40);
 
   const pinia = createPinia();
   const app = createApp(App);
@@ -54,12 +61,14 @@ async function bootstrap() {
     i18n.global.locale.value = language;
   });
   appConfigStore.hydrate(initialConfig);
+  reportSplashProgress(55);
 
   const barStore = useBarStore(pinia);
   barStore.ensureFixedTabs();
 
   const updaterStore = useUpdaterStore(pinia);
   await updaterStore.initialize();
+  reportSplashProgress(75);
 
   router.afterEach((to) => {
     const globalStore = useGlobalStore(pinia);
@@ -70,7 +79,10 @@ async function bootstrap() {
 
   await router.isReady();
   syncRouteToPageTabs(router.currentRoute.value, barStore);
+  reportSplashProgress(90);
   app.mount('#guyan-tools');
+  await nextTick();
+  reportSplashProgress(100);
   window.splashApi?.notifyMainRendererReady();
 
   // Font enumeration can be slow on Windows and is only needed by Settings.
@@ -80,5 +92,4 @@ async function bootstrap() {
 
 void bootstrap().catch((error) => {
   console.error('Failed to bootstrap main renderer:', error);
-  window.splashApi?.notifyMainRendererReady();
 });

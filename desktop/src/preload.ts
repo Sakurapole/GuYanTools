@@ -1048,6 +1048,8 @@ const splashApi: SplashApi = {
     return () => ipcRenderer.removeListener('splash:start-exit', wrapped);
   },
   notifyExitFinished: () => ipcRenderer.send('splash:exit-finished'),
+  reportMainRendererProgress: (percent: number) =>
+    ipcRenderer.send('splash:main-renderer-progress', percent),
   notifyMainRendererReady: () => ipcRenderer.send('splash:main-renderer-ready'),
 };
 contextBridge.exposeInMainWorld('splashApi', splashApi);

@@ -96,8 +96,8 @@ export default () => {
     return splashWindow;
   };
 
-  const updateProgress = (stage: SplashStartupStageId) => {
-    currentProgress = advanceSplashStartupProgress(currentProgress, stage);
+  const updateProgress = (stage: SplashStartupStageId, percent?: number) => {
+    currentProgress = advanceSplashStartupProgress(currentProgress, stage, percent);
     pushProgressToWindow();
   };
 

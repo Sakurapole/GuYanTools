@@ -110,13 +110,16 @@ import {
   formatSplashVersionTag,
   getFallbackSplashStartupProgress,
   getSplashAnimationPhase,
+  getDisplayedSplashPercent,
+  getSplashCameraIntroProgress,
+  getSplashFloatBlend,
+  getSplashParticleReleaseThreshold,
   getSplashExitProgress,
   getSplashLoadingStatus,
   shouldRevealSplashVersion,
+  stepSplashAnimationProgress,
+  SPLASH_SCATTER_END_PROGRESS,
   SPLASH_EXIT_FADE_DELAY_MS,
-  SPLASH_FORMATION_READY_MS,
-  SPLASH_SCATTER_END_MS,
-  stepDisplayedSplashProgress,
 } from './animation';
 
 type SplashTheme = 'light' | 'dark';
@@ -267,6 +270,7 @@ let removeProgressListener: (() => void) | undefined;
 let removeExitListener: (() => void) | undefined;
 let removeConfigListener: (() => void) | undefined;
 let displayedPercentFloat = 0;
+let animationProgress = 0;
 
 let width = 0;
 let height = 0;
@@ -332,11 +336,6 @@ function syncDocumentThemeBackground(activeTheme: SplashTheme) {
 
 function clamp(val: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, val));
-}
-
-function easeInOutQuart(t: number): number {
-  const x = clamp(t, 0, 1);
-  return x < 0.5 ? 8 * x * x * x * x : 1 - (-2 * x + 2) ** 4 / 2;
 }
 
 // Compute horizontal gradient and Z-depth shaded voxel color
@@ -417,10 +416,12 @@ function build3DScene(preserveState = false) {
   }
 
   const spanX = Math.max(1, maxX - minX);
-  const elapsedMs = animStartTime > 0 ? performance.now() - animStartTime : 0;
-  const snapToFormed = preserveState && elapsedMs >= SPLASH_FORMATION_READY_MS;
+  const snapToFormed = preserveState && animationProgress >= 1;
   const reuseMidFlight =
-    preserveState && !snapToFormed && elapsedMs >= SPLASH_SCATTER_END_MS && particles.length > 0;
+    preserveState &&
+    !snapToFormed &&
+    animationProgress >= SPLASH_SCATTER_END_PROGRESS &&
+    particles.length > 0;
 
   const previousParticles = particles;
   const nextParticles: VoxelParticle[] = [];
@@ -462,7 +463,7 @@ function build3DScene(preserveState = false) {
         color,
         baseSize,
         alpha: snapToFormed ? 1 : (prev?.alpha ?? 0),
-        delay: 0.52 + nx * 0.65 + nz * 0.12 + Math.random() * 0.12,
+        delay: getSplashParticleReleaseThreshold(nx, nz, Math.random()),
         spring: 0.052 + Math.random() * 0.025,
         friction: 0.81 + Math.random() * 0.05,
         phase: Math.random() * Math.PI * 2,
@@ -589,7 +590,7 @@ function draw3DOrbitRing(elapsedSec: number, cx: number, cy: number, exitElapsed
 }
 
 function syncTimelineState(elapsedMs: number, dt: number) {
-  if (!isVersionVisible.value && shouldRevealSplashVersion(elapsedMs)) {
+  if (!isVersionVisible.value && shouldRevealSplashVersion(animationProgress, elapsedMs)) {
     isVersionVisible.value = true;
   }
 
@@ -605,11 +606,8 @@ function syncTimelineState(elapsedMs: number, dt: number) {
     startupProgress.value = getFallbackSplashStartupProgress(elapsedMs);
   }
 
-  displayedPercentFloat = stepDisplayedSplashProgress(
-    displayedPercentFloat,
-    startupProgress.value.percent,
-    dt
-  );
+  animationProgress = stepSplashAnimationProgress(animationProgress, startupProgress.value, dt);
+  displayedPercentFloat = getDisplayedSplashPercent(animationProgress, startupProgress.value);
   const nextPercent = Math.round(displayedPercentFloat);
   if (nextPercent !== loadingPercent.value) {
     loadingPercent.value = nextPercent;
@@ -619,7 +617,7 @@ function syncTimelineState(elapsedMs: number, dt: number) {
     !isReady.value &&
     startupProgress.value.ready &&
     loadingPercent.value >= 100 &&
-    getSplashAnimationPhase(elapsedMs) === 'ready'
+    getSplashAnimationPhase(animationProgress, startupProgress.value.ready) === 'ready'
   ) {
     isReady.value = true;
     void nextTick(() => {
@@ -663,7 +661,7 @@ function render(now: number) {
   ctx.fillRect(0, 0, width, height);
 
   // 2) Update virtual 3D camera choreography, inertia decay, breathing, and mouse parallax
-  const introT = easeInOutQuart((elapsedSec - 0.35) / 2.05);
+  const introT = getSplashCameraIntroProgress(animationProgress);
   const introRotX = 0.44 * (1 - introT);
   const introRotY = -1.05 * (1 - introT);
   const introRotZ = -0.09 * (1 - introT);
@@ -677,7 +675,7 @@ function render(now: number) {
     interaction.dragRotX = clamp(interaction.dragRotX, -1.25, 1.25);
   }
 
-  const floatBlend = clamp((elapsedSec - 2.0) / 0.8, 0, 1);
+  const floatBlend = getSplashFloatBlend(animationProgress);
   const breathX = Math.sin(elapsedSec * 1.1) * 0.045 * floatBlend;
   const breathY = Math.cos(elapsedSec * 0.85) * 0.065 * floatBlend;
   const parallaxY = (interaction.pointerActive ? interaction.normX * 0.34 : 0) * floatBlend;
@@ -756,9 +754,9 @@ function render(now: number) {
       p.x *= 1 + 0.014 * dt;
       p.y *= 1 + 0.014 * dt;
       p.alpha = Math.max(0, 1 - exitElapsed * 1.45);
-    } else if (elapsedSec < p.delay) {
-      // Phase 1: Deep-space nebula scatter with slow swirl fade-in
-      const emergeT = clamp(elapsedSec / Math.max(0.25, p.delay), 0, 1);
+    } else if (animationProgress <= p.delay) {
+      // Keep each voxel in the scatter field until its startup progress threshold is reached.
+      const emergeT = clamp(animationProgress / Math.max(0.12, p.delay), 0, 1);
       p.alpha = emergeT * 0.65;
       const swirl = 0.006 * dt;
       const cosA = Math.cos(swirl);
@@ -812,7 +810,7 @@ function render(now: number) {
       !isExiting.value &&
       !interaction.isDragging &&
       interaction.pointerActive &&
-      elapsedSec > 1.8
+      animationProgress > 0.56
     ) {
       const mdx = sx - interaction.mouseX;
       const mdy = sy - interaction.mouseY;
@@ -997,7 +995,7 @@ function applyLanguage(nextLanguage: unknown) {
 
 function applyStartupProgress(payload?: SplashStartupProgressPayload | null) {
   if (!payload) return;
-  startupProgress.value = advanceSplashStartupProgress(startupProgress.value, payload.stage);
+  startupProgress.value = advanceSplashStartupProgress(startupProgress.value, payload);
 }
 
 function enterApp() {

@@ -22,12 +22,18 @@ export interface SplashCreateOptions {
   language?: AppLanguage;
 }
 
+export interface SplashStartupProgressUpdate {
+  stage: SplashStartupStageId;
+  percent?: number;
+}
+
 export interface SplashApi {
   getProgress: () => Promise<SplashStartupProgressPayload>;
   onProgress: (listener: (payload: SplashStartupProgressPayload) => void) => () => void;
   enterApp: () => void;
   onStartExit: (listener: () => void) => () => void;
   notifyExitFinished: () => void;
+  reportMainRendererProgress: (percent: number) => void;
   notifyMainRendererReady: () => void;
 }
 

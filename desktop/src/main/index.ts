@@ -116,7 +116,10 @@ class App {
         | import('@/contracts/splash').SplashCreateOptions,
       parentWindow: BrowserWindow
     ) => Promise<BrowserWindow>;
-    updateProgress: (stage: import('@/contracts/splash').SplashStartupStageId) => void;
+    updateProgress: (
+      stage: import('@/contracts/splash').SplashStartupStageId,
+      percent?: number
+    ) => void;
     getProgress: () => import('@/contracts/splash').SplashStartupProgressPayload;
     startExit: () => void;
     close: () => Promise<void>;
@@ -388,6 +391,14 @@ class App {
           // Stage 7: Load main window renderer bundle behind the splash window
           this.splashWindowCreator.updateProgress('main-window-load');
           let removeMainRendererReadyListener: (() => void) | undefined;
+          const onMainRendererProgress = (event: Electron.IpcMainEvent, value: unknown) => {
+            if (event.sender !== mainWindow.webContents) return;
+            if (typeof value !== 'number' || !Number.isFinite(value)) return;
+            const percent = 89 + Math.round(Math.max(0, Math.min(100, value)) * 0.06);
+            this.splashWindowCreator.updateProgress('main-renderer-mount', percent);
+          };
+          ipcMain.on('splash:main-renderer-progress', onMainRendererProgress);
+
           const mainRendererReadyPromise = new Promise<void>((resolve) => {
             const onReady = () => {
               ipcMain.removeListener('splash:main-renderer-ready', onReady);
@@ -402,9 +413,19 @@ class App {
           await this.mainWindowCreator.loadContent(startupTheme);
 
           // Stage 8: Wait for Vue router, stores, and root component mount
-          this.splashWindowCreator.updateProgress('main-renderer-mount');
-          await Promise.race([mainRendererReadyPromise, delay(2500)]);
-          removeMainRendererReadyListener?.();
+          this.splashWindowCreator.updateProgress('main-renderer-mount', 89);
+          void mainRendererReadyPromise.then(() => {
+            removeMainRendererReadyListener?.();
+            ipcMain.removeListener('splash:main-renderer-progress', onMainRendererProgress);
+            this.splashWindowCreator.updateProgress('ready');
+          });
+          const rendererReadyInTime = await Promise.race([
+            mainRendererReadyPromise.then(() => true),
+            delay(2500).then(() => false),
+          ]);
+          if (!rendererReadyInTime) {
+            console.error('[startup] Main renderer has not become ready within 2500ms');
+          }
 
           pluginHost.bindMainWindow(mainWindow);
           mainWindow.webContents.on(
@@ -427,8 +448,7 @@ class App {
             }
           });
 
-          // Stage 9: Mark startup as ready and wait for user entry trigger
-          this.splashWindowCreator.updateProgress('ready');
+          // Wait for the user to enter after the renderer reports successful readiness.
           await enterAppPromise;
 
           const splashExitPromise = new Promise<void>((resolve) => {
