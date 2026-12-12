@@ -4,6 +4,7 @@ import type { SyncApi } from '@/contracts/sync';
 import type { HomeProfileApi } from '@/contracts/home_profile';
 import type { HomeWorkspaceApi } from '@/contracts/home_workspace';
 import type { PluginHostApi, PluginRuntimeApi } from '@/contracts/plugin_host';
+import type { HostOverlayApi } from '@/contracts/host_overlay';
 import type { ShortcutsApi } from '@/contracts/shortcuts';
 import type { QuickLaunchApi } from '@/contracts/quick_launch';
 import type { WorkspaceWindowApi } from '@/contracts/workspace_window';
@@ -44,6 +45,7 @@ declare global {
     homeLayoutApi?: HomeLayoutApi;
     homeProfileApi?: HomeProfileApi;
     pluginHostApi?: PluginHostApi;
+    hostOverlayApi?: HostOverlayApi;
     appConfigApi?: AppConfigApi;
     syncApi?: SyncApi;
     shortcutsApi?: ShortcutsApi;

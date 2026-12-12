@@ -34,6 +34,7 @@ import {
 } from './task_switcher_transition';
 import { getTaskSwitcherScrollTop } from './task_switcher_scroll';
 import { shouldStartHorizontalTaskDrag } from './task_switcher_drag';
+import type { HostOverlayAction, HostOverlayTaskSnapshot } from '@/contracts/host_overlay';
 
 interface ScrollbarHandle {
   scrollBy(options: ScrollToOptions): Promise<void>;
@@ -47,7 +48,16 @@ interface HorizontalDragState {
   startScrollLeft: number;
 }
 
-const router = useRouter();
+const router = props.overlayControlled ? null : useRouter();
+const props = withDefaults(defineProps<{ overlayControlled?: boolean; overlayOpen?: boolean; overlaySnapshot?: HostOverlayTaskSnapshot | null; hideTrigger?: boolean; hostOverlay?: boolean; hostOverlayOpen?: boolean }>(), {
+  overlayControlled: false,
+  overlayOpen: false,
+  overlaySnapshot: null,
+  hideTrigger: false,
+  hostOverlay: false,
+  hostOverlayOpen: false,
+});
+const emit = defineEmits<{ close: []; action: [action: HostOverlayAction]; openHostOverlay: [] }>();
 const barStore = useBarStore();
 const appConfigStore = useAppConfigStore();
 const contextMenu = useContextMenu();
@@ -69,8 +79,8 @@ let transitionTimer: number | undefined;
 let modeSwitchTimer: number | undefined;
 let opening = false;
 
-const entryPages = computed(() => barStore.tabPages.filter((tab) => tab.kind === 'internal'));
-const taskTabs = computed(() => barStore.openedTaskTabs);
+const entryPages = computed(() => (props.overlaySnapshot?.tabPages ?? barStore.tabPages).filter((tab) => tab.kind === 'internal'));
+const taskTabs = computed(() => props.overlaySnapshot?.openedTaskTabs ?? barStore.openedTaskTabs);
 const activeTaskIndex = computed(() => taskTabs.value.findIndex((tab) => tab.active));
 const isStageManager = computed(() => mode.value === 'stage-manager');
 const customizableMode = computed<CustomizableTaskSwitcherMode | null>(() =>
@@ -131,11 +141,17 @@ function showBackgroundPickerFor(targetMode: CustomizableTaskSwitcherMode) {
 }
 
 async function toggle() {
+  if (props.hostOverlay) { emit('openHostOverlay'); return; }
+  if (props.overlayControlled) {
+    if (open.value) close();
+    else openFromHost();
+    return;
+  }
   if (open.value) {
     close();
     return;
   }
-  if (opening || closing.value) return;
+  if (opening || closing.value || !router) return;
 
   opening = true;
   const current = router.currentRoute.value;
@@ -155,6 +171,13 @@ async function toggle() {
   });
 }
 
+function openFromHost() {
+  if (opening || closing.value) return;
+  closing.value = false;
+  rendered.value = true;
+  window.requestAnimationFrame(() => { open.value = true; });
+}
+
 function close(afterClosed?: () => void) {
   if (!rendered.value || closing.value) return;
   backgroundPickerVisible.value = false;
@@ -165,6 +188,7 @@ function close(afterClosed?: () => void) {
   transitionTimer = window.setTimeout(() => {
     closing.value = false;
     rendered.value = false;
+    if (props.overlayControlled) emit('close');
     runAfterTaskSwitcherClose(afterClosed);
   }, TASK_SWITCHER_TRANSITION_MS);
 }
@@ -296,7 +320,7 @@ function entryCardStyle(index: number) {
 }
 
 function snapshotFor(tab: AppTabDefinition) {
-  return getSnapshot(tab.url);
+  return props.overlaySnapshot?.snapshots[tab.url] ?? props.overlaySnapshot?.snapshots[tab.url.split('?')[0]] ?? getSnapshot(tab.url);
 }
 
 function activateTab(tab: AppTabDefinition) {
@@ -304,6 +328,12 @@ function activateTab(tab: AppTabDefinition) {
     suppressNextCardClick.value = false;
     return;
   }
+  if (props.overlayControlled) {
+    emit('action', { type: 'activate-tab', url: tab.url });
+    close();
+    return;
+  }
+  if (!router) return;
   barStore.activateTabByUrl(tab.url);
   close(() => {
     void router.push(tab.url);
@@ -316,6 +346,11 @@ function activateEntry(tab: AppTabDefinition) {
 
 function closeTab(tab: AppTabDefinition, event: MouseEvent) {
   event.stopPropagation();
+  if (props.overlayControlled) {
+    emit('action', { type: 'close-tab', tabId: tab.id });
+    return;
+  }
+  if (!router) return;
   const fallbackUrl = barStore.closeTaskTab(tab.id);
   if (fallbackUrl) void router.push(fallbackUrl);
 }
@@ -396,6 +431,8 @@ onMounted(() => {
   window.addEventListener('keydown', onWindowKeydown, true);
 });
 
+watch(() => props.overlayOpen, (visible) => { if (visible) openFromHost(); else if (rendered.value) close(); }, { immediate: true });
+
 watch([open, mode, activeTaskIndex, showStageManagerEntries], scheduleStageManagerActiveScroll, {
   flush: 'post',
 });
@@ -412,14 +449,15 @@ onBeforeUnmount(() => {
 <template>
   <div class="task-switcher">
     <UiIconButton
+      v-if="!hideTrigger"
       class="task-switcher__trigger"
       variant="ghost"
       size="lg"
       shape="square"
-      :active="open"
+      :active="open || hostOverlayOpen"
       title="切换页面"
       aria-label="切换页面"
-      :aria-expanded="open"
+      :aria-expanded="open || hostOverlayOpen"
       @click="toggle"
     >
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -430,7 +468,7 @@ onBeforeUnmount(() => {
       </svg>
     </UiIconButton>
 
-    <Teleport to="body">
+    <Teleport v-if="!hostOverlay" to="body">
       <div
         v-if="switcherMounted && !isStageManager"
         class="task-switcher__backdrop"

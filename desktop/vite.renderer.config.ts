@@ -80,6 +80,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         main: path.resolve(__dirname, 'index.html'),
+        host_overlay: path.resolve(__dirname, 'host_overlay.html'),
         func: path.resolve(__dirname, 'index_func.html'),
         terminal: path.resolve(__dirname, 'index_terminal.html'),
         splash: path.resolve(__dirname, 'splash.html'),

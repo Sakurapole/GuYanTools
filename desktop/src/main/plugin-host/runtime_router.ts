@@ -1,6 +1,8 @@
 import crypto from 'node:crypto';
+import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { BrowserWindow, WebContentsView, webContents } from 'electron';
+import type { HostOverlayAction, HostOverlayState } from '@/contracts/host_overlay';
 import type {
   InstalledPluginRecord,
   PluginKnowledgeEditorViewInput,
@@ -45,6 +47,15 @@ type WorkerPluginView = {
   kind: 'browser';
 };
 
+type HostOverlayView = {
+  mainWindow: BrowserWindow;
+  view: WebContentsView;
+  state: HostOverlayState | null;
+  ready: boolean;
+  attached: boolean;
+  resizeListener: () => void;
+};
+
 type PendingWorkerReady = {
   resolve: () => void;
   reject: (error: Error) => void;
@@ -71,6 +82,7 @@ export function resolveWorkerRuntimeKind(record: InstalledPluginRecord): PluginW
 export class PluginRuntimeRouter {
   private readonly runtimeContextByWebContentsId = new Map<number, PluginRuntimeContext>();
   private mountedByWindowId = new Map<number, MountedPluginView>();
+  private readonly hostOverlayByWindowId = new Map<number, HostOverlayView>();
   private knowledgeMountedByWindowId = new Map<number, Map<string, MountedKnowledgeEditorView>>();
   private activeKnowledgeMountByWindowId = new Map<number, string>();
   private workerViewsByPluginId = new Map<string, WorkerPluginView>();
@@ -87,7 +99,8 @@ export class PluginRuntimeRouter {
     private readonly getUnloadAfterMinutes: () => number,
     private readonly devSessions: PluginDevSessionManager = new PluginDevSessionManager(),
     private readonly onPluginRuntimeDestroyed: (pluginId: string) => void = () => undefined,
-    utilityWorkers: UtilityWorkerHost = new UtilityWorkerHost(hostServices)
+    utilityWorkers: UtilityWorkerHost = new UtilityWorkerHost(hostServices),
+    private readonly hostPreloadPath = path.join(__dirname, 'preload.js')
   ) {
     this.utilityWorkers = utilityWorkers;
     this.utilityWorkers.setOnWorkerExit((pluginId, runtimeId) => {
@@ -198,6 +211,7 @@ export class PluginRuntimeRouter {
     pluginView.setBounds(bounds);
 
     mainWindow.contentView.addChildView(pluginView);
+    this.bringHostOverlayToFront(mainWindow);
     this.mountedByWindowId.set(mainWindow.id, {
       mainWindow,
       view: pluginView,
@@ -316,6 +330,14 @@ export class PluginRuntimeRouter {
 
   async stopAll() {
     clearInterval(this.idleCheckTimer);
+    for (const overlay of this.hostOverlayByWindowId.values()) {
+      overlay.mainWindow.removeListener('resize', overlay.resizeListener);
+      if (!overlay.mainWindow.isDestroyed() && overlay.attached) {
+        overlay.mainWindow.contentView.removeChildView(overlay.view);
+      }
+      if (!overlay.view.webContents.isDestroyed()) overlay.view.webContents.close();
+    }
+    this.hostOverlayByWindowId.clear();
     await Promise.all(
       [...this.knowledgeMountedByWindowId.values()].flatMap((views) =>
         [...views.keys()].map((mountId) => this.unmountKnowledgeEditorById(mountId))
@@ -452,6 +474,7 @@ export class PluginRuntimeRouter {
       }
       mainWindow.contentView.removeChildView(mounted.view);
       mainWindow.contentView.addChildView(mounted.view);
+      this.bringHostOverlayToFront(mainWindow);
     } else if (this.activeKnowledgeMountByWindowId.get(mainWindow.id) === mountId) {
       this.activeKnowledgeMountByWindowId.delete(mainWindow.id);
     }
@@ -667,6 +690,132 @@ export class PluginRuntimeRouter {
     }
   }
 
+  private async ensureHostOverlay(mainWindow: BrowserWindow): Promise<HostOverlayView> {
+    const existing = this.hostOverlayByWindowId.get(mainWindow.id);
+    if (existing) return existing;
+
+    const view = new WebContentsView({
+      webPreferences: {
+        preload: this.hostPreloadPath,
+        contextIsolation: true,
+        sandbox: true,
+        nodeIntegration: false,
+        webSecurity: true,
+        backgroundThrottling: false,
+      },
+    });
+    view.setBackgroundColor('#00000000');
+    view.setVisible(false);
+    const resizeListener = () => {
+      if (mainWindow.isDestroyed()) return;
+      const [width, height] = mainWindow.getContentSize();
+      view.setBounds({ x: 0, y: 0, width, height });
+    };
+    const mounted: HostOverlayView = {
+      mainWindow,
+      view,
+      state: null,
+      ready: false,
+      attached: true,
+      resizeListener,
+    };
+    this.hostOverlayByWindowId.set(mainWindow.id, mounted);
+    mainWindow.contentView.addChildView(view);
+    resizeListener();
+    mainWindow.on('resize', resizeListener);
+    view.webContents.on('did-finish-load', () => {
+      const state = this.hostOverlayByWindowId.get(mainWindow.id)?.state;
+      if (state) view.webContents.send('host-overlay:state', state);
+    });
+    view.webContents.on('render-process-gone', () => {
+      const current = this.hostOverlayByWindowId.get(mainWindow.id);
+      if (!current) return;
+      current.ready = false;
+      current.state = null;
+      current.view.setVisible(false);
+      mainWindow.webContents.send('host-overlay:state', null);
+    });
+
+    try {
+      if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
+        await view.webContents.loadURL(`${MAIN_WINDOW_VITE_DEV_SERVER_URL}/host_overlay.html`);
+      } else {
+        await view.webContents.loadFile(
+          path.join(__dirname, '../renderer/main_window/host_overlay.html')
+        );
+      }
+    } catch (error) {
+      mainWindow.removeListener('resize', resizeListener);
+      this.hostOverlayByWindowId.delete(mainWindow.id);
+      if (mounted.attached && !mainWindow.isDestroyed()) mainWindow.contentView.removeChildView(view);
+      if (!view.webContents.isDestroyed()) view.webContents.close();
+      throw error;
+    }
+    return mounted;
+  }
+
+  private bringHostOverlayToFront(mainWindow: BrowserWindow) {
+    const mounted = this.hostOverlayByWindowId.get(mainWindow.id);
+    if (!mounted || mounted.view.webContents.isDestroyed()) return;
+    if (mounted.attached) mainWindow.contentView.removeChildView(mounted.view);
+    mainWindow.contentView.addChildView(mounted.view);
+    mounted.attached = true;
+  }
+
+  async presentHostOverlay(mainWindow: BrowserWindow, state: HostOverlayState) {
+    if (!this.mountedByWindowId.has(mainWindow.id)) return;
+    const mounted = await this.ensureHostOverlay(mainWindow);
+    mounted.state = state;
+    mainWindow.webContents.send('host-overlay:state', state);
+    this.bringHostOverlayToFront(mainWindow);
+    if (mounted.ready) {
+      mounted.view.webContents.send('host-overlay:state', state);
+      mounted.view.setVisible(true);
+    }
+  }
+
+  async publishHostOverlayState(mainWindow: BrowserWindow, state: HostOverlayState) {
+    const mounted = this.hostOverlayByWindowId.get(mainWindow.id);
+    if (!mounted || !mounted.state) return;
+    mounted.state = state;
+    if (mounted.ready && !mounted.view.webContents.isDestroyed()) {
+      mounted.view.webContents.send('host-overlay:state', state);
+    }
+  }
+
+  async hostOverlayReady(mainWindow: BrowserWindow, senderId: number) {
+    const mounted = this.hostOverlayByWindowId.get(mainWindow.id);
+    if (!mounted || mounted.view.webContents.id !== senderId) {
+      throw new PluginApiError('PERMISSION_DENIED', 'HOST_OVERLAY_ONLY');
+    }
+    mounted.ready = true;
+    this.bringHostOverlayToFront(mainWindow);
+    if (mounted.state) mounted.view.webContents.send('host-overlay:state', mounted.state);
+    mounted.view.setVisible(Boolean(mounted.state));
+    return mounted.state;
+  }
+
+  finishHostOverlay(mainWindow: BrowserWindow, senderId?: number) {
+    const mounted = this.hostOverlayByWindowId.get(mainWindow.id);
+    if (!mounted || (senderId !== undefined && senderId !== mounted.view.webContents.id && senderId !== mainWindow.webContents.id)) return;
+    mounted.state = null;
+    mounted.view.setVisible(false);
+    if (mounted.ready && !mounted.view.webContents.isDestroyed()) {
+      mounted.view.webContents.send('host-overlay:state', null);
+    }
+    if (!mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed()) {
+      mainWindow.webContents.send('host-overlay:state', null);
+    }
+  }
+
+  dispatchHostOverlayAction(mainWindow: BrowserWindow, senderId: number, action: HostOverlayAction) {
+    const mounted = this.hostOverlayByWindowId.get(mainWindow.id);
+    if (!mounted || mounted.view.webContents.id !== senderId || !mounted.state) {
+      throw new PluginApiError('PERMISSION_DENIED', 'HOST_OVERLAY_ONLY');
+    }
+    mainWindow.webContents.send('host-overlay:action', action);
+  }
+
   async updateMountedBounds(mainWindow: BrowserWindow, bounds: PluginViewportBounds) {
     const mounted = this.mountedByWindowId.get(mainWindow.id);
     if (!mounted) {
@@ -676,6 +825,7 @@ export class PluginRuntimeRouter {
     mounted.view.setBounds(bounds);
     mounted.lastActivityAt = Date.now();
   }
+
   openMountedDevTools(mainWindow: BrowserWindow, pluginId: string, pageId: string) {
     const mounted = this.mountedByWindowId.get(mainWindow.id);
     if (

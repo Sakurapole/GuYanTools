@@ -9,11 +9,15 @@ import {
 import { useGlobalStore } from '@/windows/main/stores/global_store';
 import { useHomeProfileStore } from '@/windows/main/stores/home_profile_store';
 import { computed, nextTick, onMounted, onUnmounted, ref, watch, type CSSProperties } from 'vue';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { storeToRefs } from 'pinia';
 import Spacer from '../Spacer.vue';
 import TaskManagerPanel from '../TaskManagerPanel.vue';
 import TaskSwitcher from '../taskswitcher/TaskSwitcher.vue';
+import { useBarStore } from '../../stores/bar_store';
+import { useAppConfigStore } from '../../stores/app_config_store';
+import { getSnapshotsForOverlay, captureMissingPageSnapshot } from '../../composables/useTabSnapshot';
+import type { HostOverlayState, HostOverlayTaskSnapshot } from '@/contracts/host_overlay';
 import UiButton from '../ui/UiButton.vue';
 import UiIconButton from '../ui/UiIconButton.vue';
 import UiInput from '../ui/UiInput.vue';
@@ -23,6 +27,9 @@ const { ipcRenderer } = window;
 const globalStore = useGlobalStore();
 const homeProfileStore = useHomeProfileStore();
 const route = useRoute();
+const router = useRouter();
+const barStore = useBarStore();
+const appConfigStore = useAppConfigStore();
 const { currentPage, topbarColor } = storeToRefs(globalStore);
 const { theme, toggleTheme } = useTheme();
 const props = withDefaults(
@@ -48,10 +55,73 @@ const editingProfileName = ref('');
 const profilePanelError = ref('');
 const profilePanelStyle = ref<CSSProperties>({});
 let profileRowsTransitionTimer: number | undefined;
-
 // ─── 任务管理器面板状态 ───
 const taskManagerPanelOpen = ref(false);
 const taskManagerPanelStyle = ref<CSSProperties>({});
+const isPluginRuntimePage = computed(() => typeof route.meta.pluginId === 'string');
+let removeHostOverlayAction: (() => void) | undefined;
+let removeHostOverlayState: (() => void) | undefined;
+let routeOverlayCloseTimer: number | undefined;
+const taskSwitcherOverlayOpen = ref(false);
+const pluginAppMenuOverlayOpen = ref(false);
+const currentHostOverlayKind = ref<HostOverlayState['kind'] | null>(null);
+
+function createTaskSnapshot(): HostOverlayTaskSnapshot {
+  const snapshot = {
+    tabPages: barStore.tabPages.map((tab) => ({ ...tab })),
+    openedTabIds: [...barStore.openedTabIds],
+    activationHistory: [...barStore.activationHistory],
+    openedTaskTabs: barStore.openedTaskTabs.map((tab) => ({ ...tab })),
+    activeRoute: route.fullPath,
+    snapshots: getSnapshotsForOverlay(),
+    theme: appConfigStore.config.appearance.theme,
+  };
+  return snapshot;
+}
+
+function publishTaskSnapshot() {
+  const state: HostOverlayState = { kind: 'task-switcher', taskSnapshot: createTaskSnapshot() };
+  if (currentHostOverlayKind.value === 'task-switcher') void window.hostOverlayApi?.publish(state);
+}
+
+async function openTaskSwitcherOverlay() {
+  currentHostOverlayKind.value = 'task-switcher';
+  const currentRoute = router.currentRoute.value;
+  await captureMissingPageSnapshot(
+    currentRoute.fullPath,
+    () => router.currentRoute.value.fullPath === currentRoute.fullPath
+  );
+  await window.hostOverlayApi?.present({ kind: 'task-switcher', taskSnapshot: createTaskSnapshot() });
+}
+
+async function openPluginAppMenuOverlay() {
+  const trigger = document.querySelector<HTMLElement>('.plugin-app-menu__trigger');
+  const rect = trigger?.getBoundingClientRect();
+  if (!rect) return;
+  const position = { x: Math.min(rect.left, Math.max(8, window.innerWidth - 240)), y: rect.bottom };
+  currentHostOverlayKind.value = 'plugin-app-menu';
+  await window.hostOverlayApi?.present({ kind: 'plugin-app-menu', position });
+}
+
+async function openTaskManagerOverlay() {
+  await nextTick();
+  currentHostOverlayKind.value = 'task-manager';
+  const panelStyle = Object.fromEntries(
+    Object.entries(taskManagerPanelStyle.value).map(([key, value]) => [key, String(value)])
+  );
+  await window.hostOverlayApi?.present({ kind: 'task-manager', panelStyle });
+}
+
+async function handleHostOverlayAction(action: import('@/contracts/host_overlay').HostOverlayAction) {
+  if (action.type === 'activate-tab') {
+    barStore.activateTabByUrl(action.url);
+    await router.push(action.url);
+    return;
+  }
+  const fallbackUrl = barStore.closeTaskTab(action.tabId);
+  if (fallbackUrl) await router.push(fallbackUrl);
+}
+
 
 const topbarStyle = computed(() => {
   if (!topbarColor.value) return {};
@@ -264,6 +334,16 @@ function handleTaskManagerPointerDown(event: PointerEvent) {
 }
 
 onMounted(() => {
+  removeHostOverlayState = window.hostOverlayApi?.onState((state) => {
+    currentHostOverlayKind.value = state?.kind ?? null;
+    taskSwitcherOverlayOpen.value = state?.kind === 'task-switcher';
+    pluginAppMenuOverlayOpen.value = state?.kind === 'plugin-app-menu';
+    if (state?.kind === 'task-manager') taskManagerPanelOpen.value = true;
+    else if (!state) taskManagerPanelOpen.value = false;
+  });
+  removeHostOverlayAction = window.hostOverlayApi?.onAction((action) => {
+    void handleHostOverlayAction(action);
+  });
   window.addEventListener('pointerdown', handleDocumentPointerDown, true);
   window.addEventListener('pointerdown', handleTaskManagerPointerDown, true);
   window.addEventListener('keydown', handleWindowKeydown);
@@ -275,12 +355,44 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  removeHostOverlayState?.();
+  removeHostOverlayAction?.();
   window.removeEventListener('pointerdown', handleDocumentPointerDown, true);
   window.removeEventListener('pointerdown', handleTaskManagerPointerDown, true);
   window.removeEventListener('keydown', handleWindowKeydown);
   window.removeEventListener('resize', updateProfilePanelPosition);
   window.clearTimeout(profileRowsTransitionTimer);
+  window.clearTimeout(routeOverlayCloseTimer);
 });
+
+watch(isPluginRuntimePage, (active) => {
+  window.clearTimeout(routeOverlayCloseTimer);
+  if (!active && currentHostOverlayKind.value) {
+    routeOverlayCloseTimer = window.setTimeout(() => {
+      void window.hostOverlayApi?.finish();
+    }, 260);
+  }
+});
+
+watch(taskManagerPanelOpen, (open) => {
+  if (!isPluginRuntimePage.value) return;
+  if (open) void openTaskManagerOverlay();
+  else if (currentHostOverlayKind.value === 'task-manager') void window.hostOverlayApi?.finish();
+});
+
+watch(
+  [
+    () => barStore.tabPages,
+    () => [...barStore.openedTabIds],
+    () => [...barStore.activationHistory],
+    () => route.fullPath,
+    () => appConfigStore.config.appearance.theme,
+  ],
+  () => {
+    if (isPluginRuntimePage.value) publishTaskSnapshot();
+  },
+  { deep: true }
+);
 
 watch(profilePanelOpen, (open) => {
   if (open) {
@@ -512,8 +624,16 @@ watch(
     </div>
     <div class="drag-area"></div>
     <div class="window-btn-group">
-      <PluginAppMenu />
-      <TaskSwitcher />
+      <PluginAppMenu
+        :host-overlay="isPluginRuntimePage"
+        :overlay-open="pluginAppMenuOverlayOpen"
+        @open-host-overlay="openPluginAppMenuOverlay"
+      />
+      <TaskSwitcher
+        :host-overlay="isPluginRuntimePage"
+        :host-overlay-open="taskSwitcherOverlayOpen"
+        @open-host-overlay="openTaskSwitcherOverlay"
+      />
       <UiIconButton
         v-if="showPluginDevTools"
         variant="ghost"
@@ -646,14 +766,14 @@ watch(
     </div>
     <Teleport to="body">
       <div
-        v-if="taskManagerPanelOpen"
+        v-if="taskManagerPanelOpen && !isPluginRuntimePage"
         class="task-manager-backdrop"
         aria-hidden="true"
         @pointerdown="closeTaskManagerPanel"
       />
       <Transition name="task-manager-panel">
         <TaskManagerPanel
-          v-if="taskManagerPanelOpen"
+          v-if="taskManagerPanelOpen && !isPluginRuntimePage"
           :panel-style="taskManagerPanelStyle"
           @close="closeTaskManagerPanel"
         />

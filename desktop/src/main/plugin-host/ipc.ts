@@ -706,6 +706,17 @@ export function registerPluginHostIpcHandlers(getMainWindow: () => BrowserWindow
   ipcMain.handle('plugin-host:update-page-bounds', async (_event, bounds) =>
     pluginHost.updateMountedPageBounds(bounds)
   );
+  ipcMain.handle('host-overlay:present', (event, state) =>
+    pluginHost.presentHostOverlay(event.sender.id, state)
+  );
+  ipcMain.handle('host-overlay:publish', (event, state) =>
+    pluginHost.publishHostOverlayState(event.sender.id, state)
+  );
+  ipcMain.handle('host-overlay:ready', (event) => pluginHost.hostOverlayReady(event.sender.id));
+  ipcMain.handle('host-overlay:finish', (event) => pluginHost.finishHostOverlay(event.sender.id));
+  ipcMain.handle('host-overlay:dispatch', (event, action) =>
+    pluginHost.dispatchHostOverlayAction(event.sender.id, action)
+  );
   ipcMain.handle('plugin-host:unmount-page', async (_event, pluginId?: string) =>
     pluginHost.unmountPage(pluginId)
   );

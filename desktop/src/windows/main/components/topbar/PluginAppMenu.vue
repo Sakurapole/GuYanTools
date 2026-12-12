@@ -1,10 +1,20 @@
 <script lang="ts" setup>
-import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { usePluginAppMenu } from '../../composables/usePluginAppMenu';
 import UiButton from '../ui/UiButton.vue';
 import UiMenu from '../ui/UiMenu.vue';
 import UiMenuItem from '../ui/UiMenuItem.vue';
 
+const props = withDefaults(
+  defineProps<{
+    hostOverlay?: boolean;
+    overlayOpen?: boolean;
+    hideTrigger?: boolean;
+    overlayPosition?: { x: number; y: number };
+  }>(),
+  { hostOverlay: false, overlayOpen: false, hideTrigger: false, overlayPosition: () => ({ x: 0, y: 0 }) }
+);
+const emit = defineEmits<{ openHostOverlay: []; closeHostOverlay: [] }>();
 const trigger = ref<HTMLElement | null>(null);
 const position = ref({ x: 0, y: 0 });
 const menu = usePluginAppMenu();
@@ -23,6 +33,10 @@ function handleViewportChange() {
 }
 
 function toggle() {
+  if (props.hostOverlay) {
+    emit('openHostOverlay');
+    return;
+  }
   if (menu.visible.value) {
     menu.close();
     return;
@@ -30,6 +44,28 @@ function toggle() {
   updatePosition();
   void menu.open();
 }
+
+function closeMenu() {
+  menu.close();
+  if (props.hostOverlay) emit('closeHostOverlay');
+}
+
+function execute(item: (typeof menu.items.value)[number]) {
+  void menu.execute(item);
+  if (props.hostOverlay) emit('closeHostOverlay');
+}
+
+watch(() => props.overlayOpen, (open) => {
+  if (!props.hostOverlay) return;
+  if (open) void menu.open();
+  else menu.close();
+}, { immediate: true });
+
+watch(
+  () => props.overlayPosition,
+  (next) => { (position.value = next); },
+  { deep: true, immediate: true }
+);
 
 onMounted(() => {
   window.addEventListener('resize', handleViewportChange);
@@ -45,28 +81,29 @@ onBeforeUnmount(() => {
 <template>
   <span ref="trigger" class="plugin-app-menu">
     <UiButton
+      v-if="!hideTrigger"
       class="plugin-app-menu__trigger"
       variant="ghost"
       size="sm"
       type="button"
-      :aria-expanded="menu.visible.value"
+      :aria-expanded="menu.visible.value || overlayOpen"
       aria-haspopup="menu"
       @click="toggle"
     >插件</UiButton>
   </span>
-  <Teleport to="body">
+  <Teleport v-if="!hostOverlay || overlayOpen" to="body">
     <UiMenu
       :visible="menu.visible.value"
-      :x="position.x"
-      :y="position.y"
+      :x="props.overlayPosition?.x ?? position.x"
+      :y="props.overlayPosition?.y ?? position.y"
       outside-ignore-selector=".plugin-app-menu__trigger"
-      @close="menu.close"
+      @close="closeMenu"
     >
       <UiMenuItem v-if="menu.items.value.length === 0" disabled>暂无可用插件菜单</UiMenuItem>
       <UiMenuItem
         v-for="item in menu.items.value"
         :key="`${item.pluginId}:${item.contribution.id}`"
-        @click="menu.execute(item)"
+        @click="execute(item)"
       >{{ item.contribution.title }}</UiMenuItem>
     </UiMenu>
   </Teleport>

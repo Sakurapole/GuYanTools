@@ -382,6 +382,11 @@ export function getPluginPageRoutePath(pluginId: string, pageId: string): string
   return `/plugins/runtime/${encodeURIComponent(pluginId)}/${encodeURIComponent(pageId)}`;
 }
 
+export function isEmbeddedOnlyPluginPage(record: InstalledPluginRecord, pageId: string): boolean {
+  if (record.installSource?.type !== 'builtin') return false;
+  return (record.manifest.contributes.knowledgeEditors ?? []).some((editor) => editor.pageId === pageId);
+}
+
 export interface PluginHostSummary {
   apiVersion: string;
   pluginDirectory: string;

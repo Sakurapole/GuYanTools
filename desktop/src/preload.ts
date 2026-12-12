@@ -19,6 +19,7 @@ import type {
 } from '@/contracts/workspace_window';
 import type { AiApi, AiCanvasPreviewPayload, AiResearchEvent, AiStreamEvent } from '@/contracts/ai';
 import type { PluginHostApi } from '@/contracts/plugin_host';
+import type { HostOverlayApi, HostOverlayAction, HostOverlayState } from '@/contracts/host_overlay';
 import type { NotificationApi, NotificationPayload } from '@/contracts/notification';
 import type { SaveFileOptions, SelectFileOptions, ShellApi } from '@/contracts/shell';
 import type { TabPreviewApi } from '@/contracts/tab_preview';
@@ -723,7 +724,7 @@ const webviewApi = {
     ipcRenderer.invoke('webview:get-injected-scripts', domain),
   openNewWindow: (url: string) => ipcRenderer.invoke('webview:open-new-window', url),
   clearSession: () => ipcRenderer.invoke('webview:clear-session'),
-  // Chrome æ‰©å±•ç®¡ç†
+  // Chrome À©Õ¹¹ÜÀí
   installExtension: (sourcePath: string) =>
     ipcRenderer.invoke('webview:install-extension', sourcePath),
   removeExtension: (id: string) => ipcRenderer.invoke('webview:remove-extension', id),
@@ -820,7 +821,7 @@ const androidApi: AndroidToolsApi = {
 };
 contextBridge.exposeInMainWorld('androidApi', androidApi);
 
-// â”€â”€ SSH API â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ©¤©¤ SSH API ©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤
 
 const sshApi: SshApi = {
   // Profile CRUD
@@ -1071,3 +1072,22 @@ const processManagerApi: ProcessManagerApi = {
   killProcess: (pid: number) => ipcRenderer.invoke('process-manager:kill', pid),
 };
 contextBridge.exposeInMainWorld('processManagerApi', processManagerApi);
+
+const hostOverlayApi: HostOverlayApi = {
+  present: (state) => ipcRenderer.invoke('host-overlay:present', state),
+  publish: (state) => ipcRenderer.invoke('host-overlay:publish', state),
+  ready: () => ipcRenderer.invoke('host-overlay:ready'),
+  finish: () => ipcRenderer.invoke('host-overlay:finish'),
+  dispatch: (action) => ipcRenderer.invoke('host-overlay:dispatch', action),
+  onState: (listener) => {
+    const wrapped = (_event: Electron.IpcRendererEvent, state: HostOverlayState | null) => listener(state);
+    ipcRenderer.on('host-overlay:state', wrapped);
+    return () => ipcRenderer.removeListener('host-overlay:state', wrapped);
+  },
+  onAction: (listener) => {
+    const wrapped = (_event: Electron.IpcRendererEvent, action: HostOverlayAction) => listener(action);
+    ipcRenderer.on('host-overlay:action', wrapped);
+    return () => ipcRenderer.removeListener('host-overlay:action', wrapped);
+  },
+};
+contextBridge.exposeInMainWorld('hostOverlayApi', hostOverlayApi);

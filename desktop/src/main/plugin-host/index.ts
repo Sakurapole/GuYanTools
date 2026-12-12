@@ -24,6 +24,7 @@ import { PluginManifestResolver } from './manifest_resolver';
 import { PluginPermissionManager } from './permission_manager';
 import { PluginRegistry } from './plugin_registry';
 import { PluginRuntimeRouter } from './runtime_router';
+import type { HostOverlayAction, HostOverlayState } from '@/contracts/host_overlay';
 import { createKnowledgeEditorSession } from '../knowledge/editor_host';
 import { UtilityWorkerHost } from './utility_worker_host';
 import { MarketplaceResolver } from './marketplace_resolver';
@@ -1218,6 +1219,36 @@ export class PluginHost {
 
     await this.runtimeRouter.updateMountedBounds(this.mainWindow, bounds);
   }
+
+  presentHostOverlay(senderId: number, state: HostOverlayState) {
+    if (!this.mainWindow || senderId !== this.mainWindow.webContents.id) {
+      throw new Error('HOST_OVERLAY_MAIN_ONLY');
+    }
+    return this.runtimeRouter.presentHostOverlay(this.mainWindow, state);
+  }
+
+  publishHostOverlayState(senderId: number, state: HostOverlayState) {
+    if (!this.mainWindow || senderId !== this.mainWindow.webContents.id) {
+      throw new Error('HOST_OVERLAY_MAIN_ONLY');
+    }
+    return this.runtimeRouter.publishHostOverlayState(this.mainWindow, state);
+  }
+
+  hostOverlayReady(senderId: number) {
+    if (!this.mainWindow) throw new Error('MAIN_WINDOW_REQUIRED');
+    return this.runtimeRouter.hostOverlayReady(this.mainWindow, senderId);
+  }
+
+  finishHostOverlay(senderId: number) {
+    if (!this.mainWindow) return;
+    this.runtimeRouter.finishHostOverlay(this.mainWindow, senderId);
+  }
+
+  dispatchHostOverlayAction(senderId: number, action: HostOverlayAction) {
+    if (!this.mainWindow) throw new Error('MAIN_WINDOW_REQUIRED');
+    return this.runtimeRouter.dispatchHostOverlayAction(this.mainWindow, senderId, action);
+  }
+
   async mountKnowledgeEditor(input: PluginKnowledgeEditorViewInput) {
     if (!this.mainWindow) throw new Error('Main window is not bound to plugin host');
     const record = this.registry.get(input.pluginId);
