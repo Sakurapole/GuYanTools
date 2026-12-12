@@ -2,29 +2,28 @@
 
 > **For agentic workers:** 本计划已由用户授权在当前会话内执行。步骤按任务顺序完成。
 
-**Goal:** 让首页可见组件组在组件区域中水平居中，并保留现有固定格子和动态列数。
+**Goal:** 让固定首页网格在完整画布内居中，并让画布宽度独立于组件放置位置。
 
-**Architecture:** 在网格布局几何层根据可见组件占据的首末列计算居中偏移。继续使用已有 `horizontalOffset` 同步组件、网格背景和拖动坐标，避免另造坐标体系。
+**Architecture:** 画布宽度由 viewport 和配置网格宽度决定。水平偏移只根据画布几何和固定列数计算，并继续同时用于组件、背景和拖动坐标。
 
 **Tech Stack:** Vue 3、TypeScript、现有首页网格 composable。
 
 ---
 
-### Task 1：计算实际组件范围的居中偏移
+### Task 1：固定网格居中且保持画布稳定
 
 **Files:**
-- Modify: `desktop/src/windows/main/composables/useGridLayout.ts`
-- Modify: `desktop/src/windows/main/components/CompArea/CompArea.vue`（仅当现有监听未覆盖可见范围变化时）
+- Modify: desktop/src/windows/main/composables/useGridLayout.ts
+- Modify: desktop/src/windows/main/components/CompArea/CompArea.vue
+- Test: desktop/src/windows/main/composables/useGridLayout.test.ts
 
-- [ ] 根据可见组件的 `col`、`colSpan` 计算实际首末列与总宽度。
-- [ ] 令首个可见组件左边界为 `max(GRID_PADDING, (viewportWidth - occupiedWidth) / 2)`，并扣除首列前的逻辑网格宽度得到 `horizontalOffset`。
-- [ ] 空组件组和超宽组件组回退到原有左 padding。
-- [ ] 确认所有基准组件、拖动组件和网格背景继续使用同一偏移；确认窗口 resize 和项目布局变化后会更新。
+- [x] 增加纯几何测试，验证完整固定网格在画布内居中、超出画布时使用左 padding，以及偏移不依赖 widget 位置。
+- [x] 按 viewport 和完整网格宽度的最大值确定 canvasWidth。
+- [x] 移除依据可见组件首末列计算偏移和在组件布局变化时重算的路径。
+- [x] 复用同一 horizontalOffset 绘制组件和背景，并换算拖动位置。
+- [x] 运行目标测试、ESLint、Prettier 和 diff 检查；全量 typecheck 受已有 splash/preload 错误阻断。
 
-### Task 2：检查交付差异
+### Task 2：复核本次修正
 
-**Files:**
-- Review: 上述实现文件
-
-- [ ] 检查改动只覆盖水平居中所需逻辑。
-- [ ] 遵守本任务环境要求，不新增或运行测试。
+- [x] 确认窗口大小不变时，拖动组件不会改变 canvasWidth 或 horizontalOffset。
+- [x] 确认工作区中其他未提交文件没有纳入本任务变更。

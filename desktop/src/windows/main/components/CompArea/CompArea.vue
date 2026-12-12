@@ -100,7 +100,7 @@ const { saveSnapshot, restoreSnapshot, clearCategory: clearLayoutMemory } = useG
 let lastColNum = 0;
 
 // 网格布局
-const layoutHelpers = useGridLayout(compAreaViewport, compArea, gridItems, props.config);
+const layoutHelpers = useGridLayout(compAreaViewport, compArea, props.config);
 const {
   unitSize,
   rowNum,
@@ -112,7 +112,6 @@ const {
   toGridPosition,
   syncDraggingPosition,
   updateUnitSize,
-  updateHorizontalOffset,
   expandRowsForContent,
   isWithinBounds,
 } = layoutHelpers;
@@ -210,16 +209,9 @@ function syncBaseItemStyles() {
   baseItemStyleMap.value = nextStyles;
 }
 
-watch(
-  itemLayoutSignature,
-  () => {
-    updateHorizontalOffset();
-    syncBaseItemStyles();
-  },
-  { immediate: true }
-);
-
-watch([unitSize, cellSize, horizontalOffset], syncBaseItemStyles);
+watch([itemLayoutSignature, unitSize, cellSize, horizontalOffset], syncBaseItemStyles, {
+  immediate: true,
+});
 
 const activeDraggingStyle = computed<ItemStyle | null>(() => {
   const item = draggingItem.value;
