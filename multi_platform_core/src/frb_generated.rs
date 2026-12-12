@@ -931,6 +931,7 @@ impl SseDecode for crate::models::home_layout::HomeWidget {
         let mut var_widgetType = <String>::sse_decode(deserializer);
         let mut var_sizePreset = <Option<String>>::sse_decode(deserializer);
         let mut var_widgetConfig = <Option<String>>::sse_decode(deserializer);
+        let mut var_responsiveSizes = <Option<String>>::sse_decode(deserializer);
         let mut var_col = <i64>::sse_decode(deserializer);
         let mut var_row = <i64>::sse_decode(deserializer);
         let mut var_colSpan = <i64>::sse_decode(deserializer);
@@ -956,6 +957,7 @@ impl SseDecode for crate::models::home_layout::HomeWidget {
             widget_type: var_widgetType,
             size_preset: var_sizePreset,
             widget_config: var_widgetConfig,
+            responsive_sizes: var_responsiveSizes,
             col: var_col,
             row: var_row,
             col_span: var_colSpan,
@@ -1649,6 +1651,7 @@ impl flutter_rust_bridge::IntoDart for crate::models::home_layout::HomeWidget {
             self.widget_type.into_into_dart().into_dart(),
             self.size_preset.into_into_dart().into_dart(),
             self.widget_config.into_into_dart().into_dart(),
+            self.responsive_sizes.into_into_dart().into_dart(),
             self.col.into_into_dart().into_dart(),
             self.row.into_into_dart().into_dart(),
             self.col_span.into_into_dart().into_dart(),
@@ -2037,6 +2040,7 @@ impl SseEncode for crate::models::home_layout::HomeWidget {
         <String>::sse_encode(self.widget_type, serializer);
         <Option<String>>::sse_encode(self.size_preset, serializer);
         <Option<String>>::sse_encode(self.widget_config, serializer);
+        <Option<String>>::sse_encode(self.responsive_sizes, serializer);
         <i64>::sse_encode(self.col, serializer);
         <i64>::sse_encode(self.row, serializer);
         <i64>::sse_encode(self.col_span, serializer);

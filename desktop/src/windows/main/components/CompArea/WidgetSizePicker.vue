@@ -31,6 +31,7 @@ import { useAppConfigStore } from '../../stores/app_config_store';
 import { resolveThemeBackground, withThemeBackground } from '@/contracts/background';
 import { buildBackgroundTextVars } from '../../utils/backgroundTextColor';
 import { normalizeWidgetSpan } from '../../widgets/home/widget_size';
+import { normalizeResponsiveWidgetSizes } from '../../widgets/home/responsive_widget_size';
 
 const props = defineProps<{
   visible: boolean;
@@ -152,6 +153,7 @@ function handleConfirm() {
     widgetType: selectedWidgetType.value,
     sizePreset: selectedSizePreset.value,
     widgetConfig: widgetConfig.value,
+    responsiveSizes: normalizeResponsiveWidgetSizes(undefined, selectedSize),
     colSpan: selectedSize.colSpan,
     rowSpan: selectedSize.rowSpan,
     color: background.color || selectedDefinition.value.defaultColor,
@@ -240,6 +242,7 @@ const previewItem = computed<GridItem>(() => {
     widgetType: selectedWidgetType.value,
     sizePreset: selectedSizePreset.value,
     widgetConfig: widgetConfig.value,
+    responsiveSizes: normalizeResponsiveWidgetSizes(undefined, selectedSize),
     col: 1,
     row: 1,
     colSpan: selectedSize?.colSpan ?? 2,

@@ -37,6 +37,7 @@ function deserializeWidgets(widgets: any[]): any[] {
     action: deserializeJson(w.action),
     backgroundStyle: deserializeJson(w.backgroundStyle),
     widgetConfig: deserializeJson(w.widgetConfig),
+    responsiveSizes: deserializeJson(w.responsiveSizes),
   }));
 }
 
@@ -243,6 +244,7 @@ export function registerHomeLayoutIpcHandlers() {
       widgetType: input.widgetType,
       sizePreset: input.sizePreset,
       widgetConfig: serializeJson(input.widgetConfig),
+      responsiveSizes: serializeJson(input.responsiveSizes),
       col: input.col,
       row: input.row,
       colSpan: input.colSpan,
@@ -270,6 +272,7 @@ export function registerHomeLayoutIpcHandlers() {
         widgetType: input.widgetType,
         sizePreset: input.sizePreset,
         widgetConfig: serializeJson(input.widgetConfig),
+        responsiveSizes: serializeJson(input.responsiveSizes),
         col: input.col,
         row: input.row,
         colSpan: input.colSpan,
@@ -314,6 +317,7 @@ export function registerHomeLayoutIpcHandlers() {
                 widgetType: widget.widgetType ?? 'shortcut',
                 sizePreset: widget.sizePreset,
                 widgetConfig: serializeJson(widget.widgetConfig),
+                responsiveSizes: serializeJson(widget.responsiveSizes),
                 col: widget.col,
                 row: widget.row,
                 colSpan: widget.colSpan,

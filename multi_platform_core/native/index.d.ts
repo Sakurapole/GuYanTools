@@ -35,6 +35,7 @@ export interface HomeWidget {
   widgetType: string
   sizePreset?: string
   widgetConfig?: string
+  responsiveSizes?: string
   col: number
   row: number
   colSpan: number
@@ -97,6 +98,7 @@ export interface CreateHomeWidgetInput {
   widgetType: string
   sizePreset?: string
   widgetConfig?: string
+  responsiveSizes?: string
   col: number
   row: number
   colSpan: number
@@ -119,6 +121,7 @@ export interface UpdateHomeWidgetInput {
   widgetType?: string
   sizePreset?: string
   widgetConfig?: string
+  responsiveSizes?: string
   col?: number
   row?: number
   colSpan?: number
@@ -141,6 +144,7 @@ export interface ImportHomeWidgetInput {
   widgetType?: string
   sizePreset?: string
   widgetConfig?: string
+  responsiveSizes?: string
   col: number
   row: number
   colSpan: number

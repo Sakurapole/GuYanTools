@@ -34,6 +34,11 @@ import { resolvePluginPageRoute } from './plugin_page_navigation';
 import { useAppConfigStore } from '../../stores/app_config_store';
 import { buildBackgroundTextVars } from '../../utils/backgroundTextColor';
 import { resolveThemeBackground } from '@/contracts/background';
+import {
+  normalizeResponsiveWidgetSizes,
+  resolveResponsiveWidgetBreakpoint,
+} from '../../widgets/home/responsive_widget_size';
+import type { ResponsiveWidgetBreakpoint } from '@/contracts/home_widget';
 
 const props = defineProps<{
   category: CategoryItem;
@@ -61,6 +66,9 @@ let viewportResizeObserver: ResizeObserver | null = null;
 let resizeFrame = 0;
 const gridItems = computed(() => props.category.gridItems);
 const visibleGridItems = computed(() => gridItems.value.filter((item) => !item.hidden));
+const activeResponsiveBreakpoint = ref<ResponsiveWidgetBreakpoint>(
+  resolveResponsiveWidgetBreakpoint(window.innerWidth)
+);
 const isAreaPanning = ref(false);
 const appConfigStore = useAppConfigStore();
 const activeCategoryBackground = computed(() =>
@@ -115,6 +123,20 @@ const {
   expandRowsForContent,
   isWithinBounds,
 } = layoutHelpers;
+
+function applyResponsiveWidgetSizes(breakpoint: ResponsiveWidgetBreakpoint) {
+  let changed = false;
+  for (const item of gridItems.value) {
+    item.responsiveSizes = normalizeResponsiveWidgetSizes(item.responsiveSizes, item);
+    const size = item.responsiveSizes[breakpoint];
+    if (item.colSpan !== size.colSpan || item.rowSpan !== size.rowSpan) {
+      item.colSpan = size.colSpan;
+      item.rowSpan = size.rowSpan;
+      changed = true;
+    }
+  }
+  return changed;
+}
 
 // 碰撞检测
 const { findAvailablePosition, canPlaceAt, occupySlot } = useGridCollision(
@@ -243,23 +265,29 @@ function handleResize() {
 
   resizeFrame = window.requestAnimationFrame(() => {
     resizeFrame = 0;
+    const nextBreakpoint = resolveResponsiveWidgetBreakpoint(window.innerWidth);
+    const breakpointChanged = nextBreakpoint !== activeResponsiveBreakpoint.value;
+    const responsiveSizeChanged = breakpointChanged
+      ? applyResponsiveWidgetSizes(nextBreakpoint)
+      : false;
+    activeResponsiveBreakpoint.value = nextBreakpoint;
+
     updateUnitSize(() => {
       const newColNum = colNum.value;
+      let restored = false;
       if (newColNum !== lastColNum) {
-        // 保存旧列数的布局快照
         saveSnapshot(props.category.id, lastColNum, gridItems.value);
         lastColNum = newColNum;
-
-        // 尝试恢复新列数的布局
-        const restored = restoreSnapshot(props.category.id, newColNum, gridItems.value);
-        if (restored) {
-          // 恢复成功，只需扩展容器，不 reflow
-          expandRowsForContent(gridItems.value);
-          return;
-        }
+        restored = restoreSnapshot(props.category.id, newColNum, gridItems.value);
       }
-      shouldEmitLayoutChangeAfterReflow.value = false;
-      scheduleReflow();
+
+      if (restored && !responsiveSizeChanged) {
+        expandRowsForContent(gridItems.value);
+        return;
+      }
+
+      shouldEmitLayoutChangeAfterReflow.value = responsiveSizeChanged;
+      scheduleReflow({ forceNotify: responsiveSizeChanged });
     });
     void nextTick(refreshScrollbar);
   });
@@ -439,6 +467,7 @@ function handleItemUpdateWidget(item: GridItem, payload: WidgetEditPayload) {
     widget.rowSpan = payload.rowSpan;
     widget.sizePreset = payload.sizePreset;
     widget.widgetConfig = payload.widgetConfig;
+    widget.responsiveSizes = payload.responsiveSizes;
 
     // 背景
     widget.color = payload.color;
@@ -513,6 +542,7 @@ function handleCreateWidget(payload: WidgetCreatePayload) {
     widgetType: payload.widgetType,
     sizePreset: payload.sizePreset,
     widgetConfig: payload.widgetConfig,
+    responsiveSizes: payload.responsiveSizes,
     col: 1,
     row: 1,
     colSpan: payload.colSpan,
@@ -680,6 +710,8 @@ function initializeLayout(): boolean {
   if (!compAreaViewport.value) return false;
   viewportResizeObserver?.observe(compAreaViewport.value);
 
+  activeResponsiveBreakpoint.value = resolveResponsiveWidgetBreakpoint(window.innerWidth);
+  applyResponsiveWidgetSizes(activeResponsiveBreakpoint.value);
   updateUnitSize(() => {
     lastColNum = colNum.value;
     shouldEmitLayoutChangeAfterReflow.value = false;

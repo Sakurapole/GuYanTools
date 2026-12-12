@@ -1150,8 +1150,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   HomeWidget dco_decode_home_widget(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 24)
-      throw Exception('unexpected arr length: expect 24 but see ${arr.length}');
+    if (arr.length != 25)
+      throw Exception('unexpected arr length: expect 25 but see ${arr.length}');
     return HomeWidget(
       id: dco_decode_String(arr[0]),
       workspaceId: dco_decode_i_64(arr[1]),
@@ -1163,20 +1163,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       widgetType: dco_decode_String(arr[7]),
       sizePreset: dco_decode_opt_String(arr[8]),
       widgetConfig: dco_decode_opt_String(arr[9]),
-      col: dco_decode_i_64(arr[10]),
-      row: dco_decode_i_64(arr[11]),
-      colSpan: dco_decode_i_64(arr[12]),
-      rowSpan: dco_decode_i_64(arr[13]),
-      preferredCol: dco_decode_i_64(arr[14]),
-      preferredRow: dco_decode_i_64(arr[15]),
-      priority: dco_decode_i_64(arr[16]),
-      color: dco_decode_String(arr[17]),
-      backgroundImage: dco_decode_opt_String(arr[18]),
-      backgroundVideo: dco_decode_opt_String(arr[19]),
-      backgroundStyle: dco_decode_opt_String(arr[20]),
-      hidden: dco_decode_bool(arr[21]),
-      createdAt: dco_decode_String(arr[22]),
-      updatedAt: dco_decode_String(arr[23]),
+      responsiveSizes: dco_decode_opt_String(arr[10]),
+      col: dco_decode_i_64(arr[11]),
+      row: dco_decode_i_64(arr[12]),
+      colSpan: dco_decode_i_64(arr[13]),
+      rowSpan: dco_decode_i_64(arr[14]),
+      preferredCol: dco_decode_i_64(arr[15]),
+      preferredRow: dco_decode_i_64(arr[16]),
+      priority: dco_decode_i_64(arr[17]),
+      color: dco_decode_String(arr[18]),
+      backgroundImage: dco_decode_opt_String(arr[19]),
+      backgroundVideo: dco_decode_opt_String(arr[20]),
+      backgroundStyle: dco_decode_opt_String(arr[21]),
+      hidden: dco_decode_bool(arr[22]),
+      createdAt: dco_decode_String(arr[23]),
+      updatedAt: dco_decode_String(arr[24]),
     );
   }
 
@@ -1611,6 +1612,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_widgetType = sse_decode_String(deserializer);
     var var_sizePreset = sse_decode_opt_String(deserializer);
     var var_widgetConfig = sse_decode_opt_String(deserializer);
+    var var_responsiveSizes = sse_decode_opt_String(deserializer);
     var var_col = sse_decode_i_64(deserializer);
     var var_row = sse_decode_i_64(deserializer);
     var var_colSpan = sse_decode_i_64(deserializer);
@@ -1636,6 +1638,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       widgetType: var_widgetType,
       sizePreset: var_sizePreset,
       widgetConfig: var_widgetConfig,
+      responsiveSizes: var_responsiveSizes,
       col: var_col,
       row: var_row,
       colSpan: var_colSpan,
@@ -2221,6 +2224,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.widgetType, serializer);
     sse_encode_opt_String(self.sizePreset, serializer);
     sse_encode_opt_String(self.widgetConfig, serializer);
+    sse_encode_opt_String(self.responsiveSizes, serializer);
     sse_encode_i_64(self.col, serializer);
     sse_encode_i_64(self.row, serializer);
     sse_encode_i_64(self.colSpan, serializer);

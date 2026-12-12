@@ -689,6 +689,7 @@ function handleItemCreated(categoryId: string, item: GridItem) {
       widgetType: item.widgetType,
       sizePreset: item.sizePreset,
       widgetConfig: item.widgetConfig ? { ...item.widgetConfig } : undefined,
+      responsiveSizes: item.responsiveSizes ? { ...item.responsiveSizes } : undefined,
       col: item.col,
       row: item.row,
       colSpan: item.colSpan,

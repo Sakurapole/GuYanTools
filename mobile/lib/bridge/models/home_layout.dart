@@ -90,6 +90,7 @@ class HomeWidget {
   final String widgetType;
   final String? sizePreset;
   final String? widgetConfig;
+  final String? responsiveSizes;
   final PlatformInt64 col;
   final PlatformInt64 row;
   final PlatformInt64 colSpan;
@@ -116,6 +117,7 @@ class HomeWidget {
     required this.widgetType,
     this.sizePreset,
     this.widgetConfig,
+    this.responsiveSizes,
     required this.col,
     required this.row,
     required this.colSpan,
@@ -144,6 +146,7 @@ class HomeWidget {
       widgetType.hashCode ^
       sizePreset.hashCode ^
       widgetConfig.hashCode ^
+      responsiveSizes.hashCode ^
       col.hashCode ^
       row.hashCode ^
       colSpan.hashCode ^
@@ -174,6 +177,7 @@ class HomeWidget {
           widgetType == other.widgetType &&
           sizePreset == other.sizePreset &&
           widgetConfig == other.widgetConfig &&
+          responsiveSizes == other.responsiveSizes &&
           col == other.col &&
           row == other.row &&
           colSpan == other.colSpan &&

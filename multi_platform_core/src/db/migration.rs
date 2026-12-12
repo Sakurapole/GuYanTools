@@ -155,6 +155,10 @@ pub fn run_migrations(conn: &Connection) -> DbResult<()> {
             "035_add_knowledge_asset_versions",
             include_str!("../../migrations/035_add_knowledge_asset_versions.sql"),
         ),
+        (
+            "036_add_home_widget_responsive_sizes",
+            include_str!("../../migrations/036_add_home_widget_responsive_sizes.sql"),
+        ),
     ];
 
     // 执行每个迁移
