@@ -1,6 +1,24 @@
 import { computed, ref, type Ref } from 'vue';
 import type { GridConfig, GridItem } from '../types/grid';
 
+export function getHorizontalGridOffset(
+  items: readonly GridItem[],
+  viewportWidth: number,
+  unitSize: number,
+  gap: number,
+  padding: number
+) {
+  const visibleItems = items.filter((item) => !item.hidden);
+  if (visibleItems.length === 0) return padding;
+
+  const firstCol = Math.min(...visibleItems.map((item) => item.col));
+  const lastCol = Math.max(...visibleItems.map((item) => item.col + item.colSpan - 1));
+  const occupiedWidth = (lastCol - firstCol + 1) * unitSize + (lastCol - firstCol) * gap;
+  const centeredLeft = Math.max(padding, (viewportWidth - occupiedWidth) / 2);
+
+  return centeredLeft - (firstCol - 1) * (unitSize + gap);
+}
+
 /**
  * 网格布局计算 composable
  * 负责计算单元格大小、网格样式等布局相关逻辑
@@ -8,6 +26,7 @@ import type { GridConfig, GridItem } from '../types/grid';
 export function useGridLayout(
   viewport: Ref<HTMLElement | null>,
   compArea: Ref<HTMLElement | null>,
+  items: Readonly<Ref<GridItem[]>>,
   config: GridConfig
 ) {
   const unitSize = ref(config.FIXED_UNIT_SIZE);
@@ -52,6 +71,18 @@ export function useGridLayout(
     };
   }
 
+  function updateHorizontalOffset(
+    viewportWidth = viewport.value?.clientWidth ?? config.MIN_VIEWPORT_WIDTH
+  ) {
+    horizontalOffset.value = getHorizontalGridOffset(
+      items.value,
+      viewportWidth,
+      unitSize.value,
+      config.GRID_GAP,
+      config.GRID_PADDING
+    );
+  }
+
   function updateUnitSize(onComplete?: () => void) {
     const viewportElement = viewport.value;
     if (!viewportElement) return;
@@ -83,8 +114,7 @@ export function useGridLayout(
       config.GRID_PADDING * 2;
     canvasWidth.value = Math.max(viewportWidth, gridNativeWidth, config.MIN_VIEWPORT_WIDTH);
 
-    // 左对齐，让 widget 从最左上角开始排列
-    horizontalOffset.value = config.GRID_PADDING;
+    updateHorizontalOffset(viewportWidth);
 
     // 纵向：根据 viewport 高度计算可视行数（初始值，后续会被 expandRowsForContent 扩展）
     const viewportHeight = viewportElement.clientHeight;
@@ -142,6 +172,7 @@ export function useGridLayout(
     toGridPosition,
     syncDraggingPosition,
     updateUnitSize,
+    updateHorizontalOffset,
     expandRowsForContent,
     isWithinBounds,
   };
