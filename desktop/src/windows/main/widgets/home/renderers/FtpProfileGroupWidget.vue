@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type { FtpProfile, FtpSessionFolder } from '@/contracts/ftp';
+import { resolveWidgetSizeTier } from '../widget_size';
 import type { FtpProfileGroupWidgetConfig, GridItem } from '../../../types/grid';
 import { useFtpStore } from '../../../stores/ftp_store';
 import { normalizeWidgetConfig } from '../registry';
@@ -58,7 +59,9 @@ const profiles = computed(() => {
       left.sortOrder - right.sortOrder || left.label.localeCompare(right.label, 'zh-CN')
   );
 });
-const isCompact = computed(() => props.item.rowSpan <= 2);
+const sizeTier = computed(() => resolveWidgetSizeTier(props.item.colSpan, props.item.rowSpan));
+const isCompact = computed(() => sizeTier.value === 'compact');
+const isExpanded = computed(() => sizeTier.value === 'expanded');
 
 const tabsRef = ref<HTMLElement | null>(null);
 const hasTabOverflow = ref(false);
@@ -144,10 +147,16 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="ftp-group-widget" :class="{ 'ftp-group-widget--compact': isCompact }">
+  <div
+    class="ftp-group-widget"
+    :class="{ 'ftp-group-widget--compact': isCompact, 'ftp-group-widget--expanded': isExpanded }"
+  >
     <header class="ftp-group-widget__header">
       <div class="ftp-group-widget__header-main">
-        <div class="ftp-group-widget__eyebrow">FTP 分组</div>
+        <div class="ftp-group-widget__title-row">
+          <div class="ftp-group-widget__eyebrow">FTP 分组</div>
+          <span class="ftp-group-widget__count">{{ profiles.length }}</span>
+        </div>
         <div v-if="groupTabs.length" class="ftp-group-widget__tab-strip">
           <UiIconButton
             v-if="hasTabOverflow"
@@ -199,7 +208,6 @@ onBeforeUnmount(() => {
           </UiIconButton>
         </div>
       </div>
-      <span class="ftp-group-widget__count">{{ profiles.length }}</span>
     </header>
 
     <div v-if="loading && !profiles.length" class="ftp-group-widget__state">读取配置中...</div>
@@ -262,10 +270,18 @@ onBeforeUnmount(() => {
   min-width: 0;
 }
 
+.ftp-group-widget__title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
 .ftp-group-widget__tab-strip {
   display: flex;
   align-items: center;
   gap: 2px;
+  width: 100%;
   max-width: 100%;
   min-width: 0;
   margin-top: 5px;
@@ -430,5 +446,10 @@ onBeforeUnmount(() => {
 .ftp-group-widget--compact .ftp-group-widget__item {
   min-height: 32px;
   padding-block: 5px;
+}
+
+.ftp-group-widget--expanded .ftp-group-widget__item {
+  min-height: 46px;
+  padding-block: 9px;
 }
 </style>

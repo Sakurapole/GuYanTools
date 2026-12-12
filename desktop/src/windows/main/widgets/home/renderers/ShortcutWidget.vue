@@ -2,6 +2,7 @@
 import { computed } from 'vue';
 import type { GridItem } from '../../../types/grid';
 import IconRenderer from '../../../components/ui/IconRenderer.vue';
+import { resolveWidgetSizeTier } from '../widget_size';
 
 const props = defineProps<{
   item: GridItem;
@@ -11,6 +12,8 @@ const props = defineProps<{
 const hasIcon = computed(() => Boolean(props.item.icon));
 const isIconOnly = computed(() => props.item.colSpan === 1 && props.item.rowSpan === 1);
 const isHorizontal = computed(() => props.item.colSpan > 1 && props.item.rowSpan === 1);
+const sizeTier = computed(() => resolveWidgetSizeTier(props.item.colSpan, props.item.rowSpan));
+const isExpanded = computed(() => sizeTier.value === 'expanded');
 </script>
 
 <template>
@@ -18,7 +21,7 @@ const isHorizontal = computed(() => props.item.colSpan > 1 && props.item.rowSpan
     class="shortcut-widget"
     :class="{
       'shortcut-widget--interactive': props.interactive !== false,
-      'shortcut-widget--hero': props.item.colSpan >= 4 || props.item.rowSpan >= 3,
+      'shortcut-widget--hero': isExpanded,
       'shortcut-widget--icon-only': isIconOnly,
       'shortcut-widget--horizontal': isHorizontal,
     }"
@@ -28,7 +31,7 @@ const isHorizontal = computed(() => props.item.colSpan > 1 && props.item.rowSpan
       <IconRenderer
         v-if="hasIcon"
         :icon="props.item.icon!"
-        :size="isIconOnly || isHorizontal ? 20 : props.item.colSpan >= 4 ? 32 : 24"
+        :size="isIconOnly || isHorizontal ? 20 : isExpanded ? 32 : 24"
         color="var(--widget-text-primary, white)"
       />
       <span v-else class="shortcut-widget__text-icon">{{ props.item.label.slice(0, 1) }}</span>

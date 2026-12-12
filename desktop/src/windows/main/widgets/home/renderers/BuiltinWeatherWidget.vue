@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type { GridItem, WeatherWidgetConfig } from '../../../types/grid';
+import { resolveWidgetSizeTier } from '../widget_size';
 import { normalizeWidgetConfig } from '../registry';
 
 type WeatherSnapshot = {
@@ -28,8 +29,9 @@ const errorMessage = ref('');
 const snapshot = ref<WeatherSnapshot | null>(null);
 const refreshTimer = ref<number | null>(null);
 const requestVersion = ref(0);
-const isCompact = computed(() => props.item.colSpan <= 2 && props.item.rowSpan <= 2);
-const isLarge = computed(() => props.item.colSpan >= 4 && props.item.rowSpan >= 3);
+const sizeTier = computed(() => resolveWidgetSizeTier(props.item.colSpan, props.item.rowSpan));
+const isCompact = computed(() => sizeTier.value === 'compact');
+const isLarge = computed(() => sizeTier.value === 'expanded');
 const selectedCity = computed(() => config.value.city.trim());
 const selectedUnit = computed(() => config.value.unit);
 const selectedRefreshMinutes = computed(() => Math.max(5, config.value.refreshMinutes));

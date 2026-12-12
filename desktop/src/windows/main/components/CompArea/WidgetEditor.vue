@@ -37,6 +37,7 @@ import {
 } from '../../widgets/home/registry';
 import { buildBackgroundTextVars } from '../../utils/backgroundTextColor';
 import { notifyWarning } from '../../composables/useInAppNotification';
+import { normalizeWidgetSpan } from '../../widgets/home/widget_size';
 import {
   formatMediaBytes,
   isInlineVideoWithinLimit,
@@ -265,14 +266,14 @@ async function handleBrowseExecutable() {
   }
 }
 
-const spanOptions = [
-  { label: '1 格', value: 1 },
-  { label: '2 格', value: 2 },
-  { label: '3 格', value: 3 },
-  { label: '4 格', value: 4 },
-  { label: '5 格', value: 5 },
-  { label: '6 格', value: 6 },
-];
+function updateWidgetSpan(axis: 'column' | 'row', value: string) {
+  const normalized = normalizeWidgetSpan(
+    axis === 'column' ? value : editColSpan.value,
+    axis === 'row' ? value : editRowSpan.value
+  );
+  editColSpan.value = normalized.colSpan;
+  editRowSpan.value = normalized.rowSpan;
+}
 
 watch(editSizePreset, (preset) => {
   if (preset === 'custom') {
@@ -556,8 +557,7 @@ function handleConfirm() {
     label: editLabel.value,
     icon: isShortcutWidget.value ? editIcon.value || undefined : props.item.icon,
     action: isShortcutWidget.value ? buildAction() : props.item.action,
-    colSpan: editColSpan.value,
-    rowSpan: editRowSpan.value,
+    ...normalizeWidgetSpan(editColSpan.value, editRowSpan.value),
     sizePreset: editSizePreset.value === 'custom' ? undefined : editSizePreset.value,
     widgetConfig: normalizeWidgetConfig(props.item.widgetType, editWidgetConfig.value),
     color: scopedBackground.color,
@@ -600,8 +600,9 @@ watch(
       editActionOpenMode.value = action?.openMode || 'main_window';
 
       // 尺寸
-      editColSpan.value = props.item.colSpan || 1;
-      editRowSpan.value = props.item.rowSpan || 1;
+      const normalizedSize = normalizeWidgetSpan(props.item.colSpan, props.item.rowSpan);
+      editColSpan.value = normalizedSize.colSpan;
+      editRowSpan.value = normalizedSize.rowSpan;
       editSizePreset.value =
         props.item.sizePreset ||
         findWidgetSizePreset(props.item.widgetType, props.item.colSpan, props.item.rowSpan);
@@ -799,12 +800,26 @@ watch(
             </UiButton>
           </div>
 
-          <div v-if="isShortcutWidget" class="widget-editor__size-fields">
-            <UiField label="宽度 (列数)">
-              <UiSelect v-model="editColSpan" :options="spanOptions" size="md" />
+          <div class="widget-editor__size-fields">
+            <UiField label="宽度 (列数，1–12)">
+              <UiInput
+                :model-value="String(editColSpan)"
+                type="number"
+                :min="1"
+                :max="12"
+                size="md"
+                @update:modelValue="(value) => updateWidgetSpan('column', String(value))"
+              />
             </UiField>
-            <UiField label="高度 (行数)">
-              <UiSelect v-model="editRowSpan" :options="spanOptions" size="md" />
+            <UiField label="高度 (行数，1–12)">
+              <UiInput
+                :model-value="String(editRowSpan)"
+                type="number"
+                :min="1"
+                :max="12"
+                size="md"
+                @update:modelValue="(value) => updateWidgetSpan('row', String(value))"
+              />
             </UiField>
           </div>
 
@@ -812,9 +827,9 @@ watch(
             <div class="widget-editor__section-title">预览</div>
             <div class="widget-editor__size-preview-area">
               <div class="widget-editor__size-preview-grid">
-                <template v-for="r in 6" :key="r">
+                <template v-for="r in 12" :key="r">
                   <div
-                    v-for="c in 6"
+                    v-for="c in 12"
                     :key="`${r}-${c}`"
                     class="widget-editor__size-preview-cell"
                     :class="{
@@ -1245,8 +1260,8 @@ export default {
 
 .widget-editor__size-preview-grid {
   display: grid;
-  grid-template-columns: repeat(6, 40px);
-  grid-template-rows: repeat(6, 40px);
+  grid-template-columns: repeat(12, 18px);
+  grid-template-rows: repeat(12, 18px);
   gap: 4px;
 }
 

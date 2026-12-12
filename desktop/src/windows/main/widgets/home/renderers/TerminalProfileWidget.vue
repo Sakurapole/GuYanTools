@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import { computed, onMounted, ref } from 'vue';
 import type { TerminalProfile } from '@/contracts/terminal';
+import { resolveWidgetSizeTier } from '../widget_size';
 import type { SshProfile } from '@/contracts/ssh';
 import type { GridItem, TerminalProfileWidgetConfig } from '../../../types/grid';
 import { useSshStore } from '../../../stores/ssh_store';
@@ -44,8 +45,9 @@ const connectedSshSession = computed(() =>
     ? (sshStore.mainSessions.find((session) => session.profileId === sshProfile.value?.id) ?? null)
     : null
 );
-const isWide = computed(() => props.item.colSpan >= 4);
-const isCompact = computed(() => props.item.colSpan <= 2 && props.item.rowSpan <= 2);
+const sizeTier = computed(() => resolveWidgetSizeTier(props.item.colSpan, props.item.rowSpan));
+const isWide = computed(() => sizeTier.value === 'expanded');
+const isCompact = computed(() => sizeTier.value === 'compact');
 const title = computed(
   () => localProfile.value?.label || sshProfile.value?.label || props.item.label || '终端配置'
 );
