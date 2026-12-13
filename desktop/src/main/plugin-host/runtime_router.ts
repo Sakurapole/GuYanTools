@@ -780,6 +780,12 @@ export class PluginRuntimeRouter {
     mounted.attached = false;
   }
 
+  private disposeHostOverlay(mounted: HostOverlayView) {
+    const { mainWindow, view } = mounted;
+    mainWindow.removeListener('resize', mounted.resizeListener);
+    if (!view.webContents.isDestroyed()) view.webContents.close();
+  }
+
   async presentHostOverlay(mainWindow: BrowserWindow, state: HostOverlayState) {
     if (!this.mountedByWindowId.has(mainWindow.id)) return;
     const mounted = await this.ensureHostOverlay(mainWindow);
@@ -838,14 +844,13 @@ export class PluginRuntimeRouter {
       mainWindow.webContents.focus();
     }
 
-    // Close the old renderer after the finish IPC reply has been delivered. A later
-    // open can create a fresh native view instead of retaining stale input capture.
+    // Detaching above restores input immediately. Dispose the renderer on the next
+    // turn so the finish IPC reply can complete without retaining a full-window view.
     setTimeout(() => {
       if (this.hostOverlayByWindowId.get(mainWindow.id) !== mounted || mounted.state) return;
       this.hostOverlayByWindowId.delete(mainWindow.id);
-      mainWindow.removeListener('resize', mounted.resizeListener);
-      if (!mounted.view.webContents.isDestroyed()) mounted.view.webContents.close();
-    }, 50);
+      this.disposeHostOverlay(mounted);
+    }, 0);
   }
 
   dispatchHostOverlayAction(mainWindow: BrowserWindow, senderId: number, action: HostOverlayAction) {

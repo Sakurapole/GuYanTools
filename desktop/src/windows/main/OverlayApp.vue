@@ -16,7 +16,6 @@ const taskSnapshot = ref<HostOverlayTaskSnapshot | null>(null);
 const removeStateListener = ref<(() => void) | null>(null);
 const panelStyle = ref<CSSProperties>({});
 const menuPosition = ref({ x: 0, y: 0 });
-let managerCloseTimer: number | undefined;
 
 function applyState(state: HostOverlayState | null) {
   overlayState.value = state;
@@ -35,8 +34,15 @@ function applyState(state: HostOverlayState | null) {
 
 function closeTaskManager() {
   overlayState.value = null;
-  window.clearTimeout(managerCloseTimer);
-  managerCloseTimer = window.setTimeout(() => void window.hostOverlayApi?.finish(), 180);
+  void window.hostOverlayApi?.finish();
+}
+
+async function handleTaskSwitcherAction(action: import('@/contracts/host_overlay').HostOverlayAction) {
+  try {
+    await window.hostOverlayApi?.dispatch(action);
+  } finally {
+    await window.hostOverlayApi?.finish();
+  }
 }
 
 onMounted(async () => {
@@ -47,7 +53,6 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   removeStateListener.value?.();
-  window.clearTimeout(managerCloseTimer);
 });
 </script>
 
@@ -59,7 +64,7 @@ onBeforeUnmount(() => {
       :hide-trigger="true"
       :overlay-open="true"
       :overlay-snapshot="taskSnapshot"
-      @action="(action) => window.hostOverlayApi?.dispatch(action)"
+      @action="handleTaskSwitcherAction"
       @close="window.hostOverlayApi?.finish()"
     />
     <PluginAppMenu

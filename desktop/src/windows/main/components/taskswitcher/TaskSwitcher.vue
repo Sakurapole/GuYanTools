@@ -193,6 +193,17 @@ function close(afterClosed?: () => void) {
   backgroundPickerVisible.value = false;
   contextMenu.close();
   open.value = false;
+
+  // A host overlay is a native WebContentsView covering the whole window. The
+  // host must detach it before the main page can receive input again, so do not
+  // keep the native view alive for the renderer-only exit animation.
+  if (props.overlayControlled) {
+    rendered.value = false;
+    emit('close');
+    runAfterTaskSwitcherClose(afterClosed);
+    return;
+  }
+
   closing.value = true;
   window.clearTimeout(transitionTimer);
   transitionTimer = window.setTimeout(() => {
@@ -340,7 +351,6 @@ function activateTab(tab: AppTabDefinition) {
   }
   if (props.overlayControlled) {
     emit('action', { type: 'activate-tab', url: tab.url });
-    close();
     return;
   }
   if (!router) return;
