@@ -759,7 +759,14 @@ export class PluginRuntimeRouter {
     mainWindow: BrowserWindow,
     mounted = this.hostOverlayByWindowId.get(mainWindow.id)
   ) {
-    if (!mounted || mainWindow.isDestroyed() || mounted.view.webContents.isDestroyed()) return;
+    if (
+      !mounted ||
+      !mounted.state ||
+      mainWindow.isDestroyed() ||
+      mounted.view.webContents.isDestroyed()
+    ) {
+      return;
+    }
     if (mounted.attached) mainWindow.contentView.removeChildView(mounted.view);
     mainWindow.contentView.addChildView(mounted.view);
     mounted.attached = true;
@@ -827,7 +834,18 @@ export class PluginRuntimeRouter {
     }
     if (!mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed()) {
       mainWindow.webContents.send('host-overlay:state', null);
+      mainWindow.focus();
+      mainWindow.webContents.focus();
     }
+
+    // Close the old renderer after the finish IPC reply has been delivered. A later
+    // open can create a fresh native view instead of retaining stale input capture.
+    setTimeout(() => {
+      if (this.hostOverlayByWindowId.get(mainWindow.id) !== mounted || mounted.state) return;
+      this.hostOverlayByWindowId.delete(mainWindow.id);
+      mainWindow.removeListener('resize', mounted.resizeListener);
+      if (!mounted.view.webContents.isDestroyed()) mounted.view.webContents.close();
+    }, 50);
   }
 
   dispatchHostOverlayAction(mainWindow: BrowserWindow, senderId: number, action: HostOverlayAction) {
