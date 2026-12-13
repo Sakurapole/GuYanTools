@@ -16,14 +16,12 @@ const outputDir = path.join(
   'desktop/resources/native-plugins/guyantools.screenshot-native/bin'
 );
 const outputBinary = path.join(outputDir, 'screenshot-native.exe');
-const cargoHome =
-  process.env.CARGO_HOME || path.join(require('node:os').tmpdir(), 'guyantools-cargo-direct');
-const args = ['build', '--manifest-path', manifest, '--locked', '--offline'];
+const args = ['build', '--manifest-path', manifest, '--locked'];
 if (profile === 'release') args.push('--release');
 
 const result = spawnSync('cargo.exe', args, {
   cwd: root,
-  env: { ...process.env, CARGO_HOME: cargoHome },
+  env: process.env,
   stdio: 'inherit',
 });
 if (result.error) throw result.error;
