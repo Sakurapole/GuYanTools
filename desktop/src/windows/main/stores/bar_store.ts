@@ -217,6 +217,7 @@ export const useBarStore = defineStore('bar', () => {
     setSidebarVisible,
     tabPages,
     openedTabIds,
+    activationHistory,
     openedTaskTabs,
     ensureFixedTabs,
     activateTabByUrl,
