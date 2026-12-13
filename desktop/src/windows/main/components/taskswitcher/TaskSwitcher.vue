@@ -48,15 +48,25 @@ interface HorizontalDragState {
   startScrollLeft: number;
 }
 
+const props = withDefaults(
+  defineProps<{
+    overlayControlled?: boolean;
+    overlayOpen?: boolean;
+    overlaySnapshot?: HostOverlayTaskSnapshot | null;
+    hideTrigger?: boolean;
+    hostOverlay?: boolean;
+    hostOverlayOpen?: boolean;
+  }>(),
+  {
+    overlayControlled: false,
+    overlayOpen: false,
+    overlaySnapshot: null,
+    hideTrigger: false,
+    hostOverlay: false,
+    hostOverlayOpen: false,
+  }
+);
 const router = props.overlayControlled ? null : useRouter();
-const props = withDefaults(defineProps<{ overlayControlled?: boolean; overlayOpen?: boolean; overlaySnapshot?: HostOverlayTaskSnapshot | null; hideTrigger?: boolean; hostOverlay?: boolean; hostOverlayOpen?: boolean }>(), {
-  overlayControlled: false,
-  overlayOpen: false,
-  overlaySnapshot: null,
-  hideTrigger: false,
-  hostOverlay: false,
-  hostOverlayOpen: false,
-});
 const emit = defineEmits<{ close: []; action: [action: HostOverlayAction]; openHostOverlay: [] }>();
 const barStore = useBarStore();
 const appConfigStore = useAppConfigStore();
