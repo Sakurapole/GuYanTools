@@ -32,16 +32,16 @@ function applyState(state: HostOverlayState | null) {
   }
 }
 
-function closeTaskManager() {
+async function finishHostOverlay() {
   overlayState.value = null;
-  void window.hostOverlayApi?.finish();
+  await window.hostOverlayApi?.finish();
 }
 
 async function handleTaskSwitcherAction(action: import('@/contracts/host_overlay').HostOverlayAction) {
   try {
     await window.hostOverlayApi?.dispatch(action);
   } finally {
-    await window.hostOverlayApi?.finish();
+    await finishHostOverlay();
   }
 }
 
@@ -65,7 +65,7 @@ onBeforeUnmount(() => {
       :overlay-open="true"
       :overlay-snapshot="taskSnapshot"
       @action="handleTaskSwitcherAction"
-      @close="window.hostOverlayApi?.finish()"
+      @close="finishHostOverlay"
     />
     <PluginAppMenu
       v-else-if="overlayState?.kind === 'plugin-app-menu'"
@@ -73,12 +73,12 @@ onBeforeUnmount(() => {
       :overlay-open="true"
       :hide-trigger="true"
       :overlay-position="menuPosition"
-      @close-host-overlay="window.hostOverlayApi?.finish()"
+      @close-host-overlay="finishHostOverlay"
     />
     <template v-else-if="overlayState?.kind === 'task-manager'">
-      <div class="task-manager-backdrop" aria-hidden="true" @pointerdown="closeTaskManager" />
+      <div class="task-manager-backdrop" aria-hidden="true" @pointerdown="finishHostOverlay" />
       <Transition name="task-manager-panel">
-        <TaskManagerPanel :panel-style="panelStyle" @close="closeTaskManager" />
+        <TaskManagerPanel :panel-style="panelStyle" @close="finishHostOverlay" />
       </Transition>
     </template>
     <GlobalContextMenu />
