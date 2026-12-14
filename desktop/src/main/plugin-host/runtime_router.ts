@@ -53,6 +53,9 @@ type HostOverlayView = {
   state: HostOverlayState | null;
   ready: boolean;
   attached: boolean;
+  loading: Promise<void> | null;
+  readyPromise: Promise<void>;
+  resolveReady: () => void;
   resizeListener: () => void;
 };
 
@@ -330,14 +333,9 @@ export class PluginRuntimeRouter {
 
   async stopAll() {
     clearInterval(this.idleCheckTimer);
-    for (const overlay of this.hostOverlayByWindowId.values()) {
-      overlay.mainWindow.removeListener('resize', overlay.resizeListener);
-      if (!overlay.mainWindow.isDestroyed() && overlay.attached) {
-        overlay.mainWindow.contentView.removeChildView(overlay.view);
-      }
-      if (!overlay.view.webContents.isDestroyed()) overlay.view.webContents.close();
+    for (const overlay of [...this.hostOverlayByWindowId.values()]) {
+      this.disposeHostOverlayForWindow(overlay.mainWindow);
     }
-    this.hostOverlayByWindowId.clear();
     await Promise.all(
       [...this.knowledgeMountedByWindowId.values()].flatMap((views) =>
         [...views.keys()].map((mountId) => this.unmountKnowledgeEditorById(mountId))
@@ -692,7 +690,10 @@ export class PluginRuntimeRouter {
 
   private async ensureHostOverlay(mainWindow: BrowserWindow): Promise<HostOverlayView> {
     const existing = this.hostOverlayByWindowId.get(mainWindow.id);
-    if (existing) return existing;
+    if (existing) {
+      if (existing.loading) await existing.loading;
+      return existing;
+    }
 
     const view = new WebContentsView({
       webPreferences: {
@@ -706,6 +707,10 @@ export class PluginRuntimeRouter {
     });
     view.setBackgroundColor('#00000000');
     view.setVisible(false);
+    let resolveReady!: () => void;
+    const readyPromise = new Promise<void>((resolve) => {
+      resolveReady = resolve;
+    });
     const resizeListener = () => {
       if (mainWindow.isDestroyed()) return;
       const [width, height] = mainWindow.getContentSize();
@@ -717,6 +722,9 @@ export class PluginRuntimeRouter {
       state: null,
       ready: false,
       attached: false,
+      loading: null,
+      readyPromise,
+      resolveReady,
       resizeListener,
     };
     this.hostOverlayByWindowId.set(mainWindow.id, mounted);
@@ -732,12 +740,18 @@ export class PluginRuntimeRouter {
       current.ready = false;
       current.state = null;
       this.detachHostOverlay(mainWindow, current);
+      current.resolveReady();
       if (!mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed()) {
         mainWindow.webContents.send('host-overlay:state', null);
       }
+      setTimeout(() => {
+        if (this.hostOverlayByWindowId.get(mainWindow.id) !== current || current.ready) return;
+        this.hostOverlayByWindowId.delete(mainWindow.id);
+        this.closeHostOverlayView(current);
+      }, 0);
     });
 
-    try {
+    mounted.loading = (async () => {
       if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
         await view.webContents.loadURL(`${MAIN_WINDOW_VITE_DEV_SERVER_URL}/host_overlay.html`);
       } else {
@@ -745,6 +759,11 @@ export class PluginRuntimeRouter {
           path.join(__dirname, '../renderer/main_window/host_overlay.html')
         );
       }
+    })();
+
+    try {
+      await mounted.loading;
+      mounted.loading = null;
     } catch (error) {
       mainWindow.removeListener('resize', resizeListener);
       this.hostOverlayByWindowId.delete(mainWindow.id);
@@ -773,17 +792,36 @@ export class PluginRuntimeRouter {
   }
 
   private detachHostOverlay(mainWindow: BrowserWindow, mounted: HostOverlayView) {
-    mounted.view.setVisible(false);
+    if (!mounted.view.webContents.isDestroyed()) mounted.view.setVisible(false);
     if (mounted.attached && !mainWindow.isDestroyed()) {
       mainWindow.contentView.removeChildView(mounted.view);
     }
     mounted.attached = false;
   }
 
-  private disposeHostOverlay(mounted: HostOverlayView) {
+  private closeHostOverlayView(mounted: HostOverlayView) {
     const { mainWindow, view } = mounted;
     mainWindow.removeListener('resize', mounted.resizeListener);
     if (!view.webContents.isDestroyed()) view.webContents.close();
+  }
+
+  disposeHostOverlayForWindow(mainWindow: BrowserWindow) {
+    const mounted = this.hostOverlayByWindowId.get(mainWindow.id);
+    if (!mounted) return;
+    mounted.resolveReady();
+    this.detachHostOverlay(mainWindow, mounted);
+    this.hostOverlayByWindowId.delete(mainWindow.id);
+    this.closeHostOverlayView(mounted);
+  }
+
+  async warmHostOverlay(mainWindow: BrowserWindow) {
+    if (mainWindow.isDestroyed()) return;
+    try {
+      const mounted = await this.ensureHostOverlay(mainWindow);
+      await mounted.readyPromise;
+    } catch (error) {
+      console.warn('[plugin-host] Host overlay warmup failed', error);
+    }
   }
 
   async presentHostOverlay(mainWindow: BrowserWindow, state: HostOverlayState) {
@@ -813,6 +851,7 @@ export class PluginRuntimeRouter {
       throw new PluginApiError('PERMISSION_DENIED', 'HOST_OVERLAY_ONLY');
     }
     mounted.ready = true;
+    mounted.resolveReady();
     if (mounted.state) {
       mounted.view.webContents.send('host-overlay:state', mounted.state);
       this.bringHostOverlayToFront(mainWindow, mounted);
@@ -843,14 +882,6 @@ export class PluginRuntimeRouter {
       mainWindow.focus();
       mainWindow.webContents.focus();
     }
-
-    // Detaching above restores input immediately. Dispose the renderer on the next
-    // turn so the finish IPC reply can complete without retaining a full-window view.
-    setTimeout(() => {
-      if (this.hostOverlayByWindowId.get(mainWindow.id) !== mounted || mounted.state) return;
-      this.hostOverlayByWindowId.delete(mainWindow.id);
-      this.disposeHostOverlay(mounted);
-    }, 0);
   }
 
   dispatchHostOverlayAction(mainWindow: BrowserWindow, senderId: number, action: HostOverlayAction) {

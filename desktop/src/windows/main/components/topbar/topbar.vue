@@ -96,14 +96,21 @@ function publishTaskSnapshot() {
 async function openTaskSwitcherOverlay() {
   currentHostOverlayKind.value = 'task-switcher';
   const currentRoute = router.currentRoute.value;
-  await captureMissingPageSnapshot(
-    currentRoute.fullPath,
-    () => router.currentRoute.value.fullPath === currentRoute.fullPath
-  );
   await window.hostOverlayApi?.present({
     kind: 'task-switcher',
     taskSnapshot: createTaskSnapshot(),
     appearance: createOverlayAppearance(),
+  });
+  void captureMissingPageSnapshot(
+    currentRoute.fullPath,
+    () => router.currentRoute.value.fullPath === currentRoute.fullPath
+  ).then(() => {
+    if (
+      currentHostOverlayKind.value === 'task-switcher' &&
+      router.currentRoute.value.fullPath === currentRoute.fullPath
+    ) {
+      publishTaskSnapshot();
+    }
   });
 }
 
@@ -121,7 +128,6 @@ async function openPluginAppMenuOverlay() {
 }
 
 async function openTaskManagerOverlay() {
-  await nextTick();
   currentHostOverlayKind.value = 'task-manager';
   const panelStyle = Object.fromEntries(
     Object.entries(taskManagerPanelStyle.value).map(([key, value]) => [key, String(value)])

@@ -827,8 +827,10 @@ export class PluginHost {
   bindMainWindow(mainWindow: BrowserWindow) {
     this.mainWindow = mainWindow;
     this.hostServices.bindMainWindow(mainWindow);
+    void this.runtimeRouter.warmHostOverlay(mainWindow);
     if (typeof (mainWindow as unknown as { once?: unknown }).once === 'function') {
       mainWindow.once('closed', () => {
+        this.runtimeRouter.disposeHostOverlayForWindow(mainWindow);
         void this.runtimeRouter.unmountKnowledgeEditorsForWindow(mainWindow);
         void this.devChannel.stop();
       });

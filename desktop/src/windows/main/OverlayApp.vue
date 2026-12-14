@@ -77,9 +77,7 @@ onBeforeUnmount(() => {
     />
     <template v-else-if="overlayState?.kind === 'task-manager'">
       <div class="task-manager-backdrop" aria-hidden="true" @pointerdown="finishHostOverlay" />
-      <Transition name="task-manager-panel">
-        <TaskManagerPanel :panel-style="panelStyle" @close="finishHostOverlay" />
-      </Transition>
+      <TaskManagerPanel :panel-style="panelStyle" @close="finishHostOverlay" />
     </template>
     <GlobalContextMenu />
   </div>

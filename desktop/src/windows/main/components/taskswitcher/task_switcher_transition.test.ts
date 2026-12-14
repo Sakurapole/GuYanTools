@@ -38,6 +38,15 @@ describe('task switcher transition state', () => {
     expect(isTaskSwitcherMounted(true)).toBe(true);
   });
 
+  it('opens a host overlay synchronously without waiting for an animation frame', () => {
+    const component = readFileSync(
+      resolve(process.cwd(), 'src/windows/main/components/taskswitcher/TaskSwitcher.vue'),
+      'utf8'
+    );
+
+    expect(component).toMatch(/if \(props\.overlayControlled\) \{\s*open\.value = true;\s*return;\s*\}/);
+  });
+
   it('uses a short shared duration for overlay and page handoff', () => {
     expect(TASK_SWITCHER_TRANSITION_MS).toBe(220);
   });

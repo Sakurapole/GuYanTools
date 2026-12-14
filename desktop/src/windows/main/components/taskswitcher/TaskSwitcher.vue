@@ -185,6 +185,10 @@ function openFromHost() {
   if (opening || closing.value) return;
   closing.value = false;
   rendered.value = true;
+  if (props.overlayControlled) {
+    open.value = true;
+    return;
+  }
   window.requestAnimationFrame(() => { open.value = true; });
 }
 
