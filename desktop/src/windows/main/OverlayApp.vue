@@ -54,7 +54,7 @@ async function handleTaskSwitcherAction(action: import('@/contracts/host_overlay
   try {
     await window.hostOverlayApi?.dispatch(action);
   } finally {
-    await finishHostOverlay();
+    if (action.type === 'activate-tab') finishHostOverlay();
   }
 }
 
