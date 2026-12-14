@@ -25,7 +25,7 @@ function applyState(state: HostOverlayState | null) {
     return;
   }
 
-  isClosing.value = false;
+  if (overlayState.value?.kind !== state.kind) isClosing.value = false;
   overlayState.value = state;
   appConfigStore.applyLocalAppearanceConfig(state.appearance);
   if (state.kind === 'task-switcher') {
@@ -74,11 +74,16 @@ onBeforeUnmount(() => {
     class="host-overlay-root"
     :class="{ 'host-overlay-root--active': overlayState }"
   >
-    <Transition name="host-overlay-fade" @after-leave="completeHostOverlayFinish">
+    <Transition
+      name="host-overlay-fade"
+      appear
+      @after-leave="completeHostOverlayFinish"
+    >
       <div v-if="overlayState && !isClosing" class="host-overlay-content">
         <TaskSwitcher
           v-if="overlayState.kind === 'task-switcher'"
           :overlay-controlled="true"
+          :host-overlay="true"
           :hide-trigger="true"
           :overlay-open="true"
           :overlay-snapshot="taskSnapshot"
