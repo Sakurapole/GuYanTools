@@ -196,24 +196,19 @@ function close(afterClosed?: () => void) {
   if (!rendered.value || closing.value) return;
   backgroundPickerVisible.value = false;
   contextMenu.close();
-  open.value = false;
 
-  // A host overlay is a native WebContentsView covering the whole window. The
-  // host must detach it before the main page can receive input again, so do not
-  // keep the native view alive for the renderer-only exit animation.
   if (props.overlayControlled) {
-    rendered.value = false;
     emit('close');
     runAfterTaskSwitcherClose(afterClosed);
     return;
   }
 
+  open.value = false;
   closing.value = true;
   window.clearTimeout(transitionTimer);
   transitionTimer = window.setTimeout(() => {
     closing.value = false;
     rendered.value = false;
-    if (props.overlayControlled) emit('close');
     runAfterTaskSwitcherClose(afterClosed);
   }, TASK_SWITCHER_TRANSITION_MS);
 }
