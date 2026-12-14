@@ -45,7 +45,14 @@ function secureFetch(input: RequestInfo | URL, init: RequestInit = {}, pinned?: 
       headers: Object.fromEntries(new Headers(init.headers).entries()),
       signal: init.signal ?? undefined,
       agent: false,
-      lookup: (_hostname, _options, callback) => callback(null, pinned.address, pinned.family),
+      lookup: (_hostname, options, callback) => {
+        const resolved = { address: pinned.address, family: pinned.family };
+        if (options.all) {
+          callback(null, [resolved]);
+          return;
+        }
+        callback(null, resolved.address, resolved.family);
+      },
     }, (incoming) => {
       const headers = new Headers();
       for (const [name, value] of Object.entries(incoming.headers)) {
