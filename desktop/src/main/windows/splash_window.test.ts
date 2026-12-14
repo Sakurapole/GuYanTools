@@ -84,8 +84,8 @@ describe('splash window bounds and lifecycle', () => {
     expect(appliedBounds).toHaveLength(2);
   });
 
-  it('does not opt into global always-on-top behavior', () => {
-    expect(createSplashWindowOptions('dark', {} as BrowserWindow).alwaysOnTop).toBe(false);
+  it('keeps the startup splash above other windows', () => {
+    expect(createSplashWindowOptions('dark', {} as BrowserWindow).alwaysOnTop).toBe(true);
   });
 
   it('is owned by the main window and matches theme background colors', () => {

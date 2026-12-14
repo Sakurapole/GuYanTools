@@ -31,7 +31,7 @@ export function createSplashWindowOptions(theme: AppTheme, parent: BrowserWindow
     frame: false,
     resizable: false,
     movable: false,
-    alwaysOnTop: false,
+    alwaysOnTop: true,
     skipTaskbar: true,
     show: false,
   } as const;
