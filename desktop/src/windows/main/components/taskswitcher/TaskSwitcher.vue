@@ -487,7 +487,7 @@ onBeforeUnmount(() => {
       </svg>
     </UiIconButton>
 
-    <Teleport v-if="!hostOverlay" to="body">
+    <Teleport to="body" :disabled="hostOverlay">
       <div
         v-if="switcherMounted && !isStageManager"
         class="task-switcher__backdrop"
