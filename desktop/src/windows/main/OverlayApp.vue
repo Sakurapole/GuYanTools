@@ -19,12 +19,12 @@ const menuPosition = ref({ x: 0, y: 0 });
 
 function applyState(state: HostOverlayState | null) {
   overlayState.value = state;
+  if (state) appConfigStore.applyLocalAppearanceConfig(state.appearance);
   if (state?.kind === 'task-switcher') {
     taskSnapshot.value = state.taskSnapshot;
     barStore.tabPages = state.taskSnapshot.tabPages;
     barStore.openedTabIds = new Set(state.taskSnapshot.openedTabIds);
     barStore.activationHistory = [...state.taskSnapshot.activationHistory];
-    appConfigStore.applyLocalAppearanceConfig({ theme: state.taskSnapshot.theme });
   } else if (state?.kind === 'task-manager') {
     panelStyle.value = state.panelStyle;
   } else if (state?.kind === 'plugin-app-menu') {

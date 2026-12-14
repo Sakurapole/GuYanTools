@@ -144,7 +144,16 @@ describe('plugin runtime URL routing', () => {
       const mounted = {
         mainWindow,
         view,
-        state: { kind: 'task-manager', panelStyle: {} },
+        state: {
+          kind: 'task-manager',
+          panelStyle: {},
+          appearance: {
+            theme: 'light',
+            fontFamily: 'system-default',
+            codeFontFamily: 'system-default',
+            baseFontSize: 16,
+          },
+        },
         ready: true,
         attached: true,
         resizeListener: vi.fn(),

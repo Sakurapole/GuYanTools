@@ -1,4 +1,9 @@
-import type { AppTheme } from './app_config';
+import type { AppAppearanceConfig, AppTheme } from './app_config';
+
+export type HostOverlayAppearance = Pick<
+  AppAppearanceConfig,
+  'theme' | 'fontFamily' | 'codeFontFamily' | 'baseFontSize'
+>;
 
 export interface HostOverlayTab {
   id: string;
@@ -22,9 +27,21 @@ export interface HostOverlayTaskSnapshot {
 }
 
 export type HostOverlayState =
-  | { kind: 'task-switcher'; taskSnapshot: HostOverlayTaskSnapshot }
-  | { kind: 'task-manager'; panelStyle: Record<string, string> }
-  | { kind: 'plugin-app-menu'; position: { x: number; y: number } };
+  | {
+      kind: 'task-switcher';
+      taskSnapshot: HostOverlayTaskSnapshot;
+      appearance: HostOverlayAppearance;
+    }
+  | {
+      kind: 'task-manager';
+      panelStyle: Record<string, string>;
+      appearance: HostOverlayAppearance;
+    }
+  | {
+      kind: 'plugin-app-menu';
+      position: { x: number; y: number };
+      appearance: HostOverlayAppearance;
+    };
 
 export type HostOverlayAction =
   | { type: 'activate-tab'; url: string }

@@ -79,8 +79,17 @@ function createTaskSnapshot(): HostOverlayTaskSnapshot {
   return snapshot;
 }
 
+function createOverlayAppearance() {
+  const { theme, fontFamily, codeFontFamily, baseFontSize } = appConfigStore.config.appearance;
+  return { theme, fontFamily, codeFontFamily, baseFontSize };
+}
+
 function publishTaskSnapshot() {
-  const state: HostOverlayState = { kind: 'task-switcher', taskSnapshot: createTaskSnapshot() };
+  const state: HostOverlayState = {
+    kind: 'task-switcher',
+    taskSnapshot: createTaskSnapshot(),
+    appearance: createOverlayAppearance(),
+  };
   if (currentHostOverlayKind.value === 'task-switcher') void window.hostOverlayApi?.publish(state);
 }
 
@@ -91,7 +100,11 @@ async function openTaskSwitcherOverlay() {
     currentRoute.fullPath,
     () => router.currentRoute.value.fullPath === currentRoute.fullPath
   );
-  await window.hostOverlayApi?.present({ kind: 'task-switcher', taskSnapshot: createTaskSnapshot() });
+  await window.hostOverlayApi?.present({
+    kind: 'task-switcher',
+    taskSnapshot: createTaskSnapshot(),
+    appearance: createOverlayAppearance(),
+  });
 }
 
 async function openPluginAppMenuOverlay() {
@@ -100,7 +113,11 @@ async function openPluginAppMenuOverlay() {
   if (!rect) return;
   const position = { x: Math.min(rect.left, Math.max(8, window.innerWidth - 240)), y: rect.bottom };
   currentHostOverlayKind.value = 'plugin-app-menu';
-  await window.hostOverlayApi?.present({ kind: 'plugin-app-menu', position });
+  await window.hostOverlayApi?.present({
+    kind: 'plugin-app-menu',
+    position,
+    appearance: createOverlayAppearance(),
+  });
 }
 
 async function openTaskManagerOverlay() {
@@ -109,7 +126,11 @@ async function openTaskManagerOverlay() {
   const panelStyle = Object.fromEntries(
     Object.entries(taskManagerPanelStyle.value).map(([key, value]) => [key, String(value)])
   );
-  await window.hostOverlayApi?.present({ kind: 'task-manager', panelStyle });
+  await window.hostOverlayApi?.present({
+    kind: 'task-manager',
+    panelStyle,
+    appearance: createOverlayAppearance(),
+  });
 }
 
 async function handleHostOverlayAction(action: import('@/contracts/host_overlay').HostOverlayAction) {
