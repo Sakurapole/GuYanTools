@@ -825,7 +825,6 @@ export class PluginRuntimeRouter {
   }
 
   async presentHostOverlay(mainWindow: BrowserWindow, state: HostOverlayState) {
-    if (!this.mountedByWindowId.has(mainWindow.id)) return;
     const mounted = await this.ensureHostOverlay(mainWindow);
     mounted.state = state;
     mainWindow.webContents.send('host-overlay:state', state);

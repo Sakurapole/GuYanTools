@@ -12,7 +12,6 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch, type CSSPropert
 import { useRoute, useRouter } from 'vue-router';
 import { storeToRefs } from 'pinia';
 import Spacer from '../Spacer.vue';
-import TaskManagerPanel from '../TaskManagerPanel.vue';
 import TaskSwitcher from '../taskswitcher/TaskSwitcher.vue';
 import { useBarStore } from '../../stores/bar_store';
 import { useAppConfigStore } from '../../stores/app_config_store';
@@ -129,6 +128,7 @@ async function openPluginAppMenuOverlay() {
 
 async function openTaskManagerOverlay() {
   currentHostOverlayKind.value = 'task-manager';
+  taskManagerPanelOpen.value = true;
   const panelStyle = Object.fromEntries(
     Object.entries(taskManagerPanelStyle.value).map(([key, value]) => [key, String(value)])
   );
@@ -318,15 +318,11 @@ function updateTaskManagerPanelPosition(trigger?: HTMLElement) {
 
 function toggleTaskManagerPanel(event: Event) {
   if (taskManagerPanelOpen.value) {
-    taskManagerPanelOpen.value = false;
+    void window.hostOverlayApi?.finish();
     return;
   }
   updateTaskManagerPanelPosition(event.currentTarget as HTMLElement);
-  taskManagerPanelOpen.value = true;
-}
-
-function closeTaskManagerPanel() {
-  taskManagerPanelOpen.value = false;
+  void openTaskManagerOverlay();
 }
 
 function updateProfilePanelPosition() {
@@ -350,14 +346,11 @@ function updateProfilePanelPosition() {
   };
 }
 
-function handleTaskManagerPointerDown(event: PointerEvent) {
-  if (!taskManagerPanelOpen.value) return;
-  const target = event.target as HTMLElement | null;
-  if (target?.closest('.task-manager-btn')) return;
-  // 面板内容在 Teleport body 中，检查是否点击在面板内
-  const panel = document.querySelector('.task-manager-panel');
-  if (panel && panel.contains(target)) return;
-  closeTaskManagerPanel();
+function handleWindowResize() {
+  updateProfilePanelPosition();
+  const btn = document.querySelector<HTMLElement>('.task-manager-btn');
+  updateTaskManagerPanelPosition(btn ?? undefined);
+  if (taskManagerPanelOpen.value) void openTaskManagerOverlay();
 }
 
 onMounted(() => {
@@ -365,46 +358,33 @@ onMounted(() => {
     currentHostOverlayKind.value = state?.kind ?? null;
     taskSwitcherOverlayOpen.value = state?.kind === 'task-switcher';
     pluginAppMenuOverlayOpen.value = state?.kind === 'plugin-app-menu';
-    if (state?.kind === 'task-manager') taskManagerPanelOpen.value = true;
-    else if (!state) taskManagerPanelOpen.value = false;
+    taskManagerPanelOpen.value = state?.kind === 'task-manager';
   });
   removeHostOverlayAction = window.hostOverlayApi?.onAction((action) => {
     void handleHostOverlayAction(action);
   });
   window.addEventListener('pointerdown', handleDocumentPointerDown, true);
-  window.addEventListener('pointerdown', handleTaskManagerPointerDown, true);
   window.addEventListener('keydown', handleWindowKeydown);
-  window.addEventListener('resize', () => {
-    updateProfilePanelPosition();
-    const btn = document.querySelector<HTMLElement>('.task-manager-btn');
-    updateTaskManagerPanelPosition(btn ?? undefined);
-  });
+  window.addEventListener('resize', handleWindowResize);
 });
 
 onUnmounted(() => {
   removeHostOverlayState?.();
   removeHostOverlayAction?.();
   window.removeEventListener('pointerdown', handleDocumentPointerDown, true);
-  window.removeEventListener('pointerdown', handleTaskManagerPointerDown, true);
   window.removeEventListener('keydown', handleWindowKeydown);
-  window.removeEventListener('resize', updateProfilePanelPosition);
+  window.removeEventListener('resize', handleWindowResize);
   window.clearTimeout(profileRowsTransitionTimer);
   window.clearTimeout(routeOverlayCloseTimer);
 });
 
 watch(isPluginRuntimePage, (active) => {
   window.clearTimeout(routeOverlayCloseTimer);
-  if (!active && currentHostOverlayKind.value) {
+  if (!active && currentHostOverlayKind.value === 'plugin-app-menu') {
     routeOverlayCloseTimer = window.setTimeout(() => {
       void window.hostOverlayApi?.finish();
     }, 260);
   }
-});
-
-watch(taskManagerPanelOpen, (open) => {
-  if (!isPluginRuntimePage.value) return;
-  if (open) void openTaskManagerOverlay();
-  else if (currentHostOverlayKind.value === 'task-manager') void window.hostOverlayApi?.finish();
 });
 
 watch(
@@ -416,7 +396,7 @@ watch(
     () => appConfigStore.config.appearance.theme,
   ],
   () => {
-    if (isPluginRuntimePage.value) publishTaskSnapshot();
+    if (currentHostOverlayKind.value === 'task-switcher') publishTaskSnapshot();
   },
   { deep: true }
 );
@@ -657,7 +637,7 @@ watch(
         @open-host-overlay="openPluginAppMenuOverlay"
       />
       <TaskSwitcher
-        :host-overlay="isPluginRuntimePage"
+        :host-overlay="true"
         :host-overlay-open="taskSwitcherOverlayOpen"
         @open-host-overlay="openTaskSwitcherOverlay"
       />
@@ -791,21 +771,6 @@ watch(
         </SvgIcon>
       </UiIconButton>
     </div>
-    <Teleport to="body">
-      <div
-        v-if="taskManagerPanelOpen && !isPluginRuntimePage"
-        class="task-manager-backdrop"
-        aria-hidden="true"
-        @pointerdown="closeTaskManagerPanel"
-      />
-      <Transition name="task-manager-panel">
-        <TaskManagerPanel
-          v-if="taskManagerPanelOpen && !isPluginRuntimePage"
-          :panel-style="taskManagerPanelStyle"
-          @close="closeTaskManagerPanel"
-        />
-      </Transition>
-    </Teleport>
   </div>
 </template>
 
