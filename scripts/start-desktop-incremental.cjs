@@ -21,6 +21,19 @@ const defaultIgnoredDirectories = new Set([
 
 const tasks = [
   {
+    id: 'ui-vue',
+    label: 'UI Core, Vue, and React packages',
+    inputPaths: ['packages/ui-core', 'packages/ui-vue', 'packages/plugin-ui', 'pnpm-lock.yaml'],
+    outputPaths: [
+      'packages/ui-core/dist/loader.js',
+      'packages/ui-core/dist/tokens.css',
+      'packages/ui-vue/dist/index.js',
+      'packages/plugin-ui/dist/vue.js',
+      'packages/plugin-ui/dist/react.js',
+    ],
+    commands: [['pnpm', ['run', 'build:ui-vue']]],
+  },
+  {
     id: 'image-enhancement-ui',
     label: 'image enhancement plugin UI',
     inputPaths: [
@@ -62,17 +75,6 @@ const tasks = [
       'desktop/resources/knowledge-plugins/knowledge-text/dist/index.html',
     ],
     commands: [['pnpm', ['run', 'build:knowledge-plugins']]],
-  },
-  {
-    id: 'ui-vue',
-    label: 'UI Core and Vue packages',
-    inputPaths: ['packages/ui-core', 'packages/ui-vue', 'pnpm-lock.yaml'],
-    outputPaths: [
-      'packages/ui-core/dist/loader.js',
-      'packages/ui-core/dist/tokens.css',
-      'packages/ui-vue/dist/index.js',
-    ],
-    commands: [['pnpm', ['run', 'build:ui-vue']]],
   },
   {
     id: 'native-core',

@@ -673,6 +673,12 @@ onBeforeUnmount(() => removeInstallProgressListener?.());
       </div>
       <div class="plugins-commandbar__actions">
         <UiButton
+          size="sm"
+          variant="secondary"
+          @click="router.push('/components/gt-button?version=web-component')"
+          >组件库</UiButton
+        >
+        <UiButton
           variant="secondary"
           size="sm"
           :disabled="!pluginDirectory"

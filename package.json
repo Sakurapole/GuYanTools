@@ -26,7 +26,7 @@
         "native-components:generate": "node packages/ui-core/scripts/generate-native-component-fixtures.mjs",
         "native-components:test": "node packages/ui-core/scripts/check-native-component-contracts.mjs",
         "native-components:fixtures": "node packages/ui-core/scripts/run-native-component-fixtures.mjs",
-        "build:ui-vue": "pnpm run build:ui-core && pnpm --dir packages/ui-vue run build",
+        "build:ui-vue": "pnpm run build:ui-core && pnpm --dir packages/plugin-ui run build && pnpm --dir packages/ui-vue run build",
         "storybook": "pnpm --dir packages/ui-storybook run storybook",
         "build:storybook": "pnpm run build:ui-core && pnpm --dir packages/ui-storybook run build-storybook",
         "verify:storybook": "pnpm run build:ui-core && pnpm --dir packages/ui-storybook run test:catalog && pnpm --dir packages/ui-storybook run build-storybook",
