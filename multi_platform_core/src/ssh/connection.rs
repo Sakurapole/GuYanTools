@@ -6,6 +6,7 @@ use russh::{Channel, ChannelMsg, Disconnect};
 use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, RwLock};
+use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
 
@@ -406,7 +407,10 @@ impl super::SshConnectionManager {
         let tcp = TcpStream::connect(&addr)
             .await
             .with_context(|| format!("failed to connect to {}", addr))?;
-        let config = Arc::new(client::Config::default());
+        let mut client_config = client::Config::default();
+        client_config.keepalive_interval = Some(Duration::from_secs(30));
+        client_config.keepalive_max = 3;
+        let config = Arc::new(client_config);
         let (handler, algorithm_ref, fingerprint_ref, server_key_bytes_ref) =
             SshClientHandler::new(remote_forward_map);
         let mut ssh =

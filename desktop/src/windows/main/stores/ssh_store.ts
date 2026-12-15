@@ -30,6 +30,7 @@ import type {
 import type { TerminalSshProfileGroupConfig } from '@/contracts/terminal';
 import {
   appendBoundedTerminalOutput,
+  mergeBoundedTerminalOutput,
   TERMINAL_RENDER_BUFFER_LIMIT,
 } from '@/windows/main/composables/terminal-output-buffer';
 
@@ -73,6 +74,7 @@ export interface PortForwardConflict {
 }
 
 const SSH_RECONNECT_DELAY_MS = 2000;
+const MAX_RECONNECT_INPUT_CHARS = 256 * 1024;
 
 export const useSshStore = defineStore('ssh', () => {
   const appConfigStore = useAppConfigStore();
@@ -108,6 +110,9 @@ export const useSshStore = defineStore('ssh', () => {
   >();
   let pendingOutputFlushTimer: number | null = null;
   const sessionConnectInputs = new Map<string, ConnectSshInput>();
+  const pendingReconnectInputs = new Map<string, string>();
+  const warnedReconnectInputOverflow = new Set<string>();
+  const sessionBufferCarryovers = new Set<string>();
   const sessionReplacements = ref<Record<string, string>>({});
   const reconnectStates = ref<Record<string, SshReconnectState>>({});
   const reconnectTimers = new Map<string, number>();
@@ -374,8 +379,11 @@ export const useSshStore = defineStore('ssh', () => {
   async function write(sessionId: string, data: string) {
     const reconnectState = reconnectStates.value[sessionId];
     if (reconnectState) {
-      if (reconnectState.status === 'manual-wait' && data) {
-        void restartReconnectManually(sessionId);
+      if (data) {
+        queueReconnectInput(sessionId, data);
+        if (reconnectState.status === 'manual-wait') {
+          void restartReconnectManually(sessionId);
+        }
       }
       return;
     }
@@ -386,6 +394,9 @@ export const useSshStore = defineStore('ssh', () => {
       await window.sshApi.write(sessionId, data);
       trackWorkingDirectoryFromInput(sessionId, data);
     } catch (err) {
+      if (isMissingSessionError(err)) {
+        queueReconnectInput(sessionId, data);
+      }
       if (handleMissingSessionError(sessionId, err)) return;
       throw err;
     }
@@ -415,6 +426,7 @@ export const useSshStore = defineStore('ssh', () => {
     delete next[sessionId];
     sessionBuffers.value = next;
     notifyOutputListeners({ sessionId, clear: true });
+    sessionBufferCarryovers.delete(sessionId);
     void window.sshApi
       .clearBuffer(sessionId)
       .then((generation) => setSessionBufferGeneration(sessionId, generation));
@@ -524,6 +536,7 @@ export const useSshStore = defineStore('ssh', () => {
         (sessionOutputRevisions.get(event.sessionId) ?? 0) + 1
       );
       sessionBuffers.value = { ...sessionBuffers.value, [event.sessionId]: '' };
+      sessionBufferCarryovers.delete(event.sessionId);
       notifyOutputListeners({ sessionId: event.sessionId, clear: true });
       return;
     }
@@ -677,9 +690,29 @@ export const useSshStore = defineStore('ssh', () => {
       return;
     }
     setSessionBufferGeneration(sessionId, snapshot.bufferGeneration);
+    const currentBuffer = sessionBuffers.value[sessionId] ?? '';
+    let nextBuffer = mergeBoundedTerminalOutput(
+      currentBuffer,
+      snapshot.buffer,
+      TERMINAL_RENDER_BUFFER_LIMIT
+    );
+    if (
+      sessionBufferCarryovers.has(sessionId) &&
+      currentBuffer &&
+      snapshot.buffer &&
+      !snapshot.buffer.startsWith(currentBuffer) &&
+      !currentBuffer.startsWith(snapshot.buffer) &&
+      nextBuffer === snapshot.buffer
+    ) {
+      nextBuffer = appendBoundedTerminalOutput(
+        currentBuffer,
+        snapshot.buffer,
+        TERMINAL_RENDER_BUFFER_LIMIT
+      );
+    }
     sessionBuffers.value = {
       ...sessionBuffers.value,
-      [sessionId]: snapshot.buffer.slice(-TERMINAL_RENDER_BUFFER_LIMIT),
+      [sessionId]: nextBuffer,
     };
   }
 
@@ -711,6 +744,9 @@ export const useSshStore = defineStore('ssh', () => {
     autoStartedPortForwardSessionIds.delete(sessionId);
     autoStartingPortForwardSessionIds.delete(sessionId);
     sessionConnectInputs.delete(sessionId);
+    pendingReconnectInputs.delete(sessionId);
+    warnedReconnectInputOverflow.delete(sessionId);
+    sessionBufferCarryovers.delete(sessionId);
     pendingOutputChunks.delete(sessionId);
     sessionOutputRevisions.delete(sessionId);
     manualDisconnectSessionIds.delete(sessionId);
@@ -789,6 +825,26 @@ export const useSshStore = defineStore('ssh', () => {
     );
   }
 
+  function queueReconnectInput(sessionId: string, data: string) {
+    if (!data) return true;
+
+    const pending = pendingReconnectInputs.get(sessionId) ?? '';
+    if (pending.length + data.length > MAX_RECONNECT_INPUT_CHARS) {
+      if (!warnedReconnectInputOverflow.has(sessionId)) {
+        warnedReconnectInputOverflow.add(sessionId);
+        notifyWarning(
+          '重连期间暂存的输入已达到 256 KiB 上限，超出部分未保存。',
+          'SSH 重连输入缓存已满',
+          { dedupeKey: `ssh-reconnect-input:${sessionId}` }
+        );
+      }
+      return false;
+    }
+
+    pendingReconnectInputs.set(sessionId, `${pending}${data}`);
+    return true;
+  }
+
   function handleMissingSessionError(sessionId: string, err: unknown) {
     if (!isMissingSessionError(err)) return false;
     const message = err instanceof Error ? err.message : String(err);
@@ -804,37 +860,12 @@ export const useSshStore = defineStore('ssh', () => {
     if (reconnectStates.value[event.sessionId]) return;
     autoStartedPortForwardSessionIds.delete(event.sessionId);
     autoStartingPortForwardSessionIds.delete(event.sessionId);
-
-    const session = sessions.value.find((item) => item.sessionId === event.sessionId);
-    if (!session) return;
-
-    const profile = profiles.value.find((item) => item.id === session.profileId);
-    if (!profile?.autoReconnect) {
-      markSessionUnavailable(event.sessionId, event.message || 'SSH session closed');
-      return;
-    }
-
-    const connectInput = sessionConnectInputs.get(event.sessionId);
-    const state: SshReconnectState = {
-      profileId: session.profileId,
-      password: connectInput?.password,
-      rows: connectInput?.rows || 32,
-      cols: connectInput?.cols || 120,
-      attempts: 0,
-      maxAttempts: appConfigStore.config.features.terminal.sshReconnectMaxAttempts || 3,
-      status: 'auto',
-      lastError: event.message,
-    };
-
-    reconnectStates.value = {
-      ...reconnectStates.value,
-      [event.sessionId]: state,
-    };
-    appendSystemMessage(event.sessionId, `连接已断开：${event.message || 'SSH session closed'}`);
-    scheduleReconnectAttempt(event.sessionId);
+    markSessionUnavailable(event.sessionId, event.message || 'SSH session closed');
   }
 
   function markSessionUnavailable(sessionId: string, message: string) {
+    if (manualDisconnectSessionIds.has(sessionId)) return;
+
     const session = sessions.value.find((item) => item.sessionId === sessionId);
     autoStartedPortForwardSessionIds.delete(sessionId);
     autoStartingPortForwardSessionIds.delete(sessionId);
@@ -858,28 +889,39 @@ export const useSshStore = defineStore('ssh', () => {
       item.sessionId === sessionId ? { ...item, status: 'disconnected' } : item
     );
 
-    if (reconnectStates.value[sessionId]) {
+    if (reconnectStates.value[sessionId]) return;
+
+    const profile = profiles.value.find((item) => item.id === session.profileId);
+    const autoReconnect = Boolean(profile?.autoReconnect);
+    const connectInput = sessionConnectInputs.get(sessionId);
+    const state: SshReconnectState = {
+      profileId: session.profileId,
+      password: connectInput?.password,
+      rows: connectInput?.rows || 32,
+      cols: connectInput?.cols || 120,
+      attempts: 0,
+      maxAttempts: appConfigStore.config.features.terminal.sshReconnectMaxAttempts || 3,
+      status: autoReconnect ? 'auto' : 'manual-wait',
+      lastError: message,
+    };
+
+    reconnectStates.value = {
+      ...reconnectStates.value,
+      [sessionId]: state,
+    };
+
+    if (autoReconnect) {
+      appendSystemMessage(
+        sessionId,
+        `连接已断开：${message || 'SSH session closed'}。正在自动重连。`
+      );
+      scheduleReconnectAttempt(sessionId);
       return;
     }
 
-    const connectInput = sessionConnectInputs.get(sessionId);
-    reconnectStates.value = {
-      ...reconnectStates.value,
-      [sessionId]: {
-        profileId: session.profileId,
-        password: connectInput?.password,
-        rows: connectInput?.rows || 32,
-        cols: connectInput?.cols || 120,
-        attempts: 0,
-        maxAttempts: appConfigStore.config.features.terminal.sshReconnectMaxAttempts || 3,
-        status: 'manual-wait',
-        lastError: message,
-      },
-    };
-
     appendSystemMessage(
       sessionId,
-      `连接已断开：${message || 'SSH session closed'}。请点击重连后继续操作。`
+      `连接已断开：${message || 'SSH session closed'}。输入任意内容即可开始重连。`
     );
   }
 
@@ -919,9 +961,11 @@ export const useSshStore = defineStore('ssh', () => {
         cols: state.cols,
       });
       const profile = profiles.value.find((item) => item.id === state.profileId);
-      const cwd = profile ? getSshProfileCwd(profile) : '';
+      const cwd =
+        getSessionWorkingDirectory(sessionId) || (profile ? getSshProfileCwd(profile) : '');
       if (cwd) await write(descriptor.sessionId, `cd ${quoteSshPath(cwd)}\n`);
-      transferReconnectSession(sessionId, descriptor.sessionId);
+      const pendingInput = transferReconnectSession(sessionId, descriptor.sessionId);
+      if (pendingInput) await write(descriptor.sessionId, pendingInput);
       appendSystemMessage(descriptor.sessionId, 'SSH 重连成功。');
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -965,8 +1009,24 @@ export const useSshStore = defineStore('ssh', () => {
       ...sessionReplacements.value,
       [oldSessionId]: newSessionId,
     };
-    const oldBuffer = sessionBuffers.value[oldSessionId] ?? '';
-    const newBuffer = sessionBuffers.value[newSessionId] ?? '';
+
+    const oldBuffer = appendBoundedTerminalOutput(
+      sessionBuffers.value[oldSessionId] ?? '',
+      pendingOutputChunks.get(oldSessionId) ?? '',
+      TERMINAL_RENDER_BUFFER_LIMIT
+    );
+    const newBuffer = appendBoundedTerminalOutput(
+      sessionBuffers.value[newSessionId] ?? '',
+      pendingOutputChunks.get(newSessionId) ?? '',
+      TERMINAL_RENDER_BUFFER_LIMIT
+    );
+    pendingOutputChunks.delete(oldSessionId);
+    pendingOutputChunks.delete(newSessionId);
+    sessionOutputRevisions.set(
+      newSessionId,
+      (sessionOutputRevisions.get(newSessionId) ?? 0) + 1
+    );
+    sessionBufferCarryovers.add(newSessionId);
     sessionBuffers.value = {
       ...sessionBuffers.value,
       [newSessionId]: appendBoundedTerminalOutput(
@@ -975,9 +1035,22 @@ export const useSshStore = defineStore('ssh', () => {
         TERMINAL_RENDER_BUFFER_LIMIT
       ),
     };
+
+    const workingDirectory = sessionWorkingDirectories.value[oldSessionId];
+    if (workingDirectory) {
+      sessionWorkingDirectories.value = {
+        ...sessionWorkingDirectories.value,
+        [newSessionId]: workingDirectory,
+      };
+    }
+
+    const pendingInput = pendingReconnectInputs.get(oldSessionId) ?? '';
+    pendingReconnectInputs.delete(oldSessionId);
+    warnedReconnectInputOverflow.delete(oldSessionId);
     clearReconnectState(oldSessionId);
     removeSessionLocal(oldSessionId);
     activeSshSessionId.value = newSessionId;
+    return pendingInput;
   }
 
   function consumeSessionReplacements() {
