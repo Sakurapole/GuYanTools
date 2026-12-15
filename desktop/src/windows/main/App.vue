@@ -21,6 +21,7 @@ import { useWebviewStore } from './stores/webview_store';
 import { useAppConfigStore } from './stores/app_config_store';
 import { getPageKeepAlive } from './page_management';
 import { getRouteLoadingProgress } from './route_loading_progress';
+import { resolveRouteViewKey } from './route_view_key';
 import {
   WORKSPACE_WINDOW_DEFINITIONS,
   type WorkspaceDetachedWindowState,
@@ -49,8 +50,9 @@ let initialSnapshotTimer: number | undefined;
 let removeWorkspaceWindowStateListener: (() => void) | undefined;
 let routeFirstVisitStartedAt = 0;
 const visitedPagePaths = new Set<string>();
-if (route.path && route.path !== '/') {
-  visitedPagePaths.add(route.path);
+const initialViewKey = resolveRouteViewKey(route);
+if (initialViewKey && initialViewKey !== '/') {
+  visitedPagePaths.add(initialViewKey);
 }
 
 /** 新窗口弹窗模式：隐藏顶栏和侧栏 */
@@ -153,16 +155,25 @@ removeBeforeEach = router.beforeEach(async (to, from) => {
     return false;
   }
 
-  if (to.fullPath !== from.fullPath) {
+  const toViewKey = resolveRouteViewKey(to);
+  const fromViewKey = resolveRouteViewKey(from);
+  const isSameViewShell = toViewKey === fromViewKey;
+
+  if (!isSameViewShell && to.fullPath !== from.fullPath) {
     await captureMissingPageSnapshot(
       from.fullPath,
       () => router.currentRoute.value.fullPath === from.fullPath
     );
   }
 
+  if (isSameViewShell) {
+    resetFirstVisitLoad();
+    return;
+  }
+
   markRouteRenderBusy();
   const isFirstPageVisit =
-    to.path !== from.path && to.path !== '/' && !visitedPagePaths.has(to.path);
+    toViewKey !== fromViewKey && toViewKey !== '/' && !visitedPagePaths.has(toViewKey);
   if (isFirstPageVisit) {
     beginFirstVisitLoad();
   } else {
@@ -170,20 +181,24 @@ removeBeforeEach = router.beforeEach(async (to, from) => {
   }
 });
 
-removeAfterEach = router.afterEach((to, _from, failure) => {
-  if (!failure && to.path && to.path !== '/') {
-    visitedPagePaths.add(to.path);
+removeAfterEach = router.afterEach((to, from, failure) => {
+  const toViewKey = resolveRouteViewKey(to);
+  const fromViewKey = resolveRouteViewKey(from);
+  if (!failure && toViewKey && toViewKey !== '/') {
+    visitedPagePaths.add(toViewKey);
   }
 
   if (failure) {
     resetFirstVisitLoad();
-  } else {
+  } else if (toViewKey !== fromViewKey) {
     endFirstVisitLoad();
     schedulePageSnapshot(
       to.fullPath,
       650,
       () => router.currentRoute.value.fullPath === to.fullPath
     );
+  } else {
+    resetFirstVisitLoad();
   }
 });
 
@@ -372,7 +387,7 @@ onBeforeUnmount(() => {
             <KeepAlive
               v-if="
                 getPageKeepAlive(
-                  route.path,
+                  resolveRouteViewKey(route),
                   appConfigStore.config.pageManagement,
                   route.meta.keepAlive === true
                 ) &&
@@ -381,14 +396,14 @@ onBeforeUnmount(() => {
             >
               <component
                 :is="Component"
-                :key="route.path"
+                :key="resolveRouteViewKey(route)"
                 v-show="!webviewStore.hasActiveInstance"
               />
             </KeepAlive>
             <component
               v-else-if="!isCurrentPageDetached"
               :is="Component"
-              :key="route.path"
+              :key="resolveRouteViewKey(route)"
               v-show="!webviewStore.hasActiveInstance"
             />
           </Transition>

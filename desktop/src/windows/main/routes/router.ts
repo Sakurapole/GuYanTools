@@ -35,7 +35,7 @@ const routes: RouteRecordRaw[] = [
     path: '/components/:componentId?',
     name: 'ComponentLibrary',
     component: () => import('../pages/ComponentLibrary.vue'),
-    meta: { title: '组件库' },
+    meta: { title: '组件库', viewKey: '/components' },
   },
   {
     path: '/terminal',
