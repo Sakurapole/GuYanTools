@@ -33,6 +33,10 @@ module.exports = {
       to: 'knowledge-plugins',
     },
     {
+      from: path.resolve(__dirname, 'resources', 'plugin-development-demo'),
+      to: 'plugin-development-demo',
+    },
+    {
       from: path.resolve(__dirname, 'resources', 'native-plugins'),
       to: 'native-plugins',
     },

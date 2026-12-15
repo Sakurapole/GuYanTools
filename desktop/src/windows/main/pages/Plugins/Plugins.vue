@@ -672,6 +672,9 @@ onBeforeUnmount(() => removeInstallProgressListener?.());
         />
       </div>
       <div class="plugins-commandbar__actions">
+        <UiButton variant="secondary" size="sm" @click="router.push('/plugins/docs')">
+          插件开发文档
+        </UiButton>
         <UiButton
           size="sm"
           variant="secondary"

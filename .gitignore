@@ -183,6 +183,7 @@ desktop/resources/knowledge-plugins/
 /versioned
 examples/*/dist/
 desktop/resources/model-plugins/*/dist/
+desktop/resources/plugin-development-demo/
 desktop/src/windows/main/pages/Knowledge/tldraw/_patch_probe.txt
 docs/test-apply-patch.txt
 /.claude/settings.local.json

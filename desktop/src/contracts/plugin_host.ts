@@ -427,6 +427,7 @@ export interface PluginAuditEvent {
 }
 
 export interface PluginHostApi {
+  prepareDevelopmentDemo: () => Promise<InstalledPluginRecord>;
   getHostSummary: () => Promise<PluginHostSummary>;
   listPlugins: () => Promise<InstalledPluginRecord[]>;
   listPages: () => Promise<PluginPageDescriptor[]>;

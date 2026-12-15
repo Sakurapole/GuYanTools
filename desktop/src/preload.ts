@@ -129,6 +129,7 @@ const homeProfileApi: HomeProfileApi = {
 contextBridge.exposeInMainWorld('homeProfileApi', homeProfileApi);
 
 const pluginHostApi: PluginHostApi = {
+  prepareDevelopmentDemo: () => ipcRenderer.invoke('plugin-host:prepare-development-demo'),
   getHostSummary: () => ipcRenderer.invoke('plugin-host:get-summary'),
   listPlugins: () => ipcRenderer.invoke('plugin-host:list-plugins'),
   listPages: () => ipcRenderer.invoke('plugin-host:list-pages'),

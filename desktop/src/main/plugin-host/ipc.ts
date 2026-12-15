@@ -583,6 +583,12 @@ export function registerPluginHostIpcHandlers(getMainWindow: () => BrowserWindow
   }
 
   ipcMain.handle('plugin-host:get-summary', async () => pluginHost.getHostSummary());
+  ipcMain.handle('plugin-host:prepare-development-demo', async (event) => {
+    const mainWindow = getMainWindow();
+    if (!mainWindow || event.sender.id !== mainWindow.webContents.id)
+      throw new PluginApiError('PERMISSION_DENIED', 'PLUGIN_DEVELOPMENT_DEMO_HOST_ONLY');
+    return pluginHost.prepareDevelopmentDemo();
+  });
   ipcMain.handle('plugin-host:list-plugins', async () => pluginHost.listPlugins());
   ipcMain.handle('plugin-host:list-pages', async () => pluginHost.listPages());
   ipcMain.handle('plugin-host:list-contributions', async () => pluginHost.listContributions());

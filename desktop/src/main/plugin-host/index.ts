@@ -389,6 +389,30 @@ export class PluginHost {
     }
   }
 
+  private getPluginDevelopmentDemoRoot() {
+    return app.isPackaged
+      ? path.join(process.resourcesPath, 'plugin-development-demo')
+      : path.join(app.getAppPath(), 'resources', 'plugin-development-demo');
+  }
+
+  async prepareDevelopmentDemo() {
+    const root = path.resolve(this.getPluginDevelopmentDemoRoot());
+    const existing = this.registry.get('guyantools.hello-plugin');
+    if (existing) {
+      const sameLocalDemo = existing.installSource.type === 'local' &&
+        path.resolve(existing.installSource.value ?? '') === root &&
+        existing.manifest.id === 'guyantools.hello-plugin';
+      if (!sameLocalDemo) throw new Error('PLUGIN_DEVELOPMENT_DEMO_ID_CONFLICT');
+      return existing;
+    }
+
+    const { manifest } = await this.manifestResolver.resolveFromDirectory(root);
+    if (manifest.id !== 'guyantools.hello-plugin' || manifest.trustLevel !== 'sandboxed') {
+      throw new Error('PLUGIN_DEVELOPMENT_DEMO_MANIFEST_INVALID');
+    }
+    return this.lifecycleManager.registerLocalPlugin(root, { approvedPermissions: [] });
+  }
+
   private getBuiltinModelRoot() {
     return app.isPackaged
       ? path.join(process.resourcesPath, 'model-plugins', 'image-enhancement')

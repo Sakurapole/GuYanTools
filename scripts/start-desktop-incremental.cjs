@@ -77,6 +77,27 @@ const tasks = [
     commands: [['pnpm', ['run', 'build:knowledge-plugins']]],
   },
   {
+    id: 'plugin-development-demo',
+    label: 'plugin development demo runtime',
+    inputPaths: [
+      'scripts/build-plugin-development-demo.cjs',
+      'examples/hello-plugin',
+      'packages/plugin-sdk',
+      'packages/plugin-ui',
+      'packages/plugin-vite',
+      'packages/plugin-cli',
+      'packages/ui-core',
+      'packages/ui-vue',
+      'pnpm-lock.yaml',
+    ],
+    outputPaths: [
+      'desktop/resources/plugin-development-demo/guyantools.plugin.json',
+      'desktop/resources/plugin-development-demo/dist/index.html',
+      'desktop/resources/plugin-development-demo/dist/worker.html',
+    ],
+    commands: [['pnpm', ['run', 'build:plugin-development-demo']]],
+  },
+  {
     id: 'native-core',
     label: 'native core and terminal broker',
     inputPaths: [

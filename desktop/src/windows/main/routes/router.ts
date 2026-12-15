@@ -27,6 +27,11 @@ const routes: RouteRecordRaw[] = [
     meta: { title: '插件开发文档' },
   },
   {
+    path: '/plugins/docs/demo',
+    component: () => import('../pages/Plugins/PluginDemoProject.vue'),
+    meta: { title: '插件项目示例' },
+  },
+  {
     path: '/components/:componentId?',
     name: 'ComponentLibrary',
     component: () => import('../pages/ComponentLibrary.vue'),

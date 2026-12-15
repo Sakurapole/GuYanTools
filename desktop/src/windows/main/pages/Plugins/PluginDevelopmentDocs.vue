@@ -12,6 +12,7 @@ import gettingStartedSource from '../../../../../../docs/desktop/plugin-developm
 import developmentSource from '../../../../../../docs/desktop/plugin-development/DEVELOPMENT.md?raw';
 import referenceSource from '../../../../../../docs/desktop/plugin-development/API_REFERENCE.md?raw';
 import exampleSource from '../../../../../../examples/hello-plugin/README.md?raw';
+import fullGuideSource from '../../../../../../docs/desktop/plugin-development/FULL_GUIDE.md?raw';
 
 type DocSection = { id: string; title: string; markdown: string; html: string };
 type DocPage = {
@@ -67,6 +68,7 @@ const docs = [
   parseDoc('start', '入门', gettingStartedSource),
   parseDoc('development', '开发', developmentSource),
   parseDoc('reference', '参考', referenceSource),
+  parseDoc('complete', '完整指南', fullGuideSource),
   parseDoc('example', '示例项目', exampleSource),
 ];
 
@@ -169,6 +171,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
           {{ doc.label }}
         </UiButton>
       </nav>
+      <UiButton class="plugin-docs__demo" variant="secondary" size="sm" @click="router.push('/plugins/docs/demo')">
+        运行完整示例
+      </UiButton>
       <UiButton class="plugin-docs__back" variant="ghost" @click="router.push('/plugins')"
         ><template #prefix><PluginActionIcon name="previous" /></template>返回插件平台</UiButton
       >
@@ -373,6 +378,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
   border-bottom-color: var(--gt-color-primary);
   font-weight: 700;
 }
+.plugin-docs__demo { flex: 0 0 auto; }
 .plugin-docs__back {
   white-space: nowrap;
 }
@@ -628,6 +634,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
   .plugin-docs__back {
     display: none;
   }
+  .plugin-docs__demo { order: 4; }
   .plugin-docs__layout {
     display: flex;
     flex-direction: column;

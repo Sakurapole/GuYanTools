@@ -32,6 +32,7 @@
         "verify:storybook": "pnpm run build:ui-core && pnpm --dir packages/ui-storybook run test:catalog && pnpm --dir packages/ui-storybook run build-storybook",
         "build:image-enhancement": "pnpm --dir desktop/resources/model-plugins/image-enhancement/ui run build",
         "build:knowledge-plugins": "node scripts/build-knowledge-plugins.cjs",
+        "build:plugin-development-demo": "node scripts/build-plugin-development-demo.cjs",
         "native:build": "pnpm run native:clean && pnpm --dir multi_platform_core build && cargo build --manifest-path multi_platform_core/Cargo.toml --bin guyantools_terminal_broker --features desktop-native --release && node multi_platform_core/scripts/sync-desktop-artifacts.cjs && node multi_platform_core/scripts/sync-terminal-broker.cjs release",
         "native:build:debug": "pnpm run native:clean && pnpm --dir multi_platform_core build:debug && cargo build --manifest-path multi_platform_core/Cargo.toml --bin guyantools_terminal_broker --features desktop-native && node multi_platform_core/scripts/sync-desktop-artifacts.cjs && node multi_platform_core/scripts/sync-terminal-broker.cjs debug",
         "android:uhid:build": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File android-uhid-service/scripts/build-android-uhid.ps1",
