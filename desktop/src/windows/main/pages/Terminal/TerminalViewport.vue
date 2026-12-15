@@ -305,7 +305,7 @@ async function createTerminal() {
     cursorBlink: true,
     allowTransparency: true,
     bellStyle: props.enableBell ? 'sound' : 'none',
-    scrollback: 5000,
+    scrollback: 10_000,
     convertEol: false,
     theme: resolveTerminalTheme(),
   });
