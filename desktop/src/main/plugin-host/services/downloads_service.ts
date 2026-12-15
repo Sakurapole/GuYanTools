@@ -7,6 +7,7 @@ type DownloadSource = {
   url: string;
   grantId: string;
   fileName: string;
+  headers?: Record<string, string>;
   expectedBytes?: number;
   sha256?: string;
   resumeFrom?: number;
@@ -14,6 +15,8 @@ type DownloadSource = {
 };
 type Sleep = (milliseconds: number) => Promise<void>;
 type NetworkClient = Pick<NetworkService, 'fetch'>;
+
+const DOWNLOAD_HEADER_ALLOWLIST = new Set(['accept', 'accept-language', 'referer', 'user-agent']);
 
 const defaultSleep: Sleep = (milliseconds) =>
   new Promise((resolve) => setTimeout(resolve, milliseconds));
@@ -43,14 +46,26 @@ export class DownloadsService {
     const fileName = path.basename(source.fileName);
     if (!fileName || fileName === '.' || fileName === '..')
       throw new Error('PLUGIN_DOWNLOAD_FILENAME_INVALID');
+    const invalidHeader = Object.keys(source.headers ?? {}).find(
+      (name) => !DOWNLOAD_HEADER_ALLOWLIST.has(name.toLowerCase())
+    );
+    if (invalidHeader) throw new Error(`PLUGIN_DOWNLOAD_HEADER_DENIED: ${invalidHeader}`);
     const resumeFrom = Math.max(0, source.resumeFrom ?? 0);
     const response = await this.network.fetch({
       url: source.url,
-      headers: resumeFrom > 0 ? { Range: `bytes=${resumeFrom}-` } : undefined,
+      headers: {
+        ...source.headers,
+        ...(resumeFrom > 0 ? { Range: `bytes=${resumeFrom}-` } : {}),
+      },
       responseType: 'bytes',
+      followRedirects: true,
       maxBytes: 512 * 1024 * 1024,
     });
     if (signal?.aborted) throw new Error('PLUGIN_DOWNLOAD_CANCELLED');
+    if (response.status < 200 || response.status >= 300) {
+      const host = new URL(response.finalUrl || source.url).hostname;
+      throw new Error(`PLUGIN_DOWNLOAD_HTTP_ERROR: ${response.status} from ${host}`);
+    }
     const bytes = Buffer.from(String(response.body), 'base64');
     if (rateLimitBytesPerSecond && rateLimitBytesPerSecond > 0) {
       await this.sleep(Math.ceil((bytes.byteLength / rateLimitBytesPerSecond) * 1000));

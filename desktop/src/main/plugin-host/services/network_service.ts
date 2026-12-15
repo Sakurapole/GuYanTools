@@ -219,8 +219,15 @@ export class NetworkService {
     const addresses = literalFamily
       ? [{ address: url.hostname.replace(/^\[|\]$/g, ''), family: literalFamily as 4 | 6 }]
       : await this.resolveHost(url.hostname);
-    if (addresses.length === 0 || addresses.some(({ address }) => !isIP(address) || isPrivateOrLocalHost(address))) {
-      throw new PluginApiError('NETWORK_PRIVATE_DENIED', 'PLUGIN_NETWORK_PRIVATE_DENIED');
+    const blockedAddress = addresses.find(({ address }) => !isIP(address) || isPrivateOrLocalHost(address));
+    if (addresses.length === 0 || blockedAddress) {
+      const detail = blockedAddress
+        ? `${url.hostname} resolved to blocked address ${blockedAddress.address}`
+        : `${url.hostname} did not resolve to a public address`;
+      throw new PluginApiError('NETWORK_PRIVATE_DENIED', `PLUGIN_NETWORK_PRIVATE_DENIED: ${detail}`, {
+        hostname: url.hostname,
+        address: blockedAddress?.address,
+      });
     }
     return addresses[0];
   }
