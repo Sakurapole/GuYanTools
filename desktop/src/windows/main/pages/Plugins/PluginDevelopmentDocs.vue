@@ -167,8 +167,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
           type="button"
           :class="{ 'is-active': activeDocId === doc.id }"
           @click="selectDoc(doc.id)"
-          ><template #prefix><PluginActionIcon name="page" /></template>
-          {{ doc.label }}
+          >{{ doc.label }}
         </UiButton>
       </nav>
       <UiButton class="plugin-docs__demo" variant="secondary" size="sm" @click="router.push('/plugins/docs/demo')">
@@ -180,7 +179,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
     </header>
 
     <div class="plugin-docs__layout">
-      <UiScrollbar class="plugin-docs__sidebar-scroll" :x="true" :y="true" always-visible>
+      <UiScrollbar class="plugin-docs__sidebar-scroll" :x="true" :y="true" :show-on-hover="false" :size="6">
         <aside class="plugin-docs__sidebar" aria-label="文档导航">
           <template v-if="normalizedQuery">
             <p class="plugin-docs__sidebar-heading">搜索结果 · {{ searchResults.length }}</p>
@@ -236,7 +235,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
         class="plugin-docs__content-scroll"
         :x="true"
         :y="true"
-        always-visible
+        :show-on-hover="false" :size="6"
       >
         <main ref="contentPane" class="plugin-docs__content" tabindex="-1">
           <article class="plugin-docs__article">
@@ -266,7 +265,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
         </main>
       </UiScrollbar>
 
-      <UiScrollbar class="plugin-docs__toc-scroll" :x="true" :y="true" always-visible>
+      <UiScrollbar class="plugin-docs__toc-scroll" :x="true" :y="true" :show-on-hover="false" :size="6">
         <aside class="plugin-docs__toc" aria-label="本页目录">
           <p>本页目录</p>
           <UiButton
@@ -356,27 +355,42 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
 .plugin-docs__top-nav {
   display: flex;
   align-self: stretch;
-  align-items: stretch;
-  gap: 4px;
+  align-items: center;
+  gap: 6px;
   margin-left: auto;
 }
-.plugin-docs__top-nav gt-button {
+.plugin-docs__top-nav :deep(gt-button) {
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
+  height: 36px;
+  padding: 0;
   border: 0;
-  border-bottom: 2px solid transparent;
-  padding: 0 11px;
+  border-radius: 9px;
   color: var(--ui-text-secondary);
   background: transparent;
-  font: inherit;
-  cursor: pointer;
   white-space: nowrap;
 }
-.plugin-docs__top-nav gt-button:hover,
-.plugin-docs__top-nav gt-button.is-active {
-  color: var(--gt-color-primary);
+.plugin-docs__top-nav :deep(gt-button::part(base)) {
+  justify-content: center;
+  min-width: 0;
+  padding: 0 12px;
+  border-radius: inherit;
+  text-align: center;
+  transition: color 140ms ease, background-color 140ms ease;
 }
-.plugin-docs__top-nav gt-button.is-active {
-  border-bottom-color: var(--gt-color-primary);
+.plugin-docs__top-nav :deep(gt-button:hover::part(base)) {
+  color: var(--ui-text-primary);
+  background: var(--ui-surface-panel-muted);
+}
+.plugin-docs__top-nav :deep(gt-button.is-active) {
+  color: var(--gt-color-primary);
+  background: color-mix(in srgb, var(--gt-color-primary) 10%, transparent);
   font-weight: 700;
+}
+.plugin-docs__top-nav :deep(gt-button.is-active::part(base)) {
+  color: inherit;
+  font-weight: inherit;
 }
 .plugin-docs__demo { flex: 0 0 auto; }
 .plugin-docs__back {
@@ -393,6 +407,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
 .plugin-docs__toc-scroll {
   min-height: 0;
   height: 100%;
+  --gt-scrollbar-size: 6px;
 }
 .plugin-docs__sidebar {
   padding: 24px 16px 38px 28px;
@@ -418,16 +433,35 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
   cursor: pointer;
   font: inherit;
 }
+.plugin-docs__sidebar :deep(gt-button) {
+  height: auto;
+  min-height: 34px;
+  border-radius: 8px;
+}
+.plugin-docs__sidebar :deep(gt-button::part(base)) {
+  justify-content: flex-start;
+  gap: 9px;
+  padding-inline: 9px;
+  text-align: left;
+  white-space: normal;
+}
+.plugin-docs__sidebar :deep(gt-button::part(label)) {
+  flex: 1 1 auto;
+  min-width: 0;
+  justify-content: flex-start;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .plugin-docs__nav-heading {
-  padding: 5px 9px 10px;
+  padding: 4px 0 8px;
   color: var(--ui-text-primary);
-  font-weight: 750;
+  font-weight: 700;
 }
 .plugin-docs__nav-link {
-  padding: 7px 9px;
-  border-radius: 6px;
+  padding: 3px 0;
   color: var(--ui-text-secondary);
-  line-height: 1.4;
+  line-height: 1.45;
 }
 .plugin-docs__nav-link:hover,
 .plugin-docs__nav-link.is-active,
@@ -443,8 +477,20 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
   display: flex;
   flex-direction: column;
   gap: 3px;
-  padding: 9px;
-  border-radius: 6px;
+  padding: 5px 0;
+}
+.plugin-docs__sidebar :deep(gt-button.plugin-docs__search-result::part(base)) {
+  justify-content: flex-start;
+  text-align: left;
+}
+.plugin-docs__sidebar :deep(gt-button.plugin-docs__search-result::part(label)) {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  width: 100%;
+  text-align: left;
+  white-space: normal;
 }
 .plugin-docs__search-result span,
 .plugin-docs__empty {
@@ -573,20 +619,39 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
   font-weight: 750;
 }
 .plugin-docs__toc gt-button {
-  display: block;
+  display: flex;
   width: 100%;
-  padding: 7px 0;
+  min-height: 34px;
   border: 0;
-  background: none;
-  text-align: left;
+  border-radius: 8px;
+  background: transparent;
   color: var(--ui-text-secondary);
-  line-height: 1.4;
-  cursor: pointer;
   font: inherit;
 }
-.plugin-docs__toc gt-button:hover,
+.plugin-docs__toc gt-button::part(base) {
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 5px 8px;
+  text-align: left;
+  white-space: normal;
+}
+.plugin-docs__toc gt-button::part(label) {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  align-items: flex-start;
+  justify-content: flex-start;
+  text-align: left;
+  white-space: normal;
+}
+.plugin-docs__toc gt-button:hover {
+  color: var(--ui-text-primary);
+  background: var(--ui-surface-panel-muted);
+}
 .plugin-docs__toc gt-button.is-active {
   color: var(--gt-color-primary);
+  background: color-mix(in srgb, var(--gt-color-primary) 9%, transparent);
+  font-weight: 650;
 }
 .plugin-docs gt-button::part(base):focus-visible {
   outline: 2px solid var(--gt-color-primary);
@@ -627,9 +692,6 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
   }
   .plugin-docs__top-nav {
     margin-left: auto;
-  }
-  .plugin-docs__top-nav gt-button {
-    padding: 10px 6px;
   }
   .plugin-docs__back {
     display: none;
