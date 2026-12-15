@@ -343,7 +343,7 @@ export interface PluginRuntimeApi {
     write: (grantId: string, targetPath: string, bytesBase64: string) => Promise<void>;
   };
   downloads: {
-    direct: (input: { url: string; grantId: string; fileName: string }) => Promise<string>;
+    direct: (input: { url: string; grantId: string; fileName: string; headers?: Record<string, string> }) => Promise<string>;
   };
   jobs: {
     create: (kind: string, input: unknown, parentJobId?: string) => Promise<JobRecord>;

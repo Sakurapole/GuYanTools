@@ -231,6 +231,14 @@ export class MediaService {
         headers,
         redirect: 'follow',
       });
+      const sourceHost = new URL(preview.sourceUrl).hostname;
+      if (!upstream.ok) {
+        await upstream.body?.cancel();
+        return new Response(`Preview upstream returned HTTP ${upstream.status} for ${sourceHost}`, {
+          status: 502,
+          headers: { 'Cache-Control': 'no-store', 'Content-Type': 'text/plain; charset=utf-8' },
+        });
+      }
       const responseHeaders = new Headers({ 'Cache-Control': 'no-store' });
       for (const name of PROXY_RESPONSE_HEADERS) {
         const value = upstream.headers.get(name);
@@ -242,8 +250,13 @@ export class MediaService {
         statusText: upstream.statusText,
         headers: responseHeaders,
       });
-    } catch {
-      return new Response('Preview upstream unavailable', { status: 502 });
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : 'unknown upstream error';
+      const host = new URL(preview.sourceUrl).hostname;
+      return new Response(`Preview upstream unavailable for ${host}: ${reason}`, {
+        status: 502,
+        headers: { 'Cache-Control': 'no-store', 'Content-Type': 'text/plain; charset=utf-8' },
+      });
     }
   }
 
