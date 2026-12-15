@@ -1,0 +1,183 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import {
+  buildDocMarkdownExport,
+  detectFileLanguage,
+  highlightPluginCodeLines,
+  parsePluginDoc,
+  searchPluginDocs,
+} from './plugin_docs_content';
+
+const gettingStartedSource = readFileSync(
+  resolve(process.cwd(), '../docs/desktop/plugin-development/GETTING_STARTED.md'),
+  'utf8'
+);
+const developmentSource = readFileSync(
+  resolve(process.cwd(), '../docs/desktop/plugin-development/DEVELOPMENT.md'),
+  'utf8'
+);
+const referenceSource = readFileSync(
+  resolve(process.cwd(), '../docs/desktop/plugin-development/API_REFERENCE.md'),
+  'utf8'
+);
+const fullGuideSource = readFileSync(
+  resolve(process.cwd(), '../docs/desktop/plugin-development/FULL_GUIDE.md'),
+  'utf8'
+);
+const exampleSource = readFileSync(
+  resolve(process.cwd(), '../examples/hello-plugin/README.md'),
+  'utf8'
+);
+
+const routerSource = readFileSync(resolve(process.cwd(), 'src/windows/main/routes/router.ts'), 'utf8');
+const docsPageSource = readFileSync(
+  resolve(process.cwd(), 'src/windows/main/pages/Plugins/PluginDevelopmentDocs.vue'),
+  'utf8'
+);
+const docsStyleSource = readFileSync(
+  resolve(process.cwd(), 'src/windows/main/pages/Plugins/plugin_development_docs.scss'),
+  'utf8'
+);
+const demoPageSource = readFileSync(
+  resolve(process.cwd(), 'src/windows/main/pages/Plugins/PluginDemoProject.vue'),
+  'utf8'
+);
+const demoStyleSource = readFileSync(
+  resolve(process.cwd(), 'src/windows/main/pages/Plugins/plugin_demo_project.scss'),
+  'utf8'
+);
+
+const parsedDocs = [
+  parsePluginDoc({
+    id: 'start',
+    label: '入门指南',
+    badge: 'Quick Start',
+    description: '入门说明',
+    source: gettingStartedSource,
+  }),
+  parsePluginDoc({
+    id: 'development',
+    label: '开发流程',
+    badge: 'Workflow',
+    description: '开发说明',
+    source: developmentSource,
+  }),
+  parsePluginDoc({
+    id: 'reference',
+    label: 'API 参考',
+    badge: 'SDK & UI',
+    description: '参考说明',
+    source: referenceSource,
+  }),
+  parsePluginDoc({
+    id: 'complete',
+    label: '完整指南',
+    badge: 'Full Guide',
+    description: '完整说明',
+    source: fullGuideSource,
+  }),
+  parsePluginDoc({
+    id: 'example',
+    label: '示例项目',
+    badge: 'Hello Plugin',
+    description: '示例说明',
+    source: exampleSource,
+  }),
+];
+
+describe('PluginDevelopmentDocs parsing, highlighting, and style contracts', () => {
+  it('parses all five markdown docs into structured sections, code frames, and tables', () => {
+    const startDoc = parsedDocs[0];
+    const referenceDoc = parsedDocs[2];
+    const fullGuideDoc = parsedDocs[3];
+    const exampleDoc = parsedDocs[4];
+
+    expect(startDoc.title).toBe('插件开发入门');
+    expect(startDoc.sections.length).toBeGreaterThanOrEqual(5);
+    expect(startDoc.readingMinutes).toBeGreaterThanOrEqual(1);
+
+    const primitiveSection = referenceDoc.sections.find((s) => s.title.includes('宿主原语'));
+    expect(primitiveSection).toBeDefined();
+    expect(primitiveSection?.blocks.some((b) => b.kind === 'table')).toBe(true);
+
+    const structureSection = fullGuideDoc.sections.find((s) => s.title.includes('项目结构'));
+    expect(structureSection?.blocks.some((b) => b.kind === 'code' && b.lang === 'text')).toBe(true);
+
+    expect(exampleDoc.sections).toHaveLength(0);
+    expect(exampleDoc.introBlocks.some((b) => b.kind === 'code' && b.lang === 'shell')).toBe(true);
+  });
+
+  it('highlights TypeScript, JSON, Shell, and file trees safely without raw HTML injection', () => {
+    const tsLines = highlightPluginCodeLines(
+      `const result = await window.pluginAPI.commands.execute('demo');\n<script>alert(1)</script>`,
+      'ts'
+    );
+    expect(tsLines[0]).toContain('pd-tok--keyword');
+    expect(tsLines[0]).toContain('pd-tok--string');
+    expect(tsLines[1]).toContain('&lt;script');
+    expect(tsLines[1]).not.toContain('<script>');
+
+    const jsonLines = highlightPluginCodeLines(`{ "schemaVersion": "1.1", "enabled": true }`, 'json');
+    expect(jsonLines[0]).toContain('pd-tok--attr');
+    expect(jsonLines[0]).toContain('pd-tok--string');
+    expect(jsonLines[0]).toContain('pd-tok--keyword');
+
+    const shellLines = highlightPluginCodeLines(`pnpm run publish --dry-run # test`, 'powershell');
+    expect(shellLines[0]).toContain('pd-tok--keyword');
+    expect(shellLines[0]).toContain('pd-tok--attr');
+    expect(shellLines[0]).toContain('pd-tok--comment');
+
+    const treeLines = highlightPluginCodeLines(`├── src/ # source`, 'text');
+    expect(treeLines[0]).toContain('pd-tok--muted');
+    expect(treeLines[0]).toContain('pd-tok--tag');
+    expect(treeLines[0]).toContain('pd-tok--comment');
+  });
+
+  it('detects demo source languages, searches across docs, and exports markdown', () => {
+    expect(detectFileLanguage('guyantools.plugin.json')).toMatchObject({
+      lang: 'json',
+      shortTag: 'JSON',
+    });
+    expect(detectFileLanguage('src/ui/App.vue')).toMatchObject({ lang: 'vue', shortTag: 'VUE' });
+    expect(detectFileLanguage('src/worker.ts')).toMatchObject({ lang: 'ts', shortTag: 'TS' });
+
+    const hits = searchPluginDocs(parsedDocs, 'network.fetch');
+    expect(hits.length).toBeGreaterThanOrEqual(2);
+    expect(hits.some((hit) => hit.doc.id === 'reference')).toBe(true);
+    expect(hits.some((hit) => hit.doc.id === 'example')).toBe(true);
+
+    const exported = buildDocMarkdownExport(parsedDocs[0]);
+    expect(exported).toContain('# 插件开发入门');
+    expect(exported).toContain('## 开发前准备');
+  });
+
+  it('keeps PluginDevelopmentDocs mounted under a shared viewKey and customizes Stencil components', () => {
+    const nativeButtonTag = '<' + 'button';
+    expect(routerSource).toContain("viewKey: '/plugins/docs'");
+    expect(docsPageSource).toContain('void router.replace({');
+    expect(docsPageSource).toContain('viewport.scrollTop >= maxScroll - 24');
+    expect(docsPageSource).not.toContain(nativeButtonTag);
+    expect(docsStyleSource).toContain(':global(html.dark .plugin-docs)');
+    expect(docsStyleSource).toContain('.plugin-docs__search::part(base)');
+    expect(docsStyleSource).toContain('.plugin-docs__doc-btn::part(base)');
+    expect(docsStyleSource).toContain('.plugin-docs__toc-link::part(base)');
+    expect(docsStyleSource).toContain('.plugin-docs__toc-tool-btn::part(base)');
+    expect(docsStyleSource).toContain('.plugin-docs__header-btn::part(base)');
+    expect(docsStyleSource).not.toMatch(/font(?:-size)?:\s*(?:9|10|11)px/);
+  });
+
+  it('upgrades PluginDemoProject to shared design tokens, UiButton/UiScrollbar, and dark mode', () => {
+    const nativeButtonTag = '<' + 'button';
+    expect(demoPageSource).not.toContain(nativeButtonTag);
+    expect(demoPageSource).toContain('highlightPluginCodeLines');
+    expect(demoPageSource).toContain('detectFileLanguage');
+    expect(demoStyleSource).toContain(':global(html.dark .plugin-demo)');
+    expect(demoStyleSource).toContain('.plugin-demo__file-btn::part(base)');
+    expect(demoStyleSource).toContain('.plugin-demo__run-btn::part(base)');
+    expect(demoStyleSource).toContain('min-height: 36px;');
+    expect(demoStyleSource).not.toContain('--ui-surface-page');
+    expect(demoStyleSource).not.toContain('--app-code-font-family');
+    expect(demoStyleSource).not.toMatch(/font(?:-size)?:\s*(?:9|10|11)px/);
+  });
+});

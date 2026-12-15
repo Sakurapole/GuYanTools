@@ -24,7 +24,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/plugins/docs',
     component: () => import('../pages/Plugins/PluginDevelopmentDocs.vue'),
-    meta: { title: '插件开发文档' },
+    meta: { title: '插件开发文档', viewKey: '/plugins/docs' },
   },
   {
     path: '/plugins/docs/demo',
