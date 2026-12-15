@@ -1,4 +1,5 @@
-export const TERMINAL_RENDER_BUFFER_LIMIT = 256 * 1024;
+// JavaScript string code units per session; this is not a UTF-8 byte limit.
+export const TERMINAL_RENDER_BUFFER_LIMIT = 1024 * 1024;
 export const TERMINAL_WRITE_HIGH_WATERMARK = 256 * 1024;
 export const TERMINAL_WRITE_LOW_WATERMARK = 64 * 1024;
 export const TERMINAL_WRITE_CHUNK_SIZE = 32 * 1024;
