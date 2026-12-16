@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 pub mod adapter;
 pub mod component_ids;
 pub mod fixture_runner;
+pub mod gallery;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ComponentDesignFixture {
