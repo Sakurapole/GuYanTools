@@ -803,7 +803,9 @@
 
 .task-switcher__surface[data-task-switcher-particle-hidden],
 .task-switcher__rail[data-task-switcher-particle-hidden] {
-  opacity: 0 !important;
-  visibility: hidden !important;
+  // 截图会复制滚动容器的继承样式，不能用 visibility 隐藏其内部卡片。
+  clip-path: inset(50%);
+  transform: none !important;
+  transition: none !important;
   pointer-events: none !important;
 }

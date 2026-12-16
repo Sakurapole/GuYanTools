@@ -12,15 +12,12 @@ import {
   isTaskSwitcherMounted,
   runAfterTaskSwitcherClose,
 } from './task_switcher_transition';
+import { getTaskSwitcherVortexFocus } from './task_switcher_particles';
 import {
-  captureParticlesForLeave,
-  createTaskSwitcherParticles,
-  getTaskSwitcherParticleCount,
-  getTaskSwitcherVortexFocus,
-  getVortexArcEnvelope,
-  resolveTaskSwitcherParticlePalette,
-  stepTaskSwitcherParticles,
-} from './task_switcher_particles';
+  captureTaskSwitcherContentLeaveState,
+  createTaskSwitcherContentParticles,
+  stepTaskSwitcherContentParticles,
+} from './task_switcher_content_particles';
 
 describe('task switcher transition state', () => {
   it('rotates between stage-manager lists with a reduced-motion fallback', () => {
@@ -128,80 +125,46 @@ describe('task switcher transition state', () => {
   });
 });
 
-describe('task switcher swirling particle physics', () => {
-  it('places the vortex focus at the viewport center for grid/horizontal and on the right rail for stage-manager', () => {
-    const gridFocus = getTaskSwitcherVortexFocus(1440, 900, 'grid');
-    const railFocus = getTaskSwitcherVortexFocus(1440, 900, 'stage-manager');
+describe('task switcher content particles', () => {
+  const focus = getTaskSwitcherVortexFocus(1440, 900, 'grid');
 
-    expect(gridFocus.cx).toBeCloseTo(720, 1);
-    expect(railFocus.cx).toBeGreaterThan(1200);
-    expect(getTaskSwitcherParticleCount(1440, 900, 'grid')).toBeGreaterThanOrEqual(64);
-    expect(resolveTaskSwitcherParticlePalette('dark').compositeMode).toBe('lighter');
-    expect(resolveTaskSwitcherParticlePalette('light').compositeMode).toBe('source-over');
+  function sampleSurface() {
+    return {
+      width: 1,
+      height: 1,
+      getContext: () => ({ getImageData: () => ({ data: [50, 100, 150, 255] }) }),
+    } as unknown as HTMLCanvasElement;
+  }
+
+  it('centers grid content and uses the right rail for stage-manager', () => {
+    expect(focus.cx).toBeCloseTo(720, 1);
+    expect(getTaskSwitcherVortexFocus(1440, 900, 'stage-manager').cx).toBeGreaterThan(1200);
   });
 
-  it('spirals particles inward to their anchors during enter and fades cleanly to zero at completion', () => {
-    const focus = getTaskSwitcherVortexFocus(1280, 800, 'grid');
-    const particles = createTaskSwitcherParticles(1280, 800, 'grid', 42);
-
-    stepTaskSwitcherParticles(particles, focus, 'entering', 0.15);
-    const earlyDist =
-      particles.reduce((sum, p) => sum + Math.hypot(p.x - p.anchorX, p.y - p.anchorY), 0) /
-      particles.length;
-    const activeMid = particles.some((p) => p.alpha > 0.1);
-
-    stepTaskSwitcherParticles(particles, focus, 'entering', 0.7);
-    const lateDist =
-      particles.reduce((sum, p) => sum + Math.hypot(p.x - p.anchorX, p.y - p.anchorY), 0) /
-      particles.length;
-
-    stepTaskSwitcherParticles(particles, focus, 'entering', 1);
-    const maxEndAlpha = Math.max(...particles.map((p) => p.alpha));
-    const endAnchorError = Math.max(
-      ...particles.map((p) => Math.hypot(p.x - p.anchorX, p.y - p.anchorY))
-    );
-
-    expect(activeMid).toBe(true);
-    expect(lateDist).toBeLessThan(earlyDist);
-    expect(endAnchorError).toBeLessThan(0.01);
-    expect(maxEndAlpha).toBe(0);
-    expect(getVortexArcEnvelope('entering', 0.4)).toBeGreaterThan(0);
-    expect(getVortexArcEnvelope('entering', 1)).toBe(0);
-  });
-
-  it('disperses particles outward with rotation during leave and preserves live coordinates on mid-enter interrupt', () => {
-    const focus = getTaskSwitcherVortexFocus(1280, 800, 'horizontal');
-    const particles = createTaskSwitcherParticles(1280, 800, 'horizontal', 99);
-
-    stepTaskSwitcherParticles(particles, focus, 'entering', 0.45);
-    const snapshotBeforeLeave = particles.map((p) => ({
-      x: p.x,
-      y: p.y,
-      visible: p.hasPosition && p.alpha > 0.02,
-    }));
-
-    captureParticlesForLeave(particles, focus);
-    particles.forEach((p, idx) => {
-      if (snapshotBeforeLeave[idx].visible) {
-        expect(p.x).toBeCloseTo(snapshotBeforeLeave[idx].x, 5);
-        expect(p.y).toBeCloseTo(snapshotBeforeLeave[idx].y, 5);
-      }
+  it('assembles only sampled pixels at their original position and color', () => {
+    const particles = createTaskSwitcherContentParticles(sampleSurface(), focus, 42);
+    stepTaskSwitcherContentParticles(particles, 'entering', 1, focus);
+    expect(particles).toHaveLength(1);
+    expect(particles[0]).toMatchObject({
+      x: 0.5,
+      y: 0.5,
+      red: 50,
+      green: 100,
+      blue: 150,
+      alpha: 1,
+      scale: 1,
+      rotation: 0,
     });
+  });
 
-    const startRadius =
-      particles.reduce((sum, p) => sum + Math.hypot(p.x - focus.cx, p.y - focus.cy), 0) /
-      particles.length;
-
-    stepTaskSwitcherParticles(particles, focus, 'leaving', 0.75);
-    const expandedRadius =
-      particles.reduce((sum, p) => sum + Math.hypot(p.x - focus.cx, p.y - focus.cy), 0) /
-      particles.length;
-
-    stepTaskSwitcherParticles(particles, focus, 'leaving', 1);
-    const maxLeaveEndAlpha = Math.max(...particles.map((p) => p.alpha));
-
-    expect(expandedRadius).toBeGreaterThan(startRadius);
-    expect(maxLeaveEndAlpha).toBe(0);
-    expect(getVortexArcEnvelope('leaving', 1)).toBe(0);
+  it('disperses from the current position when interrupted mid-entry', () => {
+    const particles = createTaskSwitcherContentParticles(sampleSurface(), focus, 42);
+    stepTaskSwitcherContentParticles(particles, 'entering', 0.45, focus);
+    const { x, y, alpha } = particles[0];
+    captureTaskSwitcherContentLeaveState(particles, focus);
+    stepTaskSwitcherContentParticles(particles, 'leaving', 0, focus);
+    expect(particles[0]).toMatchObject({ x, y, alpha });
+    stepTaskSwitcherContentParticles(particles, 'leaving', 1, focus);
+    expect(particles[0].alpha).toBe(0);
   });
 });

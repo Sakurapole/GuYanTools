@@ -543,7 +543,6 @@ onBeforeUnmount(() => {
         v-if="!hostOverlay && switcherMounted && (open || closing)"
         :phase="closing ? 'leaving' : 'entering'"
         :mode="mode"
-        :theme="appConfigStore.config.appearance.theme"
       />
       <div
         v-if="switcherMounted && !isStageManager"

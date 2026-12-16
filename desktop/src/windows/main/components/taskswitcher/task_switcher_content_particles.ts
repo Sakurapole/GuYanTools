@@ -74,6 +74,10 @@ function revealCapturedClone(clonedDocument: Document): void {
     .task-switcher__backdrop.is-open {
       transition: none !important;
     }
+    .task-switcher__card {
+      opacity: 1 !important;
+      transform: none !important;
+    }
     .host-overlay-content {
       transform: none !important;
       filter: none !important;

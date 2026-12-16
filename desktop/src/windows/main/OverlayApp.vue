@@ -33,9 +33,6 @@ const menuPosition = ref({ x: 0, y: 0 });
 let motionMediaQuery: MediaQueryList | null = null;
 
 const isTaskSwitcherOverlay = computed(() => overlayState.value?.kind === 'task-switcher');
-const overlayTheme = computed(
-  () => overlayState.value?.appearance.theme ?? appConfigStore.config.appearance.theme
-);
 const particlePhase = computed<TaskSwitcherParticlePhase>(() => {
   if (!isTaskSwitcherOverlay.value) return 'idle';
   return isClosing.value ? 'leaving' : 'entering';
@@ -125,7 +122,6 @@ onBeforeUnmount(() => {
       v-if="isTaskSwitcherOverlay"
       :phase="particlePhase"
       :mode="switcherMode"
-      :theme="overlayTheme"
     />
     <Transition
       :name="overlayTransitionName"
