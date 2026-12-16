@@ -19,6 +19,7 @@ import {
   type TLShape,
 } from 'tldraw';
 import { getKnowledgeFlowchartGeometryKind } from './knowledge_flowchart_geometry';
+import { getCanvasFontStyle, readCanvasFontSizeOverride } from './knowledge_font_size';
 import { resizeKnowledgeBox } from './knowledge_canvas_resize';
 import { getKnowledgeShapeStyle } from './knowledge_canvas_styles';
 import {
@@ -91,20 +92,22 @@ export const KNOWLEDGE_ASSET_SHAPE = 'knowledge-asset-card';
 
 declare module '@tldraw/tlschema' {
   interface TLGlobalShapePropsMap {
-    [KNOWLEDGE_MARKDOWN_SHAPE]: { w: number; h: number; title: string; markdown: string };
+    [KNOWLEDGE_MARKDOWN_SHAPE]: { w: number; h: number; title: string; markdown: string; fontSize?: number };
     [KNOWLEDGE_CODE_SHAPE]: {
       w: number;
       h: number;
       title: string;
+      fontSize?: number;
       code: string;
       language: string;
     };
-    [KNOWLEDGE_RICH_TEXT_SHAPE]: { w: number; h: number; title: string; content: string };
+    [KNOWLEDGE_RICH_TEXT_SHAPE]: { w: number; h: number; title: string; content: string; fontSize?: number };
     [KNOWLEDGE_FLOWCHART_SHAPE]: {
       w: number;
       h: number;
       kind: string;
       label: string;
+      fontSize?: number;
       color: string;
       backgroundColor: string;
       labelColor: string;
@@ -117,6 +120,7 @@ declare module '@tldraw/tlschema' {
       h: number;
       kind: string;
       label: string;
+      fontSize?: number;
       color: string;
       backgroundColor: string;
       labelColor: string;
@@ -216,6 +220,10 @@ abstract class KnowledgeBoxShapeUtil<Shape extends TLShape> extends ShapeUtil<Sh
   }
 }
 
+function getContentFontStyle(shape: TLShape): CSSProperties | undefined {
+  return getCanvasFontStyle(readCanvasFontSizeOverride(shape)) as CSSProperties | undefined;
+}
+
 function getKnowledgeShapeStyleProps(shape: {
   props: {
     color?: string;
@@ -232,6 +240,7 @@ function getKnowledgeShapeStyleProps(shape: {
 export class KnowledgeMarkdownShapeUtil extends KnowledgeBoxShapeUtil<MarkdownShape> {
   static override type = KNOWLEDGE_MARKDOWN_SHAPE;
   static override props: RecordProps<MarkdownShape> = {
+    fontSize: T.number.optional(),
     w: T.number,
     h: T.number,
     title: T.string,
@@ -250,6 +259,7 @@ export class KnowledgeMarkdownShapeUtil extends KnowledgeBoxShapeUtil<MarkdownSh
 export class KnowledgeCodeShapeUtil extends KnowledgeBoxShapeUtil<CodeShape> {
   static override type = KNOWLEDGE_CODE_SHAPE;
   static override props: RecordProps<CodeShape> = {
+    fontSize: T.number.optional(),
     w: T.number,
     h: T.number,
     title: T.string,
@@ -269,6 +279,7 @@ export class KnowledgeCodeShapeUtil extends KnowledgeBoxShapeUtil<CodeShape> {
 export class KnowledgeRichTextShapeUtil extends KnowledgeBoxShapeUtil<RichTextShape> {
   static override type = KNOWLEDGE_RICH_TEXT_SHAPE;
   static override props: RecordProps<RichTextShape> = {
+    fontSize: T.number.optional(),
     w: T.number,
     h: T.number,
     title: T.string,
@@ -287,6 +298,7 @@ export class KnowledgeRichTextShapeUtil extends KnowledgeBoxShapeUtil<RichTextSh
 export class KnowledgeFlowchartShapeUtil extends KnowledgeBoxShapeUtil<FlowchartShape> {
   static override type = KNOWLEDGE_FLOWCHART_SHAPE;
   static override props: RecordProps<FlowchartShape> = {
+    fontSize: T.number.optional(),
     w: T.number,
     h: T.number,
     kind: T.string,
@@ -374,7 +386,7 @@ export class KnowledgeFlowchartShapeUtil extends KnowledgeBoxShapeUtil<Flowchart
       <FlowchartShapeBody
         shape={shape}
         editor={this.editor}
-        style={getKnowledgeShapeStyleProps(shape)}
+        style={{ ...getKnowledgeShapeStyleProps(shape), ...getContentFontStyle(shape) }}
       />
     );
   }
@@ -383,6 +395,7 @@ export class KnowledgeFlowchartShapeUtil extends KnowledgeBoxShapeUtil<Flowchart
 export class KnowledgeDiagramShapeUtil extends KnowledgeBoxShapeUtil<DiagramShape> {
   static override type = KNOWLEDGE_DIAGRAM_SHAPE;
   static override props: RecordProps<DiagramShape> = {
+    fontSize: T.number.optional(),
     w: T.number,
     h: T.number,
     kind: T.string,
@@ -447,7 +460,7 @@ export class KnowledgeDiagramShapeUtil extends KnowledgeBoxShapeUtil<DiagramShap
       <DiagramShapeBody
         shape={shape}
         editor={this.editor}
-        style={getKnowledgeShapeStyleProps(shape)}
+        style={{ ...getKnowledgeShapeStyleProps(shape), ...getContentFontStyle(shape) }}
       />
     );
   }
@@ -543,10 +556,10 @@ function MarkdownShapeBody({
       textarea.scrollHeight,
       textarea.parentElement?.clientHeight ?? 0
     )}px`;
-  }, [shape.props.markdown, shape.props.w, shape.props.h]);
+  }, [shape.props.markdown, shape.props.w, shape.props.h, shape.props.fontSize]);
 
   return (
-    <HTMLContainer className="knowledge-tldraw-shape knowledge-tldraw-shape--markdown">
+    <HTMLContainer className="knowledge-tldraw-shape knowledge-tldraw-shape--markdown" style={getContentFontStyle(shape)}>
       <header className="knowledge-tldraw-shape__header">
         <div className="knowledge-tldraw-shape__header-main">
           <KnowledgeContentTitle
@@ -676,6 +689,7 @@ function RichTextShapeBody({
   return (
     <HTMLContainer
       className="knowledge-tldraw-shape knowledge-tldraw-shape--rich-text"
+      style={getContentFontStyle(shape)}
       onDoubleClick={(event) => {
         if (!writable || editing) return;
         editor.markEventAsHandled(event);
@@ -1307,7 +1321,7 @@ function CodeShapeBody({
     }
   };
   return (
-    <HTMLContainer className="knowledge-tldraw-shape knowledge-tldraw-shape--code">
+    <HTMLContainer className="knowledge-tldraw-shape knowledge-tldraw-shape--code" style={getContentFontStyle(shape)}>
       <header className="knowledge-tldraw-shape__header">
         <div className="knowledge-tldraw-shape__header-main">
           <KnowledgeContentTitle

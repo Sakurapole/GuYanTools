@@ -7,10 +7,19 @@ import {
   defaultShapeUtils,
   Tldraw,
   createTLStore,
+  useEditor,
+  useValue,
+  type TLShapePartial,
+  type TLAnyShapeUtilConstructor,
   type Editor,
   type TLStoreSnapshot,
 } from 'tldraw';
 import 'tldraw/tldraw.css';
+import {
+  knowledgeNativeTextShapeUtils,
+  mergeKnowledgeShapeUtils,
+} from './knowledge_native_text_shapes';
+import { CANVAS_FONT_SIZE_MAX, CANVAS_FONT_SIZE_MIN, parseCanvasFontSize, readCanvasFontSize, supportsCanvasFontSize } from './knowledge_font_size';
 import { knowledgeShapeUtils } from './knowledge_content_shapes';
 import { alignBounds, distributeBounds, type CanvasBounds } from './knowledge_canvas_geometry';
 import { knowledgeTldrawAssetUrls } from './knowledge_tldraw_assets';
@@ -42,6 +51,12 @@ import {
   moveKnowledgeCanvasToolGroup,
   saveKnowledgeCanvasToolOrder,
 } from './knowledge_canvas_tool_order';
+
+const CANVAS_SHAPES = [...knowledgeShapeUtils, ...knowledgeNativeTextShapeUtils];
+const CANVAS_STORE_SHAPES = mergeKnowledgeShapeUtils(
+  defaultShapeUtils as any,
+  CANVAS_SHAPES as any
+) as TLAnyShapeUtilConstructor[];
 
 const CANVAS_COMPONENTS: { StylePanel: null } = { StylePanel: null };
 
@@ -147,6 +162,84 @@ function KnowledgeToolPreview({ kind }: { kind: string }) {
   );
 }
 
+function KnowledgeFontSizeField() {
+  const editor = useEditor();
+  const selection = useValue('canvas text selection', () => editor.getSelectedShapes().filter(
+    (shape) => supportsCanvasFontSize(shape.type) && !editor.isShapeOrAncestorLocked(shape)
+  ), [editor]);
+  const themeFontSize = useValue('theme font size', () => editor.getCurrentTheme().fontSize, [editor]);
+  const first = selection[0];
+  const size = first ? readCanvasFontSize(first, themeFontSize) : 0;
+  const value = first && selection.every((shape) => readCanvasFontSize(shape, themeFontSize) === size)
+    ? String(size) : '';
+  const selectionKey = selection.map((shape) => shape.id).join(',');
+  const styledFrameIds = useRef(new Set<string>());
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value, selectionKey]);
+  useEffect(() => {
+    const container = editor.getContainer();
+    for (const id of styledFrameIds.current) {
+      container
+        .querySelector<HTMLElement>(`[data-shape-id="${id}"]`)
+        ?.style.removeProperty('--knowledge-content-font-size');
+    }
+    const nextFrameIds = new Set<string>();
+    for (const shape of editor.getSelectedShapes()) {
+      if (shape.type !== 'frame') continue;
+      const element = container.querySelector<HTMLElement>(`[data-shape-id="${shape.id}"]`);
+      if (!element) continue;
+      element.style.setProperty('--knowledge-content-font-size', `${size}px`);
+      nextFrameIds.add(shape.id);
+    }
+    styledFrameIds.current = nextFrameIds;
+  }, [editor, selectionKey, size]);
+  if (!first) return null;
+
+  function commit() {
+    const next = parseCanvasFontSize(draft);
+    if (next === undefined) {
+      setDraft(value);
+      return;
+    }
+    if (draft === value) return;
+    editor.markHistoryStoppingPoint('change canvas font size');
+    editor.updateShapes(
+      selection.map(
+        (shape) =>
+          ({
+            id: shape.id,
+            type: shape.type,
+            ...(shape.type === 'frame'
+              ? { meta: { fontSize: next } }
+              : { props: { fontSize: next } }),
+          }) as TLShapePartial
+      )
+    );
+    setDraft(String(next));
+  }
+
+  return (
+    <label className="knowledge-tldraw-font-size">
+      <span>字号</span>
+      <input
+        aria-label="字号（px）"
+        type="number"
+        min={CANVAS_FONT_SIZE_MIN}
+        max={CANVAS_FONT_SIZE_MAX}
+        step={1}
+        placeholder="混合"
+        value={draft}
+        onChange={(event) => setDraft(event.currentTarget.value)}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') event.currentTarget.blur();
+        }}
+      />
+      <span>px</span>
+    </label>
+  );
+}
+
 function KnowledgeStylePanel({
   editor,
   collapsed,
@@ -206,6 +299,7 @@ function KnowledgeStylePanel({
               <DefaultStylePanel />
             </KnowledgeCanvasScrollbar>
           </div>
+          <KnowledgeFontSizeField />
           <div
             className={`knowledge-tldraw-rich-text-dock${selectedRichTextShape ? '' : ' knowledge-tldraw-rich-text-dock--inactive'}`}
             aria-hidden={!selectedRichTextShape}
@@ -586,7 +680,7 @@ function KnowledgeTldrawAppContent({
     () =>
       createTLStore({
         snapshot,
-        shapeUtils: [...defaultShapeUtils, ...knowledgeShapeUtils],
+        shapeUtils: CANVAS_STORE_SHAPES,
         collaboration: { mode: collaborationMode, status: collaborationStatus },
       }),
     [collaborationMode, collaborationStatus]
@@ -969,7 +1063,7 @@ function KnowledgeTldrawAppContent({
       <Tldraw
         store={store}
         onMount={onMount}
-        shapeUtils={knowledgeShapeUtils}
+        shapeUtils={CANVAS_SHAPES}
         locale="zh-cn"
         assetUrls={knowledgeTldrawAssetUrls}
         components={CANVAS_COMPONENTS}

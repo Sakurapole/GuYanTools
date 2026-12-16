@@ -356,6 +356,32 @@ onBeforeUnmount(() => {
   pointer-events: none;
 }
 
+:deep(.knowledge-tldraw-font-size) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  color: var(--ui-text-primary);
+  font-size: var(--ui-font-size-sm);
+}
+
+:deep(.knowledge-tldraw-font-size input) {
+  width: 5em;
+  min-width: 0;
+  padding: 4px 6px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-xs);
+  background: var(--ui-input-bg);
+  color: inherit;
+  font: inherit;
+  pointer-events: auto;
+}
+
+:deep(.tl-frame-label),
+:deep(.tl-frame-name-input) {
+  font-size: var(--knowledge-content-font-size, 12px) !important;
+}
+
 :deep(.knowledge-tldraw-style-dock__native) {
   display: flex;
   align-items: flex-start;
@@ -798,7 +824,7 @@ onBeforeUnmount(() => {
   min-width: 0;
   overflow: hidden;
   color: var(--ui-text-primary);
-  font-size: 12px;
+  font-size: var(--knowledge-content-font-size, 12px);
   font-weight: 700;
   letter-spacing: 0;
   text-overflow: ellipsis;
@@ -884,7 +910,7 @@ onBeforeUnmount(() => {
   background: transparent;
   color: var(--ui-text-primary);
   cursor: text;
-  font: 13px/1.65 var(--ui-font-family, system-ui, sans-serif);
+  font: var(--knowledge-content-font-size, 13px)/1.65 var(--ui-font-family, system-ui, sans-serif);
   resize: none;
   overflow: hidden;
   user-select: text;
@@ -903,7 +929,7 @@ onBeforeUnmount(() => {
   background: color-mix(in srgb, var(--ui-surface-base, #f7fbff) 76%, transparent);
   color: var(--ui-text-primary);
   font-family: var(--app-code-font-family, ui-monospace, SFMono-Regular, Consolas, monospace);
-  font-size: 12px;
+  font-size: var(--knowledge-content-font-size, 12px);
   line-height: 1.65;
   pointer-events: all;
   user-select: text;
@@ -956,7 +982,7 @@ onBeforeUnmount(() => {
   padding: 13px 15px;
   color: var(--ui-text-primary);
   cursor: text;
-  font-size: 12px;
+  font-size: var(--knowledge-content-font-size, 12px);
   line-height: 1.65;
   pointer-events: all;
   user-select: text;
@@ -1288,7 +1314,7 @@ onBeforeUnmount(() => {
   max-width: 100%;
   overflow-wrap: anywhere;
   color: var(--ui-text-primary);
-  font-size: 13px;
+  font-size: var(--knowledge-content-font-size, 13px);
   font-weight: 600;
   line-height: 1.3;
   pointer-events: none;
@@ -1303,7 +1329,7 @@ onBeforeUnmount(() => {
   padding: 2px 6px;
   border-radius: 4px;
   background: color-mix(in srgb, var(--ui-surface-panel) 88%, transparent);
-  font-size: 11px;
+  font-size: var(--knowledge-content-font-size, 11px);
   transform: translateX(-50%);
 }
 
@@ -1341,7 +1367,7 @@ onBeforeUnmount(() => {
     transparent
   );
   font-family: var(--app-code-font-family, ui-monospace, monospace);
-  font-size: 10px;
+  font-size: var(--knowledge-content-font-size, 10px);
   font-weight: 600;
   line-height: 1.2;
   pointer-events: none;
@@ -1372,7 +1398,7 @@ onBeforeUnmount(() => {
   overflow-wrap: anywhere;
   color: var(--ui-text-secondary);
   font-family: var(--app-code-font-family, ui-monospace, monospace);
-  font-size: 11px;
+  font-size: var(--knowledge-content-font-size, 11px);
   line-height: 1.4;
   text-align: left;
   pointer-events: none;
@@ -1475,7 +1501,7 @@ onBeforeUnmount(() => {
   max-width: 84%;
   overflow-wrap: anywhere;
   color: var(--ui-text-primary);
-  font-size: 14px;
+  font-size: var(--knowledge-content-font-size, 14px);
   font-weight: 600;
   line-height: 1.3;
   pointer-events: none;
@@ -1564,7 +1590,7 @@ onBeforeUnmount(() => {
 
 :deep(.knowledge-tldraw-rich-text-placeholder) {
   color: var(--ui-text-muted);
-  font-size: 12px;
+  font-size: var(--knowledge-content-font-size, 12px);
   pointer-events: none;
 }
 
@@ -1572,7 +1598,7 @@ onBeforeUnmount(() => {
   min-height: 100%;
   outline: none;
   white-space: pre-wrap;
-  font-size: 13px;
+  font-size: var(--knowledge-content-font-size, 13px);
   line-height: 1.65;
 }
 

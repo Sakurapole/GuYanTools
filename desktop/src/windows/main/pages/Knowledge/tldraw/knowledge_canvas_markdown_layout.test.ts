@@ -32,7 +32,9 @@ describe('knowledge canvas Markdown layout', () => {
     expect(shapeSource).toContain('knowledge-tldraw-content-scrollbar--editor');
     expect(shapeSource).toContain('useLayoutEffect');
     expect(shapeSource).toContain('markdownEditorRef');
-    expect(shapeSource).toContain('[shape.props.markdown, shape.props.w, shape.props.h]');
+    expect(shapeSource).toContain(
+      '[shape.props.markdown, shape.props.w, shape.props.h, shape.props.fontSize]'
+    );
     expect(
       shapeSource.match(
         /<KnowledgeCanvasScrollbar className="knowledge-tldraw-content-scrollbar knowledge-tldraw-content-scrollbar--markdown/g
