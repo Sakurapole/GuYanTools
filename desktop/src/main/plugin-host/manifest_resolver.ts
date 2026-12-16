@@ -413,7 +413,7 @@ export function validatePluginManifest(
   if (manifest.runtime === 'ui' && typeof entry.ui !== 'string') {
     fail('PLUGIN_ENTRY_INVALID', 'ui runtime requires entry.ui');
   }
-  if (manifest.runtime === 'worker' && typeof entry.worker !== 'string') {
+  if ((manifest.runtime === 'worker' || manifest.runtime === 'native-hybrid') && typeof entry.worker !== 'string') {
     fail('PLUGIN_ENTRY_INVALID', 'worker runtime requires entry.worker');
   }
   if (

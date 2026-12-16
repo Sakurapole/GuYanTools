@@ -46,8 +46,9 @@ import type {
   NativeRuntimeHandleSummary,
   NativeRuntimeManifest,
   NativeRuntimeMessage,
+  NativeWindowAction,
 } from '@/contracts/native_runtime';
-import { NativeRuntimeManager } from '@/main/native-runtime/manager';
+import { NativeRuntimeManager, type NativeRuntimeHandle } from '@/main/native-runtime/manager';
 import { spawnNativeRuntimeProcess } from '@/main/native-runtime/supervisor';
 import {
   NATIVE_SCREENSHOT_CHANNELS,
@@ -58,7 +59,8 @@ import {
   type NativeScreenshotRecognitionInput,
   type NativeScreenshotSessionRequest,
 } from '@/contracts/native_screenshot';
-import { isAllowedBuiltinNativeManifest } from './builtin_native_plugins';
+import { BUILTIN_NATIVE_PLUGIN_IDS, BuiltinNativePlugins, isAllowedBuiltinNativeManifest } from './builtin_native_plugins';
+import { NativeServices } from './native_services';
 import { NativeScreenshotHost } from '@/main/screenshot/native_host';
 import { showScreenshotWindow } from '@/main/screenshot/window';
 
@@ -81,7 +83,21 @@ export class PluginHost {
   private readonly utilityWorkers = new UtilityWorkerHost(this.hostServices, () =>
     this.getJobService()
   );
-  private readonly nativeRuntimes = new NativeRuntimeManager({
+  private nativePlugins?: BuiltinNativePlugins;
+  private readonly activeNativePlugins = new Set<string>();
+  private readonly nativeLaunches = new Map<string, Promise<NativeRuntimeHandle>>();
+  private unsubscribeTheme?: () => void;
+  private readonly nativeServices: NativeServices = new NativeServices(this.hostServices, () => this.getJobService(),
+    (pluginId, generation, channel, payload) => {
+      const runtime = this.nativeRuntimes.get(pluginId);
+      if (runtime?.generation === generation) runtime.send({ version: 1, type: 'event', channel, payload });
+    });
+  private readonly nativeRuntimes: NativeRuntimeManager = new NativeRuntimeManager({
+    onRemoved: (id) => this.nativeServices.disposePlugin(id),
+    onChanged: () => {
+      const contents = this.mainWindow?.webContents;
+      if (contents && !contents.isDestroyed()) contents.send('plugin-host:native-runtimes-changed', this.listNativeRuntimes());
+    },
     createProcess: async (context) => {
       if (!context.rootPath) throw new Error('NATIVE_RUNTIME_ROOT_UNAVAILABLE');
       return spawnNativeRuntimeProcess({ ...context, rootPath: context.rootPath });
@@ -91,24 +107,15 @@ export class PluginHost {
     },
     onEvent: (pluginId, message) => this.handleNativeRuntimeEvent(pluginId, message),
     onRequest: async (pluginId, message) => {
-      if (pluginId === NATIVE_SCREENSHOT_PLUGIN_ID) {
-        const record = this.registry.get(pluginId);
-        const runtimeGeneration = this.nativeRuntimes.get(pluginId)?.summary().generation;
-        if (
-          !record ||
-          record.installSource.type !== 'builtin' ||
-          !isAllowedBuiltinNativeManifest(record.manifest) ||
-          !record.approvedPermissions.includes('ui.native-window') ||
-          runtimeGeneration === undefined ||
-          !message.id?.startsWith(`${runtimeGeneration}:`)
-        ) {
-          throw new Error('NATIVE_SCREENSHOT_TRUST_INVALID');
-        }
-        return this.handleNativeScreenshotRequest(message.channel, message.payload);
-      }
       const record = this.registry.get(pluginId);
-      if (!record?.approvedPermissions.includes('ui.native-window')) {
+      const generation = this.nativeRuntimes.get(pluginId)?.generation;
+      if (!record || !this.nativePlugins || generation === undefined ||
+          !message.id?.startsWith(`${generation}:`) || !this.activeNativePlugins.has(pluginId)) {
         throw new Error('NATIVE_RUNTIME_PERMISSION_DENIED');
+      }
+      this.nativePlugins.assertTrusted(record);
+      if (pluginId === NATIVE_SCREENSHOT_PLUGIN_ID) {
+        return this.handleNativeScreenshotRequest(message.channel, message.payload);
       }
       switch (message.channel) {
         case 'runtime.host.get-theme':
@@ -118,9 +125,10 @@ export class PluginHost {
             pluginId,
             runtime: record.manifest.runtime,
             backend: record.manifest.nativeUi?.backend,
+            permissions: record.approvedPermissions,
           };
         default:
-          throw new Error(`NATIVE_RUNTIME_CHANNEL_UNSUPPORTED: ${message.channel ?? 'unknown'}`);
+          return this.nativeServices.request(record, generation, message.channel ?? '', message.payload);
       }
     },
   });
@@ -235,6 +243,10 @@ export class PluginHost {
   }
 
   async dispose() {
+    this.unsubscribeTheme?.();
+    this.activeNativePlugins.clear();
+    this.nativeLaunches.clear();
+    this.nativeServices.dispose();
     this.backgroundTasks.dispose();
     for (const record of this.registry.list())
       await this.modelRuntime.disposePlugin(record.manifest.id);
@@ -281,7 +293,7 @@ export class PluginHost {
     await this.restoreEnabledPlugins();
     this.initialized = true;
     await this.devChannel.start();
-    appConfigManager.subscribe((config) => {
+    this.unsubscribeTheme = appConfigManager.subscribe((config) => {
       const theme = toPluginThemeDescriptor(config.appearance.theme);
       this.runtimeRouter.broadcastTheme(theme);
       this.nativeRuntimes.broadcast('theme.changed', theme);
@@ -351,26 +363,15 @@ export class PluginHost {
     const root = app.isPackaged
       ? path.join(process.resourcesPath, 'native-plugins')
       : path.join(app.getAppPath(), 'resources', 'native-plugins');
-    const pluginRoot = path.join(root, NATIVE_SCREENSHOT_PLUGIN_ID);
-    if (!(await fs.pathExists(path.join(pluginRoot, 'guyantools.plugin.json')))) return;
-    const platformEntry = path.join(pluginRoot, 'bin', 'screenshot-native.exe');
-    if (!(await fs.pathExists(platformEntry))) {
-      if (app.isPackaged)
-        throw new Error('BUILTIN_NATIVE_PLUGIN_BINARY_MISSING: screenshot-native');
-      console.warn(
-        '[plugin-host] native screenshot binary is not built; keeping Electron fallback'
-      );
-      return;
-    }
-    {
-      const resolved = await this.manifestResolver.resolveFromDirectory(pluginRoot, {
-        allowTrustedNative: true,
-      });
-      const { manifest, resolvedEntryPaths } = resolved;
-      if (!isAllowedBuiltinNativeManifest(manifest) || !manifest.nativeUi) {
-        throw new Error(`BUILTIN_NATIVE_PLUGIN_INVALID: ${manifest.id}`);
-      }
+    this.nativePlugins = new BuiltinNativePlugins(root, app.isPackaged, this.manifestResolver);
+    const available = new Set<string>();
+    for (const id of process.platform === 'win32' ? BUILTIN_NATIVE_PLUGIN_IDS : []) {
+      const resolved = await this.nativePlugins.register(id);
+      if (!resolved) continue;
+      const { manifest, resolvedEntryPaths, pluginRoot } = resolved;
       this.permissionManager.validateManifest(manifest);
+      this.permissionManager.validateCompatibility(manifest);
+      available.add(id);
       const previous = this.registry.get(manifest.id);
       if (previous && previous.installSource.type !== 'builtin') {
         throw new Error(`BUILTIN_PLUGIN_ID_CONFLICT: ${manifest.id}`);
@@ -386,6 +387,11 @@ export class PluginHost {
         installedAt: previous?.installedAt ?? now,
         updatedAt: now,
       });
+    }
+    for (const { manifest, installSource } of this.registry.list()) {
+      if (installSource.type === 'builtin' && manifest.nativeUi && !available.has(manifest.id)) {
+        await this.registry.remove(manifest.id);
+      }
     }
   }
 
@@ -438,6 +444,9 @@ export class PluginHost {
   }
 
   private async cleanupPluginRuntime(pluginId: string) {
+    this.activeNativePlugins.delete(pluginId);
+    this.nativeLaunches.delete(pluginId);
+    this.nativeServices.disposePlugin(pluginId);
     this.backgroundTasks.unregister(pluginId);
     await this.modelRuntime.disposePlugin(pluginId);
     await this.hostServices.android.stopSessionsForOwner(pluginId);
@@ -654,6 +663,7 @@ export class PluginHost {
     await this.nativeScreenshotHost.start(request);
     try {
       await this.activateRuntime(record);
+      await this.ensureNativeRuntime(record);
       return { accepted: true };
     } catch (error) {
       await this.nativeRuntimes.stop(NATIVE_SCREENSHOT_PLUGIN_ID, 'screenshot-start-failed');
@@ -670,38 +680,22 @@ export class PluginHost {
   private async activateRuntime(record: InstalledPluginRecord) {
     const pluginId = record.manifest.id;
     assertPluginDependencies(record, this.hostServices.capabilities);
+    if (record.manifest.nativeUi) {
+      if (!this.nativePlugins) throw new Error('NATIVE_RUNTIME_UNAVAILABLE');
+      this.nativePlugins.assertTrusted(record);
+      this.activeNativePlugins.add(pluginId);
+    }
     this.hostServices.capabilities.register(pluginId, record.manifest.capabilities ?? []);
     for (const command of record.manifest.contributes.commands ?? []) {
       this.hostServices.commandRouter.register(pluginId, command.id, (payload) =>
-        this.runtimeRouter.invokeCommand(pluginId, command.id, payload)
+        record.manifest.nativeUi && !this.runtimeRouter.hasWorkerCommand(pluginId, command.id)
+          ? this.invokeNativeCommand(pluginId, command.id, payload)
+          : this.runtimeRouter.invokeCommand(pluginId, command.id, payload)
       );
     }
     this.attachJobEventBridge(pluginId);
-    if (record.manifest.runtime === 'native-ui' || record.manifest.runtime === 'native-hybrid') {
-      const nativeUi = record.manifest.nativeUi;
-      if (!nativeUi) throw new Error('PLUGIN_NATIVE_UI_INVALID');
-      const rootPath =
-        record.localPath ??
-        record.installSource.value ??
-        (record.resolvedEntryPaths.ui ? path.dirname(record.resolvedEntryPaths.ui) : undefined);
-      if (!rootPath) throw new Error('NATIVE_RUNTIME_ROOT_UNAVAILABLE');
-      await this.nativeRuntimes.start(
-        pluginId,
-        nativeUi as NativeRuntimeManifest,
-        ++this.nativeGeneration,
-        rootPath,
-        record.resolvedEntryPaths.native?.[process.platform]
-      );
-      this.nativeRuntimes.broadcast(
-        'theme.changed',
-        toPluginThemeDescriptor(appConfigManager.getCachedConfig().appearance.theme)
-      );
-      if (record.manifest.runtime === 'native-hybrid') {
-        await this.runtimeRouter.startWorker(record);
-      }
-    } else {
-      await this.runtimeRouter.startWorker(record);
-    }
+    // A hybrid worker starts on enable. Tool windows only start on an explicit user action.
+    if (record.manifest.runtime !== 'native-ui') await this.runtimeRouter.startWorker(record);
     this.backgroundTasks.register(
       pluginId,
       record.manifest.contributes,
@@ -1117,7 +1111,65 @@ export class PluginHost {
     return this.nativeRuntimes.list().map((runtime) => runtime.summary());
   }
 
+  private async ensureNativeRuntime(record: InstalledPluginRecord): Promise<NativeRuntimeHandle> {
+    const id = record.manifest.id;
+    const catalog = this.nativePlugins;
+    if (!catalog || !this.activeNativePlugins.has(id)) throw new Error('NATIVE_RUNTIME_UNAVAILABLE');
+    catalog.assertTrusted(record);
+    const pending = this.nativeLaunches.get(id);
+    if (pending) return pending;
+    const existing = this.nativeRuntimes.get(id);
+    if (existing) return existing;
+    const launch = catalog.verifyLaunch(record).then(async ({ manifest, binary, pluginRoot }) => {
+      if (this.nativeLaunches.get(id) !== launch || !this.activeNativePlugins.has(id))
+        throw new Error('NATIVE_RUNTIME_STOPPED');
+      this.permissionManager.validateApprovedPermissions(manifest, record.approvedPermissions);
+      const handle = await this.nativeRuntimes.start(id, manifest.nativeUi as NativeRuntimeManifest,
+        ++this.nativeGeneration, pluginRoot, binary);
+      handle.send({ version: 1, type: 'event', channel: 'theme.changed',
+        payload: toPluginThemeDescriptor(appConfigManager.getCachedConfig().appearance.theme) });
+      return handle;
+    });
+    this.nativeLaunches.set(id, launch);
+    try {
+      return await launch;
+    } finally {
+      if (this.nativeLaunches.get(id) === launch) this.nativeLaunches.delete(id);
+    }
+  }
+
+  private getNativeTool(pluginId: string) {
+    const record = this.registry.get(pluginId);
+    if (!record?.enabled || record.status !== 'enabled' || !this.activeNativePlugins.has(pluginId) ||
+        pluginId === NATIVE_SCREENSHOT_PLUGIN_ID || !this.nativePlugins) throw new Error('NATIVE_TOOL_UNAVAILABLE');
+    this.nativePlugins.assertTrusted(record);
+    return record;
+  }
+
+  private async invokeNativeCommand(pluginId: string, commandId: string, payload?: unknown) {
+    const record = this.getNativeTool(pluginId);
+    if (!record.manifest.contributes.commands?.some(command => command.id === commandId))
+      throw new Error('NATIVE_COMMAND_UNDECLARED');
+    const handle = await this.ensureNativeRuntime(record);
+    const localId = commandId.slice(pluginId.length + 1);
+    const result = await handle.invoke('runtime.command.invoke', { commandId: localId, payload: payload ?? null });
+    if (localId === 'open') handle.setVisible(true);
+    return result;
+  }
+
+  async controlNativeWindow(senderId: number, pluginId: string, action: NativeWindowAction) {
+    if (!this.mainWindow || senderId !== this.mainWindow.webContents.id || typeof pluginId !== 'string' ||
+        !['show', 'focus', 'hide', 'close'].includes(action)) throw new Error('NATIVE_WINDOW_ACTION_INVALID');
+    const record = this.getNativeTool(pluginId);
+    const handle = action === 'show' || action === 'focus'
+      ? await this.ensureNativeRuntime(record) : this.nativeRuntimes.get(pluginId);
+    if (!handle) return;
+    await handle.invoke('runtime.window.action', { action });
+    if (action !== 'close') handle.setVisible(action !== 'hide');
+  }
+
   async stopNativeRuntime(pluginId: string) {
+    this.nativeLaunches.delete(pluginId);
     await this.nativeRuntimes.stop(pluginId, 'user-request');
   }
 

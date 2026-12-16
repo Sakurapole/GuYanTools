@@ -1,5 +1,7 @@
 export const NATIVE_RUNTIME_PROTOCOL_VERSION = 1 as const;
 
+export type NativeWindowAction = 'show' | 'hide' | 'focus' | 'close';
+
 export type NativeRuntimeMessageType =
   'request' | 'response' | 'event' | 'cancel' | 'ping' | 'pong';
 export type NativeRuntimeState =

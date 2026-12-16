@@ -226,7 +226,7 @@ export class PluginRuntimeRouter {
   }
 
   async startWorker(record: InstalledPluginRecord) {
-    if (!['worker', 'hybrid'].includes(record.manifest.runtime)) return;
+    if (!['worker', 'hybrid', 'native-hybrid'].includes(record.manifest.runtime)) return;
     const entryPath = record.resolvedEntryPaths.worker;
     if (!entryPath) throw new Error(`Plugin ${record.manifest.id} does not declare a worker entry`);
     await this.stopWorker(record.manifest.id);
@@ -612,6 +612,11 @@ export class PluginRuntimeRouter {
       payload,
     });
     return response;
+  }
+
+  hasWorkerCommand(pluginId: string, commandId: string) {
+    const worker = this.workerViewsByPluginId.get(pluginId);
+    return !!worker && !!this.registeredCommandsByRuntimeId.get(worker.view.webContents.id)?.has(commandId);
   }
 
   async invokeCommand(pluginId: string, commandId: string, payload?: unknown) {
