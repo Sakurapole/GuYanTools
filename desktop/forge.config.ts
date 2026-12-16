@@ -7,6 +7,7 @@ import { FusesPlugin } from '@electron-forge/plugin-fuses';
 import { VitePlugin } from '@electron-forge/plugin-vite';
 import type { ForgeConfig } from '@electron-forge/shared-types';
 import { FuseV1Options, FuseVersion } from '@electron/fuses';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
@@ -53,11 +54,18 @@ async function copyAndroidTools({ buildPath }: { buildPath: string }) {
 
 const config: ForgeConfig = {
   outDir: process.env.FORGE_OUT_DIR || undefined,
+  hooks: {
+    prePackage: async (_config, platform) => {
+      if (platform === 'win32') {
+        execFileSync(process.execPath, [path.resolve(__dirname, '../scripts/native-app.cjs'), 'build-all', '--release'], { stdio: 'inherit' });
+      }
+    },
+  },
   packagerConfig: {
     asar: true,
     extraResource: [
       path.resolve(__dirname, 'src', 'assets', 'icons'),
-      path.resolve(__dirname, 'resources', 'native-plugins'),
+      ...(process.platform === 'win32' ? [path.resolve(__dirname, '../native_apps/target/package/native-plugins')] : []),
       path.resolve(__dirname, 'resources', 'model-plugins'),
       path.resolve(__dirname, 'resources', 'knowledge-plugins'),
       path.resolve(__dirname, 'resources', 'plugin-development-demo'),

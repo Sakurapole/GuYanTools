@@ -1,4 +1,5 @@
 const path = require('node:path');
+const { main: nativeApp } = require('../scripts/native-app.cjs');
 const { beforePack } = require('./scripts/electron-builder-hooks.cjs');
 
 module.exports = {
@@ -36,16 +37,15 @@ module.exports = {
       from: path.resolve(__dirname, 'resources', 'plugin-development-demo'),
       to: 'plugin-development-demo',
     },
-    {
-      from: path.resolve(__dirname, 'resources', 'native-plugins'),
-      to: 'native-plugins',
-    },
   ],
   asar: true,
   asarUnpack: [
     'node_modules/@guyantools/core/*.node',
   ],
-  beforePack,
+  async beforePack(context) {
+    if (context.electronPlatformName === 'win32') nativeApp(['build-all', '--release']);
+    await beforePack(context);
+  },
   publish: [
     {
       provider: 'github',
@@ -55,6 +55,12 @@ module.exports = {
     },
   ],
   win: {
+    extraResources: [
+      {
+        from: path.resolve(__dirname, '../native_apps/target/package/native-plugins'),
+        to: 'native-plugins',
+      },
+    ],
     target: [
       {
         target: 'nsis',

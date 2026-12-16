@@ -1,0 +1,12 @@
+[package]
+name = "guyantools-template-slint"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+guyantools-app-sdk = { path = "../../crates/app-sdk" }
+guyantools-native-ui-kit-slint = { path = "../../crates/native-ui-kit-slint" }
+slint = { version = "=1.19.1", default-features = false, features = ["std", "backend-winit", "renderer-software", "unstable-winit-030", "compat-1-18"] }

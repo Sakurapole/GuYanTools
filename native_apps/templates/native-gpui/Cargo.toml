@@ -1,0 +1,12 @@
+[package]
+name = "guyantools-template-gpui"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+guyantools-app-sdk = { path = "../../crates/app-sdk" }
+guyantools-native-ui-kit-gpui = { path = "../../crates/native-ui-kit-gpui" }
+gpui = { version = "0.2.2", default-features = false, features = ["windows-manifest"] }

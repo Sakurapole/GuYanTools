@@ -1,0 +1,25 @@
+{
+  "schemaVersion": "1.1",
+  "id": "guyantools.__app__",
+  "name": "guyantools.__app__",
+  "version": "0.1.0",
+  "displayName": "__app__",
+  "description": "__app__ · __backend__",
+  "pluginApiVersion": "1.0.0",
+  "hostVersionRange": ">=1.1.0",
+  "trustLevel": "sandboxed",
+  "runtime": "native-ui",
+  "entry": {},
+  "permissions": ["ui.native-window"],
+  "capabilities": [],
+  "contributes": {
+    "commands": [{ "id": "guyantools.__app__.open", "title": "打开 __app__" }]
+  },
+  "nativeUi": {
+    "backend": "__backend__",
+    "protocolVersion": 1,
+    "tokensVersion": "1.0.0",
+    "entry": { "win32": "bin/__app__.exe" },
+    "windows": [{ "id": "main", "role": "tool-window" }]
+  }
+}
