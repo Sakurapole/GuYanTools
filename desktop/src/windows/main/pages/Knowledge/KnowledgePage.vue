@@ -753,10 +753,11 @@ watch(
 );
 
 watch(
-  [() => store.selectedNodeId, () => store.selectedPage],
-  ([nodeId, page]) => {
-    if (!nodeId || !page || (page.node.nodeType !== 'page' && page.node.nodeType !== 'document'))
-      return;
+  () => store.selectedPage?.node.id,
+  (nodeId) => {
+    const page = store.selectedPage;
+    if (!nodeId || !page || nodeId !== store.selectedNodeId) return;
+    if (page.node.nodeType !== 'page' && page.node.nodeType !== 'document') return;
     const result = openKnowledgeTab(knowledgeTabs.value, {
       id: nodeId,
       nodeId,
@@ -768,8 +769,7 @@ watch(
     });
     knowledgeTabs.value = result.tabs;
     activeKnowledgeTabId.value = nodeId;
-  },
-  { deep: false }
+  }
 );
 
 watch(
@@ -2120,7 +2120,6 @@ async function activateKnowledgeTab(tab: KnowledgeTab) {
 async function closeKnowledgeTabById(tabId: string) {
   const tab = knowledgeTabs.value.find((item) => item.id === tabId);
   if (!tab) return;
-  const closingActiveTab = activeKnowledgeTabId.value === tabId;
   const editorDirty = tab.editorMountId
     ? await window.pluginHostApi?.getKnowledgeEditorDirty(tab.editorMountId).catch(() => false)
     : false;
@@ -2138,16 +2137,16 @@ async function closeKnowledgeTabById(tabId: string) {
       if (hasUnsavedDraft()) return;
     }
   }
-  if (tab.editorMountId) {
-    await window.pluginHostApi?.unmountKnowledgeEditor(tab.editorMountId);
-  }
+  const closingActiveTab = activeKnowledgeTabId.value === tabId;
   const result = closeKnowledgeTab(knowledgeTabs.value, activeKnowledgeTabId.value, tabId);
   knowledgeTabs.value = result.tabs;
   activeKnowledgeTabId.value = result.activeTabId;
+  // Removing the tab unmounts its embedded editor, including a mount still in flight.
+  if (!closingActiveTab) return;
   if (result.activeTabId) {
     const next = result.tabs.find((item) => item.id === result.activeTabId);
     if (next) await store.selectNode(next.nodeId);
-  } else if (closingActiveTab && store.selectedNodeId === tab.nodeId) {
+  } else if (store.selectedNodeId === tab.nodeId) {
     store.clearSelection();
   }
 }
