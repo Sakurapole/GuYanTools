@@ -43,6 +43,16 @@ describe('plugin page links', () => {
     ]);
   });
 
+  it('excludes built-in editor pages from registered and manifest links', () => {
+    const plugin = pluginRecord();
+    plugin.installSource = { type: 'builtin', value: '/builtin/demo' };
+    plugin.manifest.contributes.knowledgeEditors = [{
+      id: 'editor', title: 'Editor', pageId: 'main', workerRequired: false,
+      formats: [], capabilities: ['open'],
+    }];
+    expect(getPluginPageDescriptors(plugin, []).map((page) => page.pageId)).toEqual(['settings']);
+  });
+
   it('keeps the registered route when the host has already assembled the page', () => {
     const registered: PluginPageDescriptor = {
       pluginId: 'guyantools.demo',
