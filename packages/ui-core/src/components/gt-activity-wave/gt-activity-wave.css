@@ -1,0 +1,14 @@
+@import '../../styles/motion.css';
+div {
+  display: flex;
+  height: var(--gt-activity-wave-height, 60px);
+  gap: min(2px, 0.5%);
+  align-items: stretch;
+}
+i {
+  flex: 1;
+  max-width: 12px;
+  background: var(--accent);
+  border-radius: 99px;
+  transition: transform var(--gt-motion-duration, var(--gt-motion-press)) linear;
+}

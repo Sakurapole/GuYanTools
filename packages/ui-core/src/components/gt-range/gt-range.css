@@ -45,7 +45,10 @@ input::-webkit-slider-thumb {
   appearance: none;
   border: 2px solid var(--gt-range-thumb-border-color, var(--ui-panel-bg, var(--gt-color-surface)));
   border-radius: 50%;
-  background: var(--gt-range-thumb-background, var(--ui-button-primary-bg, var(--gt-color-primary)));
+  background: var(
+    --gt-range-thumb-background,
+    var(--ui-button-primary-bg, var(--gt-color-primary))
+  );
   box-shadow: var(--gt-range-thumb-shadow, var(--ui-shadow-xs));
 }
 input::-moz-range-track {
@@ -57,7 +60,10 @@ input::-moz-range-thumb {
   height: var(--gt-range-thumb-size, 16px);
   border: 2px solid var(--gt-range-thumb-border-color, var(--ui-panel-bg, var(--gt-color-surface)));
   border-radius: 50%;
-  background: var(--gt-range-thumb-background, var(--ui-button-primary-bg, var(--gt-color-primary)));
+  background: var(
+    --gt-range-thumb-background,
+    var(--ui-button-primary-bg, var(--gt-color-primary))
+  );
 }
 input:focus-visible {
   outline: none;
@@ -72,4 +78,13 @@ input:disabled {
 .thumb {
   position: absolute;
   display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  input::-webkit-slider-thumb {
+    transition: scale var(--gt-motion-press) var(--gt-motion-settle);
+  }
+  input:active:not(:disabled)::-webkit-slider-thumb {
+    scale: 1.12;
+  }
 }

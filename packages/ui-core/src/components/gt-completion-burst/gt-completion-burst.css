@@ -1,0 +1,45 @@
+@import '../../styles/motion.css';
+:host {
+  display: inline-flex;
+}
+[part='base'] {
+  position: relative;
+  isolation: isolate;
+}
+[part='message'] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+i {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  opacity: 0;
+  width: 4px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--accent);
+  pointer-events: none;
+  animation: burst var(--gt-motion-duration, 480ms) var(--gt-motion-settle);
+}
+i:nth-child(even) {
+  background: var(--gt-color-primary-action);
+  border-radius: 50%;
+  height: 5px;
+}
+@keyframes burst {
+  0% {
+    opacity: 0;
+    transform: rotate(var(--angle)) translateY(10px) scale(0.4);
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: rotate(var(--angle)) translateY(var(--radius)) rotate(110deg);
+  }
+}

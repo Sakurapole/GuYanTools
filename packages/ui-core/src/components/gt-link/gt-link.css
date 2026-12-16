@@ -14,3 +14,25 @@
   outline: none;
   box-shadow: var(--ui-focus-ring, var(--gt-focus-ring));
 }
+
+.ui-link {
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-underline-offset: 3px;
+  transition:
+    text-decoration-color var(--gt-motion-fast) var(--gt-motion-ease),
+    color var(--gt-motion-fast) var(--gt-motion-ease);
+}
+.ui-link:is(:hover, :focus-visible) {
+  text-decoration-color: currentColor;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :host,
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}

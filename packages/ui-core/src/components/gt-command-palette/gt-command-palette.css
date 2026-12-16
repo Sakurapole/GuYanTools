@@ -1,0 +1,47 @@
+@import '../../styles/motion.css';
+section {
+  border-radius: var(--gt-radius-lg);
+  background: var(--gt-color-surface);
+  border: 1px solid var(--gt-color-border);
+  box-shadow: var(--gt-shadow-md);
+  padding: 8px;
+}
+input {
+  padding: 10px;
+  width: 100%;
+  border: none;
+  background: var(--gt-color-surface-muted);
+  border-radius: var(--gt-radius-sm);
+}
+[role='listbox'] {
+  position: relative;
+  overflow: auto;
+  max-height: 240px;
+  margin-top: 6px;
+}
+[role='option'],
+i {
+  height: 38px;
+  padding: 8px 10px;
+  line-height: 22px;
+  border-radius: var(--gt-radius-sm);
+}
+[role='option'] {
+  position: relative;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+i {
+  position: absolute;
+  width: 100%;
+  left: 0;
+  top: 0;
+  background: var(--accent);
+  opacity: 0.18;
+  transition: transform var(--timing);
+}
+p {
+  padding-inline: 10px;
+}

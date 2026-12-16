@@ -48,7 +48,57 @@ const emit = defineEmits<{
   requestClose: [];
 }>();
 
+const frame = ref<HTMLDivElement | null>(null);
 const host = ref<HTMLDivElement | null>(null);
+// Direct interaction covers the other demos. These need a change from the caller.
+const replayable = new Set([
+  'gt-animated-number',
+  'gt-animated-timeline',
+  'gt-progress-ring',
+  'gt-liquid-progress',
+  'gt-activity-wave',
+  'gt-completion-burst',
+  'gt-shared-layout',
+  'gt-stream-text',
+]);
+async function replayMotion() {
+  const el = frame.value?.querySelector<HTMLElement>(props.tag);
+  if (!el) return;
+  switch (el.localName) {
+    case 'gt-completion-burst':
+      await (el as HTMLGtCompletionBurstElement).celebrate();
+      break;
+    case 'gt-shared-layout': {
+      const layout = el as HTMLGtSharedLayoutElement;
+      Array.from(layout.children).forEach((child, i) => child.setAttribute('data-key', String(i)));
+      await layout.capture();
+      layout.classList.toggle('reverse');
+      await layout.play();
+      break;
+    }
+    case 'gt-activity-wave': {
+      const wave = el as HTMLGtActivityWaveElement;
+      wave.samples = [...wave.samples.slice(3), ...wave.samples.slice(0, 3)];
+      break;
+    }
+    case 'gt-stream-text': {
+      const log = el as HTMLGtStreamTextElement;
+      log.text = log.text.includes('\n') ? String(props.demoProps.text) : `${log.text}\n已完成索引`;
+      log.streaming = !log.text.includes('\n');
+      break;
+    }
+    case 'gt-animated-timeline': {
+      const timeline = el as HTMLGtAnimatedTimelineElement;
+      timeline.current = (timeline.current + 1) % (timeline.steps.length + 1);
+      break;
+    }
+    default: {
+      const meter = el as
+        HTMLGtAnimatedNumberElement | HTMLGtProgressRingElement | HTMLGtLiquidProgressElement;
+      meter.value = meter.value === 100 ? Number(props.demoProps.value) : 100;
+    }
+  }
+}
 let nativeElement: HTMLElement | null = null;
 let reactRoot: Root | null = null;
 const nativeBindings = VueBindings as unknown as Record<string, unknown>;
@@ -191,8 +241,7 @@ function renderReact(): void {
   nativeElement = null;
   reactRoot ??= createRoot(container);
   const component = reactBindings[componentExportName(props.tag)] as
-    | ComponentType<Record<string, unknown>>
-    | undefined;
+    ComponentType<Record<string, unknown>> | undefined;
   if (!component) {
     reactRoot.render(createReactElement('div', { role: 'status' }, 'React 包未导出此组件。'));
     return;
@@ -229,10 +278,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div
-    class="component-library-preview"
-    :class="`component-library-preview--${layout}`"
-  >
+  <div class="component-library-preview" :class="`component-library-preview--${layout}`">
     <div v-if="layout === 'overlay'" class="component-library-preview__overlay-launcher">
       <div class="component-library-preview__overlay-copy">
         <span
@@ -254,6 +300,7 @@ onBeforeUnmount(() => {
     </div>
 
     <div
+      ref="frame"
       class="component-library-preview__frame"
       :class="{
         'component-library-preview__frame--menu': layout === 'menu',
@@ -272,6 +319,14 @@ onBeforeUnmount(() => {
         导出配置
       </span>
     </div>
+    <UiButton
+      v-if="replayable.has(tag)"
+      class="component-library-preview__replay"
+      size="sm"
+      @click="replayMotion"
+    >
+      切换状态
+    </UiButton>
   </div>
 </template>
 
@@ -419,5 +474,20 @@ onBeforeUnmount(() => {
   display: block;
   width: 100%;
   min-width: 0;
+}
+
+.component-library-preview__replay {
+  margin-top: var(--gt-space-lg);
+}
+.component-library-preview__frame :deep(gt-shared-layout) {
+  display: flex;
+  gap: var(--gt-space-lg);
+  &.reverse {
+    flex-direction: row-reverse;
+  }
+  span {
+    padding: var(--gt-space-sm);
+    background: var(--gt-color-surface-muted);
+  }
 }
 </style>

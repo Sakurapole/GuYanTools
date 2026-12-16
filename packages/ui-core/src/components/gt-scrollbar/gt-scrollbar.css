@@ -34,7 +34,7 @@
   background: var(--gt-scrollbar-track, var(--gt-color-border));
   pointer-events: none;
   opacity: 0;
-  transition: opacity 0.18s ease;
+  transition: opacity var(--gt-motion-fast) var(--gt-motion-ease);
 }
 .rail-x {
   left: 4px;
@@ -75,4 +75,14 @@
 }
 [hidden] {
   display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :host,
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
 }

@@ -18,6 +18,8 @@ pub const BASE: &[(&str, &str)] = &[
     ("motion-ease", r#"ease"#),
     ("motion-fast", r#"140ms"#),
     ("motion-normal", r#"180ms"#),
+    ("motion-press", r#"90ms"#),
+    ("motion-settle", r#"cubic-bezier(0.2, 0.8, 0.2, 1)"#),
     ("radius-lg", r#"14px"#),
     ("radius-md", r#"8px"#),
     ("radius-sm", r#"6px"#),

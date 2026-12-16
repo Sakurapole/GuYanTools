@@ -162,3 +162,25 @@ button:disabled {
 ::slotted(svg:not([fill])) {
   fill: currentColor;
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  .icon {
+    transition: scale var(--gt-motion-press) var(--gt-motion-settle);
+  }
+  :host(:active:not([disabled])) .icon {
+    scale: 0.9;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :host,
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+  :host(:hover) {
+    transform: none !important;
+  }
+}

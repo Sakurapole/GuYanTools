@@ -28,7 +28,9 @@ span {
   background: var(--gt-switch-thumb-background, var(--ui-surface-base, #fff));
   box-shadow: var(--ui-shadow-sm, var(--gt-shadow-sm));
   transform: translateX(0);
-  transition: transform var(--gt-motion-fast) var(--gt-motion-ease);
+  transition:
+    transform var(--gt-motion-fast) var(--gt-motion-settle),
+    scale var(--gt-motion-press) var(--gt-motion-settle);
 }
 :host([size='sm']) button {
   width: 34px;
@@ -55,4 +57,20 @@ button:focus-visible {
 button:disabled {
   cursor: not-allowed;
   opacity: 0.58;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  button:active:not(:disabled) span {
+    scale: 1 0.9;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :host,
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
 }

@@ -1,0 +1,65 @@
+@import '../../styles/motion.css';
+[part='frame'] {
+  position: relative;
+  aspect-ratio: var(--gt-compare-slider-ratio, 16/9);
+  overflow: hidden;
+  isolation: isolate;
+  border-radius: var(--gt-radius-md);
+  direction: ltr;
+}
+[part='frame'] > div,
+input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+}
+::slotted(*) {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+[part='before'] {
+  clip-path: inset(0 calc(100% - var(--split)) 0 0);
+}
+input {
+  opacity: 0;
+  cursor: ew-resize;
+  appearance: none;
+}
+input::-webkit-slider-thumb {
+  appearance: none;
+  width: 1px;
+  height: 1px;
+}
+i {
+  position: absolute;
+  left: var(--split);
+  height: 100%;
+  width: 2px;
+  background: var(--gt-color-surface);
+  box-shadow: var(--gt-shadow-md);
+}
+i::before {
+  content: '‹  ›';
+  display: grid;
+  place-items: center;
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 34px;
+  height: 34px;
+  background: var(--gt-color-surface);
+  box-shadow: var(--gt-shadow-md);
+  border-radius: 50%;
+  font: bold 18px sans-serif;
+  white-space: pre;
+  transition: box-shadow var(--timing);
+}
+[part='frame']:has(input:is(:focus-visible, :active)) i::before {
+  box-shadow: var(--gt-focus-ring);
+}
+[part='frame']:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+}

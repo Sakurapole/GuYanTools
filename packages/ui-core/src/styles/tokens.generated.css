@@ -13,6 +13,8 @@
   --gt-motion-ease: ease;
   --gt-motion-fast: 140ms;
   --gt-motion-normal: 180ms;
+  --gt-motion-press: 90ms;
+  --gt-motion-settle: cubic-bezier(0.2, 0.8, 0.2, 1);
   --gt-radius-lg: 14px;
   --gt-radius-md: 8px;
   --gt-radius-sm: 6px;

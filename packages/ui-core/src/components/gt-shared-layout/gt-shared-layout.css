@@ -1,0 +1,4 @@
+@import '../../styles/motion.css';
+[part='stage'] {
+  display: contents;
+}

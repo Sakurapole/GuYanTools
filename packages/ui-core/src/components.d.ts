@@ -60,6 +60,58 @@ export { OverlayPlacement } from "./utils/overlay-controller";
 export { GtTransferBoxItem } from "./components/gt-transfer-box/gt-transfer-box";
 export { GtTreeDropDetail, GtTreeEventDetail, GtTreeNodeData, GtTreeNodeDetail, GtTreeNodeDropDetail } from "./components/gt-tree/tree-types";
 export namespace Components {
+    interface GtActionConfirm {
+        /**
+          * @default false
+         */
+        "disabled": boolean;
+        /**
+          * @default 900
+         */
+        "holdMs": number;
+        /**
+          * @default '长按确认'
+         */
+        "label": string;
+    }
+    interface GtActivityWave {
+        /**
+          * @default '活动强度'
+         */
+        "label": string;
+        /**
+          * @default []
+         */
+        "samples": number[];
+    }
+    interface GtAnimatedNumber {
+        /**
+          * @default 0
+         */
+        "precision": number;
+        /**
+          * @default ''
+         */
+        "suffix": string;
+        /**
+          * @default 0
+         */
+        "value": number;
+    }
+    interface GtAnimatedTimeline {
+        /**
+          * @default 0
+         */
+        "current": number;
+        /**
+          * @default false
+         */
+        "failed": boolean;
+        /**
+          * @default []
+         */
+        "steps": string[];
+    }
     interface GtButton {
         /**
           * @default false
@@ -179,6 +231,37 @@ export namespace Components {
           * @default ''
          */
         "value": string;
+    }
+    interface GtCommandPalette {
+        /**
+          * @default []
+         */
+        "items": { id: string; label: string; keywords?: string }[];
+        /**
+          * @default '搜索命令'
+         */
+        "placeholder": string;
+    }
+    interface GtCompareSlider {
+        /**
+          * @default '对比位置'
+         */
+        "label": string;
+        /**
+          * @default 50
+         */
+        "value": number;
+    }
+    interface GtCompletionBurst {
+        "celebrate": () => Promise<void>;
+        /**
+          * @default 16
+         */
+        "count": number;
+        /**
+          * @default '已完成'
+         */
+        "label": string;
     }
     interface GtDatePicker {
         /**
@@ -335,6 +418,16 @@ export namespace Components {
          */
         "description": string;
     }
+    interface GtExpandableCard {
+        /**
+          * @default false
+         */
+        "expanded": boolean;
+        /**
+          * @default '详情'
+         */
+        "heading": string;
+    }
     interface GtField {
         /**
           * @default ''
@@ -486,6 +579,26 @@ export namespace Components {
          */
         "target": string;
     }
+    interface GtLiquidProgress {
+        /**
+          * @default '容量'
+         */
+        "label": string;
+        /**
+          * @default 0
+         */
+        "value": number;
+    }
+    interface GtMagneticDock {
+        /**
+          * @default []
+         */
+        "items": { id: string; label: string; icon?: string }[];
+        /**
+          * @default '快捷工具'
+         */
+        "label": string;
+    }
     interface GtMenu {
         /**
           * @default true
@@ -523,6 +636,16 @@ export namespace Components {
           * @default false
          */
         "disabled": boolean;
+    }
+    interface GtMorphIcon {
+        /**
+          * @default ''
+         */
+        "label": string;
+        /**
+          * @default 'play'
+         */
+        "shape": 'play' | 'pause' | 'check' | 'close' | 'plus';
     }
     interface GtPanelHeader {
         /**
@@ -624,6 +747,34 @@ export namespace Components {
          */
         "zIndex": string | number;
     }
+    interface GtProgressRing {
+        /**
+          * @default false
+         */
+        "failed": boolean;
+        /**
+          * @default '任务进度'
+         */
+        "label": string;
+        /**
+          * @default 0
+         */
+        "value": number;
+    }
+    interface GtRadialMenu {
+        /**
+          * @default []
+         */
+        "items": { id: string; label: string; icon?: string }[];
+        /**
+          * @default '工具'
+         */
+        "label": string;
+        /**
+          * @default false
+         */
+        "open": boolean;
+    }
     interface GtRadio {
         /**
           * @default false
@@ -675,6 +826,16 @@ export namespace Components {
           * @default 0
          */
         "value": number;
+    }
+    interface GtReorderList {
+        /**
+          * @default []
+         */
+        "items": { id: string; label: string }[];
+        /**
+          * @default '调整顺序'
+         */
+        "label": string;
     }
     interface GtScrollbar {
         /**
@@ -766,6 +927,20 @@ export namespace Components {
          */
         "value": string | number;
     }
+    interface GtSharedLayout {
+        "capture": () => Promise<void>;
+        "play": () => Promise<void>;
+    }
+    interface GtSkeletonMorph {
+        /**
+          * @default 3
+         */
+        "lines": number;
+        /**
+          * @default false
+         */
+        "loading": boolean;
+    }
     interface GtSliderField {
         /**
           * @default ''
@@ -804,6 +979,8 @@ export namespace Components {
          */
         "valueText": string;
     }
+    interface GtSpotlight {
+    }
     interface GtStateCard {
         /**
           * @default false
@@ -817,6 +994,34 @@ export namespace Components {
           * @default 'info'
          */
         "state": 'loading' | 'empty' | 'error' | 'info';
+    }
+    interface GtStatusBeacon {
+        /**
+          * @default ''
+         */
+        "label": string;
+        /**
+          * @default 'offline'
+         */
+        "status": 'online' | 'connecting' | 'offline' | 'error';
+    }
+    interface GtStreamText {
+        /**
+          * @default true
+         */
+        "follow": boolean;
+        /**
+          * @default '输出'
+         */
+        "label": string;
+        /**
+          * @default false
+         */
+        "streaming": boolean;
+        /**
+          * @default ''
+         */
+        "text": string;
     }
     interface GtSuggestInput {
         "autoCorrect"?: string;
@@ -960,6 +1165,16 @@ export namespace Components {
          */
         "value": string;
     }
+    interface GtToastStack {
+        /**
+          * @default false
+         */
+        "expanded": boolean;
+        /**
+          * @default []
+         */
+        "items": { id: string; message: string; undoLabel?: string }[];
+    }
     interface GtToolbar {
         /**
           * @default 'start'
@@ -1070,6 +1285,10 @@ export namespace Components {
         "selectedId": string;
     }
 }
+export interface GtActionConfirmCustomEvent<T> extends CustomEvent<T> {
+    detail: T;
+    target: HTMLGtActionConfirmElement;
+}
 export interface GtButtonCustomEvent<T> extends CustomEvent<T> {
     detail: T;
     target: HTMLGtButtonElement;
@@ -1081,6 +1300,14 @@ export interface GtCheckboxCustomEvent<T> extends CustomEvent<T> {
 export interface GtColorPickerCustomEvent<T> extends CustomEvent<T> {
     detail: T;
     target: HTMLGtColorPickerElement;
+}
+export interface GtCommandPaletteCustomEvent<T> extends CustomEvent<T> {
+    detail: T;
+    target: HTMLGtCommandPaletteElement;
+}
+export interface GtCompareSliderCustomEvent<T> extends CustomEvent<T> {
+    detail: T;
+    target: HTMLGtCompareSliderElement;
 }
 export interface GtDatePickerCustomEvent<T> extends CustomEvent<T> {
     detail: T;
@@ -1102,6 +1329,10 @@ export interface GtDrawerCustomEvent<T> extends CustomEvent<T> {
     detail: T;
     target: HTMLGtDrawerElement;
 }
+export interface GtExpandableCardCustomEvent<T> extends CustomEvent<T> {
+    detail: T;
+    target: HTMLGtExpandableCardElement;
+}
 export interface GtFileInputCustomEvent<T> extends CustomEvent<T> {
     detail: T;
     target: HTMLGtFileInputElement;
@@ -1118,6 +1349,10 @@ export interface GtInputCustomEvent<T> extends CustomEvent<T> {
     detail: T;
     target: HTMLGtInputElement;
 }
+export interface GtMagneticDockCustomEvent<T> extends CustomEvent<T> {
+    detail: T;
+    target: HTMLGtMagneticDockElement;
+}
 export interface GtMenuCustomEvent<T> extends CustomEvent<T> {
     detail: T;
     target: HTMLGtMenuElement;
@@ -1130,6 +1365,10 @@ export interface GtPopupSurfaceCustomEvent<T> extends CustomEvent<T> {
     detail: T;
     target: HTMLGtPopupSurfaceElement;
 }
+export interface GtRadialMenuCustomEvent<T> extends CustomEvent<T> {
+    detail: T;
+    target: HTMLGtRadialMenuElement;
+}
 export interface GtRadioCustomEvent<T> extends CustomEvent<T> {
     detail: T;
     target: HTMLGtRadioElement;
@@ -1137,6 +1376,10 @@ export interface GtRadioCustomEvent<T> extends CustomEvent<T> {
 export interface GtRangeCustomEvent<T> extends CustomEvent<T> {
     detail: T;
     target: HTMLGtRangeElement;
+}
+export interface GtReorderListCustomEvent<T> extends CustomEvent<T> {
+    detail: T;
+    target: HTMLGtReorderListElement;
 }
 export interface GtScrollbarCustomEvent<T> extends CustomEvent<T> {
     detail: T;
@@ -1174,6 +1417,10 @@ export interface GtTimePickerCustomEvent<T> extends CustomEvent<T> {
     detail: T;
     target: HTMLGtTimePickerElement;
 }
+export interface GtToastStackCustomEvent<T> extends CustomEvent<T> {
+    detail: T;
+    target: HTMLGtToastStackElement;
+}
 export interface GtTransferBoxCustomEvent<T> extends CustomEvent<T> {
     detail: T;
     target: HTMLGtTransferBoxElement;
@@ -1187,6 +1434,41 @@ export interface GtTreeNodeItemCustomEvent<T> extends CustomEvent<T> {
     target: HTMLGtTreeNodeItemElement;
 }
 declare global {
+    interface HTMLGtActionConfirmElementEventMap {
+        "gt-confirm": void;
+    }
+    interface HTMLGtActionConfirmElement extends Components.GtActionConfirm, HTMLStencilElement {
+        addEventListener<K extends keyof HTMLGtActionConfirmElementEventMap>(type: K, listener: (this: HTMLGtActionConfirmElement, ev: GtActionConfirmCustomEvent<HTMLGtActionConfirmElementEventMap[K]>) => any, options?: boolean | AddEventListenerOptions): void;
+        addEventListener<K extends keyof DocumentEventMap>(type: K, listener: (this: Document, ev: DocumentEventMap[K]) => any, options?: boolean | AddEventListenerOptions): void;
+        addEventListener<K extends keyof HTMLElementEventMap>(type: K, listener: (this: HTMLElement, ev: HTMLElementEventMap[K]) => any, options?: boolean | AddEventListenerOptions): void;
+        addEventListener(type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions): void;
+        removeEventListener<K extends keyof HTMLGtActionConfirmElementEventMap>(type: K, listener: (this: HTMLGtActionConfirmElement, ev: GtActionConfirmCustomEvent<HTMLGtActionConfirmElementEventMap[K]>) => any, options?: boolean | EventListenerOptions): void;
+        removeEventListener<K extends keyof DocumentEventMap>(type: K, listener: (this: Document, ev: DocumentEventMap[K]) => any, options?: boolean | EventListenerOptions): void;
+        removeEventListener<K extends keyof HTMLElementEventMap>(type: K, listener: (this: HTMLElement, ev: HTMLElementEventMap[K]) => any, options?: boolean | EventListenerOptions): void;
+        removeEventListener(type: string, listener: EventListenerOrEventListenerObject, options?: boolean | EventListenerOptions): void;
+    }
+    var HTMLGtActionConfirmElement: {
+        prototype: HTMLGtActionConfirmElement;
+        new (): HTMLGtActionConfirmElement;
+    };
+    interface HTMLGtActivityWaveElement extends Components.GtActivityWave, HTMLStencilElement {
+    }
+    var HTMLGtActivityWaveElement: {
+        prototype: HTMLGtActivityWaveElement;
+        new (): HTMLGtActivityWaveElement;
+    };
+    interface HTMLGtAnimatedNumberElement extends Components.GtAnimatedNumber, HTMLStencilElement {
+    }
+    var HTMLGtAnimatedNumberElement: {
+        prototype: HTMLGtAnimatedNumberElement;
+        new (): HTMLGtAnimatedNumberElement;
+    };
+    interface HTMLGtAnimatedTimelineElement extends Components.GtAnimatedTimeline, HTMLStencilElement {
+    }
+    var HTMLGtAnimatedTimelineElement: {
+        prototype: HTMLGtAnimatedTimelineElement;
+        new (): HTMLGtAnimatedTimelineElement;
+    };
     interface HTMLGtButtonElementEventMap {
         "gt-click": GtButtonClickDetail;
     }
@@ -1243,6 +1525,47 @@ declare global {
     var HTMLGtColorPickerElement: {
         prototype: HTMLGtColorPickerElement;
         new (): HTMLGtColorPickerElement;
+    };
+    interface HTMLGtCommandPaletteElementEventMap {
+        "gt-activate": { id: string };
+        "gt-close": void;
+    }
+    interface HTMLGtCommandPaletteElement extends Components.GtCommandPalette, HTMLStencilElement {
+        addEventListener<K extends keyof HTMLGtCommandPaletteElementEventMap>(type: K, listener: (this: HTMLGtCommandPaletteElement, ev: GtCommandPaletteCustomEvent<HTMLGtCommandPaletteElementEventMap[K]>) => any, options?: boolean | AddEventListenerOptions): void;
+        addEventListener<K extends keyof DocumentEventMap>(type: K, listener: (this: Document, ev: DocumentEventMap[K]) => any, options?: boolean | AddEventListenerOptions): void;
+        addEventListener<K extends keyof HTMLElementEventMap>(type: K, listener: (this: HTMLElement, ev: HTMLElementEventMap[K]) => any, options?: boolean | AddEventListenerOptions): void;
+        addEventListener(type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions): void;
+        removeEventListener<K extends keyof HTMLGtCommandPaletteElementEventMap>(type: K, listener: (this: HTMLGtCommandPaletteElement, ev: GtCommandPaletteCustomEvent<HTMLGtCommandPaletteElementEventMap[K]>) => any, options?: boolean | EventListenerOptions): void;
+        removeEventListener<K extends keyof DocumentEventMap>(type: K, listener: (this: Document, ev: DocumentEventMap[K]) => any, options?: boolean | EventListenerOptions): void;
+        removeEventListener<K extends keyof HTMLElementEventMap>(type: K, listener: (this: HTMLElement, ev: HTMLElementEventMap[K]) => any, options?: boolean | EventListenerOptions): void;
+        removeEventListener(type: string, listener: EventListenerOrEventListenerObject, options?: boolean | EventListenerOptions): void;
+    }
+    var HTMLGtCommandPaletteElement: {
+        prototype: HTMLGtCommandPaletteElement;
+        new (): HTMLGtCommandPaletteElement;
+    };
+    interface HTMLGtCompareSliderElementEventMap {
+        "gt-change": { value: number };
+    }
+    interface HTMLGtCompareSliderElement extends Components.GtCompareSlider, HTMLStencilElement {
+        addEventListener<K extends keyof HTMLGtCompareSliderElementEventMap>(type: K, listener: (this: HTMLGtCompareSliderElement, ev: GtCompareSliderCustomEvent<HTMLGtCompareSliderElementEventMap[K]>) => any, options?: boolean | AddEventListenerOptions): void;
+        addEventListener<K extends keyof DocumentEventMap>(type: K, listener: (this: Document, ev: DocumentEventMap[K]) => any, options?: boolean | AddEventListenerOptions): void;
+        addEventListener<K extends keyof HTMLElementEventMap>(type: K, listener: (this: HTMLElement, ev: HTMLElementEventMap[K]) => any, options?: boolean | AddEventListenerOptions): void;
+        addEventListener(type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions): void;
+        removeEventListener<K extends keyof HTMLGtCompareSliderElementEventMap>(type: K, listener: (this: HTMLGtCompareSliderElement, ev: GtCompareSliderCustomEvent<HTMLGtCompareSliderElementEventMap[K]>) => any, options?: boolean | EventListenerOptions): void;
+        removeEventListener<K extends keyof DocumentEventMap>(type: K, listener: (this: Document, ev: DocumentEventMap[K]) => any, options?: boolean | EventListenerOptions): void;
+        removeEventListener<K extends keyof HTMLElementEventMap>(type: K, listener: (this: HTMLElement, ev: HTMLElementEventMap[K]) => any, options?: boolean | EventListenerOptions): void;
+        removeEventListener(type: string, listener: EventListenerOrEventListenerObject, options?: boolean | EventListenerOptions): void;
+    }
+    var HTMLGtCompareSliderElement: {
+        prototype: HTMLGtCompareSliderElement;
+        new (): HTMLGtCompareSliderElement;
+    };
+    interface HTMLGtCompletionBurstElement extends Components.GtCompletionBurst, HTMLStencilElement {
+    }
+    var HTMLGtCompletionBurstElement: {
+        prototype: HTMLGtCompletionBurstElement;
+        new (): HTMLGtCompletionBurstElement;
     };
     interface HTMLGtDatePickerElementEventMap {
         "gt-change": GtDateChangeDetail;
@@ -1337,6 +1660,23 @@ declare global {
         prototype: HTMLGtEmptyStateElement;
         new (): HTMLGtEmptyStateElement;
     };
+    interface HTMLGtExpandableCardElementEventMap {
+        "gt-expanded-change": { expanded: boolean };
+    }
+    interface HTMLGtExpandableCardElement extends Components.GtExpandableCard, HTMLStencilElement {
+        addEventListener<K extends keyof HTMLGtExpandableCardElementEventMap>(type: K, listener: (this: HTMLGtExpandableCardElement, ev: GtExpandableCardCustomEvent<HTMLGtExpandableCardElementEventMap[K]>) => any, options?: boolean | AddEventListenerOptions): void;
+        addEventListener<K extends keyof DocumentEventMap>(type: K, listener: (this: Document, ev: DocumentEventMap[K]) => any, options?: boolean | AddEventListenerOptions): void;
+        addEventListener<K extends keyof HTMLElementEventMap>(type: K, listener: (this: HTMLElement, ev: HTMLElementEventMap[K]) => any, options?: boolean | AddEventListenerOptions): void;
+        addEventListener(type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions): void;
+        removeEventListener<K extends keyof HTMLGtExpandableCardElementEventMap>(type: K, listener: (this: HTMLGtExpandableCardElement, ev: GtExpandableCardCustomEvent<HTMLGtExpandableCardElementEventMap[K]>) => any, options?: boolean | EventListenerOptions): void;
+        removeEventListener<K extends keyof DocumentEventMap>(type: K, listener: (this: Document, ev: DocumentEventMap[K]) => any, options?: boolean | EventListenerOptions): void;
+        removeEventListener<K extends keyof HTMLElementEventMap>(type: K, listener: (this: HTMLElement, ev: HTMLElementEventMap[K]) => any, options?: boolean | EventListenerOptions): void;
+        removeEventListener(type: string, listener: EventListenerOrEventListenerObject, options?: boolean | EventListenerOptions): void;
+    }
+    var HTMLGtExpandableCardElement: {
+        prototype: HTMLGtExpandableCardElement;
+        new (): HTMLGtExpandableCardElement;
+    };
     interface HTMLGtFieldElement extends Components.GtField, HTMLStencilElement {
     }
     var HTMLGtFieldElement: {
@@ -1424,6 +1764,29 @@ declare global {
         prototype: HTMLGtLinkElement;
         new (): HTMLGtLinkElement;
     };
+    interface HTMLGtLiquidProgressElement extends Components.GtLiquidProgress, HTMLStencilElement {
+    }
+    var HTMLGtLiquidProgressElement: {
+        prototype: HTMLGtLiquidProgressElement;
+        new (): HTMLGtLiquidProgressElement;
+    };
+    interface HTMLGtMagneticDockElementEventMap {
+        "gt-activate": { id: string };
+    }
+    interface HTMLGtMagneticDockElement extends Components.GtMagneticDock, HTMLStencilElement {
+        addEventListener<K extends keyof HTMLGtMagneticDockElementEventMap>(type: K, listener: (this: HTMLGtMagneticDockElement, ev: GtMagneticDockCustomEvent<HTMLGtMagneticDockElementEventMap[K]>) => any, options?: boolean | AddEventListenerOptions): void;
+        addEventListener<K extends keyof DocumentEventMap>(type: K, listener: (this: Document, ev: DocumentEventMap[K]) => any, options?: boolean | AddEventListenerOptions): void;
+        addEventListener<K extends keyof HTMLElementEventMap>(type: K, listener: (this: HTMLElement, ev: HTMLElementEventMap[K]) => any, options?: boolean | AddEventListenerOptions): void;
+        addEventListener(type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions): void;
+        removeEventListener<K extends keyof HTMLGtMagneticDockElementEventMap>(type: K, listener: (this: HTMLGtMagneticDockElement, ev: GtMagneticDockCustomEvent<HTMLGtMagneticDockElementEventMap[K]>) => any, options?: boolean | EventListenerOptions): void;
+        removeEventListener<K extends keyof DocumentEventMap>(type: K, listener: (this: Document, ev: DocumentEventMap[K]) => any, options?: boolean | EventListenerOptions): void;
+        removeEventListener<K extends keyof HTMLElementEventMap>(type: K, listener: (this: HTMLElement, ev: HTMLElementEventMap[K]) => any, options?: boolean | EventListenerOptions): void;
+        removeEventListener(type: string, listener: EventListenerOrEventListenerObject, options?: boolean | EventListenerOptions): void;
+    }
+    var HTMLGtMagneticDockElement: {
+        prototype: HTMLGtMagneticDockElement;
+        new (): HTMLGtMagneticDockElement;
+    };
     interface HTMLGtMenuElementEventMap {
         "gt-close": GtMenuCloseDetail;
     }
@@ -1464,6 +1827,12 @@ declare global {
         prototype: HTMLGtMenuItemElement;
         new (): HTMLGtMenuItemElement;
     };
+    interface HTMLGtMorphIconElement extends Components.GtMorphIcon, HTMLStencilElement {
+    }
+    var HTMLGtMorphIconElement: {
+        prototype: HTMLGtMorphIconElement;
+        new (): HTMLGtMorphIconElement;
+    };
     interface HTMLGtPanelHeaderElement extends Components.GtPanelHeader, HTMLStencilElement {
     }
     var HTMLGtPanelHeaderElement: {
@@ -1490,6 +1859,29 @@ declare global {
     var HTMLGtPopupSurfaceElement: {
         prototype: HTMLGtPopupSurfaceElement;
         new (): HTMLGtPopupSurfaceElement;
+    };
+    interface HTMLGtProgressRingElement extends Components.GtProgressRing, HTMLStencilElement {
+    }
+    var HTMLGtProgressRingElement: {
+        prototype: HTMLGtProgressRingElement;
+        new (): HTMLGtProgressRingElement;
+    };
+    interface HTMLGtRadialMenuElementEventMap {
+        "gt-activate": { id: string };
+    }
+    interface HTMLGtRadialMenuElement extends Components.GtRadialMenu, HTMLStencilElement {
+        addEventListener<K extends keyof HTMLGtRadialMenuElementEventMap>(type: K, listener: (this: HTMLGtRadialMenuElement, ev: GtRadialMenuCustomEvent<HTMLGtRadialMenuElementEventMap[K]>) => any, options?: boolean | AddEventListenerOptions): void;
+        addEventListener<K extends keyof DocumentEventMap>(type: K, listener: (this: Document, ev: DocumentEventMap[K]) => any, options?: boolean | AddEventListenerOptions): void;
+        addEventListener<K extends keyof HTMLElementEventMap>(type: K, listener: (this: HTMLElement, ev: HTMLElementEventMap[K]) => any, options?: boolean | AddEventListenerOptions): void;
+        addEventListener(type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions): void;
+        removeEventListener<K extends keyof HTMLGtRadialMenuElementEventMap>(type: K, listener: (this: HTMLGtRadialMenuElement, ev: GtRadialMenuCustomEvent<HTMLGtRadialMenuElementEventMap[K]>) => any, options?: boolean | EventListenerOptions): void;
+        removeEventListener<K extends keyof DocumentEventMap>(type: K, listener: (this: Document, ev: DocumentEventMap[K]) => any, options?: boolean | EventListenerOptions): void;
+        removeEventListener<K extends keyof HTMLElementEventMap>(type: K, listener: (this: HTMLElement, ev: HTMLElementEventMap[K]) => any, options?: boolean | EventListenerOptions): void;
+        removeEventListener(type: string, listener: EventListenerOrEventListenerObject, options?: boolean | EventListenerOptions): void;
+    }
+    var HTMLGtRadialMenuElement: {
+        prototype: HTMLGtRadialMenuElement;
+        new (): HTMLGtRadialMenuElement;
     };
     interface HTMLGtRadioElementEventMap {
         "gt-change": GtRadioChangeDetail;
@@ -1526,6 +1918,28 @@ declare global {
     var HTMLGtRangeElement: {
         prototype: HTMLGtRangeElement;
         new (): HTMLGtRangeElement;
+    };
+    interface HTMLGtReorderListElementEventMap {
+        "gt-reorder": {
+    id: string;
+    from: number;
+    to: number;
+    order: string[];
+  };
+    }
+    interface HTMLGtReorderListElement extends Components.GtReorderList, HTMLStencilElement {
+        addEventListener<K extends keyof HTMLGtReorderListElementEventMap>(type: K, listener: (this: HTMLGtReorderListElement, ev: GtReorderListCustomEvent<HTMLGtReorderListElementEventMap[K]>) => any, options?: boolean | AddEventListenerOptions): void;
+        addEventListener<K extends keyof DocumentEventMap>(type: K, listener: (this: Document, ev: DocumentEventMap[K]) => any, options?: boolean | AddEventListenerOptions): void;
+        addEventListener<K extends keyof HTMLElementEventMap>(type: K, listener: (this: HTMLElement, ev: HTMLElementEventMap[K]) => any, options?: boolean | AddEventListenerOptions): void;
+        addEventListener(type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions): void;
+        removeEventListener<K extends keyof HTMLGtReorderListElementEventMap>(type: K, listener: (this: HTMLGtReorderListElement, ev: GtReorderListCustomEvent<HTMLGtReorderListElementEventMap[K]>) => any, options?: boolean | EventListenerOptions): void;
+        removeEventListener<K extends keyof DocumentEventMap>(type: K, listener: (this: Document, ev: DocumentEventMap[K]) => any, options?: boolean | EventListenerOptions): void;
+        removeEventListener<K extends keyof HTMLElementEventMap>(type: K, listener: (this: HTMLElement, ev: HTMLElementEventMap[K]) => any, options?: boolean | EventListenerOptions): void;
+        removeEventListener(type: string, listener: EventListenerOrEventListenerObject, options?: boolean | EventListenerOptions): void;
+    }
+    var HTMLGtReorderListElement: {
+        prototype: HTMLGtReorderListElement;
+        new (): HTMLGtReorderListElement;
     };
     interface HTMLGtScrollbarElementEventMap {
         "gt-scroll": Event;
@@ -1569,6 +1983,18 @@ declare global {
         prototype: HTMLGtSettingRowElement;
         new (): HTMLGtSettingRowElement;
     };
+    interface HTMLGtSharedLayoutElement extends Components.GtSharedLayout, HTMLStencilElement {
+    }
+    var HTMLGtSharedLayoutElement: {
+        prototype: HTMLGtSharedLayoutElement;
+        new (): HTMLGtSharedLayoutElement;
+    };
+    interface HTMLGtSkeletonMorphElement extends Components.GtSkeletonMorph, HTMLStencilElement {
+    }
+    var HTMLGtSkeletonMorphElement: {
+        prototype: HTMLGtSkeletonMorphElement;
+        new (): HTMLGtSkeletonMorphElement;
+    };
     interface HTMLGtSliderFieldElementEventMap {
         "gt-change": GtSliderFieldChangeDetail;
     }
@@ -1586,11 +2012,29 @@ declare global {
         prototype: HTMLGtSliderFieldElement;
         new (): HTMLGtSliderFieldElement;
     };
+    interface HTMLGtSpotlightElement extends Components.GtSpotlight, HTMLStencilElement {
+    }
+    var HTMLGtSpotlightElement: {
+        prototype: HTMLGtSpotlightElement;
+        new (): HTMLGtSpotlightElement;
+    };
     interface HTMLGtStateCardElement extends Components.GtStateCard, HTMLStencilElement {
     }
     var HTMLGtStateCardElement: {
         prototype: HTMLGtStateCardElement;
         new (): HTMLGtStateCardElement;
+    };
+    interface HTMLGtStatusBeaconElement extends Components.GtStatusBeacon, HTMLStencilElement {
+    }
+    var HTMLGtStatusBeaconElement: {
+        prototype: HTMLGtStatusBeaconElement;
+        new (): HTMLGtStatusBeaconElement;
+    };
+    interface HTMLGtStreamTextElement extends Components.GtStreamText, HTMLStencilElement {
+    }
+    var HTMLGtStreamTextElement: {
+        prototype: HTMLGtStreamTextElement;
+        new (): HTMLGtStreamTextElement;
     };
     interface HTMLGtSuggestInputElementEventMap {
         "gt-input": GtSuggestValueDetail;
@@ -1699,6 +2143,23 @@ declare global {
         prototype: HTMLGtTimePickerElement;
         new (): HTMLGtTimePickerElement;
     };
+    interface HTMLGtToastStackElementEventMap {
+        "gt-dismiss": { id: string; undo: boolean };
+    }
+    interface HTMLGtToastStackElement extends Components.GtToastStack, HTMLStencilElement {
+        addEventListener<K extends keyof HTMLGtToastStackElementEventMap>(type: K, listener: (this: HTMLGtToastStackElement, ev: GtToastStackCustomEvent<HTMLGtToastStackElementEventMap[K]>) => any, options?: boolean | AddEventListenerOptions): void;
+        addEventListener<K extends keyof DocumentEventMap>(type: K, listener: (this: Document, ev: DocumentEventMap[K]) => any, options?: boolean | AddEventListenerOptions): void;
+        addEventListener<K extends keyof HTMLElementEventMap>(type: K, listener: (this: HTMLElement, ev: HTMLElementEventMap[K]) => any, options?: boolean | AddEventListenerOptions): void;
+        addEventListener(type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions): void;
+        removeEventListener<K extends keyof HTMLGtToastStackElementEventMap>(type: K, listener: (this: HTMLGtToastStackElement, ev: GtToastStackCustomEvent<HTMLGtToastStackElementEventMap[K]>) => any, options?: boolean | EventListenerOptions): void;
+        removeEventListener<K extends keyof DocumentEventMap>(type: K, listener: (this: Document, ev: DocumentEventMap[K]) => any, options?: boolean | EventListenerOptions): void;
+        removeEventListener<K extends keyof HTMLElementEventMap>(type: K, listener: (this: HTMLElement, ev: HTMLElementEventMap[K]) => any, options?: boolean | EventListenerOptions): void;
+        removeEventListener(type: string, listener: EventListenerOrEventListenerObject, options?: boolean | EventListenerOptions): void;
+    }
+    var HTMLGtToastStackElement: {
+        prototype: HTMLGtToastStackElement;
+        new (): HTMLGtToastStackElement;
+    };
     interface HTMLGtToolbarElement extends Components.GtToolbar, HTMLStencilElement {
     }
     var HTMLGtToolbarElement: {
@@ -1775,16 +2236,24 @@ declare global {
         new (): HTMLGtTreeNodeItemElement;
     };
     interface HTMLElementTagNameMap {
+        "gt-action-confirm": HTMLGtActionConfirmElement;
+        "gt-activity-wave": HTMLGtActivityWaveElement;
+        "gt-animated-number": HTMLGtAnimatedNumberElement;
+        "gt-animated-timeline": HTMLGtAnimatedTimelineElement;
         "gt-button": HTMLGtButtonElement;
         "gt-card": HTMLGtCardElement;
         "gt-checkbox": HTMLGtCheckboxElement;
         "gt-color-picker": HTMLGtColorPickerElement;
+        "gt-command-palette": HTMLGtCommandPaletteElement;
+        "gt-compare-slider": HTMLGtCompareSliderElement;
+        "gt-completion-burst": HTMLGtCompletionBurstElement;
         "gt-date-picker": HTMLGtDatePickerElement;
         "gt-date-time-picker": HTMLGtDateTimePickerElement;
         "gt-dialog": HTMLGtDialogElement;
         "gt-disclosure": HTMLGtDisclosureElement;
         "gt-drawer": HTMLGtDrawerElement;
         "gt-empty-state": HTMLGtEmptyStateElement;
+        "gt-expandable-card": HTMLGtExpandableCardElement;
         "gt-field": HTMLGtFieldElement;
         "gt-file-icon": HTMLGtFileIconElement;
         "gt-file-input": HTMLGtFileInputElement;
@@ -1792,24 +2261,36 @@ declare global {
         "gt-icon-button": HTMLGtIconButtonElement;
         "gt-input": HTMLGtInputElement;
         "gt-link": HTMLGtLinkElement;
+        "gt-liquid-progress": HTMLGtLiquidProgressElement;
+        "gt-magnetic-dock": HTMLGtMagneticDockElement;
         "gt-menu": HTMLGtMenuElement;
         "gt-menu-divider": HTMLGtMenuDividerElement;
         "gt-menu-item": HTMLGtMenuItemElement;
+        "gt-morph-icon": HTMLGtMorphIconElement;
         "gt-panel-header": HTMLGtPanelHeaderElement;
         "gt-popup-surface": HTMLGtPopupSurfaceElement;
+        "gt-progress-ring": HTMLGtProgressRingElement;
+        "gt-radial-menu": HTMLGtRadialMenuElement;
         "gt-radio": HTMLGtRadioElement;
         "gt-range": HTMLGtRangeElement;
+        "gt-reorder-list": HTMLGtReorderListElement;
         "gt-scrollbar": HTMLGtScrollbarElement;
         "gt-select": HTMLGtSelectElement;
         "gt-setting-row": HTMLGtSettingRowElement;
+        "gt-shared-layout": HTMLGtSharedLayoutElement;
+        "gt-skeleton-morph": HTMLGtSkeletonMorphElement;
         "gt-slider-field": HTMLGtSliderFieldElement;
+        "gt-spotlight": HTMLGtSpotlightElement;
         "gt-state-card": HTMLGtStateCardElement;
+        "gt-status-beacon": HTMLGtStatusBeaconElement;
+        "gt-stream-text": HTMLGtStreamTextElement;
         "gt-suggest-input": HTMLGtSuggestInputElement;
         "gt-switch": HTMLGtSwitchElement;
         "gt-tabs": HTMLGtTabsElement;
         "gt-tag-chip": HTMLGtTagChipElement;
         "gt-textarea": HTMLGtTextareaElement;
         "gt-time-picker": HTMLGtTimePickerElement;
+        "gt-toast-stack": HTMLGtToastStackElement;
         "gt-toolbar": HTMLGtToolbarElement;
         "gt-tooltip": HTMLGtTooltipElement;
         "gt-transfer-box": HTMLGtTransferBoxElement;
@@ -1818,6 +2299,59 @@ declare global {
     }
 }
 declare namespace LocalJSX {
+    interface GtActionConfirm {
+        /**
+          * @default false
+         */
+        "disabled"?: boolean;
+        /**
+          * @default 900
+         */
+        "holdMs"?: number;
+        /**
+          * @default '长按确认'
+         */
+        "label"?: string;
+        "onGt-confirm"?: (event: GtActionConfirmCustomEvent<void>) => void;
+    }
+    interface GtActivityWave {
+        /**
+          * @default '活动强度'
+         */
+        "label"?: string;
+        /**
+          * @default []
+         */
+        "samples"?: number[];
+    }
+    interface GtAnimatedNumber {
+        /**
+          * @default 0
+         */
+        "precision"?: number;
+        /**
+          * @default ''
+         */
+        "suffix"?: string;
+        /**
+          * @default 0
+         */
+        "value"?: number;
+    }
+    interface GtAnimatedTimeline {
+        /**
+          * @default 0
+         */
+        "current"?: number;
+        /**
+          * @default false
+         */
+        "failed"?: boolean;
+        /**
+          * @default []
+         */
+        "steps"?: string[];
+    }
     interface GtButton {
         /**
           * @default false
@@ -1940,6 +2474,39 @@ declare namespace LocalJSX {
           * @default ''
          */
         "value"?: string;
+    }
+    interface GtCommandPalette {
+        /**
+          * @default []
+         */
+        "items"?: { id: string; label: string; keywords?: string }[];
+        "onGt-activate"?: (event: GtCommandPaletteCustomEvent<{ id: string }>) => void;
+        "onGt-close"?: (event: GtCommandPaletteCustomEvent<void>) => void;
+        /**
+          * @default '搜索命令'
+         */
+        "placeholder"?: string;
+    }
+    interface GtCompareSlider {
+        /**
+          * @default '对比位置'
+         */
+        "label"?: string;
+        "onGt-change"?: (event: GtCompareSliderCustomEvent<{ value: number }>) => void;
+        /**
+          * @default 50
+         */
+        "value"?: number;
+    }
+    interface GtCompletionBurst {
+        /**
+          * @default 16
+         */
+        "count"?: number;
+        /**
+          * @default '已完成'
+         */
+        "label"?: string;
     }
     interface GtDatePicker {
         /**
@@ -2103,6 +2670,17 @@ declare namespace LocalJSX {
          */
         "description"?: string;
     }
+    interface GtExpandableCard {
+        /**
+          * @default false
+         */
+        "expanded"?: boolean;
+        /**
+          * @default '详情'
+         */
+        "heading"?: string;
+        "onGt-expanded-change"?: (event: GtExpandableCardCustomEvent<{ expanded: boolean }>) => void;
+    }
     interface GtField {
         /**
           * @default ''
@@ -2255,6 +2833,27 @@ declare namespace LocalJSX {
          */
         "target"?: string;
     }
+    interface GtLiquidProgress {
+        /**
+          * @default '容量'
+         */
+        "label"?: string;
+        /**
+          * @default 0
+         */
+        "value"?: number;
+    }
+    interface GtMagneticDock {
+        /**
+          * @default []
+         */
+        "items"?: { id: string; label: string; icon?: string }[];
+        /**
+          * @default '快捷工具'
+         */
+        "label"?: string;
+        "onGt-activate"?: (event: GtMagneticDockCustomEvent<{ id: string }>) => void;
+    }
     interface GtMenu {
         /**
           * @default true
@@ -2294,6 +2893,16 @@ declare namespace LocalJSX {
          */
         "disabled"?: boolean;
         "onGt-click"?: (event: GtMenuItemCustomEvent<GtMenuItemClickDetail>) => void;
+    }
+    interface GtMorphIcon {
+        /**
+          * @default ''
+         */
+        "label"?: string;
+        /**
+          * @default 'play'
+         */
+        "shape"?: 'play' | 'pause' | 'check' | 'close' | 'plus';
     }
     interface GtPanelHeader {
         /**
@@ -2400,6 +3009,35 @@ declare namespace LocalJSX {
          */
         "zIndex"?: string | number;
     }
+    interface GtProgressRing {
+        /**
+          * @default false
+         */
+        "failed"?: boolean;
+        /**
+          * @default '任务进度'
+         */
+        "label"?: string;
+        /**
+          * @default 0
+         */
+        "value"?: number;
+    }
+    interface GtRadialMenu {
+        /**
+          * @default []
+         */
+        "items"?: { id: string; label: string; icon?: string }[];
+        /**
+          * @default '工具'
+         */
+        "label"?: string;
+        "onGt-activate"?: (event: GtRadialMenuCustomEvent<{ id: string }>) => void;
+        /**
+          * @default false
+         */
+        "open"?: boolean;
+    }
     interface GtRadio {
         /**
           * @default false
@@ -2455,6 +3093,22 @@ declare namespace LocalJSX {
           * @default 0
          */
         "value"?: number;
+    }
+    interface GtReorderList {
+        /**
+          * @default []
+         */
+        "items"?: { id: string; label: string }[];
+        /**
+          * @default '调整顺序'
+         */
+        "label"?: string;
+        "onGt-reorder"?: (event: GtReorderListCustomEvent<{
+    id: string;
+    from: number;
+    to: number;
+    order: string[];
+  }>) => void;
     }
     interface GtScrollbar {
         /**
@@ -2546,6 +3200,18 @@ declare namespace LocalJSX {
          */
         "value"?: string | number;
     }
+    interface GtSharedLayout {
+    }
+    interface GtSkeletonMorph {
+        /**
+          * @default 3
+         */
+        "lines"?: number;
+        /**
+          * @default false
+         */
+        "loading"?: boolean;
+    }
     interface GtSliderField {
         /**
           * @default ''
@@ -2585,6 +3251,8 @@ declare namespace LocalJSX {
          */
         "valueText"?: string;
     }
+    interface GtSpotlight {
+    }
     interface GtStateCard {
         /**
           * @default false
@@ -2598,6 +3266,34 @@ declare namespace LocalJSX {
           * @default 'info'
          */
         "state"?: 'loading' | 'empty' | 'error' | 'info';
+    }
+    interface GtStatusBeacon {
+        /**
+          * @default ''
+         */
+        "label"?: string;
+        /**
+          * @default 'offline'
+         */
+        "status"?: 'online' | 'connecting' | 'offline' | 'error';
+    }
+    interface GtStreamText {
+        /**
+          * @default true
+         */
+        "follow"?: boolean;
+        /**
+          * @default '输出'
+         */
+        "label"?: string;
+        /**
+          * @default false
+         */
+        "streaming"?: boolean;
+        /**
+          * @default ''
+         */
+        "text"?: string;
     }
     interface GtSuggestInput {
         "autoCorrect"?: string;
@@ -2752,6 +3448,17 @@ declare namespace LocalJSX {
          */
         "value"?: string;
     }
+    interface GtToastStack {
+        /**
+          * @default false
+         */
+        "expanded"?: boolean;
+        /**
+          * @default []
+         */
+        "items"?: { id: string; message: string; undoLabel?: string }[];
+        "onGt-dismiss"?: (event: GtToastStackCustomEvent<{ id: string; undo: boolean }>) => void;
+    }
     interface GtToolbar {
         /**
           * @default 'start'
@@ -2872,6 +3579,23 @@ declare namespace LocalJSX {
         "selectedId"?: string;
     }
 
+    interface GtActionConfirmAttributes {
+        "label": string;
+        "holdMs": number;
+        "disabled": boolean;
+    }
+    interface GtActivityWaveAttributes {
+        "label": string;
+    }
+    interface GtAnimatedNumberAttributes {
+        "value": number;
+        "precision": number;
+        "suffix": string;
+    }
+    interface GtAnimatedTimelineAttributes {
+        "current": number;
+        "failed": boolean;
+    }
     interface GtButtonAttributes {
         "variant": 'primary' | 'secondary' | 'ghost' | 'danger';
         "size": 'sm' | 'md' | 'lg';
@@ -2906,6 +3630,17 @@ declare namespace LocalJSX {
         "allowEmpty": boolean;
         "showInput": boolean;
         "size": 'sm' | 'md';
+    }
+    interface GtCommandPaletteAttributes {
+        "placeholder": string;
+    }
+    interface GtCompareSliderAttributes {
+        "value": number;
+        "label": string;
+    }
+    interface GtCompletionBurstAttributes {
+        "count": number;
+        "label": string;
     }
     interface GtDatePickerAttributes {
         "value": string;
@@ -2957,6 +3692,10 @@ declare namespace LocalJSX {
         "description": string;
         "compact": boolean;
     }
+    interface GtExpandableCardAttributes {
+        "expanded": boolean;
+        "heading": string;
+    }
     interface GtFieldAttributes {
         "label": string;
         "hint": string;
@@ -3007,6 +3746,13 @@ declare namespace LocalJSX {
         "target": string;
         "rel": string;
     }
+    interface GtLiquidProgressAttributes {
+        "value": number;
+        "label": string;
+    }
+    interface GtMagneticDockAttributes {
+        "label": string;
+    }
     interface GtMenuAttributes {
         "visible": boolean;
         "x": number;
@@ -3018,6 +3764,10 @@ declare namespace LocalJSX {
     interface GtMenuItemAttributes {
         "danger": boolean;
         "disabled": boolean;
+    }
+    interface GtMorphIconAttributes {
+        "shape": 'play' | 'pause' | 'check' | 'close' | 'plus';
+        "label": string;
     }
     interface GtPanelHeaderAttributes {
         "heading": string;
@@ -3047,6 +3797,15 @@ declare namespace LocalJSX {
         "overlayClass": string | string[] | Record<string, boolean>;
         "panelStyle": string | Record<string, string | number>;
     }
+    interface GtProgressRingAttributes {
+        "value": number;
+        "label": string;
+        "failed": boolean;
+    }
+    interface GtRadialMenuAttributes {
+        "label": string;
+        "open": boolean;
+    }
     interface GtRadioAttributes {
         "checked": boolean;
         "disabled": boolean;
@@ -3062,6 +3821,9 @@ declare namespace LocalJSX {
         "step": number;
         "disabled": boolean;
         "ariaLabel": string;
+    }
+    interface GtReorderListAttributes {
+        "label": string;
     }
     interface GtScrollbarAttributes {
         "x": boolean;
@@ -3088,6 +3850,10 @@ declare namespace LocalJSX {
         "value": string;
         "bordered": boolean;
     }
+    interface GtSkeletonMorphAttributes {
+        "loading": boolean;
+        "lines": number;
+    }
     interface GtSliderFieldAttributes {
         "value": number;
         "min": number;
@@ -3103,6 +3869,16 @@ declare namespace LocalJSX {
         "state": 'loading' | 'empty' | 'error' | 'info';
         "description": string;
         "compact": boolean;
+    }
+    interface GtStatusBeaconAttributes {
+        "status": 'online' | 'connecting' | 'offline' | 'error';
+        "label": string;
+    }
+    interface GtStreamTextAttributes {
+        "text": string;
+        "streaming": boolean;
+        "follow": boolean;
+        "label": string;
     }
     interface GtSuggestInputAttributes {
         "value": string;
@@ -3151,6 +3927,9 @@ declare namespace LocalJSX {
         "minuteStep": number;
         "closeOnOutside": boolean;
     }
+    interface GtToastStackAttributes {
+        "expanded": boolean;
+    }
     interface GtToolbarAttributes {
         "density": 'compact' | 'normal';
         "wrap": boolean;
@@ -3181,16 +3960,24 @@ declare namespace LocalJSX {
     }
 
     interface IntrinsicElements {
+        "gt-action-confirm": Omit<GtActionConfirm, keyof GtActionConfirmAttributes> & { [K in keyof GtActionConfirm & keyof GtActionConfirmAttributes]?: GtActionConfirm[K] } & { [K in keyof GtActionConfirm & keyof GtActionConfirmAttributes as `attr:${K}`]?: GtActionConfirmAttributes[K] } & { [K in keyof GtActionConfirm & keyof GtActionConfirmAttributes as `prop:${K}`]?: GtActionConfirm[K] };
+        "gt-activity-wave": Omit<GtActivityWave, keyof GtActivityWaveAttributes> & { [K in keyof GtActivityWave & keyof GtActivityWaveAttributes]?: GtActivityWave[K] } & { [K in keyof GtActivityWave & keyof GtActivityWaveAttributes as `attr:${K}`]?: GtActivityWaveAttributes[K] } & { [K in keyof GtActivityWave & keyof GtActivityWaveAttributes as `prop:${K}`]?: GtActivityWave[K] };
+        "gt-animated-number": Omit<GtAnimatedNumber, keyof GtAnimatedNumberAttributes> & { [K in keyof GtAnimatedNumber & keyof GtAnimatedNumberAttributes]?: GtAnimatedNumber[K] } & { [K in keyof GtAnimatedNumber & keyof GtAnimatedNumberAttributes as `attr:${K}`]?: GtAnimatedNumberAttributes[K] } & { [K in keyof GtAnimatedNumber & keyof GtAnimatedNumberAttributes as `prop:${K}`]?: GtAnimatedNumber[K] };
+        "gt-animated-timeline": Omit<GtAnimatedTimeline, keyof GtAnimatedTimelineAttributes> & { [K in keyof GtAnimatedTimeline & keyof GtAnimatedTimelineAttributes]?: GtAnimatedTimeline[K] } & { [K in keyof GtAnimatedTimeline & keyof GtAnimatedTimelineAttributes as `attr:${K}`]?: GtAnimatedTimelineAttributes[K] } & { [K in keyof GtAnimatedTimeline & keyof GtAnimatedTimelineAttributes as `prop:${K}`]?: GtAnimatedTimeline[K] };
         "gt-button": Omit<GtButton, keyof GtButtonAttributes> & { [K in keyof GtButton & keyof GtButtonAttributes]?: GtButton[K] } & { [K in keyof GtButton & keyof GtButtonAttributes as `attr:${K}`]?: GtButtonAttributes[K] } & { [K in keyof GtButton & keyof GtButtonAttributes as `prop:${K}`]?: GtButton[K] };
         "gt-card": Omit<GtCard, keyof GtCardAttributes> & { [K in keyof GtCard & keyof GtCardAttributes]?: GtCard[K] } & { [K in keyof GtCard & keyof GtCardAttributes as `attr:${K}`]?: GtCardAttributes[K] } & { [K in keyof GtCard & keyof GtCardAttributes as `prop:${K}`]?: GtCard[K] };
         "gt-checkbox": Omit<GtCheckbox, keyof GtCheckboxAttributes> & { [K in keyof GtCheckbox & keyof GtCheckboxAttributes]?: GtCheckbox[K] } & { [K in keyof GtCheckbox & keyof GtCheckboxAttributes as `attr:${K}`]?: GtCheckboxAttributes[K] } & { [K in keyof GtCheckbox & keyof GtCheckboxAttributes as `prop:${K}`]?: GtCheckbox[K] };
         "gt-color-picker": Omit<GtColorPicker, keyof GtColorPickerAttributes> & { [K in keyof GtColorPicker & keyof GtColorPickerAttributes]?: GtColorPicker[K] } & { [K in keyof GtColorPicker & keyof GtColorPickerAttributes as `attr:${K}`]?: GtColorPickerAttributes[K] } & { [K in keyof GtColorPicker & keyof GtColorPickerAttributes as `prop:${K}`]?: GtColorPicker[K] };
+        "gt-command-palette": Omit<GtCommandPalette, keyof GtCommandPaletteAttributes> & { [K in keyof GtCommandPalette & keyof GtCommandPaletteAttributes]?: GtCommandPalette[K] } & { [K in keyof GtCommandPalette & keyof GtCommandPaletteAttributes as `attr:${K}`]?: GtCommandPaletteAttributes[K] } & { [K in keyof GtCommandPalette & keyof GtCommandPaletteAttributes as `prop:${K}`]?: GtCommandPalette[K] };
+        "gt-compare-slider": Omit<GtCompareSlider, keyof GtCompareSliderAttributes> & { [K in keyof GtCompareSlider & keyof GtCompareSliderAttributes]?: GtCompareSlider[K] } & { [K in keyof GtCompareSlider & keyof GtCompareSliderAttributes as `attr:${K}`]?: GtCompareSliderAttributes[K] } & { [K in keyof GtCompareSlider & keyof GtCompareSliderAttributes as `prop:${K}`]?: GtCompareSlider[K] };
+        "gt-completion-burst": Omit<GtCompletionBurst, keyof GtCompletionBurstAttributes> & { [K in keyof GtCompletionBurst & keyof GtCompletionBurstAttributes]?: GtCompletionBurst[K] } & { [K in keyof GtCompletionBurst & keyof GtCompletionBurstAttributes as `attr:${K}`]?: GtCompletionBurstAttributes[K] } & { [K in keyof GtCompletionBurst & keyof GtCompletionBurstAttributes as `prop:${K}`]?: GtCompletionBurst[K] };
         "gt-date-picker": Omit<GtDatePicker, keyof GtDatePickerAttributes> & { [K in keyof GtDatePicker & keyof GtDatePickerAttributes]?: GtDatePicker[K] } & { [K in keyof GtDatePicker & keyof GtDatePickerAttributes as `attr:${K}`]?: GtDatePickerAttributes[K] } & { [K in keyof GtDatePicker & keyof GtDatePickerAttributes as `prop:${K}`]?: GtDatePicker[K] };
         "gt-date-time-picker": Omit<GtDateTimePicker, keyof GtDateTimePickerAttributes> & { [K in keyof GtDateTimePicker & keyof GtDateTimePickerAttributes]?: GtDateTimePicker[K] } & { [K in keyof GtDateTimePicker & keyof GtDateTimePickerAttributes as `attr:${K}`]?: GtDateTimePickerAttributes[K] } & { [K in keyof GtDateTimePicker & keyof GtDateTimePickerAttributes as `prop:${K}`]?: GtDateTimePicker[K] };
         "gt-dialog": Omit<GtDialog, keyof GtDialogAttributes> & { [K in keyof GtDialog & keyof GtDialogAttributes]?: GtDialog[K] } & { [K in keyof GtDialog & keyof GtDialogAttributes as `attr:${K}`]?: GtDialogAttributes[K] } & { [K in keyof GtDialog & keyof GtDialogAttributes as `prop:${K}`]?: GtDialog[K] };
         "gt-disclosure": Omit<GtDisclosure, keyof GtDisclosureAttributes> & { [K in keyof GtDisclosure & keyof GtDisclosureAttributes]?: GtDisclosure[K] } & { [K in keyof GtDisclosure & keyof GtDisclosureAttributes as `attr:${K}`]?: GtDisclosureAttributes[K] } & { [K in keyof GtDisclosure & keyof GtDisclosureAttributes as `prop:${K}`]?: GtDisclosure[K] };
         "gt-drawer": Omit<GtDrawer, keyof GtDrawerAttributes> & { [K in keyof GtDrawer & keyof GtDrawerAttributes]?: GtDrawer[K] } & { [K in keyof GtDrawer & keyof GtDrawerAttributes as `attr:${K}`]?: GtDrawerAttributes[K] } & { [K in keyof GtDrawer & keyof GtDrawerAttributes as `prop:${K}`]?: GtDrawer[K] };
         "gt-empty-state": Omit<GtEmptyState, keyof GtEmptyStateAttributes> & { [K in keyof GtEmptyState & keyof GtEmptyStateAttributes]?: GtEmptyState[K] } & { [K in keyof GtEmptyState & keyof GtEmptyStateAttributes as `attr:${K}`]?: GtEmptyStateAttributes[K] } & { [K in keyof GtEmptyState & keyof GtEmptyStateAttributes as `prop:${K}`]?: GtEmptyState[K] };
+        "gt-expandable-card": Omit<GtExpandableCard, keyof GtExpandableCardAttributes> & { [K in keyof GtExpandableCard & keyof GtExpandableCardAttributes]?: GtExpandableCard[K] } & { [K in keyof GtExpandableCard & keyof GtExpandableCardAttributes as `attr:${K}`]?: GtExpandableCardAttributes[K] } & { [K in keyof GtExpandableCard & keyof GtExpandableCardAttributes as `prop:${K}`]?: GtExpandableCard[K] };
         "gt-field": Omit<GtField, keyof GtFieldAttributes> & { [K in keyof GtField & keyof GtFieldAttributes]?: GtField[K] } & { [K in keyof GtField & keyof GtFieldAttributes as `attr:${K}`]?: GtFieldAttributes[K] } & { [K in keyof GtField & keyof GtFieldAttributes as `prop:${K}`]?: GtField[K] };
         "gt-file-icon": Omit<GtFileIcon, keyof GtFileIconAttributes> & { [K in keyof GtFileIcon & keyof GtFileIconAttributes]?: GtFileIcon[K] } & { [K in keyof GtFileIcon & keyof GtFileIconAttributes as `attr:${K}`]?: GtFileIconAttributes[K] } & { [K in keyof GtFileIcon & keyof GtFileIconAttributes as `prop:${K}`]?: GtFileIcon[K] };
         "gt-file-input": Omit<GtFileInput, keyof GtFileInputAttributes> & { [K in keyof GtFileInput & keyof GtFileInputAttributes]?: GtFileInput[K] } & { [K in keyof GtFileInput & keyof GtFileInputAttributes as `attr:${K}`]?: GtFileInputAttributes[K] } & { [K in keyof GtFileInput & keyof GtFileInputAttributes as `prop:${K}`]?: GtFileInput[K] };
@@ -3198,24 +3985,36 @@ declare namespace LocalJSX {
         "gt-icon-button": Omit<GtIconButton, keyof GtIconButtonAttributes> & { [K in keyof GtIconButton & keyof GtIconButtonAttributes]?: GtIconButton[K] } & { [K in keyof GtIconButton & keyof GtIconButtonAttributes as `attr:${K}`]?: GtIconButtonAttributes[K] } & { [K in keyof GtIconButton & keyof GtIconButtonAttributes as `prop:${K}`]?: GtIconButton[K] };
         "gt-input": Omit<GtInput, keyof GtInputAttributes> & { [K in keyof GtInput & keyof GtInputAttributes]?: GtInput[K] } & { [K in keyof GtInput & keyof GtInputAttributes as `attr:${K}`]?: GtInputAttributes[K] } & { [K in keyof GtInput & keyof GtInputAttributes as `prop:${K}`]?: GtInput[K] };
         "gt-link": Omit<GtLink, keyof GtLinkAttributes> & { [K in keyof GtLink & keyof GtLinkAttributes]?: GtLink[K] } & { [K in keyof GtLink & keyof GtLinkAttributes as `attr:${K}`]?: GtLinkAttributes[K] } & { [K in keyof GtLink & keyof GtLinkAttributes as `prop:${K}`]?: GtLink[K] };
+        "gt-liquid-progress": Omit<GtLiquidProgress, keyof GtLiquidProgressAttributes> & { [K in keyof GtLiquidProgress & keyof GtLiquidProgressAttributes]?: GtLiquidProgress[K] } & { [K in keyof GtLiquidProgress & keyof GtLiquidProgressAttributes as `attr:${K}`]?: GtLiquidProgressAttributes[K] } & { [K in keyof GtLiquidProgress & keyof GtLiquidProgressAttributes as `prop:${K}`]?: GtLiquidProgress[K] };
+        "gt-magnetic-dock": Omit<GtMagneticDock, keyof GtMagneticDockAttributes> & { [K in keyof GtMagneticDock & keyof GtMagneticDockAttributes]?: GtMagneticDock[K] } & { [K in keyof GtMagneticDock & keyof GtMagneticDockAttributes as `attr:${K}`]?: GtMagneticDockAttributes[K] } & { [K in keyof GtMagneticDock & keyof GtMagneticDockAttributes as `prop:${K}`]?: GtMagneticDock[K] };
         "gt-menu": Omit<GtMenu, keyof GtMenuAttributes> & { [K in keyof GtMenu & keyof GtMenuAttributes]?: GtMenu[K] } & { [K in keyof GtMenu & keyof GtMenuAttributes as `attr:${K}`]?: GtMenuAttributes[K] } & { [K in keyof GtMenu & keyof GtMenuAttributes as `prop:${K}`]?: GtMenu[K] };
         "gt-menu-divider": GtMenuDivider;
         "gt-menu-item": Omit<GtMenuItem, keyof GtMenuItemAttributes> & { [K in keyof GtMenuItem & keyof GtMenuItemAttributes]?: GtMenuItem[K] } & { [K in keyof GtMenuItem & keyof GtMenuItemAttributes as `attr:${K}`]?: GtMenuItemAttributes[K] } & { [K in keyof GtMenuItem & keyof GtMenuItemAttributes as `prop:${K}`]?: GtMenuItem[K] };
+        "gt-morph-icon": Omit<GtMorphIcon, keyof GtMorphIconAttributes> & { [K in keyof GtMorphIcon & keyof GtMorphIconAttributes]?: GtMorphIcon[K] } & { [K in keyof GtMorphIcon & keyof GtMorphIconAttributes as `attr:${K}`]?: GtMorphIconAttributes[K] } & { [K in keyof GtMorphIcon & keyof GtMorphIconAttributes as `prop:${K}`]?: GtMorphIcon[K] };
         "gt-panel-header": Omit<GtPanelHeader, keyof GtPanelHeaderAttributes> & { [K in keyof GtPanelHeader & keyof GtPanelHeaderAttributes]?: GtPanelHeader[K] } & { [K in keyof GtPanelHeader & keyof GtPanelHeaderAttributes as `attr:${K}`]?: GtPanelHeaderAttributes[K] } & { [K in keyof GtPanelHeader & keyof GtPanelHeaderAttributes as `prop:${K}`]?: GtPanelHeader[K] };
         "gt-popup-surface": Omit<GtPopupSurface, keyof GtPopupSurfaceAttributes> & { [K in keyof GtPopupSurface & keyof GtPopupSurfaceAttributes]?: GtPopupSurface[K] } & { [K in keyof GtPopupSurface & keyof GtPopupSurfaceAttributes as `attr:${K}`]?: GtPopupSurfaceAttributes[K] } & { [K in keyof GtPopupSurface & keyof GtPopupSurfaceAttributes as `prop:${K}`]?: GtPopupSurface[K] };
+        "gt-progress-ring": Omit<GtProgressRing, keyof GtProgressRingAttributes> & { [K in keyof GtProgressRing & keyof GtProgressRingAttributes]?: GtProgressRing[K] } & { [K in keyof GtProgressRing & keyof GtProgressRingAttributes as `attr:${K}`]?: GtProgressRingAttributes[K] } & { [K in keyof GtProgressRing & keyof GtProgressRingAttributes as `prop:${K}`]?: GtProgressRing[K] };
+        "gt-radial-menu": Omit<GtRadialMenu, keyof GtRadialMenuAttributes> & { [K in keyof GtRadialMenu & keyof GtRadialMenuAttributes]?: GtRadialMenu[K] } & { [K in keyof GtRadialMenu & keyof GtRadialMenuAttributes as `attr:${K}`]?: GtRadialMenuAttributes[K] } & { [K in keyof GtRadialMenu & keyof GtRadialMenuAttributes as `prop:${K}`]?: GtRadialMenu[K] };
         "gt-radio": Omit<GtRadio, keyof GtRadioAttributes> & { [K in keyof GtRadio & keyof GtRadioAttributes]?: GtRadio[K] } & { [K in keyof GtRadio & keyof GtRadioAttributes as `attr:${K}`]?: GtRadioAttributes[K] } & { [K in keyof GtRadio & keyof GtRadioAttributes as `prop:${K}`]?: GtRadio[K] };
         "gt-range": Omit<GtRange, keyof GtRangeAttributes> & { [K in keyof GtRange & keyof GtRangeAttributes]?: GtRange[K] } & { [K in keyof GtRange & keyof GtRangeAttributes as `attr:${K}`]?: GtRangeAttributes[K] } & { [K in keyof GtRange & keyof GtRangeAttributes as `prop:${K}`]?: GtRange[K] };
+        "gt-reorder-list": Omit<GtReorderList, keyof GtReorderListAttributes> & { [K in keyof GtReorderList & keyof GtReorderListAttributes]?: GtReorderList[K] } & { [K in keyof GtReorderList & keyof GtReorderListAttributes as `attr:${K}`]?: GtReorderListAttributes[K] } & { [K in keyof GtReorderList & keyof GtReorderListAttributes as `prop:${K}`]?: GtReorderList[K] };
         "gt-scrollbar": Omit<GtScrollbar, keyof GtScrollbarAttributes> & { [K in keyof GtScrollbar & keyof GtScrollbarAttributes]?: GtScrollbar[K] } & { [K in keyof GtScrollbar & keyof GtScrollbarAttributes as `attr:${K}`]?: GtScrollbarAttributes[K] } & { [K in keyof GtScrollbar & keyof GtScrollbarAttributes as `prop:${K}`]?: GtScrollbar[K] };
         "gt-select": Omit<GtSelect, keyof GtSelectAttributes> & { [K in keyof GtSelect & keyof GtSelectAttributes]?: GtSelect[K] } & { [K in keyof GtSelect & keyof GtSelectAttributes as `attr:${K}`]?: GtSelectAttributes[K] } & { [K in keyof GtSelect & keyof GtSelectAttributes as `prop:${K}`]?: GtSelect[K] };
         "gt-setting-row": Omit<GtSettingRow, keyof GtSettingRowAttributes> & { [K in keyof GtSettingRow & keyof GtSettingRowAttributes]?: GtSettingRow[K] } & { [K in keyof GtSettingRow & keyof GtSettingRowAttributes as `attr:${K}`]?: GtSettingRowAttributes[K] } & { [K in keyof GtSettingRow & keyof GtSettingRowAttributes as `prop:${K}`]?: GtSettingRow[K] };
+        "gt-shared-layout": GtSharedLayout;
+        "gt-skeleton-morph": Omit<GtSkeletonMorph, keyof GtSkeletonMorphAttributes> & { [K in keyof GtSkeletonMorph & keyof GtSkeletonMorphAttributes]?: GtSkeletonMorph[K] } & { [K in keyof GtSkeletonMorph & keyof GtSkeletonMorphAttributes as `attr:${K}`]?: GtSkeletonMorphAttributes[K] } & { [K in keyof GtSkeletonMorph & keyof GtSkeletonMorphAttributes as `prop:${K}`]?: GtSkeletonMorph[K] };
         "gt-slider-field": Omit<GtSliderField, keyof GtSliderFieldAttributes> & { [K in keyof GtSliderField & keyof GtSliderFieldAttributes]?: GtSliderField[K] } & { [K in keyof GtSliderField & keyof GtSliderFieldAttributes as `attr:${K}`]?: GtSliderFieldAttributes[K] } & { [K in keyof GtSliderField & keyof GtSliderFieldAttributes as `prop:${K}`]?: GtSliderField[K] };
+        "gt-spotlight": GtSpotlight;
         "gt-state-card": Omit<GtStateCard, keyof GtStateCardAttributes> & { [K in keyof GtStateCard & keyof GtStateCardAttributes]?: GtStateCard[K] } & { [K in keyof GtStateCard & keyof GtStateCardAttributes as `attr:${K}`]?: GtStateCardAttributes[K] } & { [K in keyof GtStateCard & keyof GtStateCardAttributes as `prop:${K}`]?: GtStateCard[K] };
+        "gt-status-beacon": Omit<GtStatusBeacon, keyof GtStatusBeaconAttributes> & { [K in keyof GtStatusBeacon & keyof GtStatusBeaconAttributes]?: GtStatusBeacon[K] } & { [K in keyof GtStatusBeacon & keyof GtStatusBeaconAttributes as `attr:${K}`]?: GtStatusBeaconAttributes[K] } & { [K in keyof GtStatusBeacon & keyof GtStatusBeaconAttributes as `prop:${K}`]?: GtStatusBeacon[K] };
+        "gt-stream-text": Omit<GtStreamText, keyof GtStreamTextAttributes> & { [K in keyof GtStreamText & keyof GtStreamTextAttributes]?: GtStreamText[K] } & { [K in keyof GtStreamText & keyof GtStreamTextAttributes as `attr:${K}`]?: GtStreamTextAttributes[K] } & { [K in keyof GtStreamText & keyof GtStreamTextAttributes as `prop:${K}`]?: GtStreamText[K] };
         "gt-suggest-input": Omit<GtSuggestInput, keyof GtSuggestInputAttributes> & { [K in keyof GtSuggestInput & keyof GtSuggestInputAttributes]?: GtSuggestInput[K] } & { [K in keyof GtSuggestInput & keyof GtSuggestInputAttributes as `attr:${K}`]?: GtSuggestInputAttributes[K] } & { [K in keyof GtSuggestInput & keyof GtSuggestInputAttributes as `prop:${K}`]?: GtSuggestInput[K] };
         "gt-switch": Omit<GtSwitch, keyof GtSwitchAttributes> & { [K in keyof GtSwitch & keyof GtSwitchAttributes]?: GtSwitch[K] } & { [K in keyof GtSwitch & keyof GtSwitchAttributes as `attr:${K}`]?: GtSwitchAttributes[K] } & { [K in keyof GtSwitch & keyof GtSwitchAttributes as `prop:${K}`]?: GtSwitch[K] };
         "gt-tabs": Omit<GtTabs, keyof GtTabsAttributes> & { [K in keyof GtTabs & keyof GtTabsAttributes]?: GtTabs[K] } & { [K in keyof GtTabs & keyof GtTabsAttributes as `attr:${K}`]?: GtTabsAttributes[K] } & { [K in keyof GtTabs & keyof GtTabsAttributes as `prop:${K}`]?: GtTabs[K] };
         "gt-tag-chip": Omit<GtTagChip, keyof GtTagChipAttributes> & { [K in keyof GtTagChip & keyof GtTagChipAttributes]?: GtTagChip[K] } & { [K in keyof GtTagChip & keyof GtTagChipAttributes as `attr:${K}`]?: GtTagChipAttributes[K] } & { [K in keyof GtTagChip & keyof GtTagChipAttributes as `prop:${K}`]?: GtTagChip[K] };
         "gt-textarea": Omit<GtTextarea, keyof GtTextareaAttributes> & { [K in keyof GtTextarea & keyof GtTextareaAttributes]?: GtTextarea[K] } & { [K in keyof GtTextarea & keyof GtTextareaAttributes as `attr:${K}`]?: GtTextareaAttributes[K] } & { [K in keyof GtTextarea & keyof GtTextareaAttributes as `prop:${K}`]?: GtTextarea[K] };
         "gt-time-picker": Omit<GtTimePicker, keyof GtTimePickerAttributes> & { [K in keyof GtTimePicker & keyof GtTimePickerAttributes]?: GtTimePicker[K] } & { [K in keyof GtTimePicker & keyof GtTimePickerAttributes as `attr:${K}`]?: GtTimePickerAttributes[K] } & { [K in keyof GtTimePicker & keyof GtTimePickerAttributes as `prop:${K}`]?: GtTimePicker[K] };
+        "gt-toast-stack": Omit<GtToastStack, keyof GtToastStackAttributes> & { [K in keyof GtToastStack & keyof GtToastStackAttributes]?: GtToastStack[K] } & { [K in keyof GtToastStack & keyof GtToastStackAttributes as `attr:${K}`]?: GtToastStackAttributes[K] } & { [K in keyof GtToastStack & keyof GtToastStackAttributes as `prop:${K}`]?: GtToastStack[K] };
         "gt-toolbar": Omit<GtToolbar, keyof GtToolbarAttributes> & { [K in keyof GtToolbar & keyof GtToolbarAttributes]?: GtToolbar[K] } & { [K in keyof GtToolbar & keyof GtToolbarAttributes as `attr:${K}`]?: GtToolbarAttributes[K] } & { [K in keyof GtToolbar & keyof GtToolbarAttributes as `prop:${K}`]?: GtToolbar[K] };
         "gt-tooltip": Omit<GtTooltip, keyof GtTooltipAttributes> & { [K in keyof GtTooltip & keyof GtTooltipAttributes]?: GtTooltip[K] } & { [K in keyof GtTooltip & keyof GtTooltipAttributes as `attr:${K}`]?: GtTooltipAttributes[K] } & { [K in keyof GtTooltip & keyof GtTooltipAttributes as `prop:${K}`]?: GtTooltip[K] };
         "gt-transfer-box": Omit<GtTransferBox, keyof GtTransferBoxAttributes> & { [K in keyof GtTransferBox & keyof GtTransferBoxAttributes]?: GtTransferBox[K] } & { [K in keyof GtTransferBox & keyof GtTransferBoxAttributes as `attr:${K}`]?: GtTransferBoxAttributes[K] } & { [K in keyof GtTransferBox & keyof GtTransferBoxAttributes as `prop:${K}`]?: GtTransferBox[K] };
@@ -3227,16 +4026,24 @@ export { LocalJSX as JSX };
 declare module "@stencil/core" {
     export namespace JSX {
         interface IntrinsicElements {
+            "gt-action-confirm": LocalJSX.IntrinsicElements["gt-action-confirm"] & JSXBase.HTMLAttributes<HTMLGtActionConfirmElement>;
+            "gt-activity-wave": LocalJSX.IntrinsicElements["gt-activity-wave"] & JSXBase.HTMLAttributes<HTMLGtActivityWaveElement>;
+            "gt-animated-number": LocalJSX.IntrinsicElements["gt-animated-number"] & JSXBase.HTMLAttributes<HTMLGtAnimatedNumberElement>;
+            "gt-animated-timeline": LocalJSX.IntrinsicElements["gt-animated-timeline"] & JSXBase.HTMLAttributes<HTMLGtAnimatedTimelineElement>;
             "gt-button": LocalJSX.IntrinsicElements["gt-button"] & JSXBase.HTMLAttributes<HTMLGtButtonElement>;
             "gt-card": LocalJSX.IntrinsicElements["gt-card"] & JSXBase.HTMLAttributes<HTMLGtCardElement>;
             "gt-checkbox": LocalJSX.IntrinsicElements["gt-checkbox"] & JSXBase.HTMLAttributes<HTMLGtCheckboxElement>;
             "gt-color-picker": LocalJSX.IntrinsicElements["gt-color-picker"] & JSXBase.HTMLAttributes<HTMLGtColorPickerElement>;
+            "gt-command-palette": LocalJSX.IntrinsicElements["gt-command-palette"] & JSXBase.HTMLAttributes<HTMLGtCommandPaletteElement>;
+            "gt-compare-slider": LocalJSX.IntrinsicElements["gt-compare-slider"] & JSXBase.HTMLAttributes<HTMLGtCompareSliderElement>;
+            "gt-completion-burst": LocalJSX.IntrinsicElements["gt-completion-burst"] & JSXBase.HTMLAttributes<HTMLGtCompletionBurstElement>;
             "gt-date-picker": LocalJSX.IntrinsicElements["gt-date-picker"] & JSXBase.HTMLAttributes<HTMLGtDatePickerElement>;
             "gt-date-time-picker": LocalJSX.IntrinsicElements["gt-date-time-picker"] & JSXBase.HTMLAttributes<HTMLGtDateTimePickerElement>;
             "gt-dialog": LocalJSX.IntrinsicElements["gt-dialog"] & JSXBase.HTMLAttributes<HTMLGtDialogElement>;
             "gt-disclosure": LocalJSX.IntrinsicElements["gt-disclosure"] & JSXBase.HTMLAttributes<HTMLGtDisclosureElement>;
             "gt-drawer": LocalJSX.IntrinsicElements["gt-drawer"] & JSXBase.HTMLAttributes<HTMLGtDrawerElement>;
             "gt-empty-state": LocalJSX.IntrinsicElements["gt-empty-state"] & JSXBase.HTMLAttributes<HTMLGtEmptyStateElement>;
+            "gt-expandable-card": LocalJSX.IntrinsicElements["gt-expandable-card"] & JSXBase.HTMLAttributes<HTMLGtExpandableCardElement>;
             "gt-field": LocalJSX.IntrinsicElements["gt-field"] & JSXBase.HTMLAttributes<HTMLGtFieldElement>;
             "gt-file-icon": LocalJSX.IntrinsicElements["gt-file-icon"] & JSXBase.HTMLAttributes<HTMLGtFileIconElement>;
             "gt-file-input": LocalJSX.IntrinsicElements["gt-file-input"] & JSXBase.HTMLAttributes<HTMLGtFileInputElement>;
@@ -3244,24 +4051,36 @@ declare module "@stencil/core" {
             "gt-icon-button": LocalJSX.IntrinsicElements["gt-icon-button"] & JSXBase.HTMLAttributes<HTMLGtIconButtonElement>;
             "gt-input": LocalJSX.IntrinsicElements["gt-input"] & JSXBase.HTMLAttributes<HTMLGtInputElement>;
             "gt-link": LocalJSX.IntrinsicElements["gt-link"] & JSXBase.HTMLAttributes<HTMLGtLinkElement>;
+            "gt-liquid-progress": LocalJSX.IntrinsicElements["gt-liquid-progress"] & JSXBase.HTMLAttributes<HTMLGtLiquidProgressElement>;
+            "gt-magnetic-dock": LocalJSX.IntrinsicElements["gt-magnetic-dock"] & JSXBase.HTMLAttributes<HTMLGtMagneticDockElement>;
             "gt-menu": LocalJSX.IntrinsicElements["gt-menu"] & JSXBase.HTMLAttributes<HTMLGtMenuElement>;
             "gt-menu-divider": LocalJSX.IntrinsicElements["gt-menu-divider"] & JSXBase.HTMLAttributes<HTMLGtMenuDividerElement>;
             "gt-menu-item": LocalJSX.IntrinsicElements["gt-menu-item"] & JSXBase.HTMLAttributes<HTMLGtMenuItemElement>;
+            "gt-morph-icon": LocalJSX.IntrinsicElements["gt-morph-icon"] & JSXBase.HTMLAttributes<HTMLGtMorphIconElement>;
             "gt-panel-header": LocalJSX.IntrinsicElements["gt-panel-header"] & JSXBase.HTMLAttributes<HTMLGtPanelHeaderElement>;
             "gt-popup-surface": LocalJSX.IntrinsicElements["gt-popup-surface"] & JSXBase.HTMLAttributes<HTMLGtPopupSurfaceElement>;
+            "gt-progress-ring": LocalJSX.IntrinsicElements["gt-progress-ring"] & JSXBase.HTMLAttributes<HTMLGtProgressRingElement>;
+            "gt-radial-menu": LocalJSX.IntrinsicElements["gt-radial-menu"] & JSXBase.HTMLAttributes<HTMLGtRadialMenuElement>;
             "gt-radio": LocalJSX.IntrinsicElements["gt-radio"] & JSXBase.HTMLAttributes<HTMLGtRadioElement>;
             "gt-range": LocalJSX.IntrinsicElements["gt-range"] & JSXBase.HTMLAttributes<HTMLGtRangeElement>;
+            "gt-reorder-list": LocalJSX.IntrinsicElements["gt-reorder-list"] & JSXBase.HTMLAttributes<HTMLGtReorderListElement>;
             "gt-scrollbar": LocalJSX.IntrinsicElements["gt-scrollbar"] & JSXBase.HTMLAttributes<HTMLGtScrollbarElement>;
             "gt-select": LocalJSX.IntrinsicElements["gt-select"] & JSXBase.HTMLAttributes<HTMLGtSelectElement>;
             "gt-setting-row": LocalJSX.IntrinsicElements["gt-setting-row"] & JSXBase.HTMLAttributes<HTMLGtSettingRowElement>;
+            "gt-shared-layout": LocalJSX.IntrinsicElements["gt-shared-layout"] & JSXBase.HTMLAttributes<HTMLGtSharedLayoutElement>;
+            "gt-skeleton-morph": LocalJSX.IntrinsicElements["gt-skeleton-morph"] & JSXBase.HTMLAttributes<HTMLGtSkeletonMorphElement>;
             "gt-slider-field": LocalJSX.IntrinsicElements["gt-slider-field"] & JSXBase.HTMLAttributes<HTMLGtSliderFieldElement>;
+            "gt-spotlight": LocalJSX.IntrinsicElements["gt-spotlight"] & JSXBase.HTMLAttributes<HTMLGtSpotlightElement>;
             "gt-state-card": LocalJSX.IntrinsicElements["gt-state-card"] & JSXBase.HTMLAttributes<HTMLGtStateCardElement>;
+            "gt-status-beacon": LocalJSX.IntrinsicElements["gt-status-beacon"] & JSXBase.HTMLAttributes<HTMLGtStatusBeaconElement>;
+            "gt-stream-text": LocalJSX.IntrinsicElements["gt-stream-text"] & JSXBase.HTMLAttributes<HTMLGtStreamTextElement>;
             "gt-suggest-input": LocalJSX.IntrinsicElements["gt-suggest-input"] & JSXBase.HTMLAttributes<HTMLGtSuggestInputElement>;
             "gt-switch": LocalJSX.IntrinsicElements["gt-switch"] & JSXBase.HTMLAttributes<HTMLGtSwitchElement>;
             "gt-tabs": LocalJSX.IntrinsicElements["gt-tabs"] & JSXBase.HTMLAttributes<HTMLGtTabsElement>;
             "gt-tag-chip": LocalJSX.IntrinsicElements["gt-tag-chip"] & JSXBase.HTMLAttributes<HTMLGtTagChipElement>;
             "gt-textarea": LocalJSX.IntrinsicElements["gt-textarea"] & JSXBase.HTMLAttributes<HTMLGtTextareaElement>;
             "gt-time-picker": LocalJSX.IntrinsicElements["gt-time-picker"] & JSXBase.HTMLAttributes<HTMLGtTimePickerElement>;
+            "gt-toast-stack": LocalJSX.IntrinsicElements["gt-toast-stack"] & JSXBase.HTMLAttributes<HTMLGtToastStackElement>;
             "gt-toolbar": LocalJSX.IntrinsicElements["gt-toolbar"] & JSXBase.HTMLAttributes<HTMLGtToolbarElement>;
             "gt-tooltip": LocalJSX.IntrinsicElements["gt-tooltip"] & JSXBase.HTMLAttributes<HTMLGtTooltipElement>;
             "gt-transfer-box": LocalJSX.IntrinsicElements["gt-transfer-box"] & JSXBase.HTMLAttributes<HTMLGtTransferBoxElement>;

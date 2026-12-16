@@ -1,0 +1,38 @@
+@import '../../styles/motion.css';
+:host {
+  display: inline-flex;
+}
+button {
+  min-width: 10em;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  user-select: none;
+  touch-action: none;
+  padding: 10px 16px;
+  border: 1px solid var(--gt-color-border);
+}
+i {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: var(--accent);
+  opacity: 0.28;
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform var(--gt-motion-press) ease-out;
+}
+.holding i {
+  transform: scaleX(1);
+  transition: transform var(--hold) linear;
+}
+
+/* A full fill would incorrectly imply completion before the hold threshold. */
+@media (prefers-reduced-motion: reduce) {
+  .holding i {
+    display: none;
+  }
+}
+:host([data-reduced-motion]) .holding i {
+  display: none;
+}

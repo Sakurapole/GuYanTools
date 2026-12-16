@@ -23,6 +23,7 @@ export class GtTabs {
 
   @Element() host!: HTMLElement;
   @State() private indicatorStyle = 'opacity: 0;';
+  private indicatorVariant = this.variant;
   private resizeObserver?: ResizeObserver;
 
   connectedCallback(): void {
@@ -67,7 +68,12 @@ export class GtTabs {
 
     const rootRect = root.getBoundingClientRect();
     const activeRect = activeTab.getBoundingClientRect();
-    const nextStyle = `opacity: 1; width: ${activeRect.width}px; transform: translate3d(${activeRect.left - rootRect.left}px, 0, 0);`;
+    // The absolute containing block starts inside the border. Keep segmented corners unscaled.
+    const offset = activeRect.left - rootRect.left - root.clientLeft;
+    const line = this.variant === 'line';
+    const nextStyle = `opacity: 1; width: ${line ? 1 : activeRect.width}px; transform: translate3d(${offset}px, 0, 0) scaleX(${line ? activeRect.width : 1});`;
+    // A new element prevents mixing the old scale with the new intrinsic width.
+    this.indicatorVariant = this.variant;
     if (this.indicatorStyle !== nextStyle) this.indicatorStyle = nextStyle;
   };
 
@@ -125,7 +131,12 @@ export class GtTabs {
               {item.label}
             </button>
           ))}
-          <span part="indicator" class="indicator" style={{ cssText: this.indicatorStyle }} />
+          <span
+            key={this.indicatorVariant}
+            part="indicator"
+            class="indicator"
+            style={{ cssText: this.indicatorStyle }}
+          />
         </div>
       </Host>
     );

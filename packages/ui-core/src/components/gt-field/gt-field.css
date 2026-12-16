@@ -46,3 +46,15 @@ label {
 :host([layout='horizontal']) .meta {
   grid-column: 2;
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  .error {
+    animation: explain var(--gt-motion-fast) var(--gt-motion-settle);
+  }
+  @keyframes explain {
+    from {
+      opacity: 0.3;
+      transform: translateX(-4px);
+    }
+  }
+}

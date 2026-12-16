@@ -1,0 +1,24 @@
+@import '../../styles/motion.css';
+div {
+  position: relative;
+  isolation: isolate;
+  border-radius: inherit;
+}
+div::before {
+  content: '';
+  z-index: -1;
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  background: radial-gradient(
+    circle var(--gt-spotlight-radius, 130px) at var(--spot-x, 50%) var(--spot-y, 50%),
+    var(--accent),
+    transparent
+  );
+  opacity: 0;
+  transition: opacity var(--timing);
+}
+div:is(:hover, :focus-within)::before {
+  opacity: 0.19;
+}

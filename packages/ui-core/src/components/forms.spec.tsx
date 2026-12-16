@@ -251,10 +251,16 @@ describe('form and selection components', () => {
       expect.objectContaining({ cursor: 'not-allowed', opacity: '0.58' })
     );
     expect(cssSelectors(css)).toContain(':host(:not([disabled])) label:hover .box');
+    expect(cssDeclarations(css, '.icon path[pathLength]')).toContainEqual(
+      expect.objectContaining({
+        'stroke-dasharray': '1',
+        animation: 'draw var(--gt-motion-normal) var(--gt-motion-settle)',
+      })
+    );
     expect(cssDeclarations(css, '.icon')).toContainEqual(
       expect.objectContaining({
         display: 'block',
-        animation: 'gtCheckboxPop 0.18s cubic-bezier(0.34, 1.56, 0.64, 1) forwards',
+        animation: 'gtCheckboxPop var(--gt-motion-press) var(--gt-motion-settle)',
       })
     );
   });

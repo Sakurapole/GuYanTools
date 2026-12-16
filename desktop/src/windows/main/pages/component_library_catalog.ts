@@ -34,6 +34,7 @@ export const COMPONENT_GROUPS = [
   { id: 'layout', label: '布局与容器' },
   { id: 'structured', label: '结构与工具' },
   { id: 'overlays', label: '浮层与菜单' },
+  { id: 'motion', label: '动态交互' },
 ] as const;
 
 const node = (
@@ -536,7 +537,9 @@ export const COMPONENT_CATALOG: ComponentCatalogEntry[] = [
     summary: '为触发目标提供轻量说明浮层，支持悬停、聚焦与受控 open 状态。',
     demo: {
       props: { content: '保存当前工作区配置 (Ctrl + S)', open: false },
-      children: [node('gt-button', '悬停或聚焦查看提示', undefined, { variant: 'secondary', size: 'sm' })],
+      children: [
+        node('gt-button', '悬停或聚焦查看提示', undefined, { variant: 'secondary', size: 'sm' }),
+      ],
       stateToggle: 'open',
       stateLabel: { open: '常驻显示提示', close: '隐藏提示' },
       layout: 'compact',
@@ -639,12 +642,229 @@ export const COMPONENT_CATALOG: ComponentCatalogEntry[] = [
         width: '360px',
         ariaLabel: '示例浮层容器',
       },
-      children: [
-        node('div', '通用浮层容器已打开。按 Esc 或点击外部遮罩即可关闭。'),
-      ],
+      children: [node('div', '通用浮层容器已打开。按 Esc 或点击外部遮罩即可关闭。')],
       stateToggle: 'modelValue',
       stateLabel: { open: '打开浮层示例', close: '关闭浮层' },
       layout: 'overlay',
+    },
+  },
+  {
+    tag: 'gt-morph-icon',
+    name: 'Morph Icon',
+    group: 'motion',
+    summary: '切换 shape，观察播放、暂停和完成图标的路径变化。',
+    demo: { props: { shape: 'play', label: '播放' }, layout: 'compact' },
+  },
+  {
+    tag: 'gt-animated-number',
+    name: 'Animated Number',
+    group: 'motion',
+    summary: '使用等宽数字显示连续变化的速度。',
+    demo: { props: { value: 128.7, precision: 1, suffix: ' MB/s' }, layout: 'compact' },
+  },
+  {
+    tag: 'gt-shared-layout',
+    name: 'Shared Layout',
+    group: 'motion',
+    summary: '调整布局前调用 capture，更新后调用 play。',
+    demo: {
+      props: {},
+      children: [node('span', '工作区 A'), node('span', '工作区 B')],
+      layout: 'panel',
+    },
+  },
+  {
+    tag: 'gt-magnetic-dock',
+    name: 'Magnetic Dock',
+    group: 'motion',
+    summary: '鼠标经过或聚焦时放大相邻的快捷操作。',
+    demo: {
+      props: {
+        items: [
+          { id: 'open', label: '打开' },
+          { id: 'sync', label: '同步' },
+          { id: 'save', label: '保存' },
+          { id: 'undo', label: '撤销' },
+        ],
+      },
+      layout: 'compact',
+    },
+  },
+  {
+    tag: 'gt-spotlight',
+    name: 'Spotlight',
+    group: 'motion',
+    summary: '根据指针或键盘焦点突出当前操作区域。',
+    demo: { props: {}, children: [node('gt-button', '工作区设置')], layout: 'panel' },
+  },
+  {
+    tag: 'gt-command-palette',
+    name: 'Command Palette',
+    group: 'motion',
+    summary: '输入命令并用上下键选择，回车执行。',
+    demo: {
+      props: {
+        items: [
+          { id: 'open', label: '打开' },
+          { id: 'sync', label: '同步' },
+          { id: 'save', label: '保存' },
+          { id: 'undo', label: '撤销' },
+        ],
+      },
+      layout: 'panel',
+    },
+  },
+  {
+    tag: 'gt-progress-ring',
+    name: 'Progress Ring',
+    group: 'motion',
+    summary: '环形显示任务进度，标注完成或失败。',
+    demo: { props: { value: 68, failed: false }, layout: 'compact' },
+  },
+  {
+    tag: 'gt-liquid-progress',
+    name: 'Liquid Progress',
+    group: 'motion',
+    summary: '水面高度和数值同步反映容量。',
+    demo: { props: { value: 53 }, layout: 'compact' },
+  },
+  {
+    tag: 'gt-activity-wave',
+    name: 'Activity Wave',
+    group: 'motion',
+    summary: '通过归一化的采样序列绘制波形。',
+    demo: {
+      props: {
+        samples: [
+          0.1, 0.2, 0.4, 0.3, 0.8, 0.6, 0.12, 0.5, 0.4, 0.8, 1, 0.7, 0.45, 0.3, 0.9, 0.4, 0.5, 0.23,
+          0.1, 0.2,
+        ],
+      },
+      layout: 'panel',
+    },
+  },
+  {
+    tag: 'gt-stream-text',
+    name: 'Stream Text',
+    group: 'motion',
+    summary: '追加输出，向上滚动时暂停跟随。',
+    demo: { props: { text: '正在整理工作区中的 24 份文档', streaming: true }, layout: 'panel' },
+  },
+  {
+    tag: 'gt-skeleton-morph',
+    name: 'Skeleton Morph',
+    group: 'motion',
+    summary: '切换 loading，在占位和实际内容之间过渡。',
+    demo: { props: { loading: true }, children: [node('p', '已同步 24 份文档')], layout: 'panel' },
+  },
+  {
+    tag: 'gt-reorder-list',
+    name: 'Reorder List',
+    group: 'motion',
+    summary: '拖动行或在手柄上用方向键调整顺序。',
+    demo: {
+      props: {
+        items: [
+          { id: 'open', label: '打开' },
+          { id: 'sync', label: '同步' },
+          { id: 'save', label: '保存' },
+          { id: 'undo', label: '撤销' },
+        ],
+      },
+      layout: 'panel',
+    },
+  },
+  {
+    tag: 'gt-expandable-card',
+    name: 'Expandable Card',
+    group: 'motion',
+    summary: '展开详细信息并返回摘要。',
+    demo: {
+      props: { heading: '工作区概览', expanded: false },
+      children: [node('p', '24 份文档 · 3 个待办')],
+      layout: 'panel',
+    },
+  },
+  {
+    tag: 'gt-radial-menu',
+    name: 'Radial Menu',
+    group: 'motion',
+    summary: '展开圆形工具组，使用方向键切换。',
+    demo: {
+      props: {
+        items: [
+          { id: 'open', label: '打开' },
+          { id: 'sync', label: '同步' },
+          { id: 'save', label: '保存' },
+          { id: 'undo', label: '撤销' },
+        ],
+      },
+      layout: 'compact',
+    },
+  },
+  {
+    tag: 'gt-toast-stack',
+    name: 'Toast Stack',
+    group: 'motion',
+    summary: '通知堆叠、展开、撤销和关闭。',
+    demo: {
+      props: {
+        items: [
+          { id: 'a', message: '已归档文档', undoLabel: '撤销' },
+          { id: 'b', message: '已连接' },
+          { id: 'c', message: '已保存' },
+        ],
+      },
+      layout: 'panel',
+    },
+  },
+  {
+    tag: 'gt-action-confirm',
+    name: 'Action Confirm',
+    group: 'motion',
+    summary: '按住确认，松开或移出取消。',
+    demo: { props: { label: '长按归档', holdMs: 900 }, layout: 'compact' },
+  },
+  {
+    tag: 'gt-animated-timeline',
+    name: 'Animated Timeline',
+    group: 'motion',
+    summary: '标明已完成、当前和后续阶段。',
+    demo: {
+      props: { steps: ['扫描文件', '同步', '校验'], current: 1, failed: false },
+      layout: 'panel',
+    },
+  },
+  {
+    tag: 'gt-compare-slider',
+    name: 'Compare Slider',
+    group: 'motion',
+    summary: '拖动分界线或按左右键查看差异。',
+    demo: {
+      props: { value: 48 },
+      children: [
+        node('gt-card', '原始版本 · 1280 px', 'before'),
+        node('gt-card', '预览版本 · 2560 px', 'after', { variant: 'muted' }),
+      ],
+      layout: 'panel',
+    },
+  },
+  {
+    tag: 'gt-status-beacon',
+    name: 'Status Beacon',
+    group: 'motion',
+    summary: '显示连接过程与最终状态。',
+    demo: { props: { status: 'connecting' }, layout: 'compact' },
+  },
+  {
+    tag: 'gt-completion-burst',
+    name: 'Completion Burst',
+    group: 'motion',
+    summary: '完成操作后调用 celebrate 播放一次反馈。',
+    demo: {
+      props: { label: '已完成' },
+      children: [node('gt-tag-chip', undefined, undefined, { label: '任务完成' })],
+      layout: 'compact',
     },
   },
 ];

@@ -1,0 +1,43 @@
+@import '../../styles/motion.css';
+:host {
+  display: inline-block;
+}
+span {
+  display: inline-flex;
+  gap: 10px;
+  align-items: center;
+}
+i {
+  position: relative;
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: currentColor;
+  color: var(--gt-color-text-muted);
+  transition: color var(--timing);
+}
+:host([status='online']) i,
+:host([status='connecting']) i {
+  color: var(--accent);
+}
+:host([status='error']) i {
+  color: var(--gt-color-danger);
+}
+:host([status='connecting']) i::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 1px solid;
+  border-radius: 50%;
+  animation: ping 1.35s ease-out infinite;
+}
+:host([data-paused]) i::after {
+  animation-play-state: paused;
+}
+@keyframes ping {
+  to {
+    transform: scale(2.4);
+    opacity: 0;
+  }
+}
