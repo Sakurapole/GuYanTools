@@ -200,6 +200,8 @@ function enumSelectOptions(options: string[]): UiSelectOption[] {
 }
 
 function setDemoProp(propName: string, value: unknown): void {
+  // Component events can carry values outside the documented prop types. Never forward a Symbol into a DOM property.
+  if (typeof value === 'symbol') return;
   demoProps.value = {
     ...demoProps.value,
     [propName]: value,
