@@ -246,7 +246,7 @@ export function registerTerminalIpcHandlers() {
   });
 
   ipcMain.handle('terminal:clipboard-write', async (_event, text: string) => {
-    clipboard.writeText(text ?? '');
+    await clipboard.writeText(text ?? '');
   });
 
   registered = true;

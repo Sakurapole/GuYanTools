@@ -18,7 +18,11 @@ vi.mock('./host_services', () => ({
     bindMainWindow() {}
   },
 }));
-vi.mock('./runtime_router', () => ({ PluginRuntimeRouter: class {} }));
+vi.mock('./runtime_router', () => ({
+  PluginRuntimeRouter: class {
+    async warmHostOverlay() {}
+  },
+}));
 vi.mock('./contribution_assembler', () => ({ PluginContributionAssembler: class {} }));
 vi.mock('./lifecycle_manager', () => ({ PluginLifecycleManager: class {} }));
 vi.mock('./manifest_resolver', () => ({ PluginManifestResolver: class {} }));

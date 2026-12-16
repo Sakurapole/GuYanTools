@@ -2,7 +2,6 @@ import type {
   NativeRuntimeErrorPayload,
   NativeRuntimeMessage,
   NativeRuntimeMessageType,
-  NATIVE_RUNTIME_PROTOCOL_VERSION,
 } from '@/contracts/native_runtime';
 
 export const MAX_NATIVE_RUNTIME_MESSAGE_BYTES = 1024 * 1024;

@@ -1,4 +1,5 @@
-import { clipboard } from 'electron';
+import { clipboard, ClipboardItem } from 'electron';
+import { readClipboardMimeText } from '@/main/clipboard/clipboard_api';
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
@@ -8,19 +9,32 @@ import { promisify } from 'node:util';
 const execFileAsync = promisify(execFile);
 
 export interface ClipboardPlatformAdapter {
-  readFilePaths(formats: string[], options?: { forceFallback?: boolean }): Promise<string[]>;
+  readFilePaths(
+    items: Electron.ClipboardItem[],
+    options?: { forceFallback?: boolean }
+  ): Promise<string[]>;
   writeFilePaths(paths: string[], options?: { imagePath?: string }): Promise<void>;
 }
 
 class DefaultClipboardPlatformAdapter implements ClipboardPlatformAdapter {
-  async readFilePaths(formats: string[]) {
-    return uniqueExistingPaths(readPathsFromUriList(formats));
+  async readFilePaths(items: Electron.ClipboardItem[]) {
+    return uniqueExistingPaths(await readPathsFromUriList(items));
   }
 
   async writeFilePaths(paths: string[]) {
     const existingPaths = uniqueExistingPaths(paths);
     const uriList = existingPaths.map((item) => pathToFileURL(item).toString()).join('\n');
-    clipboard.writeText(uriList || paths.join('\n'));
+    const text = uriList || paths.join('\n');
+    if (!uriList) {
+      await clipboard.writeText(text);
+      return;
+    }
+    await clipboard.write([
+      new ClipboardItem({
+        'text/plain': text,
+        'text/uri-list': new Blob([text], { type: 'text/uri-list' }),
+      }),
+    ]);
   }
 }
 
@@ -29,42 +43,41 @@ class LinuxClipboardPlatformAdapter extends DefaultClipboardPlatformAdapter {
     const existingPaths = uniqueExistingPaths(paths);
     const uriList = existingPaths.map((item) => pathToFileURL(item).toString()).join('\n');
     if (!uriList) {
-      clipboard.writeText(paths.join('\n'));
+      await clipboard.writeText(paths.join('\n'));
       return;
     }
 
-    clipboard.writeText(uriList);
-    clipboard.writeBuffer('text/uri-list', Buffer.from(`${uriList}\n`, 'utf8'));
-    clipboard.writeBuffer(
-      'x-special/gnome-copied-files',
-      Buffer.from(`copy\n${uriList}\n`, 'utf8')
-    );
+    const uriListWithEnding = `${uriList}\n`;
+    await clipboard.write([
+      new ClipboardItem({
+        'text/plain': uriList,
+        'text/uri-list': new Blob([uriListWithEnding], { type: 'text/uri-list' }),
+        'x-special/gnome-copied-files': new Blob([`copy\n${uriListWithEnding}`], {
+          type: 'x-special/gnome-copied-files',
+        }),
+      }),
+    ]);
   }
 }
 
 class WindowsClipboardPlatformAdapter implements ClipboardPlatformAdapter {
-  async readFilePaths(formats: string[], options?: { forceFallback?: boolean }) {
-    const paths = uniqueExistingPaths([
-      ...readPathsFromFileNameW(formats),
-      ...readPathsFromFileName(formats),
-      ...readPathsFromWindowsDropFiles(),
-      ...readPathsFromUriList(formats),
-    ]);
-    if (
-      paths.length ||
-      (!options?.forceFallback && !shouldTryWindowsFileDropListFallback(formats))
-    ) {
-      return paths;
+  async readFilePaths(items: Electron.ClipboardItem[], options?: { forceFallback?: boolean }) {
+    const paths = uniqueExistingPaths(await readPathsFromUriList(items));
+    if (paths.length) return paths;
+
+    const formats = items.flatMap((item) => item.types);
+    // Electron also exposes native formats (FileNameW, CF_HDROP) in item.types.
+    if (!options?.forceFallback && !shouldTryWindowsFileDropListFallback(formats)) {
+      return [];
     }
 
-    const fallbackPaths = await readWindowsFileDropListFromClipboard();
-    return uniqueExistingPaths([...paths, ...fallbackPaths]);
+    return uniqueExistingPaths(await readWindowsFileDropListFromClipboard());
   }
 
   async writeFilePaths(paths: string[], options?: { imagePath?: string }) {
     const existingPaths = uniqueExistingPaths(paths);
     if (!existingPaths.length) {
-      clipboard.writeText(paths.join('\n'));
+      await clipboard.writeText(paths.join('\n'));
       return;
     }
 
@@ -79,47 +92,14 @@ export const clipboardPlatformAdapter: ClipboardPlatformAdapter =
       ? new LinuxClipboardPlatformAdapter()
       : new DefaultClipboardPlatformAdapter();
 
-function readPathsFromFileNameW(formats: string[]) {
-  if (process.platform !== 'win32' && !hasClipboardFormat(formats, 'FileNameW')) return [];
-  return readClipboardBufferPaths('FileNameW', 'utf16le');
-}
-
-function readPathsFromFileName(formats: string[]) {
-  if (process.platform !== 'win32' && !hasClipboardFormat(formats, 'FileName')) return [];
-  return readClipboardBufferPaths('FileName', 'utf8');
-}
-
-function readPathsFromWindowsDropFiles() {
-  if (process.platform !== 'win32') {
-    return [];
-  }
-
-  try {
-    const buffer = clipboard.readBuffer('CF_HDROP');
-    if (buffer.length < 20) return [];
-    const pathsOffset = buffer.readUInt32LE(0);
-    const isWide = buffer.readUInt32LE(16) !== 0;
-    if (pathsOffset <= 0 || pathsOffset >= buffer.length) return [];
-    const payload = buffer.subarray(pathsOffset);
-    return splitNullDelimitedPaths(payload, isWide ? 'utf16le' : 'utf8');
-  } catch (error) {
-    console.warn('[multi-device-clipboard] Failed to read CF_HDROP clipboard paths:', error);
-    return [];
-  }
-}
-
-function readPathsFromUriList(formats: string[]) {
-  if (!hasClipboardFormat(formats, 'text/uri-list')) return [];
-  try {
-    return clipboard
-      .readBuffer('text/uri-list')
-      .toString('utf8')
-      .split(/\r?\n/)
+async function readPathsFromUriList(items: Electron.ClipboardItem[]) {
+  const uriList = await readClipboardMimeText(items, 'text/uri-list');
+  return (
+    uriList
+      ?.split(/\r?\n/)
       .map((line) => line.trim())
-      .filter((line) => line && !line.startsWith('#'));
-  } catch {
-    return [];
-  }
+      .filter((line) => line && !line.startsWith('#')) ?? []
+  );
 }
 
 function shouldTryWindowsFileDropListFallback(formats: string[]) {
@@ -131,9 +111,6 @@ function shouldTryWindowsFileDropListFallback(formats: string[]) {
       /file|drop|shell|hdrop|preferred\s*dropeffect|dataobject/i.test(format)
     )
   ) {
-    return true;
-  }
-  if (!formats.length) {
     return true;
   }
   return !formats.every(
@@ -289,10 +266,6 @@ function getWindowsPowerShellPath() {
   );
 }
 
-function hasClipboardFormat(formats: string[], expected: string) {
-  return formats.some((format) => format.toLowerCase() === expected.toLowerCase());
-}
-
 function isTextClipboardFormat(format: string) {
   return /^text\/|text|unicode text|html format|locale/i.test(format);
 }
@@ -311,24 +284,6 @@ function isWindowsFileDropResult(value: unknown): value is { paths: string[]; fo
       (Array.isArray(candidate.formats) &&
         candidate.formats.every((item) => typeof item === 'string')))
   );
-}
-
-function readClipboardBufferPaths(format: string, encoding: BufferEncoding) {
-  try {
-    return splitNullDelimitedPaths(clipboard.readBuffer(format), encoding);
-  } catch (error) {
-    console.warn(`[multi-device-clipboard] Failed to read ${format} clipboard paths:`, error);
-    return [];
-  }
-}
-
-function splitNullDelimitedPaths(buffer: Buffer, encoding: BufferEncoding) {
-  if (!buffer.length) return [];
-  return buffer
-    .toString(encoding)
-    .split('\u0000')
-    .map((item) => item.trim())
-    .filter(Boolean);
 }
 
 function uniqueExistingPaths(paths: string[]) {

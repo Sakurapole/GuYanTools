@@ -1,4 +1,6 @@
 import { ipcMain, shell, dialog, clipboard } from 'electron';
+import { readClipboardMimeText } from '@/main/clipboard/clipboard_api';
+import { clipboardPlatformAdapter } from '@/main/multi-device-clipboard/clipboard_platform_adapter';
 import { existsSync } from 'node:fs';
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import type { SaveFileOptions, SelectFileOptions } from '@/contracts/shell';
@@ -95,25 +97,15 @@ export function registerShellIpcHandlers() {
   });
 
   ipcMain.handle('shell:clipboard-write-text', async (_event, text: string) => {
-    clipboard.writeText(text ?? '');
+    await clipboard.writeText(text ?? '');
   });
 
   ipcMain.handle('shell:clipboard-read-paths', async () => {
-    const formats = clipboard.availableFormats();
-    if (formats.includes('FileNameW')) {
-      const buffer = clipboard.readBuffer('FileNameW');
-      const paths = buffer
-        .toString('utf16le')
-        .split('\u0000')
-        .map((item) => item.trim())
-        .filter(Boolean)
-        .filter((item) => existsSync(item));
-      if (paths.length) {
-        return paths;
-      }
-    }
+    const items = await clipboard.read();
+    const paths = await clipboardPlatformAdapter.readFilePaths(items);
+    if (paths.length) return paths;
 
-    const text = clipboard.readText();
+    const text = (await readClipboardMimeText(items, 'text/plain')) ?? '';
     return text
       .split(/\r?\n/)
       .map((item) => item.trim().replace(/^"|"$/g, ''))

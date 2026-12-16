@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import vue from '@vitejs/plugin-vue';
 import react from '@vitejs/plugin-react';
 import path from 'path';
@@ -8,7 +9,7 @@ const isBuilderElectron = process.env.BUILDER_ELECTRON === 'true';
 
 // https://vitejs.dev/config
 export default defineConfig({
-  base: isBuilderElectron ? './' : '/',
+  base: './',
   cacheDir: '.vite/cache/main_window',
   optimizeDeps: {
     include: [

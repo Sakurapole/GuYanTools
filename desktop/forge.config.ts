@@ -10,7 +10,7 @@ import { FuseV1Options, FuseVersion } from '@electron/fuses';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-async function copyNativeCorePackageFiles(buildPath: string) {
+async function copyNativeCorePackage({ buildPath }: { buildPath: string }) {
   const coreRoot = path.resolve(__dirname, '..', 'multi_platform_core');
   const packageRoot = path.join(buildPath, 'node_modules', '@guyantools', 'core');
   const files = [
@@ -41,14 +41,14 @@ async function copyNativeCorePackageFiles(buildPath: string) {
   }
 }
 
-function copyNativeCorePackage(
-  buildPath: string,
-  _electronVersion: string,
-  _platform: string,
-  _arch: string,
-  callback: (error?: Error | null) => void,
-) {
-  copyNativeCorePackageFiles(buildPath).then(() => callback()).catch(callback);
+// Packager preserves the source basename for extraResource, but this directory
+// is named "resources" in the source tree and "android-tools" at runtime.
+async function copyAndroidTools({ buildPath }: { buildPath: string }) {
+  await fs.cp(
+    path.resolve(__dirname, 'src', 'main', 'android-tools', 'resources'),
+    path.join(path.dirname(buildPath), 'android-tools'),
+    { recursive: true },
+  );
 }
 
 const config: ForgeConfig = {
@@ -57,13 +57,13 @@ const config: ForgeConfig = {
     asar: true,
     extraResource: [
       path.resolve(__dirname, 'src', 'assets', 'icons'),
-      path.resolve(__dirname, 'src', 'main', 'android-tools', 'resources'),
+      path.resolve(__dirname, 'resources', 'native-plugins'),
       path.resolve(__dirname, 'resources', 'model-plugins'),
       path.resolve(__dirname, 'resources', 'knowledge-plugins'),
       path.resolve(__dirname, 'resources', 'plugin-development-demo'),
       ...(process.platform === 'win32' ? [path.resolve(__dirname, 'resources', 'guyantools-terminal-broker.exe')] : []),
     ],
-    afterCopy: [copyNativeCorePackage],
+    afterCopy: [copyNativeCorePackage, copyAndroidTools],
   },
   rebuildConfig: {},
   makers: [

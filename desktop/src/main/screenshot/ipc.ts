@@ -4,13 +4,13 @@ import path from 'node:path';
 import {
   app,
   BrowserWindow,
-  clipboard,
   desktopCapturer,
   dialog,
   ipcMain,
   nativeImage,
   screen,
 } from 'electron';
+import { writeClipboardImage } from '@/main/clipboard/clipboard_api';
 import type {
   ScreenshotCaptureImage,
   ScreenshotCaptureRequest,
@@ -268,7 +268,7 @@ function registerScreenshotOutputHandlers() {
     if (img.isEmpty()) {
       throw new Error('截图图像解码失败');
     }
-    clipboard.writeImage(img);
+    await writeClipboardImage(img.toPNG());
   });
 
   ipcMain.handle(

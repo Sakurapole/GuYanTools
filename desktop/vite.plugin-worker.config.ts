@@ -6,11 +6,12 @@ export default defineConfig({
     alias: { '@': path.resolve(__dirname, 'src') },
   },
   build: {
-    ssr: path.resolve(__dirname, 'src/main/plugin-host/utility_worker_entry.ts'),
+    ssr: true,
     outDir: path.resolve(__dirname, '.vite/build'),
     emptyOutDir: false,
     minify: false,
     rollupOptions: {
+      input: path.resolve(__dirname, 'src/main/plugin-host/utility_worker_entry.ts'),
       external: ['electron', '@guyantools/core'],
       output: { format: 'cjs', entryFileNames: 'plugin-worker.js' },
     },

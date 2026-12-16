@@ -167,9 +167,10 @@ export class PluginRuntimeRouter {
       permissions: record.approvedPermissions,
     };
 
-    this.runtimeContextByWebContentsId.set(pluginView.webContents.id, context);
-    this.registeredCommandsByRuntimeId.set(pluginView.webContents.id, new Set());
-    this.registeredCapabilitiesByRuntimeId.set(pluginView.webContents.id, new Set());
+    const runtimeId = pluginView.webContents.id;
+    this.runtimeContextByWebContentsId.set(runtimeId, context);
+    this.registeredCommandsByRuntimeId.set(runtimeId, new Set());
+    this.registeredCapabilitiesByRuntimeId.set(runtimeId, new Set());
 
     if (knowledgeEditor) {
       const session = await createKnowledgeEditorSession({
@@ -181,18 +182,18 @@ export class PluginRuntimeRouter {
         readOnly: !record.manifest.contributes.knowledgeEditors?.find((item) => item.id === knowledgeEditor.editorId)?.capabilities.includes('save'),
         capabilities: record.manifest.contributes.knowledgeEditors?.find((item) => item.id === knowledgeEditor.editorId)?.capabilities,
       });
-      knowledgeEditorSessions.bind(pluginView.webContents.id, session.context, session.handlers);
+      knowledgeEditorSessions.bind(runtimeId, session.context, session.handlers);
     }
 
     pluginView.webContents.on('destroyed', () => {
-      knowledgeEditorSessions.revoke(pluginView.webContents.id);
-      this.runtimeContextByWebContentsId.delete(pluginView.webContents.id);
-      this.registeredCommandsByRuntimeId.delete(pluginView.webContents.id);
-      this.registeredCapabilitiesByRuntimeId.delete(pluginView.webContents.id);
-      this.rejectPendingCommandsForRuntime(pluginView.webContents.id);
+      knowledgeEditorSessions.revoke(runtimeId);
+      this.runtimeContextByWebContentsId.delete(runtimeId);
+      this.registeredCommandsByRuntimeId.delete(runtimeId);
+      this.registeredCapabilitiesByRuntimeId.delete(runtimeId);
+      this.rejectPendingCommandsForRuntime(runtimeId);
     });
 
-    pluginView.webContents.on('console-message', (_event, _level, message, line, sourceId) => {
+    pluginView.webContents.on('console-message', ({ message, lineNumber: line, sourceId }) => {
       this.hostServices.observability.info(
         record.manifest.id,
         `Plugin console ${record.manifest.id}: ${message}`,
@@ -251,10 +252,10 @@ export class PluginRuntimeRouter {
       runtime: record.manifest.runtime,
       permissions: record.approvedPermissions,
     };
-    this.runtimeContextByWebContentsId.set(view.webContents.id, context);
-    this.registeredCommandsByRuntimeId.set(view.webContents.id, new Set());
-    this.registeredCapabilitiesByRuntimeId.set(view.webContents.id, new Set());
     const runtimeId = view.webContents.id;
+    this.runtimeContextByWebContentsId.set(runtimeId, context);
+    this.registeredCommandsByRuntimeId.set(runtimeId, new Set());
+    this.registeredCapabilitiesByRuntimeId.set(runtimeId, new Set());
     const ready = new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pendingWorkerReady.delete(runtimeId);
@@ -274,9 +275,9 @@ export class PluginRuntimeRouter {
         this.pendingWorkerReady.delete(runtimeId);
         pending.reject(new PluginApiError('TOOL_UNAVAILABLE', 'PLUGIN_RUNTIME_UNAVAILABLE'));
       }
-      this.runtimeContextByWebContentsId.delete(view.webContents.id);
-      this.registeredCommandsByRuntimeId.delete(view.webContents.id);
-      this.registeredCapabilitiesByRuntimeId.delete(view.webContents.id);
+      this.runtimeContextByWebContentsId.delete(runtimeId);
+      this.registeredCommandsByRuntimeId.delete(runtimeId);
+      this.registeredCapabilitiesByRuntimeId.delete(runtimeId);
       this.rejectPendingCommandsForRuntime(runtimeId);
       if (this.workerViewsByPluginId.get(record.manifest.id)?.view === view) {
         this.workerViewsByPluginId.delete(record.manifest.id);
@@ -387,11 +388,12 @@ export class PluginRuntimeRouter {
       runtime: record.manifest.runtime,
       permissions: record.approvedPermissions,
     };
-    this.runtimeContextByWebContentsId.set(pluginView.webContents.id, context);
-    this.registeredCommandsByRuntimeId.set(pluginView.webContents.id, new Set());
-    this.registeredCapabilitiesByRuntimeId.set(pluginView.webContents.id, new Set());
+    const runtimeId = pluginView.webContents.id;
+    this.runtimeContextByWebContentsId.set(runtimeId, context);
+    this.registeredCommandsByRuntimeId.set(runtimeId, new Set());
+    this.registeredCapabilitiesByRuntimeId.set(runtimeId, new Set());
     knowledgeEditorSessions.bind(
-      pluginView.webContents.id,
+      runtimeId,
       session.context,
       session.handlers,
       (dirty) => {
@@ -417,13 +419,13 @@ export class PluginRuntimeRouter {
     }
     views.set(mountId, mounted);
     pluginView.webContents.on('destroyed', () => {
-      knowledgeEditorSessions.revoke(pluginView.webContents.id);
-      this.runtimeContextByWebContentsId.delete(pluginView.webContents.id);
-      this.registeredCommandsByRuntimeId.delete(pluginView.webContents.id);
-      this.registeredCapabilitiesByRuntimeId.delete(pluginView.webContents.id);
+      knowledgeEditorSessions.revoke(runtimeId);
+      this.runtimeContextByWebContentsId.delete(runtimeId);
+      this.registeredCommandsByRuntimeId.delete(runtimeId);
+      this.registeredCapabilitiesByRuntimeId.delete(runtimeId);
       views?.delete(mountId);
       if (views?.size === 0) this.knowledgeMountedByWindowId.delete(mainWindow.id);
-      this.rejectPendingCommandsForRuntime(pluginView.webContents.id);
+      this.rejectPendingCommandsForRuntime(runtimeId);
     });
     try {
       await pluginView.webContents.loadURL(
@@ -435,11 +437,11 @@ export class PluginRuntimeRouter {
       return { mountId };
     } catch (error) {
       views.delete(mountId);
-      this.runtimeContextByWebContentsId.delete(pluginView.webContents.id);
-      this.registeredCommandsByRuntimeId.delete(pluginView.webContents.id);
-      this.registeredCapabilitiesByRuntimeId.delete(pluginView.webContents.id);
-      knowledgeEditorSessions.revoke(pluginView.webContents.id);
-      if (!pluginView.webContents.isDestroyed()) pluginView.webContents.close();
+      this.runtimeContextByWebContentsId.delete(runtimeId);
+      this.registeredCommandsByRuntimeId.delete(runtimeId);
+      this.registeredCapabilitiesByRuntimeId.delete(runtimeId);
+      knowledgeEditorSessions.revoke(runtimeId);
+      if (pluginView.webContents && !pluginView.webContents.isDestroyed()) pluginView.webContents.close();
       throw error;
     }
   }

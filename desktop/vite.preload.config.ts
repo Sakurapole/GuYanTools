@@ -10,17 +10,20 @@ export default defineConfig({
       '@': path.resolve(__dirname, 'src'),
     },
   },
-  build: isBuilderElectron ? {
-    ssr: path.resolve(__dirname, 'src/preload.ts'),
-    outDir: path.resolve(__dirname, '.vite/build'),
-    emptyOutDir: false,
-    minify: false,
+  build: {
+    ...(isBuilderElectron ? {
+      ssr: path.resolve(__dirname, 'src/preload.ts'),
+      outDir: path.resolve(__dirname, '.vite/build'),
+      emptyOutDir: false,
+      minify: false,
+    } : {}),
     rollupOptions: {
       external: ['electron'],
       output: {
         format: 'cjs',
         entryFileNames: 'preload.js',
+        inlineDynamicImports: true,
       },
     },
-  } : undefined,
+  },
 });

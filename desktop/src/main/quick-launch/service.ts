@@ -211,7 +211,7 @@ export class QuickLaunchService {
   async execute(result: QuickLaunchResult, options?: QuickLaunchExecuteOptions): Promise<void> {
     const mode = normalizeQuickLaunchExecutionMode(options?.mode);
     if (mode === 'copy' || mode === 'copy-path') {
-      clipboard.writeText(copyQuickLaunchResultText(result, mode === 'copy-path'));
+      await clipboard.writeText(copyQuickLaunchResultText(result, mode === 'copy-path'));
       return;
     }
 
@@ -346,7 +346,7 @@ export class QuickLaunchService {
         await shell.openExternal(action.url);
         return;
       case 'copy-text':
-        clipboard.writeText(action.text);
+        await clipboard.writeText(action.text);
         return;
       case 'start-everything':
         await this.startEverything();

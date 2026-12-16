@@ -107,8 +107,10 @@ async function loadStoredToken() {
   storedTokenLoaded = true;
   try {
     const payload = (await fs.readJSON(getAuthFilePath())) as { encryptedToken?: string };
-    if (payload.encryptedToken && safeStorage.isEncryptionAvailable()) {
-      storedToken = safeStorage.decryptString(Buffer.from(payload.encryptedToken, 'base64'));
+    if (payload.encryptedToken && (await safeStorage.isAsyncEncryptionAvailable())) {
+      storedToken = (await safeStorage.decryptStringAsync(
+        Buffer.from(payload.encryptedToken, 'base64')
+      )).result;
     }
   } catch (error: any) {
     if (error?.code !== 'ENOENT') {
@@ -121,13 +123,13 @@ async function loadStoredToken() {
 }
 
 async function persistStoredToken(token: string) {
-  if (!safeStorage.isEncryptionAvailable()) {
+  if (!(await safeStorage.isAsyncEncryptionAvailable())) {
     throw new Error(
       '当前系统不支持安全保存 GitHub Token，可改用 GUYANTOOLS_GITHUB_TOKEN 环境变量。'
     );
   }
 
-  const encryptedToken = safeStorage.encryptString(token).toString('base64');
+  const encryptedToken = (await safeStorage.encryptStringAsync(token)).toString('base64');
   await fs.ensureDir(app.getPath('userData'));
   await fs.writeJSON(getAuthFilePath(), { encryptedToken }, { spaces: 2 });
   storedToken = token;

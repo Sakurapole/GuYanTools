@@ -8,15 +8,16 @@ export default defineConfig({
     },
   },
   build: {
-    lib: {
-      entry: 'src/core/plugin_core/preload.plugin.ts',
-      formats: ['cjs'],
-      fileName: () => 'preload-plugin.js'
-    },
+    ssr: path.resolve(__dirname, 'src/core/plugin_core/preload.plugin.ts'),
     outDir: '.vite/build',
     emptyOutDir: false,
     rollupOptions: {
-      external: ['electron']
-    }
-  }
+      external: ['electron'],
+      output: {
+        format: 'cjs',
+        entryFileNames: 'preload-plugin.js',
+        inlineDynamicImports: true,
+      },
+    },
+  },
 });

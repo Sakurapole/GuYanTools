@@ -1,7 +1,8 @@
 import { randomUUID, createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { app, clipboard, dialog, nativeImage, screen } from 'electron';
+import { app, dialog, nativeImage, screen } from 'electron';
+import { writeClipboardImage } from '@/main/clipboard/clipboard_api';
 import type {
   NativeScreenshotAnnotation,
   NativeScreenshotAssetRef,
@@ -174,7 +175,7 @@ export class NativeScreenshotHost {
       case 'clipboard': {
         const image = nativeImage.createFromBuffer(bytes);
         if (image.isEmpty()) throw new Error('SCREENSHOT_OUTPUT_DENIED: invalid image');
-        clipboard.writeImage(image);
+        await writeClipboardImage(image.toPNG());
         return { kind: input.kind, accepted: true };
       }
       case 'file': {

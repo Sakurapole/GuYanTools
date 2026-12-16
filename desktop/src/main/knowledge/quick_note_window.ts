@@ -137,14 +137,18 @@ export function toggleQuickNoteWindow() {
 }
 
 export function captureClipboardToQuickNoteWindow() {
-  const text = clipboard.readText().trim();
-  void showQuickNoteWindow({
-    body: text,
-    tags: ['剪贴板'],
-    color: 'blue',
-  }).catch((error) => {
-    console.warn('[quick-note] Failed to open clipboard note window:', error);
-  });
+  void clipboard
+    .readText()
+    .then((value) =>
+      showQuickNoteWindow({
+        body: value.trim(),
+        tags: ['剪贴板'],
+        color: 'blue',
+      })
+    )
+    .catch((error) => {
+      console.warn('[quick-note] Failed to open clipboard note window:', error);
+    });
 }
 
 export function registerQuickNoteWindowHandlers() {

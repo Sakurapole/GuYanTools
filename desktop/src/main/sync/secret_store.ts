@@ -5,8 +5,8 @@ import path from 'node:path';
 export async function saveSyncSecret(key: string, value: string): Promise<void> {
   const file = secretPath(key);
   await mkdir(path.dirname(file), { recursive: true });
-  const payload = safeStorage.isEncryptionAvailable()
-    ? safeStorage.encryptString(value).toString('base64')
+  const payload = (await safeStorage.isAsyncEncryptionAvailable())
+    ? (await safeStorage.encryptStringAsync(value)).toString('base64')
     : Buffer.from(value, 'utf8').toString('base64');
   await writeFile(file, payload, 'utf8');
 }
@@ -18,8 +18,8 @@ export async function readSyncSecret(key: string): Promise<string> {
   }
 
   const bytes = Buffer.from(raw, 'base64');
-  return safeStorage.isEncryptionAvailable()
-    ? safeStorage.decryptString(bytes)
+  return (await safeStorage.isAsyncEncryptionAvailable())
+    ? (await safeStorage.decryptStringAsync(bytes)).result
     : bytes.toString('utf8');
 }
 
