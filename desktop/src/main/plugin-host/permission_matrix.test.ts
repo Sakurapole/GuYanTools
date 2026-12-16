@@ -49,9 +49,13 @@ describe('permission matrix', () => {
     expect(sandboxed).toContain('android.sessions.control');
   });
 
-  it('only pre-selects default tier in install dialog suggestions', () => {
+  it('pre-selects all sandbox-allowed declared permissions in install dialog suggestions', () => {
     const declared = ['workspace.read', 'files.write', 'android.fastboot.reboot'] as const;
-    expect(getDefaultApprovedSuggestions(declared)).toEqual(['workspace.read']);
+    expect(getDefaultApprovedSuggestions(declared)).toEqual([
+      'workspace.read',
+      'files.write',
+      'android.fastboot.reboot',
+    ]);
   });
 
   it('diffs newly declared permissions for re-approval', () => {
@@ -65,7 +69,7 @@ describe('permission matrix', () => {
     const manager = new PluginPermissionManager();
     const sandboxed = manager.getAllowedPermissions('sandboxed');
     const trusted = manager.getAllowedPermissions('trusted');
-    expect(PLUGIN_PERMISSION_META.length).toBeGreaterThanOrEqual(30);
+    expect(PLUGIN_PERMISSION_META).toHaveLength(sandboxed.length + 3);
     expect(sandboxed.length + 3).toBe(trusted.length);
   });
 });

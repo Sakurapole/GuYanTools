@@ -28,6 +28,12 @@ const PERMISSION_META: Array<{
     description: '在应用内注册页面、组件或命令入口',
   },
   {
+    permission: 'ui.native-window',
+    tier: 'builtin',
+    title: '运行原生窗口',
+    description: '仅内置插件可使用',
+  },
+  {
     permission: 'observability.logs',
     tier: 'default',
     title: '写入插件日志',
@@ -130,6 +136,12 @@ const PERMISSION_META: Array<{
     description: '允许插件在后台持续运行',
   },
   {
+    permission: 'models.execute',
+    tier: 'elevated',
+    title: '运行本机模型',
+    description: '安装 Python 依赖并在本机执行模型代码；目前仅内置插件可使用',
+  },
+  {
     permission: 'commands.execute',
     tier: 'elevated',
     title: '执行插件命令',
@@ -209,6 +221,13 @@ const PERMISSION_META: Array<{
   },
 ];
 
+export function getRemoteInstallPermissions(declared: readonly PluginPermission[]): PluginPermission[] {
+  return declared.filter((permission) => {
+    const tier = getPermissionTier(permission);
+    return tier === 'default' || tier === 'elevated';
+  });
+}
+
 const BY_PERMISSION = new Map(PERMISSION_META.map((meta) => [meta.permission, meta]));
 
 export function getPermissionCopy(permission: PluginPermission) {
@@ -224,5 +243,5 @@ export function getPermissionTier(permission: PluginPermission): PermissionTier 
 export function getDefaultApprovedSuggestions(
   declared: readonly PluginPermission[]
 ): PluginPermission[] {
-  return declared.filter((permission) => getPermissionTier(permission) === 'default');
+  return declared.filter((permission) => getPermissionTier(permission) !== 'builtin');
 }

@@ -9,6 +9,7 @@ import {
   getPermissionCopy,
   getPermissionTier,
   getDefaultApprovedSuggestions,
+  getRemoteInstallPermissions,
 } from './permission_copy_client';
 
 export interface PermissionDialogPlugin {
@@ -23,6 +24,7 @@ const props = defineProps<{
   plugin: PermissionDialogPlugin | null;
   visible: boolean;
   mode?: 'install' | 'approve';
+  remote?: boolean;
 }>();
 const emit = defineEmits<{ confirm: [permissions: PluginPermission[]]; cancel: [] }>();
 
@@ -47,7 +49,11 @@ watch(
   () => [props.visible, props.plugin],
   () => {
     if (!props.visible) return;
-    selected.value = new Set(getDefaultApprovedSuggestions(declaredPermissions.value));
+    selected.value = new Set(
+      props.remote || props.mode === 'install'
+        ? getRemoteInstallPermissions(declaredPermissions.value)
+        : getDefaultApprovedSuggestions(declaredPermissions.value)
+    );
   },
   { immediate: true }
 );
@@ -75,7 +81,7 @@ function confirm() {
       </div>
       <p>
         以下权限会授予宿主原语；capability
-        只描述插件业务能力，不会自动扩大权限。高风险权限默认不勾选。
+        只描述插件业务能力，不会自动扩大权限。确认前可取消勾选。
       </p>
       <UiScrollbar class="permission-dialog__scroll" :x="false" :y="true" always-visible>
         <ul class="permission-dialog__list">
@@ -87,6 +93,7 @@ function confirm() {
             <label class="permission-dialog__label">
               <UiCheckbox
                 :model-value="selected.has(permission)"
+                :disabled="getPermissionTier(permission) === 'builtin'"
                 :aria-label="`授权 ${permission}`"
                 @update:model-value="toggle(permission, $event)"
               />

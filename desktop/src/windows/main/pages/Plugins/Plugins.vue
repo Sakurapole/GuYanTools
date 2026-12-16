@@ -1506,6 +1506,7 @@ onBeforeUnmount(() => removeInstallProgressListener?.());
       :plugin="pendingMarketplacePlugin"
       :visible="Boolean(pendingMarketplacePlugin)"
       mode="install"
+      remote
       @cancel="pendingMarketplacePlugin = null"
       @confirm="confirmMarketplaceInstall"
     />
@@ -1513,6 +1514,7 @@ onBeforeUnmount(() => removeInstallProgressListener?.());
       :plugin="pendingPermissionPlugin"
       :visible="Boolean(pendingPermissionPlugin)"
       mode="approve"
+      :remote="pendingPermissionPlugin?.installSource.type === 'npm' || pendingPermissionPlugin?.installSource.type === 'git' || pendingPermissionPlugin?.installSource.type === 'marketplace'"
       @cancel="pendingPermissionPlugin = null"
       @confirm="confirmApprovePermissions"
     />
