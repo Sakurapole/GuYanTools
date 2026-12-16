@@ -4,7 +4,8 @@ const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 
-const { outputExists, runBuildTasks } = require('./start-desktop-incremental.cjs');
+const { outputExists, runBuildTasks, tasks } = require('./start-desktop-incremental.cjs');
+const { plugins } = require('../desktop/resources/native-plugins/catalog.json');
 
 function createWorkspace() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'guyantools-start-incremental-'));
@@ -91,6 +92,40 @@ test('rebuilds when a required output is missing', () => {
 
   assert.deepEqual(result.built, ['sample']);
   assert.deepEqual(calls, ['sample', 'sample']);
+});
+
+test('incremental startup requires every catalog app and tracks its source and manifest', () => {
+  const { root, stateFile } = createWorkspace();
+  const task = tasks.find(({ id }) => id === 'native-apps');
+  assert.deepEqual(task.commands, [['pnpm', ['--dir', 'desktop', 'run', 'build:native-apps:debug']]]);
+  const write = (file) => {
+    const dest = path.join(root, file);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.writeFileSync(dest, 'test');
+  };
+  const run = () =>
+    runBuildTasks({
+      root,
+      stateFile,
+      tasks: [task],
+      log() {},
+      execute: () => task.outputPaths.forEach(write),
+    });
+
+  assert.deepEqual(run().built, [task.id]);
+  assert.deepEqual(run().skipped, [task.id]);
+  for (const { app, id } of plugins) {
+    const resource = `desktop/resources/native-plugins/${id}`;
+    fs.rmSync(path.join(root, resource, 'bin', app + '.exe'));
+    assert.deepEqual(run().built, [task.id]);
+    write(`native_apps/apps/${app}/src/main.rs`);
+    assert.deepEqual(run().built, [task.id]);
+    write(`${resource}/guyantools.plugin.json`);
+    assert.deepEqual(run().built, [task.id]);
+  }
+  write('native_apps/crates/app-sdk/src/lib.rs');
+  assert.deepEqual(run().built, [task.id]);
+  assert.deepEqual(run().skipped, [task.id]);
 });
 
 test('recognizes wildcard output paths', () => {

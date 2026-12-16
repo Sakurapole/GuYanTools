@@ -19,8 +19,11 @@ for (const [group, tokens] of Object.entries({ base: source.base, ...source.them
 
 const cssProperty = (name) => `  --gt-${name}: ${source.base[name]};`;
 const write = (file, content) => {
+  const text = `${content.trim()}\n`;
+  // Preserve mtimes so unchanged Rust tokens do not invalidate native app builds.
+  if (fs.existsSync(file) && fs.readFileSync(file, 'utf8') === text) return;
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, `${content.trim()}\n`, 'utf8');
+  fs.writeFileSync(file, text, 'utf8');
 };
 
 const baseCss = [':root,', ':host {', ...Object.keys(source.base).sort().map(cssProperty), '}'].join('\n');

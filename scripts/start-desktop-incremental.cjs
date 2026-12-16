@@ -2,6 +2,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+const { catalog } = require('./native-app.cjs');
 
 const root = path.resolve(__dirname, '..');
 const stateFile = path.join(root, '.cache', 'guyantools-start-desktop.json');
@@ -19,6 +20,7 @@ const defaultIgnoredDirectories = new Set([
   'target',
 ]);
 
+const nativePlugins = catalog();
 const tasks = [
   {
     id: 'ui-vue',
@@ -139,21 +141,23 @@ const tasks = [
     ],
   },
   {
-    id: 'native-screenshot',
-    label: 'native screenshot plugin',
+    id: 'native-apps',
+    label: 'built-in native apps',
     inputPaths: [
-      'native_apps/apps/screenshot-native',
-      'native_apps/crates/native-screenshot-contract',
-      'native_apps/crates/runtime-sdk',
-      'native_apps/crates/runtime-protocol',
+      'scripts/native-app.cjs',
+      'desktop/resources/native-plugins/catalog.json',
       'native_apps/Cargo.toml',
-      'native_apps/apps/screenshot-native/Cargo.lock',
-      'desktop/scripts/build-native-screenshot.cjs',
+      'native_apps/crates',
+      ...nativePlugins.flatMap(({ app, id }) => [
+        `native_apps/apps/${app}`,
+        `desktop/resources/native-plugins/${id}/guyantools.plugin.json`,
+      ]),
     ],
-    outputPaths: [
-      'desktop/resources/native-plugins/guyantools.screenshot-native/bin/screenshot-native.exe',
-    ],
-    commands: [['pnpm', ['--dir', 'desktop', 'run', 'build:native-screenshot:debug']]],
+    outputPaths: nativePlugins.flatMap(({ app, id }) => [
+      `desktop/resources/native-plugins/${id}/bin/${app}.exe`,
+      `desktop/resources/native-plugins/${id}/bin/integrity.json`,
+    ]),
+    commands: [['pnpm', ['--dir', 'desktop', 'run', 'build:native-apps:debug']]],
   },
 ];
 
@@ -292,7 +296,7 @@ function main() {
     'image-enhancement-ui',
     'knowledge-plugins',
     'native-core',
-    'native-screenshot',
+    'native-apps',
   ];
   runBuildTasks({
     root,
@@ -319,6 +323,7 @@ if (require.main === module) {
 }
 
 module.exports = {
+  tasks,
   collectFiles,
   fingerprintTask,
   outputExists,
