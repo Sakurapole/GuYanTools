@@ -1,0 +1,102 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  color: var(--gt-color-text);
+  font:
+    14px/1.5 'Segoe UI',
+    'Microsoft YaHei',
+    sans-serif;
+}
+main {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  min-height: 100vh;
+  padding: 24px;
+}
+main > * {
+  max-width: 100%;
+  min-width: 0;
+}
+main
+  > :is(
+    gt-field,
+    gt-card,
+    gt-state-card,
+    gt-input,
+    gt-textarea,
+    gt-select,
+    gt-slider-field,
+    gt-range,
+    gt-scrollbar,
+    gt-menu-divider,
+    gt-setting-row,
+    gt-panel-header,
+    gt-tree,
+    gt-tree-node-item,
+    gt-transfer-box,
+    gt-command-palette,
+    gt-reorder-list,
+    gt-skeleton-morph,
+    gt-disclosure,
+    gt-expandable-card,
+    gt-stream-text,
+    gt-toolbar,
+    gt-suggest-input,
+    gt-font-picker,
+    gt-activity-wave
+  ) {
+  width: min(100%, 440px);
+}
+main > gt-transfer-box {
+  width: min(100%, 660px);
+}
+gt-scrollbar {
+  height: 180px;
+}
+gt-morph-icon {
+  --gt-morph-icon-size: 48px;
+}
+gt-spotlight > div,
+gt-shared-layout > b {
+  background: var(--gt-color-surface);
+  border: 1px solid var(--gt-color-border);
+  border-radius: 8px;
+  padding: 18px;
+  margin: 6px;
+  display: inline-block;
+}
+gt-compare-slider {
+  width: min(100%, 340px);
+}
+gt-compare-slider > div {
+  height: 195px;
+  background:
+    radial-gradient(circle at 70% 28%, #fff0ac 0 10%, transparent 10.4%),
+    linear-gradient(155deg, transparent 52%, #12415e 52.4%),
+    linear-gradient(36deg, #268777 46%, #82dbfb 46.4%);
+}
+gt-compare-slider > [slot='before'] {
+  filter: grayscale(1);
+}
+gt-button[block] {
+  width: 100%;
+}
+gt-animated-number {
+  font-size: 34px;
+  font-weight: 650;
+}
+
+:root.dark {
+  color-scheme: dark;
+}
+:root.light {
+  color-scheme: light;
+}
+
+body.reduce * {
+  animation: none !important;
+  transition: none !important;
+}
