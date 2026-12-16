@@ -1,0 +1,18 @@
+[package]
+name = "guyantools-text-editor"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[dependencies]
+gpui = { version = "0.2.2", default-features = false, features = ["windows-manifest"] }
+guyantools-app-sdk = { path = "../../crates/app-sdk" }
+guyantools-native-ui-kit-gpui = { path = "../../crates/native-ui-kit-gpui" }
+serde_json = "1"
+unicode-segmentation = "1"
+
+[dev-dependencies]
+gpui = { version = "0.2.2", default-features = false, features = ["test-support", "windows-manifest"] }
+
+[workspace]

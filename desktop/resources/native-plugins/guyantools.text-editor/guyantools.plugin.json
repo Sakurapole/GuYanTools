@@ -1,0 +1,25 @@
+{
+  "schemaVersion": "1.1",
+  "id": "guyantools.text-editor",
+  "name": "guyantools.text-editor",
+  "version": "0.1.0",
+  "displayName": "文本编辑器",
+  "description": "并排查看文稿列表与编辑区，打开、编辑和保存 UTF-8 文本。",
+  "pluginApiVersion": "1.0.0",
+  "hostVersionRange": ">=1.1.0",
+  "trustLevel": "trusted",
+  "runtime": "native-ui",
+  "entry": {},
+  "permissions": ["ui.native-window", "system.dialog", "files.read", "files.write", "system.clipboard"],
+  "capabilities": [],
+  "contributes": {
+    "commands": [{ "id": "guyantools.text-editor.open", "title": "打开文本编辑器" }]
+  },
+  "nativeUi": {
+    "backend": "gpui",
+    "protocolVersion": 1,
+    "tokensVersion": "1.0.0",
+    "entry": { "win32": "bin/text-editor.exe" },
+    "windows": [{ "id": "editor", "role": "tool-window", "alwaysOnTop": false, "frameless": false, "transparent": false }]
+  }
+}
