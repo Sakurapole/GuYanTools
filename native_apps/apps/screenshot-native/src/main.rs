@@ -829,7 +829,7 @@ fn network_loop(command_rx: Receiver<UiCommand>, event_tx: Sender<UiEvent>) {
     };
     let event_tx_for_runtime = event_tx.clone();
     let result = runtime.block_on(async move {
-        let mut client = NativeRuntimeClient::connect_from_stdin().await.map_err(|error| error.to_string())?;
+        let client = NativeRuntimeClient::connect_from_stdin().await.map_err(|error| error.to_string())?;
         let response = client.request(CHANNEL_TAKE_SESSION, json!({})).await.map_err(|error| error.to_string())?;
         let bootstrap: Bootstrap = serde_json::from_value(response.payload.unwrap_or(Value::Null)).map_err(|error| error.to_string())?;
         event_tx_for_runtime.send(UiEvent::Bootstrap(bootstrap.clone())).map_err(|error| error.to_string())?;
