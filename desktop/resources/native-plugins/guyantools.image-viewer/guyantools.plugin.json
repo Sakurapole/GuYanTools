@@ -1,0 +1,25 @@
+{
+  "schemaVersion": "1.1",
+  "id": "guyantools.image-viewer",
+  "name": "guyantools.image-viewer",
+  "version": "0.1.0",
+  "displayName": "图片查看器",
+  "description": "打开本地图片，拖动平移、缩放细节或适应窗口。",
+  "pluginApiVersion": "1.0.0",
+  "hostVersionRange": ">=1.1.0",
+  "trustLevel": "trusted",
+  "runtime": "native-ui",
+  "entry": {},
+  "permissions": ["ui.native-window", "system.dialog", "files.read"],
+  "capabilities": [],
+  "contributes": {
+    "commands": [{ "id": "guyantools.image-viewer.open", "title": "打开图片查看器" }]
+  },
+  "nativeUi": {
+    "backend": "wgpu",
+    "protocolVersion": 1,
+    "tokensVersion": "1.0.0",
+    "entry": { "win32": "bin/image-viewer.exe" },
+    "windows": [{ "id": "viewer", "role": "tool-window" }]
+  }
+}
