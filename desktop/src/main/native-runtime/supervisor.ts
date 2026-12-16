@@ -77,7 +77,7 @@ export async function spawnNativeRuntimeProcess(
     void endpoint.close();
   });
   let stderr = '';
-  child.stderr?.on('data', (chunk) => { stderr += chunk.toString(); });
+  child.stderr?.on('data', (chunk) => { stderr = (stderr + chunk.toString()).slice(-4000); });
   child.once('exit', (code) => {
     if (stderr) {
       console.error('[native-runtime] process stderr', {

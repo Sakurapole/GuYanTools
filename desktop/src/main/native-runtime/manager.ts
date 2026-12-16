@@ -27,6 +27,8 @@ export interface NativeRuntimeLaunchContext {
 export interface NativeRuntimeManagerOptions {
   createProcess: (context: NativeRuntimeLaunchContext) => Promise<NativeRuntimeProcess>;
   handshakeTimeoutMs?: number;
+  onChanged?: () => void;
+  onRemoved?: (pluginId: string) => void;
   onEvent?: (pluginId: string, message: NativeRuntimeMessage) => void | Promise<void>;
   onUnexpectedExit?: (pluginId: string, generation: number) => void;
   onRequest?: (pluginId: string, message: NativeRuntimeMessage) => Promise<unknown>;
@@ -38,6 +40,7 @@ export interface NativeRuntimeHandle {
   summary(): NativeRuntimeHandleSummary;
   send(message: NativeRuntimeMessage): void;
   invoke(channel: string, payload?: unknown, timeoutMs?: number): Promise<unknown>;
+  setVisible(visible: boolean): void;
   stop(reason: string): Promise<void>;
 }
 
@@ -72,15 +75,18 @@ class RuntimeHandle implements NativeRuntimeHandle {
   ) {
     this.detachExit = process.onExit((code) => {
       this.rejectPending(new Error(`NATIVE_RUNTIME_UNAVAILABLE: ${code ?? 'terminated'}`));
-      if (this.state === 'draining' || this.state === 'stopped') {
+      if (this.state === 'draining' || this.state === 'stopped' || code === 0) {
         this.transition('stopped');
       } else {
         this.transition('crashed');
-        this.manager.notifyUnexpectedExit(this.pluginId, this.generation);
+        if (this.manager.get(this.pluginId) === this) this.manager.notifyUnexpectedExit(this.pluginId, this.generation);
       }
       this.manager.removeIfCurrent(this, code);
     });
-    this.detachMessage = process.onMessage((message) => this.handleMessage(message));
+  }
+
+  setVisible(visible: boolean) {
+    this.transition(visible ? 'visible' : 'hidden');
   }
 
   summary(): NativeRuntimeHandleSummary {
@@ -133,6 +139,9 @@ class RuntimeHandle implements NativeRuntimeHandle {
 
   async prepare() {
     this.transition('handshaking');
+    this.detachMessage = this.process.onMessage((message) => {
+      if (this.manager.get(this.pluginId) === this && this.state !== 'draining') this.handleMessage(message);
+    });
     await this.process.waitForReady?.();
     this.transition('ready');
   }
@@ -196,6 +205,7 @@ class RuntimeHandle implements NativeRuntimeHandle {
       throw new Error(`NATIVE_RUNTIME_STATE_INVALID: ${this.state}->${next}`);
     }
     this.state = next;
+    this.manager.changed();
   }
 }
 
@@ -207,6 +217,11 @@ function isRetryableNativeRequestError(error: unknown) {
 export class NativeRuntimeManager {
   private readonly runtimes = new Map<string, RuntimeHandle>();
   private readonly handshakeTimeoutMs: number;
+  private readonly launches = new Map<string, number>();
+
+  changed() {
+    this.options.onChanged?.();
+  }
 
   constructor(private readonly options: NativeRuntimeManagerOptions) {
     this.handshakeTimeoutMs = options.handshakeTimeoutMs ?? 10_000;
@@ -224,14 +239,29 @@ export class NativeRuntimeManager {
     if (!Number.isInteger(runtimeMajor) || runtimeMajor !== hostMajor) {
       throw new Error('NATIVE_RUNTIME_TOKENS_VERSION_UNSUPPORTED');
     }
-    await this.stop(pluginId, 'replaced');
+    const previous = this.get(pluginId);
+    this.launches.set(pluginId, generation);
+    if (previous) {
+      await previous.stop('replaced');
+      this.removeIfCurrent(previous, null);
+    }
+    if (this.launches.get(pluginId) !== generation) throw new Error('NATIVE_RUNTIME_STOPPED');
     const process = await this.options.createProcess({
       pluginId,
       generation,
       manifest,
       rootPath,
       resolvedEntryPath,
+    }).catch((error) => {
+      if (this.launches.get(pluginId) === generation) this.launches.delete(pluginId);
+      throw error;
     });
+    if (this.launches.get(pluginId) !== generation) {
+      process.kill();
+      void process.waitForReady?.().catch((): void => {});
+      throw new Error('NATIVE_RUNTIME_STOPPED');
+    }
+    this.launches.delete(pluginId);
     const handle = new RuntimeHandle(this, pluginId, generation, manifest, process);
     this.runtimes.set(pluginId, handle);
     try {
@@ -263,6 +293,7 @@ export class NativeRuntimeManager {
   }
 
   async stop(pluginId: string, reason: string) {
+    this.launches.delete(pluginId);
     const handle = this.runtimes.get(pluginId);
     if (!handle) return;
     await handle.stop(reason);
@@ -270,6 +301,7 @@ export class NativeRuntimeManager {
   }
 
   async stopAll(reason: string) {
+    this.launches.clear();
     await Promise.all([...this.runtimes.keys()].map((pluginId) => this.stop(pluginId, reason)));
   }
 
@@ -289,7 +321,10 @@ export class NativeRuntimeManager {
   }
 
   removeIfCurrent(handle: RuntimeHandle, _code: number | null) {
-    if (this.runtimes.get(handle.pluginId) === handle) this.runtimes.delete(handle.pluginId);
+    if (this.runtimes.get(handle.pluginId) !== handle) return;
+    this.runtimes.delete(handle.pluginId);
+    this.options.onRemoved?.(handle.pluginId);
+    this.changed();
   }
 
   notifyUnexpectedExit(pluginId: string, generation: number) {

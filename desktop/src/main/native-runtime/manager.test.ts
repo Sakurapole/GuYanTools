@@ -194,3 +194,32 @@ describe('NativeRuntimeManager', () => {
     expect(manager.get('guyantools.test')).toBeNull();
   });
 });
+
+describe('native process lifecycle', () => {
+  it('treats code zero as a normal user close and detaches old events',async()=>{
+    const child=fakeProcess();
+    const crashes:string[]=[];
+    const events:string[]=[];
+    const manager=new NativeRuntimeManager({createProcess:async()=>child.process,onUnexpectedExit:id=>crashes.push(id),onEvent:id=>{events.push(id);}});
+    const handle=await manager.start('id',manifest,3);
+    child.exit(0);
+    child.emit({version:1,type:'event',channel:'theme.changed'});
+    expect(handle.summary().state).toBe('stopped');
+    expect(manager.list()).toHaveLength(0);
+    expect(crashes).toEqual([]);
+    expect(events).toEqual([]);
+  });
+  it('reaps a late spawn when disabled during process creation',async()=>{
+    const child=fakeProcess();
+    let killed=false;
+    let release!: (child:NativeRuntimeProcess)=>void;
+    const spawned=new Promise<NativeRuntimeProcess>(resolve=>{release=resolve;});
+    const manager=new NativeRuntimeManager({createProcess:()=>spawned});
+    const launch=manager.start('id',manifest,4);
+    await manager.stop('id','disabled');
+    release({...child.process,kill:()=>{killed=true;}});
+    await expect(launch).rejects.toThrow('NATIVE_RUNTIME_STOPPED');
+    expect(killed).toBe(true);
+    expect(manager.list()).toHaveLength(0);
+  });
+});
