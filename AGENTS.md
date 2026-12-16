@@ -98,6 +98,8 @@ GuYanTools 是一个跨平台工具应用仓库，当前主要由四部分组成
 
 ## Git Guidance
 
+- 开发完成一个功能、修复一个问题后，判断是否需要创建提交，但用户没有说推送，就不要推送。
+- 要提交的fix发现和前面的fix解决的是同一个问题时，说明前面的fix没有解决问题，需要撤回，提交最新的fix就行。
 - 提交前按照项目中配置的规范生成提交信息：优先使用 `pnpm run commit`，提交格式遵循 `commitlint.config.js`。
 - commit type 必须是 `build|feat|fix|docs|style|refactor|perf|test|revert|ci|config|chore` 之一。
 - scope 建议使用项目已有范围：`desktop`、`mobile`、`core`、`docs`、`openspec`、`build`、`deps`、`git`、`config`、`ui`、`terminal`、`ssh`、`ftp`、`webview`、`todo`、`plugins`、`home`、`media`、`notification`、`tray`、`tests`。
