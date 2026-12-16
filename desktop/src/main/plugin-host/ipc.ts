@@ -611,6 +611,9 @@ export function registerPluginHostIpcHandlers(getMainWindow: () => BrowserWindow
     pluginHost.listPluginJobs(pluginId)
   );
   ipcMain.handle('plugin-host:list-native-runtimes', async () => pluginHost.listNativeRuntimes());
+  ipcMain.handle('plugin-host:control-native-window', async (event, pluginId: string, action: import('@/contracts/native_runtime').NativeWindowAction) =>
+    pluginHost.controlNativeWindow(event.sender.id, pluginId, action)
+  );
   ipcMain.handle('plugin-host:stop-native-runtime', async (_event, pluginId: string) =>
     pluginHost.stopNativeRuntime(pluginId)
   );

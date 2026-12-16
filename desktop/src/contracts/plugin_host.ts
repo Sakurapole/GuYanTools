@@ -434,6 +434,8 @@ export interface PluginHostApi {
   listContributions: () => Promise<PluginContributionsSummary>;
   listPluginJobs: (pluginId: string) => Promise<import('./plugin_media').JobRecord[]>;
   listNativeRuntimes: () => Promise<import('./native_runtime').NativeRuntimeHandleSummary[]>;
+  controlNativeWindow: (pluginId: string, action: import('./native_runtime').NativeWindowAction) => Promise<void>;
+  onNativeRuntimesChanged: (listener: (runtimes: import('./native_runtime').NativeRuntimeHandleSummary[]) => void) => () => void;
   stopNativeRuntime: (pluginId: string) => Promise<void>;
   executePluginCommand: (
     pluginId: string,

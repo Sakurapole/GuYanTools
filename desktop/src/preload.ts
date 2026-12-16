@@ -145,6 +145,12 @@ const pluginHostApi: PluginHostApi = {
     ipcRenderer.invoke('plugin-host:set-plugin-setting', pluginId, key, value),
   listPluginJobs: (pluginId) => ipcRenderer.invoke('plugin-host:list-jobs', pluginId),
   listNativeRuntimes: () => ipcRenderer.invoke('plugin-host:list-native-runtimes'),
+  controlNativeWindow: (pluginId, action) => ipcRenderer.invoke('plugin-host:control-native-window', pluginId, action),
+  onNativeRuntimesChanged: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, summaries: Parameters<typeof listener>[0]) => listener(summaries);
+    ipcRenderer.on('plugin-host:native-runtimes-changed', handler);
+    return () => ipcRenderer.removeListener('plugin-host:native-runtimes-changed', handler);
+  },
   stopNativeRuntime: (pluginId) => ipcRenderer.invoke('plugin-host:stop-native-runtime', pluginId),
   executePluginCommand: (pluginId, commandId, payload) =>
     ipcRenderer.invoke('plugin-host:execute-command', pluginId, commandId, payload),
