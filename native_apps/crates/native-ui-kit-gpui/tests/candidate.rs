@@ -43,3 +43,38 @@ fn fixture_adapter_rejects_unknown_actions() {
     });
     assert!(result.is_err());
 }
+
+#[gpui::test]
+async fn application_controls_accept_content_and_listeners(cx: &mut TestAppContext) {
+    use gpui::{prelude::*, Context, Window};
+    use guyantools_native_ui_kit_gpui::{theme_tokens, ButtonStyle};
+    struct Panel(bool);
+    impl Render for Panel {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let theme = theme_tokens(ThemeMode::Dark);
+            theme
+                .panel()
+                .child(
+                    theme
+                        .list_item("row", self.0)
+                        .debug_selector(|| "#row".into())
+                        .child("项目"),
+                )
+                .child(
+                    theme
+                        .button("apply", ButtonStyle::Primary)
+                        .debug_selector(|| "#apply".into())
+                        .child("确认")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.0 = true;
+                            cx.notify();
+                        })),
+                )
+        }
+    }
+    let (view, cx) = cx.add_window_view(|_, _| Panel(false));
+    assert!(cx.debug_bounds("#row").is_some());
+    let button = cx.debug_bounds("#apply").unwrap();
+    cx.simulate_click(button.center(), Modifiers::none());
+    cx.update(|_, cx| assert!(view.read(cx).0));
+}
