@@ -2,7 +2,6 @@ use guyantools_native_ui_kit_wgpu::{
     AccessibilityRole, ComponentKind, ComponentNode, FocusManager, LayoutTree, Rect,
     TextInputState, TextSelection, WgpuKitAdapter, WgpuRenderer, WidgetAction, WidgetModel,
 };
-use guyantools_ui_tokens;
 use serde_json::json;
 
 #[test]
@@ -159,8 +158,10 @@ fn wgpu_renderer_produces_non_blank_bmp_frame_when_adapter_is_available() {
     assert_eq!((frame.width(), frame.height()), (160, 80));
     assert!(frame
         .pixels()
-        .chunks_exact(4)
-        .any(|pixel| pixel != [255, 255, 255, 255]));
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .any(|pixel| *pixel != [255, 255, 255, 255]));
     let bmp = frame.to_bmp_bytes();
     assert_eq!(&bmp[0..2], b"BM");
     assert_eq!(u32::from_le_bytes(bmp[18..22].try_into().unwrap()), 160);

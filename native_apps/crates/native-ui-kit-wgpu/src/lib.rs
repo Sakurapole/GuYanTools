@@ -1,13 +1,22 @@
-use bytemuck::{Pod, Zeroable};
+mod canvas;
+mod controls;
+mod gpu;
+mod texture;
+mod widgets;
+
+pub use controls::{ButtonBar, Canvas, UiFont};
+use gpu::Compositor;
+pub use gpu::WindowRenderer;
 use guyantools_native_ui_contract::adapter::{FixtureResult, KitAvailability, NativeKitAdapter};
 use guyantools_native_ui_contract::{DesignSample, FixtureAction, FixtureInitialState};
+pub use guyantools_ui_tokens::ThemeMode;
+use pollster::block_on;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
-use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
-use std::task::{Context, Poll, Wake, Waker};
-use wgpu::util::DeviceExt;
+pub use texture::{GpuTexture, TexturePainter};
+pub use widgets::{Action, ComponentView};
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Rect {
@@ -17,51 +26,94 @@ pub struct Rect {
     pub height: f32,
 }
 impl Rect {
+    pub fn new(x: f32, y: f32, width: f32, height: f32) -> Self {
+        Self {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
     pub fn contains(&self, x: f32, y: f32) -> bool {
         x >= self.x && y >= self.y && x <= self.x + self.width && y <= self.y + self.height
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum ComponentKind {
-    Text,
-    Button,
-    IconButton,
-    Card,
-    PanelHeader,
-    Input,
-    Checkbox,
-    Switch,
-    Tabs,
-    Menu,
-    MenuItem,
-    Tooltip,
-    Dialog,
-    Select,
-    SettingRow,
-}
-
-impl ComponentKind {
-    fn id(self) -> &'static str {
-        match self {
-            Self::Text => "text",
-            Self::Button => "button",
-            Self::IconButton => "icon-button",
-            Self::Card => "card",
-            Self::PanelHeader => "panel-header",
-            Self::Input => "input",
-            Self::Checkbox => "checkbox",
-            Self::Switch => "switch",
-            Self::Tabs => "tabs",
-            Self::Menu => "menu",
-            Self::MenuItem => "menu-item",
-            Self::Tooltip => "tooltip",
-            Self::Dialog => "dialog",
-            Self::Select => "select",
-            Self::SettingRow => "setting-row",
+macro_rules! components {
+    ($($kind:ident => $id:literal),+ $(,)?) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+        pub enum ComponentKind { $($kind),+ }
+        impl ComponentKind {
+            pub const ALL: &[Self] = &[$(Self::$kind),+];
+            pub fn id(self) -> &'static str { match self { $(Self::$kind => $id),+ } }
+            pub fn from_id(id: &str) -> Option<Self> { match id.strip_prefix("gt-").unwrap_or(id) { $($id => Some(Self::$kind),)+ _=>None } }
         }
     }
-
+}
+components! {
+    Text => "text",
+    ActionConfirm => "action-confirm",
+    ActivityWave => "activity-wave",
+    AnimatedNumber => "animated-number",
+    AnimatedTimeline => "animated-timeline",
+    Button => "button",
+    Card => "card",
+    Checkbox => "checkbox",
+    ColorPicker => "color-picker",
+    CommandPalette => "command-palette",
+    CompareSlider => "compare-slider",
+    CompletionBurst => "completion-burst",
+    DatePicker => "date-picker",
+    DateTimePicker => "date-time-picker",
+    Dialog => "dialog",
+    Disclosure => "disclosure",
+    Drawer => "drawer",
+    EmptyState => "empty-state",
+    ExpandableCard => "expandable-card",
+    Field => "field",
+    FileIcon => "file-icon",
+    FileInput => "file-input",
+    FontPicker => "font-picker",
+    IconButton => "icon-button",
+    Input => "input",
+    Link => "link",
+    LiquidProgress => "liquid-progress",
+    MagneticDock => "magnetic-dock",
+    Menu => "menu",
+    MenuDivider => "menu-divider",
+    MenuItem => "menu-item",
+    MorphIcon => "morph-icon",
+    PanelHeader => "panel-header",
+    PopupSurface => "popup-surface",
+    ProgressRing => "progress-ring",
+    RadialMenu => "radial-menu",
+    Radio => "radio",
+    Range => "range",
+    ReorderList => "reorder-list",
+    Scrollbar => "scrollbar",
+    Select => "select",
+    SettingRow => "setting-row",
+    SharedLayout => "shared-layout",
+    SkeletonMorph => "skeleton-morph",
+    SliderField => "slider-field",
+    Spotlight => "spotlight",
+    StateCard => "state-card",
+    StatusBeacon => "status-beacon",
+    StreamText => "stream-text",
+    SuggestInput => "suggest-input",
+    Switch => "switch",
+    Tabs => "tabs",
+    TagChip => "tag-chip",
+    Textarea => "textarea",
+    TimePicker => "time-picker",
+    ToastStack => "toast-stack",
+    Toolbar => "toolbar",
+    Tooltip => "tooltip",
+    TransferBox => "transfer-box",
+    Tree => "tree",
+    TreeNodeItem => "tree-node-item",
+}
+impl ComponentKind {
     fn event(self) -> Option<&'static str> {
         match self {
             Self::Button | Self::IconButton | Self::MenuItem => Some("gt-click"),
@@ -88,7 +140,25 @@ impl ComponentKind {
             Self::Dialog => AccessibilityRole::Dialog,
             Self::Select => AccessibilityRole::ComboBox,
             Self::PanelHeader => AccessibilityRole::Heading,
-            Self::Card | Self::SettingRow => AccessibilityRole::Group,
+            Self::Textarea | Self::Field => AccessibilityRole::TextBox,
+            Self::Radio => AccessibilityRole::Radio,
+            Self::Range | Self::SliderField | Self::CompareSlider => AccessibilityRole::Slider,
+            Self::Drawer => AccessibilityRole::Dialog,
+            Self::DatePicker
+            | Self::TimePicker
+            | Self::DateTimePicker
+            | Self::ColorPicker
+            | Self::FontPicker
+            | Self::SuggestInput
+            | Self::CommandPalette => AccessibilityRole::ComboBox,
+            Self::ActionConfirm | Self::ExpandableCard | Self::FileInput | Self::Disclosure => {
+                AccessibilityRole::Button
+            }
+            Self::Tree => AccessibilityRole::Tree,
+            Self::TreeNodeItem => AccessibilityRole::TreeItem,
+            Self::Link => AccessibilityRole::Link,
+            Self::ProgressRing | Self::LiquidProgress => AccessibilityRole::ProgressBar,
+            _ => AccessibilityRole::Group,
         }
     }
 }
@@ -133,6 +203,9 @@ impl FocusManager {
     pub fn sync(&mut self, ids: impl IntoIterator<Item = String>) {
         self.ids = ids.into_iter().collect();
         self.index = None;
+    }
+    pub fn focused(&self) -> Option<&str> {
+        self.index.map(|i| self.ids[i].as_str())
     }
     pub fn focus_next(&mut self) -> Option<&str> {
         if self.ids.is_empty() {
@@ -244,12 +317,8 @@ impl TextInputState {
             TextSelection::new(if extend { self.selection.anchor } else { head }, head);
     }
     pub fn measure(&self, font_size: f32) -> TextMetrics {
-        let advance = font_size.max(1.0) * 0.56;
-        let width = self
-            .value
-            .chars()
-            .map(|ch| advance * char_width_factor(ch))
-            .sum();
+        let advance = canvas::measure("n", font_size.max(1.));
+        let width = canvas::measure(&self.value, font_size.max(1.));
         TextMetrics {
             width,
             height: font_size.max(1.0) * 1.35,
@@ -258,10 +327,9 @@ impl TextInputState {
         }
     }
     pub fn hit_test(&self, x: f32) -> usize {
-        let advance = self.measure(14.0).advance;
         let mut position = 0.0;
         for (index, ch) in self.value.chars().enumerate() {
-            let next = position + advance * char_width_factor(ch);
+            let next = position + canvas::measure(&ch.to_string(), 14.);
             if x < position + (next - position) * 0.4 {
                 return index;
             }
@@ -274,12 +342,12 @@ impl TextInputState {
         if range.is_empty() {
             return Vec::new();
         }
-        let advance = self.measure(14.0).advance;
+
         let mut x = 0.0;
         let mut left = None;
         let mut right = 0.0;
         for (index, ch) in self.value.chars().enumerate() {
-            let next = x + advance * char_width_factor(ch);
+            let next = x + canvas::measure(&ch.to_string(), 14.);
             if range.contains(&index) {
                 left.get_or_insert(x);
                 right = next;
@@ -311,16 +379,6 @@ fn char_byte_index(value: &str, char_index: usize) -> usize {
         .nth(char_index)
         .map(|(byte, _)| byte)
         .unwrap_or(value.len())
-}
-
-fn char_width_factor(ch: char) -> f32 {
-    if ch.is_control() || matches!(ch as u32, 0x0300..=0x036f | 0x1ab0..=0x1aff | 0x1dc0..=0x1dff) {
-        0.0
-    } else if matches!(ch as u32, 0x2e80..=0x9fff | 0xf900..=0xfaff | 0x1f300..=0x1faff) {
-        1.8
-    } else {
-        1.0
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -364,6 +422,12 @@ pub enum AccessibilityRole {
     Tooltip,
     Dialog,
     ComboBox,
+    Radio,
+    Slider,
+    Tree,
+    TreeItem,
+    Link,
+    ProgressBar,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -726,6 +790,7 @@ pub struct ThemePalette {
     pub primary: Color,
     pub primary_action: Color,
     pub primary_action_hover: Color,
+    pub primary_action_text: Color,
     pub border: Color,
     pub danger: Color,
 }
@@ -744,6 +809,7 @@ impl ThemePalette {
             primary: token_color("color-primary"),
             primary_action: token_color("color-primary-action"),
             primary_action_hover: token_color("color-primary-action-hover"),
+            primary_action_text: token_color("color-primary-action-text"),
             border: token_color("color-border"),
             danger: token_color("color-danger"),
         }
@@ -783,12 +849,6 @@ fn parse_token_color(value: &str) -> Color {
     )
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct DrawRect {
-    pub bounds: Rect,
-    pub color: Color,
-}
-
 #[derive(Debug, Clone)]
 pub struct WidgetPlacement {
     pub model: WidgetModel,
@@ -797,109 +857,20 @@ pub struct WidgetPlacement {
 
 #[derive(Debug, Clone)]
 pub struct WgpuScene {
+    centered: Vec<WidgetModel>,
     width: u32,
     height: u32,
     theme: ThemePalette,
     widgets: Vec<WidgetPlacement>,
 }
 impl WgpuScene {
+    pub fn push_centered(&mut self, model: WidgetModel) {
+        self.centered.push(model);
+    }
     pub fn push_widget(&mut self, model: WidgetModel, bounds: Rect) {
         self.widgets.push(WidgetPlacement { model, bounds });
     }
-    pub fn draw_list(&self) -> Vec<DrawRect> {
-        let mut draw = vec![DrawRect {
-            bounds: Rect {
-                x: 0.0,
-                y: 0.0,
-                width: self.width as f32,
-                height: self.height as f32,
-            },
-            color: self.theme.background,
-        }];
-        for placed in &self.widgets {
-            let model = &placed.model;
-            let fill = match model.kind {
-                ComponentKind::Button | ComponentKind::IconButton | ComponentKind::MenuItem => {
-                    if model.disabled() {
-                        self.theme.surface_muted
-                    } else if model.pressed {
-                        self.theme.primary
-                    } else if model.hovered {
-                        self.theme.primary_action_hover
-                    } else {
-                        self.theme.primary_action
-                    }
-                }
-                ComponentKind::Checkbox | ComponentKind::Switch if model.bool_prop("checked") => {
-                    self.theme.primary
-                }
-                ComponentKind::Dialog | ComponentKind::Menu | ComponentKind::Select
-                    if model.is_open() =>
-                {
-                    self.theme.surface
-                }
-                _ => self.theme.surface,
-            };
-            draw.push(DrawRect {
-                bounds: placed.bounds,
-                color: fill,
-            });
-            let border = if model.focused {
-                self.theme.primary_action
-            } else {
-                self.theme.border
-            };
-            let thickness = if model.focused { 2.0 } else { 1.0 };
-            draw.push(DrawRect {
-                bounds: Rect {
-                    height: thickness,
-                    ..placed.bounds
-                },
-                color: border,
-            });
-            draw.push(DrawRect {
-                bounds: Rect {
-                    y: placed.bounds.y + placed.bounds.height - thickness,
-                    height: thickness,
-                    ..placed.bounds
-                },
-                color: border,
-            });
-            draw.push(DrawRect {
-                bounds: Rect {
-                    width: thickness,
-                    ..placed.bounds
-                },
-                color: border,
-            });
-            draw.push(DrawRect {
-                bounds: Rect {
-                    x: placed.bounds.x + placed.bounds.width - thickness,
-                    width: thickness,
-                    ..placed.bounds
-                },
-                color: border,
-            });
-            if let Some(label) = model.props.get("label").and_then(Value::as_str) {
-                let metrics = TextInputState::with_value(label).measure(14.0);
-                let label_width = metrics.width.min((placed.bounds.width - 16.0).max(0.0));
-                if label_width > 0.0 {
-                    draw.push(DrawRect {
-                        bounds: Rect {
-                            x: placed.bounds.x + 8.0,
-                            y: placed.bounds.y + placed.bounds.height * 0.5 - 1.0,
-                            width: label_width,
-                            height: 2.0,
-                        },
-                        color: self.theme.text,
-                    });
-                }
-            }
-        }
-        draw
-    }
 }
-
 #[derive(Debug, Clone)]
 pub struct RenderedFrame {
     width: u32,
@@ -933,7 +904,7 @@ impl RenderedFrame {
         bytes.extend_from_slice(&(image_size as u32).to_le_bytes());
         bytes.extend_from_slice(&[0; 16]);
         for row in self.pixels.chunks_exact(row_bytes).rev() {
-            for pixel in row.chunks_exact(4) {
+            for pixel in row.as_chunks::<4>().0 {
                 bytes.extend_from_slice(&[pixel[2], pixel[1], pixel[0], pixel[3]]);
             }
         }
@@ -941,17 +912,8 @@ impl RenderedFrame {
     }
 }
 
-#[repr(C)]
-#[derive(Clone, Copy, Pod, Zeroable)]
-struct GpuVertex {
-    position: [f32; 2],
-    color: [f32; 4],
-}
-
 pub struct WgpuRenderer {
-    device: wgpu::Device,
-    queue: wgpu::Queue,
-    pipeline: wgpu::RenderPipeline,
+    compositor: Compositor,
 }
 impl WgpuRenderer {
     pub fn new() -> Result<Self, String> {
@@ -960,62 +922,11 @@ impl WgpuRenderer {
     pub async fn new_async() -> Result<Self, String> {
         let instance = wgpu::Instance::default();
         let adapter = instance
-            .request_adapter(&wgpu::RequestAdapterOptions::default())
+            .request_adapter(&Default::default())
             .await
-            .map_err(|error| error.to_string())?;
-        let (device, queue) = adapter
-            .request_device(&wgpu::DeviceDescriptor {
-                label: Some("GuYanTools WGPU UI kit"),
-                ..Default::default()
-            })
-            .await
-            .map_err(|error| error.to_string())?;
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("native-ui-kit rectangle shader"),
-            source: wgpu::ShaderSource::Wgsl(r#"
-                struct VertexOut { @builtin(position) position: vec4<f32>, @location(0) color: vec4<f32> };
-                @vertex fn vs_main(@location(0) position: vec2<f32>, @location(1) color: vec4<f32>) -> VertexOut {
-                    var out: VertexOut;
-                    out.position = vec4<f32>(position, 0.0, 1.0);
-                    out.color = color;
-                    return out;
-                }
-                @fragment fn fs_main(input: VertexOut) -> @location(0) vec4<f32> { return input.color; }
-            "#.into()),
-        });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("native-ui-kit rectangle pipeline"),
-            layout: None,
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_main"),
-                compilation_options: Default::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: std::mem::size_of::<GpuVertex>() as u64,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x4],
-                })],
-            },
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_main"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: wgpu::TextureFormat::Rgba8Unorm,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
+            .map_err(|e| e.to_string())?;
         Ok(Self {
-            device,
-            queue,
-            pipeline,
+            compositor: Compositor::new(&adapter, wgpu::TextureFormat::Rgba8Unorm).await?,
         })
     }
     pub fn scene(&self, width: u32, height: u32) -> WgpuScene {
@@ -1032,73 +943,53 @@ impl WgpuRenderer {
             height: height.max(1),
             theme: ThemePalette::from_mode(mode),
             widgets: Vec::new(),
+            centered: Vec::new(),
         }
     }
     pub fn render(&self, scene: &WgpuScene) -> Result<RenderedFrame, String> {
         let width = scene.width.max(1);
         let height = scene.height.max(1);
-        let texture = self.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("native-ui-kit fixture frame"),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-        });
-        let draw = scene.draw_list();
-        let vertices = draw
-            .iter()
-            .flat_map(|rect| rect_vertices(*rect, width, height))
-            .collect::<Vec<_>>();
-        let vertex_buffer = self
+        let texture = self
+            .compositor
             .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("native-ui-kit fixture vertices"),
-                contents: bytemuck::cast_slice(&vertices),
-                usage: wgpu::BufferUsages::VERTEX,
+            .create_texture(&wgpu::TextureDescriptor {
+                label: Some("native-ui-kit fixture frame"),
+                size: wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                view_formats: &[],
             });
         let row_bytes = width * 4;
         let padded_row_bytes = align_copy_bytes_per_row(row_bytes);
-        let output = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("native-ui-kit fixture readback"),
-            size: padded_row_bytes as u64 * height as u64,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        let view = texture.create_view(&Default::default());
-        let mut encoder = self.device.create_command_encoder(&Default::default());
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("native-ui-kit fixture render pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color {
-                            r: 0.97,
-                            g: 0.98,
-                            b: 0.99,
-                            a: 1.0,
-                        }),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
+        let output = self
+            .compositor
+            .device
+            .create_buffer(&wgpu::BufferDescriptor {
+                label: Some("native-ui-kit fixture readback"),
+                size: padded_row_bytes as u64 * height as u64,
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
             });
-            pass.set_pipeline(&self.pipeline);
-            pass.set_vertex_buffer(0, vertex_buffer.slice(..));
-            pass.draw(0..vertices.len() as u32, 0..1);
+        let view = texture.create_view(&Default::default());
+        let mut encoder = self
+            .compositor
+            .device
+            .create_command_encoder(&Default::default());
+        let mut canvas = canvas::Canvas::new(width, height, 1., scene.theme);
+        for placed in &scene.widgets {
+            widgets::paint_model(&mut canvas, &placed.model, Some(placed.bounds));
         }
+        for model in &scene.centered {
+            widgets::paint_model(&mut canvas, model, None);
+        }
+        self.compositor.encode(&mut encoder, &view, &canvas.pixels);
         encoder.copy_texture_to_buffer(
             texture.as_image_copy(),
             wgpu::TexelCopyBufferInfo {
@@ -1115,12 +1006,13 @@ impl WgpuRenderer {
                 depth_or_array_layers: 1,
             },
         );
-        self.queue.submit([encoder.finish()]);
+        self.compositor.queue.submit([encoder.finish()]);
         let (tx, rx) = mpsc::channel();
         output.map_async(wgpu::MapMode::Read, .., move |result| {
             let _ = tx.send(result);
         });
-        self.device
+        self.compositor
+            .device
             .poll(wgpu::PollType::wait_indefinitely())
             .map_err(|error| error.to_string())?;
         rx.recv()
@@ -1149,61 +1041,6 @@ impl WgpuRenderer {
 fn align_copy_bytes_per_row(bytes: u32) -> u32 {
     let alignment = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
     bytes.div_ceil(alignment) * alignment
-}
-
-fn rect_vertices(rect: DrawRect, width: u32, height: u32) -> [GpuVertex; 6] {
-    let left = rect.bounds.x / width as f32 * 2.0 - 1.0;
-    let right = (rect.bounds.x + rect.bounds.width) / width as f32 * 2.0 - 1.0;
-    let top = 1.0 - rect.bounds.y / height as f32 * 2.0;
-    let bottom = 1.0 - (rect.bounds.y + rect.bounds.height) / height as f32 * 2.0;
-    let color = [rect.color.0, rect.color.1, rect.color.2, rect.color.3];
-    [
-        GpuVertex {
-            position: [left, top],
-            color,
-        },
-        GpuVertex {
-            position: [right, top],
-            color,
-        },
-        GpuVertex {
-            position: [right, bottom],
-            color,
-        },
-        GpuVertex {
-            position: [left, top],
-            color,
-        },
-        GpuVertex {
-            position: [right, bottom],
-            color,
-        },
-        GpuVertex {
-            position: [left, bottom],
-            color,
-        },
-    ]
-}
-
-struct ThreadWake(std::thread::Thread);
-impl Wake for ThreadWake {
-    fn wake(self: std::sync::Arc<Self>) {
-        self.0.unpark();
-    }
-    fn wake_by_ref(self: &std::sync::Arc<Self>) {
-        self.0.unpark();
-    }
-}
-fn block_on<F: Future>(future: F) -> F::Output {
-    let waker = Waker::from(std::sync::Arc::new(ThreadWake(std::thread::current())));
-    let mut context = Context::from_waker(&waker);
-    let mut future = std::pin::pin!(future);
-    loop {
-        if let Poll::Ready(output) = future.as_mut().poll(&mut context) {
-            return output;
-        }
-        std::thread::park();
-    }
 }
 
 #[derive(Debug)]
@@ -1239,7 +1076,45 @@ impl WgpuKitAdapter {
         } else {
             guyantools_ui_tokens::ThemeMode::Light
         };
-        let model = WidgetModel::new(kind, serde_json::json!({}));
+        let mut props = match kind {
+            ComponentKind::Text => json!({"value":"GuYanTools"}),
+            ComponentKind::Button => json!({"label":"Save changes","variant":"primary"}),
+            ComponentKind::IconButton => json!({"label":"Add item","icon":"+"}),
+            ComponentKind::Card => {
+                json!({"heading":"Connection status","description":"Saved locally.","footer":"Just now"})
+            }
+            ComponentKind::PanelHeader => {
+                json!({"heading":"Files","subtitle":"Local workspace","actionLabel":"Add"})
+            }
+            ComponentKind::Input => json!({"value":"Workbench"}),
+            ComponentKind::Checkbox => json!({"label":"Enable notifications"}),
+            ComponentKind::Tabs => json!({"items":["Overview","Activity"],"value":"Overview"}),
+            ComponentKind::Select => json!({"options":["Standard","Compact"],"value":"Standard"}),
+            ComponentKind::Tooltip => json!({"label":"Hover target","content":"Helpful context"}),
+            ComponentKind::Dialog => json!({"heading":"Settings","description":"Dialog content"}),
+            ComponentKind::Menu => {
+                json!({"items":[{"id":"open","label":"Open"},{"id":"delete","label":"Delete","disabled":true}]})
+            }
+            ComponentKind::MenuItem => json!({"label":"Menu action"}),
+            ComponentKind::SettingRow => {
+                json!({"label":"Automatic sync","hint":"Sync recent configuration","checked":true})
+            }
+            _ => json!({}),
+        };
+        let state = sample.visual_state.as_str();
+        match state {
+            "visible" | "open" => props["open"] = true.into(),
+            "checked" | "on" => props["checked"] = true.into(),
+            "active" | "disabled" | "readOnly" | "indeterminate" | "interactive" | "danger" => {
+                props[state] = true.into()
+            }
+            _ => {}
+        }
+        let mut model = WidgetModel::new(kind, props);
+        model.hovered = state == "hover";
+        model.pressed = state == "pressed";
+        model.focused = state == "focused";
+        model.state = model.derive_state();
         self.focus = expected_focus(kind);
         self.accessibility = legacy_accessibility(kind);
         let snapshot = model.snapshot();
@@ -1276,24 +1151,7 @@ impl WgpuKitAdapter {
         )
     }
     pub fn component_kind(id: &str) -> Option<ComponentKind> {
-        Some(match id {
-            "text" => ComponentKind::Text,
-            "button" => ComponentKind::Button,
-            "icon-button" => ComponentKind::IconButton,
-            "card" => ComponentKind::Card,
-            "panel-header" => ComponentKind::PanelHeader,
-            "input" => ComponentKind::Input,
-            "checkbox" => ComponentKind::Checkbox,
-            "switch" => ComponentKind::Switch,
-            "tabs" => ComponentKind::Tabs,
-            "menu" => ComponentKind::Menu,
-            "menu-item" => ComponentKind::MenuItem,
-            "tooltip" => ComponentKind::Tooltip,
-            "dialog" => ComponentKind::Dialog,
-            "select" => ComponentKind::Select,
-            "setting-row" => ComponentKind::SettingRow,
-            _ => return None,
-        })
+        ComponentKind::from_id(id)
     }
     pub fn save_screenshot<P: AsRef<Path>>(
         &self,
@@ -1307,15 +1165,7 @@ impl WgpuKitAdapter {
             .ok_or_else(|| "widget not mounted".to_owned())?;
         let renderer = WgpuRenderer::new()?;
         let mut scene = renderer.scene_with_theme(width, height, self.theme_mode);
-        scene.push_widget(
-            model.clone(),
-            Rect {
-                x: 16.0,
-                y: 16.0,
-                width: (width as f32 - 32.0).max(1.0),
-                height: (height as f32 - 32.0).max(1.0),
-            },
-        );
+        scene.push_centered(model.clone());
         let frame = renderer.render(&scene)?;
         let path = path.as_ref().to_path_buf();
         std::fs::write(&path, frame.to_bmp_bytes()).map_err(|error| error.to_string())?;
@@ -1358,6 +1208,7 @@ fn legacy_accessibility(kind: ComponentKind) -> Vec<String> {
         ComponentKind::Tooltip => vec!["tooltip role", "describedby"],
         ComponentKind::Dialog => vec!["dialog role", "aria label"],
         ComponentKind::Select => vec!["combobox role", "expanded state"],
+        _ => Vec::new(),
     }
     .into_iter()
     .map(str::to_owned)
