@@ -1,22 +1,55 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import type { CSSProperties } from 'vue';
 import type { HostOverlayState, HostOverlayTaskSnapshot } from '@/contracts/host_overlay';
 import TaskManagerPanel from './components/TaskManagerPanel.vue';
 import TaskSwitcher from './components/taskswitcher/TaskSwitcher.vue';
+import TaskSwitcherParticleCanvas from './components/taskswitcher/TaskSwitcherParticleCanvas.vue';
+import {
+  readTaskSwitcherMode,
+  type TaskSwitcherMode,
+} from './components/taskswitcher/task_switcher_mode';
+import type { TaskSwitcherParticlePhase } from './components/taskswitcher/task_switcher_particles';
+import {
+  getHostOverlayTransitionDuration,
+  getHostOverlayTransitionName,
+} from './components/taskswitcher/task_switcher_transition';
 import GlobalContextMenu from './components/ui/GlobalContextMenu.vue';
 import PluginAppMenu from './components/topbar/PluginAppMenu.vue';
 import { useBarStore } from './stores/bar_store';
 import { useAppConfigStore } from './stores/app_config_store';
-import type { CSSProperties } from 'vue';
 
 const barStore = useBarStore();
 const appConfigStore = useAppConfigStore();
 const overlayState = ref<HostOverlayState | null>(null);
 const isClosing = ref(false);
 const taskSnapshot = ref<HostOverlayTaskSnapshot | null>(null);
+const switcherMode = ref<TaskSwitcherMode>(readTaskSwitcherMode());
+const prefersReducedMotion = ref(false);
 const removeStateListener = ref<(() => void) | null>(null);
 const panelStyle = ref<CSSProperties>({});
 const menuPosition = ref({ x: 0, y: 0 });
+
+let motionMediaQuery: MediaQueryList | null = null;
+
+const isTaskSwitcherOverlay = computed(() => overlayState.value?.kind === 'task-switcher');
+const overlayTheme = computed(
+  () => overlayState.value?.appearance.theme ?? appConfigStore.config.appearance.theme
+);
+const particlePhase = computed<TaskSwitcherParticlePhase>(() => {
+  if (!isTaskSwitcherOverlay.value) return 'idle';
+  return isClosing.value ? 'leaving' : 'entering';
+});
+const overlayTransitionName = computed(() =>
+  getHostOverlayTransitionName(overlayState.value?.kind)
+);
+const overlayTransitionDuration = computed(() =>
+  getHostOverlayTransitionDuration(overlayState.value?.kind, prefersReducedMotion.value)
+);
+
+function syncReducedMotionPreference(event?: MediaQueryListEvent) {
+  prefersReducedMotion.value = event ? event.matches : Boolean(motionMediaQuery?.matches);
+}
 
 function applyState(state: HostOverlayState | null) {
   if (!state) {
@@ -25,10 +58,14 @@ function applyState(state: HostOverlayState | null) {
     return;
   }
 
-  if (overlayState.value?.kind !== state.kind) isClosing.value = false;
+  const kindChanged = overlayState.value?.kind !== state.kind;
+  if (kindChanged) isClosing.value = false;
   overlayState.value = state;
   appConfigStore.applyLocalAppearanceConfig(state.appearance);
   if (state.kind === 'task-switcher') {
+    if (kindChanged) {
+      switcherMode.value = readTaskSwitcherMode();
+    }
     taskSnapshot.value = state.taskSnapshot;
     barStore.tabPages = state.taskSnapshot.tabPages;
     barStore.openedTabIds = new Set(state.taskSnapshot.openedTabIds);
@@ -50,7 +87,9 @@ async function completeHostOverlayFinish() {
   await window.hostOverlayApi?.finish();
 }
 
-async function handleTaskSwitcherAction(action: import('@/contracts/host_overlay').HostOverlayAction) {
+async function handleTaskSwitcherAction(
+  action: import('@/contracts/host_overlay').HostOverlayAction
+) {
   try {
     await window.hostOverlayApi?.dispatch(action);
   } finally {
@@ -59,12 +98,17 @@ async function handleTaskSwitcherAction(action: import('@/contracts/host_overlay
 }
 
 onMounted(async () => {
+  motionMediaQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)') ?? null;
+  syncReducedMotionPreference();
+  motionMediaQuery?.addEventListener?.('change', syncReducedMotionPreference);
+
   removeStateListener.value = window.hostOverlayApi?.onState(applyState) ?? null;
   const initial = await window.hostOverlayApi?.ready();
   applyState(initial ?? null);
 });
 
 onBeforeUnmount(() => {
+  motionMediaQuery?.removeEventListener?.('change', syncReducedMotionPreference);
   removeStateListener.value?.();
 });
 </script>
@@ -72,14 +116,28 @@ onBeforeUnmount(() => {
 <template>
   <div
     class="host-overlay-root"
-    :class="{ 'host-overlay-root--active': overlayState }"
+    :class="{
+      'host-overlay-root--active': overlayState && !isClosing,
+      'host-overlay-root--closing': overlayState && isClosing,
+    }"
   >
+    <TaskSwitcherParticleCanvas
+      v-if="isTaskSwitcherOverlay"
+      :phase="particlePhase"
+      :mode="switcherMode"
+      :theme="overlayTheme"
+    />
     <Transition
-      name="host-overlay-fade"
+      :name="overlayTransitionName"
+      :duration="overlayTransitionDuration"
       appear
       @after-leave="completeHostOverlayFinish"
     >
-      <div v-if="overlayState && !isClosing" class="host-overlay-content">
+      <div
+        v-if="overlayState && !isClosing"
+        class="host-overlay-content"
+        :class="`host-overlay-content--${overlayState.kind}`"
+      >
         <TaskSwitcher
           v-if="overlayState.kind === 'task-switcher'"
           :overlay-controlled="true"
@@ -88,6 +146,7 @@ onBeforeUnmount(() => {
           :overlay-open="true"
           :overlay-snapshot="taskSnapshot"
           @action="handleTaskSwitcherAction"
+          @mode-change="switcherMode = $event"
           @close="finishHostOverlay"
         />
         <PluginAppMenu
@@ -132,6 +191,10 @@ body,
 
 .host-overlay-root--active {
   pointer-events: auto;
+}
+
+.host-overlay-root--closing {
+  pointer-events: none;
 }
 
 .host-overlay-content {

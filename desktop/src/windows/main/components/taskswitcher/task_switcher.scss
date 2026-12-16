@@ -23,8 +23,8 @@
   opacity: 0;
   visibility: hidden;
   transition:
-    opacity 220ms ease,
-    visibility 0s linear 220ms;
+    opacity 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 420ms;
   -webkit-app-region: no-drag;
 }
 
@@ -50,13 +50,18 @@
 .task-switcher__backdrop.is-open {
   opacity: 1;
   visibility: visible;
-  transition-delay: 0s;
+  transition:
+    opacity 460ms cubic-bezier(0.16, 1, 0.3, 1),
+    visibility 0s linear 0s;
 }
 
 .task-switcher__backdrop.is-closing {
   opacity: 0;
   visibility: visible;
   pointer-events: none;
+  transition:
+    opacity 390ms cubic-bezier(0.32, 0, 0.67, 0),
+    visibility 0s linear 0s;
 }
 
 .task-switcher__surface {
@@ -68,19 +73,57 @@
   min-height: 0;
   flex-direction: column;
   opacity: 0;
-  transform: translateY(10px) scale(0.985);
+  transform: scale(0.9) rotate(-2.4deg);
+  transform-origin: 50% 49%;
+  filter: blur(8px);
   transition:
-    opacity 220ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    opacity 460ms cubic-bezier(0.16, 1, 0.3, 1) 45ms,
+    transform 500ms cubic-bezier(0.16, 1, 0.3, 1) 30ms,
+    filter 440ms cubic-bezier(0.16, 1, 0.3, 1) 45ms;
 }
 
 .task-switcher__backdrop.is-open .task-switcher__surface {
   opacity: 1;
-  transform: translateY(0) scale(1);
+  transform: scale(1) rotate(0deg);
+  filter: none;
 }
 
 .task-switcher__backdrop.is-closing .task-switcher__surface {
+  opacity: 0;
+  transform: scale(0.89) rotate(2.6deg);
+  filter: blur(8px);
   pointer-events: none;
+  transition:
+    opacity 310ms cubic-bezier(0.32, 0, 0.67, 0),
+    transform 360ms cubic-bezier(0.32, 0, 0.67, 0),
+    filter 310ms cubic-bezier(0.32, 0, 0.67, 0);
+}
+
+.task-switcher__backdrop:not(.is-open):not(.is-closing) .task-switcher__card {
+  opacity: 0;
+  transform: translate3d(var(--card-orbit-x, 0px), var(--card-orbit-y, 18px), 0) scale(0.84)
+    rotate(var(--card-orbit-rot, -3deg));
+}
+
+.task-switcher__backdrop.is-entering.is-open:not(.is-mode-switching) .task-switcher__card {
+  transition:
+    opacity 420ms cubic-bezier(0.16, 1, 0.3, 1) calc(var(--task-stagger, 0) * 20ms + 50ms),
+    transform 460ms cubic-bezier(0.16, 1, 0.3, 1) calc(var(--task-stagger, 0) * 20ms + 38ms),
+    border-color 140ms ease,
+    background-color 140ms ease;
+}
+
+.task-switcher__backdrop.is-closing .task-switcher__card {
+  opacity: 0;
+  transform: translate3d(
+      calc(var(--card-orbit-x, 0px) * -0.9),
+      calc(var(--card-orbit-y, -18px) * -0.9),
+      0
+    )
+    scale(0.84) rotate(calc(var(--card-orbit-rot, 3deg) * -1.2));
+  transition:
+    opacity 290ms cubic-bezier(0.32, 0, 0.67, 0) calc(var(--task-stagger, 0) * 10ms),
+    transform 340ms cubic-bezier(0.32, 0, 0.67, 0) calc(var(--task-stagger, 0) * 10ms);
 }
 
 .task-switcher__header {
@@ -360,23 +403,30 @@
   -webkit-app-region: no-drag;
   opacity: 0;
   visibility: hidden;
-  transform: translateX(28px) rotateY(-4deg);
+  transform: translate3d(44px, -12px, 0) rotateY(-18deg) rotateZ(3.2deg) scale(0.9);
   transform-origin: right center;
   transition:
-    opacity 220ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
-    visibility 0s linear 220ms;
+    opacity 460ms cubic-bezier(0.16, 1, 0.3, 1) 25ms,
+    transform 500ms cubic-bezier(0.16, 1, 0.3, 1) 20ms,
+    visibility 0s linear 420ms;
 }
 
 .task-switcher__rail.is-open {
   opacity: 1;
   visibility: visible;
-  transform: translateX(0) rotateY(0);
+  transform: translate3d(0, 0, 0) rotateY(0) rotateZ(0) scale(1);
   transition-delay: 0s;
 }
 
 .task-switcher__rail.is-closing {
+  opacity: 0;
+  visibility: visible;
   pointer-events: none;
+  transform: translate3d(38px, 10px, 0) rotateY(-16deg) rotateZ(-3.2deg) scale(0.88);
+  transition:
+    opacity 320ms cubic-bezier(0.32, 0, 0.67, 0),
+    transform 370ms cubic-bezier(0.32, 0, 0.67, 0),
+    visibility 0s linear 0s;
 }
 
 .task-switcher__backdrop.is-mode-switching,
@@ -627,6 +677,107 @@
   }
 }
 
+.host-overlay-vortex-leave-active {
+  pointer-events: none;
+}
+
+.host-overlay-vortex-enter-active .task-switcher__backdrop.is-open {
+  transition: opacity 460ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.host-overlay-vortex-enter-from .task-switcher__backdrop.is-open {
+  opacity: 0;
+}
+
+.host-overlay-vortex-leave-active .task-switcher__backdrop.is-open {
+  pointer-events: none;
+  transition: opacity 390ms cubic-bezier(0.32, 0, 0.67, 0);
+}
+
+.host-overlay-vortex-leave-to .task-switcher__backdrop.is-open {
+  opacity: 0;
+}
+
+.host-overlay-vortex-enter-active .task-switcher__backdrop.is-open .task-switcher__surface {
+  transition:
+    opacity 460ms cubic-bezier(0.16, 1, 0.3, 1) 45ms,
+    transform 500ms cubic-bezier(0.16, 1, 0.3, 1) 30ms,
+    filter 440ms cubic-bezier(0.16, 1, 0.3, 1) 45ms;
+}
+
+.host-overlay-vortex-enter-from .task-switcher__backdrop.is-open .task-switcher__surface {
+  opacity: 0;
+  transform: scale(0.9) rotate(-2.4deg);
+  filter: blur(8px);
+}
+
+.host-overlay-vortex-leave-active .task-switcher__backdrop.is-open .task-switcher__surface {
+  pointer-events: none;
+  transition:
+    opacity 310ms cubic-bezier(0.32, 0, 0.67, 0),
+    transform 360ms cubic-bezier(0.32, 0, 0.67, 0),
+    filter 310ms cubic-bezier(0.32, 0, 0.67, 0);
+}
+
+.host-overlay-vortex-leave-to .task-switcher__backdrop.is-open .task-switcher__surface {
+  opacity: 0;
+  transform: scale(0.89) rotate(2.6deg);
+  filter: blur(8px);
+}
+
+.host-overlay-vortex-enter-active .task-switcher__backdrop.is-open .task-switcher__card {
+  transition:
+    opacity 420ms cubic-bezier(0.16, 1, 0.3, 1) calc(var(--task-stagger, 0) * 20ms + 50ms),
+    transform 460ms cubic-bezier(0.16, 1, 0.3, 1) calc(var(--task-stagger, 0) * 20ms + 38ms),
+    border-color 140ms ease,
+    background-color 140ms ease;
+}
+
+.host-overlay-vortex-enter-from .task-switcher__backdrop.is-open .task-switcher__card {
+  opacity: 0;
+  transform: translate3d(var(--card-orbit-x, 0px), var(--card-orbit-y, 18px), 0) scale(0.84)
+    rotate(var(--card-orbit-rot, -3deg));
+}
+
+.host-overlay-vortex-leave-active .task-switcher__backdrop.is-open .task-switcher__card {
+  transition:
+    opacity 290ms cubic-bezier(0.32, 0, 0.67, 0) calc(var(--task-stagger, 0) * 10ms),
+    transform 340ms cubic-bezier(0.32, 0, 0.67, 0) calc(var(--task-stagger, 0) * 10ms);
+}
+
+.host-overlay-vortex-leave-to .task-switcher__backdrop.is-open .task-switcher__card {
+  opacity: 0;
+  transform: translate3d(
+      calc(var(--card-orbit-x, 0px) * -0.9),
+      calc(var(--card-orbit-y, -18px) * -0.9),
+      0
+    )
+    scale(0.84) rotate(calc(var(--card-orbit-rot, 3deg) * -1.2));
+}
+
+.host-overlay-vortex-enter-active .task-switcher__rail.is-open {
+  transition:
+    opacity 460ms cubic-bezier(0.16, 1, 0.3, 1) 25ms,
+    transform 500ms cubic-bezier(0.16, 1, 0.3, 1) 20ms;
+}
+
+.host-overlay-vortex-enter-from .task-switcher__rail.is-open {
+  opacity: 0;
+  transform: translate3d(44px, -12px, 0) rotateY(-18deg) rotateZ(3.2deg) scale(0.9);
+}
+
+.host-overlay-vortex-leave-active .task-switcher__rail.is-open {
+  pointer-events: none;
+  transition:
+    opacity 320ms cubic-bezier(0.32, 0, 0.67, 0),
+    transform 370ms cubic-bezier(0.32, 0, 0.67, 0);
+}
+
+.host-overlay-vortex-leave-to .task-switcher__rail.is-open {
+  opacity: 0;
+  transform: translate3d(38px, 10px, 0) rotateY(-16deg) rotateZ(-3.2deg) scale(0.88);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .task-switcher__backdrop,
   .task-switcher__surface,
@@ -636,7 +787,23 @@
   .task-switcher__rail-mode-button,
   .task-switcher__rail-entry-button,
   .task-switcher__rail-switch-enter-active,
-  .task-switcher__rail-switch-leave-active {
-    transition-duration: 0.01ms;
+  .task-switcher__rail-switch-leave-active,
+  .host-overlay-vortex-enter-active .task-switcher__backdrop.is-open,
+  .host-overlay-vortex-leave-active .task-switcher__backdrop.is-open,
+  .host-overlay-vortex-enter-active .task-switcher__backdrop.is-open .task-switcher__surface,
+  .host-overlay-vortex-leave-active .task-switcher__backdrop.is-open .task-switcher__surface,
+  .host-overlay-vortex-enter-active .task-switcher__backdrop.is-open .task-switcher__card,
+  .host-overlay-vortex-leave-active .task-switcher__backdrop.is-open .task-switcher__card,
+  .host-overlay-vortex-enter-active .task-switcher__rail.is-open,
+  .host-overlay-vortex-leave-active .task-switcher__rail.is-open {
+    transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
   }
+}
+
+.task-switcher__surface[data-task-switcher-particle-hidden],
+.task-switcher__rail[data-task-switcher-particle-hidden] {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
 }
