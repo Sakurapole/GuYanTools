@@ -1,0 +1,212 @@
+import { NativeToolIcon, UiTheme, View, NativeButton, NativeText, Surface, Pressable } from "base.slint";
+import { ScrollView } from "std-widgets.slint";
+
+export component NativeDock inherits Surface {
+    in property <View> v;
+    callback activate(string);
+    HorizontalLayout {
+        padding: 10px; spacing: 8px; alignment: center;
+        for row in root.v.entries: NativeButton {
+            height: self.hovered || self.has-key-focus ? 70px : 54px;
+            width: self.height; variant: "ghost"; disabled: row.disabled; aria-label: row.label;
+            clicked => { root.activate(row.key); }
+            animate height { duration: UiTheme.reduced-motion ? 0ms : 160ms; easing: ease-out; }
+            NativeToolIcon {
+                icon: row.icon; width: parent.height * 0.42; height: self.width;
+                y: (parent.height - self.height - 18px)/2;
+            }
+            NativeText {
+                text: row.label; font-size: 12px; horizontal-alignment: center;
+                y: parent.height - 20px; height: 16px; width: parent.width;
+            }
+        }
+    }
+}
+
+export component NativeRadialMenu inherits Rectangle {
+    in property <View> v;
+    callback activate(string);
+    private property <int> index;
+    private property <length> radius: v.open ? min(106px,self.height/2 - 32px) : 0px;
+    animate radius { duration: UiTheme.reduced-motion ? 0ms : 200ms; easing: ease-out; }
+    if v.open: TouchArea { clicked => { root.activate(""); } }
+    for row[i] in v.entries: NativeButton {
+        private property <angle> angle: i*360deg/max(1,root.v.entries.length);
+        width: 60px; height: 52px; visible: root.radius > 1px;
+        x: (parent.width - self.width)/2 + sin(self.angle)*root.radius;
+        y: (parent.height - self.height)/2 - cos(self.angle)*root.radius;
+        active: i == root.index; disabled: row.disabled;
+        label: row.label; size: "sm"; clicked => { root.activate(row.key); }
+        navigate(n) => { root.index = mod(i+n+root.v.entries.length,root.v.entries.length); center.focus(); }
+    }
+    center := NativeButton {
+        width: 50px; height: 50px; border-radius: 25px; variant: "primary";
+        keyboard-select: root.v.open;
+        accept-key => { if root.index < root.v.entries.length { root.activate(root.v.entries[root.index].key); } }
+        label: root.v.open ? "×" : "+"; size: "lg"; aria-label: "Tools";
+        clicked => { root.activate(""); }
+        navigate(n) => {
+            if !root.v.open { root.activate(""); }
+            root.index = mod(root.index+n+root.v.entries.length,max(1,root.v.entries.length));
+        }
+    }
+}
+
+export component NativeSpotlight inherits Surface {
+    in property <View> v;
+    callback clicked();
+    clip: true;
+    pointer := TouchArea { clicked => { root.clicked(); } }
+    Rectangle {
+        width: 224px; height: self.width;
+        x: pointer.has-hover ? pointer.mouse-x - self.width/2 : parent.width - 152px;
+        y: pointer.has-hover ? pointer.mouse-y - self.height/2 : (parent.height - self.height)/2;
+        opacity: pointer.has-hover || action.hovered || action.has-key-focus ? 1 : 0;
+        background: @radial-gradient(circle,UiTheme.primary.transparentize(0.58), transparent);
+        animate opacity { duration: UiTheme.reduced-motion ? 0ms : 180ms; }
+    }
+    HorizontalLayout {
+        padding: 20px;
+        NativeText { text: root.v.label; horizontal-stretch: 1; }
+        action := NativeButton { label: root.v.action-label; height: 36px; clicked => { root.clicked(); } }
+    }
+}
+
+export component NativeReorderList inherits Surface {
+    in property <View> v;
+    callback reorder(string);
+    private property <int> dragged: -1;
+    private property <int> target: -1;
+    function move(from: int, to: int) {
+        if from != to && to >= 0 && to < root.v.entries.length { root.reorder(from + ":" + to); }
+    }
+    ScrollView {
+        content-height: 42px*root.v.entries.length + 12px;
+        for row[i] in root.v.entries: Rectangle {
+            x: 6px; width: parent.width - 12px; height: 40px; y: 6px + i*42px;
+            border-radius: UiTheme.radius-sm; border-color: UiTheme.primary;
+            border-width: root.target == i || handle.focused ? 1px : 0px;
+            background: handle.has-hover || root.dragged == i ? UiTheme.primary.transparentize(0.84) : UiTheme.surface-muted;
+            NativeText { text: "≡"; x: 12px; }
+            if row.icon != "": NativeToolIcon { icon: row.icon; width: 18px; height: 18px; x: 35px; }
+            NativeText { text: row.label; x: row.icon == "" ? 35px : 64px; }
+            handle := Pressable {
+                accessible-label: row.label; enabled: !row.disabled;
+                pointer-event(e) => {
+                    if e.kind == PointerEventKind.down { self.focus(); root.dragged = i; root.target = i; }
+                    if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
+                        if e.kind == PointerEventKind.up { root.move(i,root.target); }
+                        root.dragged = -1; root.target = -1;
+                    }
+                }
+                moved => { if self.pressed { root.target = clamp(i+round((self.mouse-y - self.pressed-y)/42px),0,root.v.entries.length - 1); } }
+                navigate(n) => { root.move(i,i+n); }
+            }
+        }
+    }
+}
+
+export component NativeToastStack inherits Rectangle {
+    in property <View> v;
+    callback send(string,string);
+    VerticalLayout {
+        spacing: 8px;
+        HorizontalLayout {
+            height: 32px;
+            NativeButton { label: (root.v.open ? "▴  " : "▾  ") + root.v.entries.length; variant: "ghost"; clicked => { root.send("activate", ""); } }
+            Rectangle {}
+            NativeButton { label: "+"; width: 32px; clicked => { root.send("advance", ""); } }
+        }
+        ScrollView {
+            content-height: root.v.open ? root.v.entries.length*56px : 56px;
+            for row[i] in root.v.entries: Surface {
+                height: 50px; visible: root.v.open || i == 0;
+                y: root.v.open ? 56px*i : 0px;
+                animate y { duration: UiTheme.reduced-motion ? 0ms : 180ms; }
+                HorizontalLayout {
+                    padding: 8px; spacing: 6px;
+                    NativeText { text: row.label; horizontal-stretch: 1; }
+                    if row.detail != "": NativeButton { label: row.detail; size: "sm"; variant: "link"; clicked => { root.send("undo",row.key); } }
+                    NativeButton { label: "×"; variant: "ghost"; width: 32px; clicked => { root.send("dismiss",row.key); } }
+                }
+            }
+        }
+    }
+}
+
+export component NativeHold inherits Surface {
+    in property <View> v;
+    callback confirm();
+    private property <bool> keyboard;
+    private property <bool> holding: !v.disabled && (keyboard || (hit.pressed && hit.has-hover));
+    private property <bool> done;
+    private property <duration> since;
+    changed holding => { root.since = animation-tick(); if !holding { root.done = false; } }
+    border-color: keys.has-focus ? UiTheme.primary : UiTheme.border;
+    opacity: v.disabled ? 0.48 : 1;
+    clip: true;
+    Rectangle {
+        x: 0px; background: UiTheme.primary-action;
+        width: root.holding && !UiTheme.reduced-motion ? parent.width * min(1,(animation-tick() - root.since)/(root.v.delay*1ms)) : 0px;
+    }
+    NativeText { text: root.done ? "✓" : root.v.label; }
+    Timer { running: root.holding && !root.done; interval: root.v.delay*1ms; triggered => { root.done = true; root.confirm(); } }
+    hit := TouchArea { enabled: !root.v.disabled; pointer-event(e) => { if e.kind == PointerEventKind.down { keys.focus(); } } }
+    keys := FocusScope {
+        width: 0; height: 0;
+        enabled: !root.v.disabled;
+        key-pressed(e) => { if e.text == " " { root.keyboard = true; return accept; } reject }
+        key-released(e) => { root.keyboard = false; return reject; }
+        changed has-focus => { if !self.has-focus { root.keyboard = false; } }
+    }
+}
+
+export component NativeCompletionBurst inherits Rectangle {
+    in property <View> v;
+    callback complete();
+    private property <duration> start: -1s;
+    private property <bool> firing;
+    private property <float> phase: firing && !UiTheme.reduced-motion ? clamp((animation-tick() - start)/700ms,0,1) : 1;
+    Timer { interval: 700ms; running: root.firing; triggered => { root.firing = false; } }
+    for i in v.count: Rectangle {
+        private property <angle> angle: 360deg*i/root.v.count;
+        x: parent.width/2 + (30px + 86px*root.phase)*cos(self.angle);
+        y: parent.height/2 + (26px + 86px*root.phase)*sin(self.angle) + 40px*root.phase*root.phase;
+        transform-rotation: self.angle + 180deg*root.phase;
+        width: 6px; height: 10px; border-radius: 2px; opacity: 1 - root.phase;
+        background: [UiTheme.primary,#10b981,#f59e0b,UiTheme.danger][mod(i,4)];
+    }
+    NativeButton {
+        width: self.preferred-width; height: 38px; label: root.v.label; variant: "primary";
+        clicked => { root.start = UiTheme.motion-time; root.firing = !UiTheme.reduced-motion; root.complete(); }
+    }
+}
+
+component Landscape inherits Rectangle {
+    in property <bool> gray;
+    background: gray ? #c6c6c6 : #8cd9fe;
+    Rectangle { x: 200px; y: 28px; width: 62px; height: 62px; border-radius: 31px; background: root.gray ? #eee : #fff1ce; }
+    Path { width: 320px; height: 180px; commands: "M0 0M0 146L65 50L155 135L210 90L320 162V180H0Z"; fill: root.gray ? #727272 : #318299; }
+    Path { width: 320px; height: 180px; commands: "M0 0M0 95L81 134L136 80L257 149L320 112V180H0Z"; fill: root.gray ? #343434 : #134357; }
+}
+
+export component NativeCompareSlider inherits Rectangle {
+    in property <View> v;
+    callback change(string);
+    clip: true; border-radius: UiTheme.radius-lg;
+    Landscape {}
+    Rectangle {
+        x: 0px; width: parent.width*clamp(root.v.number/100,0,1); clip: true;
+        Landscape { x: 0px; width: root.width; gray: true; }
+    }
+    Rectangle {
+        width: 3px; x: parent.width*root.v.number/100 - 1.5px; background: white;
+        Rectangle { width: 34px; height: 34px; border-radius: 17px; background: white; NativeText { text: "↔"; color: UiTheme.action-text; } }
+    }
+    Pressable {
+        function update() { root.change("" + clamp(self.mouse-x*100/self.width,0,100)); }
+        pointer-event(e) => { if e.kind == PointerEventKind.down { self.focus(); self.update(); } }
+        moved => { if self.pressed { self.update(); } }
+        navigate(n) => { root.change("" + (root.v.number+n)); }
+    }
+}

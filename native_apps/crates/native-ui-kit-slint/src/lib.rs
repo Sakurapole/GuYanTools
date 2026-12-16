@@ -1,4 +1,41 @@
 slint::include_modules!();
+mod view;
+pub use view::{component_view, dispatch_value, event_value};
+
+pub fn dispatch_gallery(
+    window: &GalleryWindow,
+    gallery: &mut guyantools_native_ui_contract::gallery::Gallery,
+    action: &str,
+    value: Value,
+) {
+    // Replacing a repeater model during dragstart discards the row holding pointer capture.
+    let old = gallery.props().clone();
+    gallery.dispatch(if action == "undo" { "dismiss" } else { action }, value);
+    if &old != gallery.props() {
+        render_gallery(
+            window,
+            gallery.component(),
+            gallery.props(),
+            gallery.is_dark(),
+        );
+    }
+}
+
+pub fn render_gallery(window: &GalleryWindow, kind: &str, props: &Value, dark: bool) {
+    use guyantools_ui_tokens::ThemeMode;
+    apply_theme_global(
+        UiTheme::get(window),
+        if dark {
+            ThemeMode::Dark
+        } else {
+            ThemeMode::Light
+        },
+    );
+    UiTheme::get(window).set_reduced_motion(props["reducedMotion"] == true);
+    window.set_view(component_view(kind, props));
+}
+
+pub use guyantools_ui_tokens::ThemeMode;
 
 use guyantools_native_ui_contract::adapter::{FixtureResult, KitAvailability, NativeKitAdapter};
 use guyantools_native_ui_contract::{DesignSample, FixtureAction, FixtureInitialState};
@@ -15,6 +52,7 @@ pub struct ThemeTokens {
     pub text_muted: slint::Color,
     pub primary: slint::Color,
     pub primary_action: slint::Color,
+    pub primary_action_text: slint::Color,
     pub primary_action_hover: slint::Color,
     pub border: slint::Color,
     pub danger: slint::Color,
@@ -37,7 +75,20 @@ fn get_token(
 
 fn parse_color(value: &str) -> slint::Color {
     let value = value.trim();
+    if value == "transparent" {
+        return slint::Color::default();
+    }
+    if let Some(short) = value
+        .strip_prefix('#')
+        .filter(|hex| matches!(hex.len(), 3 | 4) && hex.bytes().all(|n| n.is_ascii_hexdigit()))
+    {
+        let expanded: String = short.chars().flat_map(|digit| [digit, digit]).collect();
+        return parse_color(&format!("#{expanded}"));
+    }
     if let Some(hex) = value.strip_prefix('#') {
+        if !hex.is_ascii() {
+            return slint::Color::default();
+        }
         let (hex, alpha) = match hex.len() {
             6 => (hex, 255),
             8 => (&hex[..6], u8::from_str_radix(&hex[6..], 16).unwrap_or(255)),
@@ -98,6 +149,7 @@ pub fn theme_tokens(mode: guyantools_ui_tokens::ThemeMode) -> ThemeTokens {
         text_muted: parse_color(get_token(theme, mode, "color-text-muted")),
         primary: parse_color(get_token(theme, mode, "color-primary")),
         primary_action: parse_color(get_token(theme, mode, "color-primary-action")),
+        primary_action_text: parse_color(get_token(theme, mode, "color-primary-action-text")),
         primary_action_hover: parse_color(get_token(theme, mode, "color-primary-action-hover")),
         border: parse_color(get_token(theme, mode, "color-border")),
         danger: parse_color(get_token(theme, mode, "color-danger")),
@@ -111,33 +163,57 @@ pub fn theme_tokens(mode: guyantools_ui_tokens::ThemeMode) -> ThemeTokens {
     }
 }
 
-fn apply_theme_global(theme: UiTheme, mode: guyantools_ui_tokens::ThemeMode) {
-    let tokens = theme_tokens(mode);
-    theme.set_background(tokens.background);
-    theme.set_surface(tokens.surface);
-    theme.set_surface_muted(tokens.surface_muted);
-    theme.set_text(tokens.text);
-    theme.set_text_muted(tokens.text_muted);
-    theme.set_primary(tokens.primary);
-    theme.set_primary_action(tokens.primary_action);
-    theme.set_primary_action_hover(tokens.primary_action_hover);
-    theme.set_border(tokens.border);
-    theme.set_danger(tokens.danger);
-    theme.set_space_md(tokens.spacing_md);
-    theme.set_space_lg(tokens.spacing_lg);
-    theme.set_radius_md(tokens.radius_md);
-    theme.set_control_height_md(tokens.control_height_md);
-    theme.set_font_size_md(tokens.font_size_md);
-    theme.set_font_size_lg(tokens.font_size_lg);
-    theme.set_font_family(
-        tokens
-            .font_family
-            .split(',')
-            .next()
-            .unwrap_or("Inter")
-            .trim()
-            .into(),
-    );
+/// Slint generates a distinct UiTheme type in each application. Pass the
+/// importing window's global, e.g. apply_ui_theme!(window.global::<UiTheme>(), mode).
+#[macro_export]
+macro_rules! apply_ui_theme {
+    ($global:expr, $mode:expr) => {{
+        let theme = $global;
+        let tokens = $crate::theme_tokens($mode);
+        theme.set_primary_action_text(tokens.primary_action_text);
+        theme.set_background(tokens.background);
+        theme.set_surface(tokens.surface);
+        theme.set_surface_muted(tokens.surface_muted);
+        theme.set_text(tokens.text);
+        theme.set_text_muted(tokens.text_muted);
+        theme.set_primary(tokens.primary);
+        theme.set_primary_action(tokens.primary_action);
+        theme.set_primary_action_hover(tokens.primary_action_hover);
+        theme.set_border(tokens.border);
+        theme.set_danger(tokens.danger);
+        theme.set_space_md(tokens.spacing_md);
+        theme.set_space_lg(tokens.spacing_lg);
+        theme.set_radius_md(tokens.radius_md);
+        theme.set_control_height_md(tokens.control_height_md);
+        theme.set_font_size_md(tokens.font_size_md);
+        theme.set_font_size_lg(tokens.font_size_lg);
+        theme.set_font_family(
+            tokens
+                .font_family
+                .split(',')
+                .next()
+                .unwrap_or("Inter")
+                .trim()
+                .into(),
+        );
+    }};
+}
+
+fn apply_theme_global(theme: UiTheme, mode: ThemeMode) {
+    use guyantools_ui_tokens::TokenGroup::{Base, Theme};
+    let color = |name| parse_color(get_token(Theme, mode, name));
+    let length = |name| parse_length(get_token(Base, mode, name));
+    theme.set_overlay(color("color-overlay"));
+    theme.set_danger_soft(color("color-danger-soft"));
+    theme.set_space_xs(length("space-xs"));
+    theme.set_space_sm(length("space-sm"));
+    theme.set_space_xl(length("space-xl"));
+    theme.set_radius_sm(length("radius-sm"));
+    theme.set_radius_lg(length("radius-lg"));
+    theme.set_control_height_sm(length("control-height-sm"));
+    theme.set_control_height_lg(length("control-height-lg"));
+    theme.set_font_size_sm(length("font-size-sm"));
+    apply_ui_theme!(theme, mode);
 }
 
 pub fn apply_theme(window: &KitPreview, mode: guyantools_ui_tokens::ThemeMode) {
@@ -275,6 +351,14 @@ impl SlintKitAdapter {
 
     fn sync_window(&self) {
         if let Some(window) = self.window.as_ref() {
+            UiTheme::get(window)
+                .set_reduced_motion(self.props.get("reducedMotion") == Some(&Value::Bool(true)));
+            let mut view = component_view(&self.component, &Value::Object(self.props.clone()));
+            view.focused |= self.state == "focused" || window.get_focused();
+            view.disabled |= self.state == "disabled";
+            view.open |= self.state == "open";
+            view.checked |= matches!(self.state.as_str(), "checked" | "on");
+            window.set_view(view);
             window.set_component(self.component.clone().into());
             window.set_state(self.state.clone().into());
             window.set_value(string_prop(&self.props, "value", ""));
@@ -291,7 +375,7 @@ impl SlintKitAdapter {
             window.set_checked(bool_prop(&self.props, "checked", false));
             window.set_disabled(bool_prop(&self.props, "disabled", false));
             window.set_open(bool_prop(&self.props, "open", self.state == "open"));
-            window.set_focused(false);
+
             window.set_next_value(string_prop(
                 &self.props,
                 "nextValue",
@@ -359,7 +443,7 @@ impl NativeKitAdapter for SlintKitAdapter {
             _ => {}
         }
         window.set_focused(action.action_type == "focus");
-        window.window().request_redraw();
+        self.sync_window();
         Ok(())
     }
 
@@ -399,8 +483,12 @@ impl NativeKitAdapter for SlintKitAdapter {
             guyantools_ui_tokens::ThemeMode::Light => "light",
             guyantools_ui_tokens::ThemeMode::Dark => "dark",
         };
-        let path =
-            std::env::temp_dir().join(format!("guyantools-slint-{}-{theme}.ppm", self.component));
+        let path = std::env::temp_dir().join(format!(
+            "guyantools-slint-{}-{theme}-{}-{:?}.ppm",
+            self.component,
+            std::process::id(),
+            std::thread::current().id()
+        ));
         write_ppm(&path, &pixels, 420, 260)?;
         Ok(Some(path.to_string_lossy().into_owned()))
     }
@@ -444,13 +532,17 @@ fn write_ppm(
 thread_local! {
     static SOFTWARE_WINDOW: Rc<slint::platform::software_renderer::MinimalSoftwareWindow> =
         slint::platform::software_renderer::MinimalSoftwareWindow::new(
-            slint::platform::software_renderer::RepaintBufferType::ReusedBuffer,
+            slint::platform::software_renderer::RepaintBufferType::NewBuffer,
         );
 }
 
 struct FixturePlatform;
 
 impl slint::platform::Platform for FixturePlatform {
+    #[cfg(test)]
+    fn duration_since_start(&self) -> std::time::Duration {
+        interaction_tests::CLOCK.with(|clock| std::time::Duration::from_millis(clock.get()))
+    }
     fn create_window_adapter(
         &self,
     ) -> Result<Rc<dyn slint::platform::WindowAdapter>, slint::PlatformError> {
@@ -465,3 +557,6 @@ fn ensure_software_platform() {
     let _ = slint::platform::set_platform(Box::new(FixturePlatform));
     SOFTWARE_WINDOW.with(|window| window.set_size(slint::PhysicalSize::new(420, 260)));
 }
+
+#[cfg(test)]
+mod interaction_tests;

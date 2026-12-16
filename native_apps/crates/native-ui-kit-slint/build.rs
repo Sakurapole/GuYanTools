@@ -1,3 +1,3 @@
 fn main() {
-    slint_build::compile("ui/components.slint").expect("compile Slint components");
+    slint_build::compile("ui/fixtures.slint").expect("compile Slint components");
 }

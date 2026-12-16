@@ -1,0 +1,252 @@
+import { Pressable, UiTheme, View, Entry, NativeButton, NativeText, Surface } from "base.slint";
+import { ScrollView } from "std-widgets.slint";
+
+export component NativeTree inherits Surface {
+    in property <View> v;
+    callback send(string,string);
+    private property <int> source: -1;
+    private property <int> target: -1;
+    private property <string> position;
+    function end-drag() {
+        root.target = -1;
+        if root.source >= 0 { root.source = -1; root.send("dragend", ""); }
+    }
+    function over(i:int, x:length, y:length, release:bool) {
+        if root.source < 0 { root.source = i; root.send("dragstart", "" + i); }
+        let dest = i + floor(y/36px);
+        let relative = y/36px - floor(y/36px);
+        let local-y = list.content-y + 6px + i*36px + y;
+        root.target = -1;
+        if x >= 0 && x <= root.width && local-y >= 0 && local-y < root.height && dest >= 0 && dest < v.entries.length && dest != root.source && !v.entries[dest].disabled {
+            root.target = dest;
+            root.position = relative < 0.28 ? "before" : relative > 0.72 ? "after" : "inside";
+            if release {
+                let client-x = (root.absolute-position.x + x)/1px;
+                let client-y = (root.absolute-position.y + local-y)/1px;
+                root.send(v.kind == "tree" ? "drop" : "node-drop",root.source + ":" + dest + ":" + root.position + ":" + client-x + ":" + client-y);
+            }
+        }
+        if release { root.end-drag(); }
+    }
+    if v.entries.length == 0: NativeText { text: root.v.empty-text; tone: "muted"; }
+    list := ScrollView {
+        content-height: root.v.entries.length*36px + 12px;
+        mouse-drag-pan-enabled: false;
+        for row[i] in root.v.entries: tile := Rectangle {
+            x: 6px; width: list.visible-width - 12px;
+            y: i * 36px + 6px; height: 36px;
+            private property <length> indent: min(parent.width/2,root.v.indent * 1px * row.depth);
+            border-radius: UiTheme.radius-sm;
+            background: root.target == i && root.position == "inside" ? UiTheme.primary.transparentize(0.7) : row.selected || hit.has-hover ? UiTheme.primary.transparentize(0.86) : transparent;
+            border-color: UiTheme.primary; border-width: hit.focused ? 1px : 0px;
+            opacity: row.disabled || root.source == i ? 0.5 : 1;
+            if row.branch: NativeButton {
+                x: tile.indent; width: 28px; disabled: row.disabled;
+                Path { width: 9px; height: 7px; stroke: UiTheme.text; stroke-width: 1.5px; commands: row.expanded ? "M0 0L5 5L10 0" : "M0 0L5 5L0 10"; }
+                variant: "ghost"; aria-label: row.label;
+                clicked => { root.send("toggle",row.key); }
+            }
+            HorizontalLayout {
+                x: tile.indent + 30px; width: parent.width - self.x - 8px; spacing: 8px;
+                NativeText { text: (row.icon == "" ? "" : row.icon + "  ") + row.label; horizontal-stretch: 1; }
+                if row.detail != "": NativeText { text: row.detail; tone: "muted"; font-size: UiTheme.font-size-sm; }
+            }
+            hit := Pressable {
+                x: row.branch ? tile.indent + 28px : 0px; width: parent.width - self.x;
+                enabled: !row.disabled; accessible-label: row.label;
+                private property <bool> dragged;
+                activate => {
+                    if !self.dragged && (row.branch || row.selectable) { root.send(row.selectable ? "select" : "toggle",row.key); }
+                    self.dragged = false;
+                }
+                double-clicked => { if row.selectable && !self.dragged { root.send("activate",row.key); } }
+                pointer-event(e) => {
+                    if e.button == PointerEventButton.right && e.kind == PointerEventKind.down { root.send("contextmenu",row.key); }
+                    if e.button == PointerEventButton.left && e.kind == PointerEventKind.down { self.dragged = false; self.focus(); }
+                    if e.kind == PointerEventKind.up && root.source == i { root.over(i,tile.x+self.x+self.mouse-x,self.mouse-y,true); }
+                    if e.kind == PointerEventKind.cancel { root.end-drag(); }
+                }
+                moved => {
+                    if self.pressed && (self.dragged || abs(self.mouse-y - self.pressed-y) > 4px || abs(self.mouse-x - self.pressed-x) > 4px) {
+                        self.dragged = true;
+                        root.over(i,tile.x+self.x+self.mouse-x,self.mouse-y,false);
+                    }
+                }
+                navigate(n) => {
+                    if i+n >= 0 && i+n < root.v.entries.length && !root.v.entries[i+n].disabled && root.v.entries[i+n].selectable { root.send("select",root.v.entries[i+n].key); }
+                }
+            }
+            if root.target == i && root.position != "inside": Rectangle {
+                height: 2px; y: root.position == "before" ? 0px : parent.height - self.height; background: UiTheme.primary;
+            }
+        }
+    }
+}
+
+component TransferPane inherits Surface {
+    in property <[Entry]> rows;
+    in property <string> title;
+    in property <string> empty-text;
+    in property <bool> target;
+    in property <bool> disabled;
+    in property <int> drop-index: -1;
+    in-out property <int> active: -1;
+    out property <length> offset: list.content-y;
+    out property <bool> actionable: !disabled && active >= 0 && active < rows.length
+        && (target ? !rows[active].locked : !rows[active].disabled && !rows[active].selected);
+    callback send(string,string);
+    callback drag(int, length, length, bool);
+    public function transfer(i: int) {
+        if i < 0 || i >= rows.length || root.disabled { return; }
+        if root.target ? !rows[i].locked : (!rows[i].disabled && !rows[i].selected) {
+            root.send("transfer",rows[i].key);
+            root.active = -1;
+        }
+    }
+    NativeText { x: 12px; y: 0px; height: 40px; text: root.title + "   ·   " + root.rows.length; font-weight: 600; }
+    Rectangle { y: 40px; height: 1px; background: UiTheme.border; }
+    if root.rows.length == 0: NativeText { text: root.empty-text; tone: "muted"; font-size: UiTheme.font-size-sm; }
+    list := ScrollView {
+        x: 5px; width: parent.width - 10px; y: 46px; height: parent.height - 52px;
+        content-height: root.rows.length * 42px;
+        mouse-drag-pan-enabled: false;
+        for row[i] in root.rows: Rectangle {
+            y: i*42px; height: 40px; width: list.visible-width;
+            private property <length> button-size: self.width < 182px ? 22px : 28px;
+            private property <length> controls: root.target ? self.button-size*3 : self.button-size;
+            border-radius: UiTheme.radius-sm;
+            background: root.active == i || dragger.has-hover ? UiTheme.primary.transparentize(0.86) : transparent;
+            opacity: !root.target && row.disabled ? 0.48 : 1;
+            if root.target: NativeText { x: 4px; text: "" + (i+1); tone: "muted"; font-size: 11px; }
+            NativeText {
+                x: root.target ? 22px : 7px; width: max(0px,parent.width - parent.controls - self.x);
+                y: row.locked || row.detail != "" ? 2px : (parent.height - self.height)/2;
+                text: row.label; font-size: UiTheme.font-size-sm;
+            }
+            if row.locked || row.detail != "": NativeText {
+                x: root.target ? 22px : 7px; width: max(0px,parent.width - parent.controls - self.x);
+                y: 21px; text: row.locked ? "常驻" : row.detail; tone: "muted"; font-size: 11px;
+            }
+            dragger := Pressable {
+                x: 0; width: parent.width - parent.controls;
+                enabled: !root.disabled && (root.target || !row.disabled);
+                accessible-label: row.label;
+                private property <bool> dragging;
+                activate => { if !self.dragging { root.active = i; } }
+                double-clicked => { if !root.target { root.transfer(i); } }
+                navigate(n) => {
+                    if root.target && i+n >= 0 && i+n < root.rows.length {
+                        root.active = i+n;
+                        root.send(n < 0 ? "transfer-up" : "transfer-down", row.key);
+                    }
+                }
+                moved => {
+                    if self.pressed && (root.target || !row.selected) && (abs(self.mouse-x - self.pressed-x) > 4px || abs(self.mouse-y - self.pressed-y) > 4px) {
+                        self.dragging = true;
+                        root.drag(i,self.mouse-x + 5px,self.mouse-y + i*42px + list.content-y,false);
+                    }
+                }
+                pointer-event(e) => {
+                    if e.kind == PointerEventKind.down { self.dragging = false; self.focus(); root.active = i; }
+                    if e.kind == PointerEventKind.up && self.dragging { root.drag(i,self.mouse-x + 5px,self.mouse-y + i*42px + list.content-y,true); }
+                    if e.kind == PointerEventKind.cancel { root.drag(-1,0px,0px,false); }
+                }
+            }
+            if !root.target: NativeButton {
+                x: parent.width - self.width; height: 30px; width: parent.button-size;
+                label: row.selected ? "−" : "+"; variant: "ghost"; aria-label: "添加 " + row.label;
+                disabled: root.disabled || row.disabled || row.selected;
+                clicked => { root.transfer(i); }
+            }
+            if root.target: HorizontalLayout {
+                x: parent.width - parent.controls; width: parent.controls; height: 30px;
+                NativeButton {
+                    label: "↑"; variant: "ghost"; aria-label: "上移 " + row.label;
+                    disabled: root.disabled || i == 0;
+                    clicked => { root.active = i - 1; root.send("transfer-up",row.key); }
+                }
+                NativeButton {
+                    label: "↓"; variant: "ghost"; aria-label: "下移 " + row.label;
+                    disabled: root.disabled || i+1 == root.rows.length;
+                    clicked => { root.active = i + 1; root.send("transfer-down",row.key); }
+                }
+                NativeButton {
+                    label: "×"; variant: "ghost"; aria-label: "移除 " + row.label;
+                    disabled: root.disabled || row.locked;
+                    clicked => { root.transfer(i); }
+                }
+            }
+        }
+    }
+    if drop-index >= 0: Rectangle {
+        x: 6px; width: parent.width - 12px; height: 2px;
+        y: clamp(45px + root.drop-index*42px + root.offset,43px,parent.height - 4px);
+        background: UiTheme.primary;
+    }
+}
+
+export component NativeTransferBox inherits Rectangle {
+    in property <View> v;
+    callback send(string, string);
+    private property <length> pane: (self.width - 96px)/2;
+    private property <int> insertion: -1;
+    function drop(from-target: bool, i: int, x: length, y: length, release: bool) {
+        root.insertion = -1;
+        if i < 0 || y < 0px || y > root.height - 46px || v.disabled { return; }
+        if from-target && x >= 0px && x < root.pane && release { target.transfer(i); return; }
+        if x < target.x || x > root.width { return; }
+        let slot = clamp(round((y - target.offset)/42px),0,v.secondary.length);
+        if !release { root.insertion = slot; return; }
+        let from = from-target ? i : v.secondary.length;
+        let to = from-target && slot > from ? slot - 1 : slot;
+        if !from-target { source.transfer(i); }
+        if from != to { root.send("transfer-move",from + ":" + to); }
+        target.active = to;
+    }
+    source := TransferPane {
+        x: 0px; width: root.pane; rows: root.v.entries; title: root.v.source-title;
+        disabled: root.v.disabled; empty-text: root.v.source-empty;
+        send(a,k) => { target.active = root.v.secondary.length; root.send(a,k); }
+        drag(i,x,y,release) => { root.drop(false,i,x,y,release); }
+    }
+    VerticalLayout {
+        width: 80px; height: 144px; spacing: 8px;
+        NativeButton { size: "sm"; label: "添加"; disabled: !source.actionable; clicked => { source.transfer(source.active); } }
+        NativeButton { size: "sm"; label: "全部添加"; disabled: root.v.disabled || !root.v.can-add-all; clicked => { root.send("transfer-add-all", ""); } }
+        NativeButton { size: "sm"; label: "移除"; disabled: !target.actionable; clicked => { target.transfer(target.active); } }
+        NativeButton { size: "sm"; label: "清空可选"; disabled: root.v.disabled || !root.v.can-remove-all; clicked => { target.active = -1; root.send("transfer-remove-all", ""); } }
+    }
+    target := TransferPane {
+        x: parent.width - self.width; width: root.pane; rows: root.v.secondary; title: root.v.target-title;
+        disabled: root.v.disabled; empty-text: root.v.target-empty; target: true; drop-index: root.insertion;
+        send(a,k) => { root.send(a,k); }
+        drag(i,x,y,release) => { root.drop(true,i,x+self.x,y,release); }
+    }
+}
+
+export component NativeTagChip inherits Rectangle {
+    in property <View> v;
+    callback remove();
+    background: v.tint.transparentize(v.subtle ? 0.92 : 0.82); border-radius: self.height/2;
+    border-color: v.tint.transparentize(0.6); border-width: 1px;
+    HorizontalLayout {
+        padding-left: 12px; padding-right: root.v.removable ? 4px : 12px; spacing: 6px;
+        Rectangle { y: (root.height - 8px)/2; width: 8px; height: 8px; border-radius: 4px; background: root.v.tint; }
+        NativeText { text: root.v.label; font-size: UiTheme.font-size-sm; }
+        if root.v.removable: NativeButton { width: 24px; label: "×"; variant: "ghost"; aria-label: "Remove"; clicked => { root.remove(); } }
+    }
+}
+
+export component NativeFileIcon inherits HorizontalLayout {
+    in property <View> v;
+    spacing: 12px;
+    Rectangle {
+        width: 34px; height: 40px;
+        Path {
+            width: 34px; height: 40px; fill: root.v.directory ? #f0ab42 : UiTheme.primary;
+            commands: root.v.directory ? "M0 5H12L16 10H34V34H0Z" : "M2 0H21L32 11V40H2Z";
+        }
+        if !root.v.directory: NativeText { text: root.v.value.ends-with(".json") ? "{}" : "≡"; color: white; font-weight: 700; }
+    }
+    NativeText { text: root.v.value; }
+}

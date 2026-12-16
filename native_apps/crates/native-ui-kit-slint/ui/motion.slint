@@ -1,0 +1,143 @@
+import { View, UiTheme, Surface, NativeText, NativeButton, Pressable } from "base.slint";
+
+export component NativeMorphIcon inherits Rectangle {
+    in property <string> shape;
+    private property <bool> play: shape == "play";
+    private property <bool> pause: shape == "pause";
+    private property <bool> check: shape == "check";
+    private property <bool> plus: shape == "plus";
+    for i in 3: line := Rectangle {
+        private property <length> ax: root.play ? [8px,40px,8px][i] : root.pause ? [14px,34px,34px][i] : root.check ? [4px,18px,18px][i] : root.plus ? [4px,24px,24px][i] : [7px,41px,41px][i];
+        private property <length> ay: root.play ? [5px,24px,43px][i] : root.check ? [23px,37px,37px][i] : root.plus && i == 0 ? 24px : 5px;
+        private property <length> bx: root.play ? [40px,8px,8px][i] : root.pause ? self.ax : root.check ? [18px,44px,44px][i] : root.plus ? [44px,24px,24px][i] : [41px,7px,7px][i];
+        private property <length> by: root.play ? [24px,43px,5px][i] : root.check ? [37px,10px,10px][i] : root.plus && i == 0 ? 24px : 43px;
+        Path {
+            x: 0px; y: 0px; width: 48px; height: 48px;
+            viewbox-width: 48; viewbox-height: 48;
+            stroke: UiTheme.primary; stroke-width: 4px;
+            MoveTo { x: line.ax/1px; y: line.ay/1px; }
+            LineTo { x: line.bx/1px; y: line.by/1px; }
+        }
+        animate ax, ay, bx, by { duration: UiTheme.reduced-motion ? 0ms : 250ms; easing: ease-in-out; }
+    }
+}
+
+export component NativeProgress inherits Rectangle {
+    in property <View> v;
+    private property <float> percent: clamp(v.number,0,100);
+    private property <color> tint: v.failed ? UiTheme.danger : percent >= 100 ? #10b981 : UiTheme.primary;
+    animate percent { duration: UiTheme.reduced-motion ? 0ms : 360ms; easing: ease-out; }
+    if v.kind == "progress-ring": Rectangle {
+        border-radius: self.width/2; border-width: 9px; border-color: UiTheme.border;
+        for i in 180: Rectangle {
+            x: (parent.width - self.width)/2 + (parent.width - 9px)/2 * sin(i*2deg);
+            y: (parent.height - self.height)/2 - (parent.height - 9px)/2 * cos(i*2deg);
+            width: 9px; height: 9px; border-radius: 5px;
+            background: root.tint; visible: i < root.percent*1.8;
+        }
+    }
+    if v.kind == "liquid-progress": Rectangle {
+        clip: true; border-radius: self.width/2; background: UiTheme.surface; border-width: 2px; border-color: UiTheme.primary;
+        for i in 70: Rectangle {
+            x: i * parent.width / 70; width: parent.width/70 + 0.5px;
+            height: clamp(parent.height*root.percent/100 + sin(i*6deg + UiTheme.motion-time/1s*180deg)*min(5,root.percent,100 - root.percent)*1px,0px,parent.height);
+            y: parent.height - self.height; background: UiTheme.primary-action;
+        }
+    }
+    NativeText {
+        text: round(root.percent) + "%"; font-size: 23px; font-weight: 650;
+        color: root.v.kind == "liquid-progress" && root.percent > 52 ? UiTheme.action-text : UiTheme.text;
+    }
+}
+
+export component NativeActivityWave inherits HorizontalLayout {
+    in property <[float]> samples;
+    spacing: 3px;
+    for level[i] in root.samples: Rectangle {
+        height: max(3px,root.height*level); y: (parent.height - self.height)/2; border-radius: 4px;
+        background: UiTheme.primary.mix(UiTheme.primary-action,level);
+        animate height { duration: UiTheme.reduced-motion ? 0ms : 240ms; easing: ease-out; }
+    }
+}
+
+export component NativeTimeline inherits HorizontalLayout {
+    in property <View> v;
+    for row[i] in root.v.entries: Rectangle {
+        if i > 0: Rectangle {
+            x: -parent.width/2; y: 14px; width: parent.width; height: 3px; background: UiTheme.border;
+            Rectangle {
+                x: 0px; width: i <= root.v.number ? parent.width : 0px; background: UiTheme.primary;
+                animate width { duration: UiTheme.reduced-motion ? 0ms : 260ms; }
+            }
+        }
+        Rectangle {
+            y: 0px; width: 32px; height: 32px; border-radius: 16px;
+            background: i == root.v.number && root.v.failed ? UiTheme.danger : i <= root.v.number ? UiTheme.primary : UiTheme.surface;
+            NativeText { text: i < root.v.number ? "✓" : "" + (i+1); color: i <= root.v.number ? white : UiTheme.text-muted; }
+        }
+        NativeText { y: 42px; text: row.label; tone: i > root.v.number ? "muted" : "default"; }
+    }
+}
+
+export component NativeStatusBeacon inherits HorizontalLayout {
+    in property <string> status;
+    spacing: 10px;
+    Rectangle {
+        width: 24px;
+        private property <color> tint: root.status == "online" ? #10b981 : root.status == "error" ? UiTheme.danger : root.status == "connecting" ? UiTheme.primary : UiTheme.text-muted;
+        if root.status == "connecting": Rectangle {
+            width: 18px + 6px*sin(UiTheme.motion-time/1s*280deg); height: self.width; border-radius: self.width/2;
+            background: parent.tint.transparentize(0.74);
+        }
+        Rectangle { width: 12px; height: 12px; border-radius: 6px; background: parent.tint; }
+    }
+    NativeText { text: root.status; }
+}
+
+export component NativeSkeleton inherits Surface {
+    in property <View> v;
+    VerticalLayout {
+        padding: 16px; spacing: 9px; opacity: root.v.loading ? 1 : 0;
+        animate opacity { duration: UiTheme.reduced-motion ? 0ms : 200ms; }
+        for i in root.v.rows: Rectangle {
+            width: i == root.v.rows - 1 ? parent.width*0.63 : parent.width - 32px;
+            background: UiTheme.text-muted; border-radius: 6px;
+            opacity: root.v.loading ? 0.22 + 0.1*cos(UiTheme.motion-time/1s*240deg - i*35deg) : 0;
+        }
+    }
+    VerticalLayout {
+        padding: 16px; spacing: 9px; opacity: root.v.loading ? 0 : 1;
+        animate opacity { duration: UiTheme.reduced-motion ? 0ms : 240ms; }
+        NativeText { text: root.v.heading; font-weight: 600; }
+        NativeText { text: root.v.description; tone: "muted"; }
+    }
+}
+
+export component NativeStreamText inherits Surface {
+    in property <View> v;
+    private property <bool> follow: true;
+    area := Flickable {
+        x: 12px; y: 10px; width: parent.width - 24px; height: parent.height - 20px;
+        content-height: max(self.height, body.preferred-height);
+        changed content-height => { if root.follow { self.content-y = self.height - self.content-height; } }
+        changed content-y => { root.follow = self.content-y <= self.height - self.content-height + 2px; }
+        body := NativeText {
+            y: 0px; width: area.width; wrap: word-wrap; font-family: "Consolas";
+            text: root.v.value + (root.v.streaming ? " ▍" : "");
+        }
+    }
+    if !root.follow: NativeButton {
+        x: parent.width - 42px; y: parent.height - 42px; width: 34px; height: 34px; label: "↓";
+        clicked => { area.content-y = area.height - area.content-height; root.follow = true; }
+    }
+}
+
+export component NativeSharedLayout inherits Rectangle {
+    in property <View> v;
+    for row[i] in root.v.entries: Surface {
+        width: parent.width/max(1,root.v.entries.length) - 10px; height: 64px;
+        x: 5px + (self.width + 10px)*row.position;
+        animate x { duration: UiTheme.reduced-motion ? 0ms : 320ms; easing: ease-in-out; }
+        NativeText { text: row.label; font-weight: 600; }
+    }
+}
