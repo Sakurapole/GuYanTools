@@ -23,7 +23,14 @@ fn sample(kind: Kind) -> Value {
         Checkbox => json!({"label":"Enable notifications","checked":true}),
         Switch => json!({"checked":true}),
         Tabs => json!({"items":["Overview","Activity"],"value":"Overview"}),
-        Menu => json!({"label":"Actions","items":["Open","Delete"]}),
+        Menu => json!({"label":"Actions","items":[
+            {"id":"open","label":"Open"},
+            {"id":"more","label":"More","children":[
+                {"id":"copy","label":"Copy path"},
+                {"divider":true},
+                {"id":"delete","label":"Delete","danger":true,"disabled":true}
+            ]}
+        ]}),
         MenuItem => json!({"label":"Menu action"}),
         Tooltip => json!({"content":"Helpful context","label":"Hover target"}),
         Dialog => json!({"heading":"Settings","description":"Dialog content"}),
@@ -53,6 +60,22 @@ impl Example {
         cx.subscribe(
             &control,
             move |view, control, event: &ComponentAction, cx| {
+                if kind == Kind::Menu {
+                    // The local event log records public events, never internal hover/key actions.
+                    let mut props = control.read(cx).props().clone();
+                    let emitted = guyantools_native_ui_contract::menu::apply(
+                        &mut props,
+                        event.action,
+                        event.value.clone(),
+                    );
+                    if let Some(log) = &events {
+                        log.lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .extend(emitted.into_iter().map(|(name, _)| name));
+                    }
+                    control.update(cx, |s, cx| s.set_props(props, t, cx));
+                    return;
+                }
                 view.gallery.dispatch(event.action, event.value.clone());
                 if let Some(log) = &events {
                     let name = match event.action {
@@ -173,4 +196,25 @@ pub fn run_preview() {
         .expect("open GPUI preview");
         cx.activate(true);
     });
+}
+
+#[cfg(test)]
+#[gpui::test]
+async fn menu_preview_logs_only_public_events(cx: &mut gpui::TestAppContext) {
+    let events = Events::default();
+    let log = events.clone();
+    let (_view, cx) = cx.add_window_view(move |w, cx| P0Gallery::new_with_events(w, cx, log));
+    cx.simulate_resize(size(px(800.), px(1200.)));
+    cx.run_until_parked();
+    let trigger = cx.debug_bounds("#menu").unwrap();
+    cx.simulate_click(trigger.center(), gpui::Modifiers::none());
+    let branch = cx.debug_bounds("#menu-row-0-1").unwrap();
+    cx.simulate_mouse_move(branch.center(), None, gpui::Modifiers::none());
+    let leaf = cx.debug_bounds("#menu-row-1-0").unwrap();
+    assert_eq!(*events.lock().unwrap(), ["gt-open-change"]);
+    cx.simulate_click(leaf.center(), gpui::Modifiers::none());
+    assert_eq!(
+        *events.lock().unwrap(),
+        ["gt-open-change", "gt-click", "gt-close"]
+    );
 }

@@ -14,6 +14,7 @@ mod actions;
 mod colors;
 mod editor;
 mod forms;
+mod menu;
 mod motion;
 mod overlays;
 mod pickers;
@@ -37,6 +38,7 @@ pub struct NativeComponent {
     props: Value,
     theme: GpuiTheme,
     focus: FocusHandle,
+    focus_menu_on_open: bool,
     editor: Editor,
     sampling: bool,
     cursor: usize,
@@ -138,6 +140,7 @@ impl NativeComponent {
         let mut s = Self {
             kind,
             focus,
+            focus_menu_on_open: false,
             props: Value::Null,
             theme,
             editor: Editor::default(),
@@ -170,7 +173,12 @@ impl NativeComponent {
     pub fn set_props(&mut self, props: Value, theme: GpuiTheme, cx: &mut Cx) {
         self.theme = theme;
         if self.props != props {
+            let menu_was_open = self.kind == Menu && self.open() && !self.disabled();
             self.previous = std::mem::replace(&mut self.props, props);
+            if self.kind == Menu {
+                self.focus_menu_on_open =
+                    self.open() && !self.disabled() && (self.focus_menu_on_open || !menu_was_open);
+            }
             self.started = Instant::now();
             if self.reduced_motion() {
                 self.burst = None;
@@ -264,6 +272,9 @@ impl NativeComponent {
         self.yes("disabled")
     }
     fn open(&self) -> bool {
+        if self.kind == Menu {
+            return guyantools_native_ui_contract::menu::visible(&self.props);
+        }
         self.props["open"]
             .as_bool()
             .unwrap_or_else(|| self.yes("visible"))
@@ -339,6 +350,10 @@ impl NativeComponent {
             return;
         }
         let k = event.keystroke.key.as_str();
+        if self.kind == Menu && k != "tab" {
+            self.menu_key(k, cx);
+            return;
+        }
         if k == "escape" && self.sampling {
             self.sampling = false;
             cx.notify();
@@ -438,8 +453,9 @@ impl Render for NativeComponent {
             | CompareSlider => self.forms(w, cx),
             ColorPicker => self.color_picker(w, cx),
             DatePicker | TimePicker | DateTimePicker => self.picker(w, cx),
-            Menu | MenuItem | MenuDivider | Drawer | Dialog | Disclosure | Tooltip
-            | PopupSurface | ExpandableCard => self.overlay(w, cx),
+            Menu => self.menu(w, cx),
+            MenuItem | MenuDivider | Drawer | Dialog | Disclosure | Tooltip | PopupSurface
+            | ExpandableCard => self.overlay(w, cx),
             TagChip | Link | FileIcon | Tree | TreeNodeItem | TransferBox | ToastStack
             | ReorderList => self.structured(cx),
             MorphIcon | AnimatedNumber | ProgressRing | LiquidProgress | ActivityWave
@@ -472,13 +488,17 @@ impl Render for NativeComponent {
                         }),
                     )
                     .on_mouse_down_out(cx.listener(|s, _, w, cx| {
+                        // The menu overlay handles outside presses in viewport coordinates.
+                        if s.kind == Menu && s.open() {
+                            return;
+                        }
                         if s.focus.is_focused(w) {
                             w.blur()
                         }
                         if s.open()
                             && matches!(
                                 s.kind,
-                                Menu | PopupSurface
+                                PopupSurface
                                     | Select
                                     | FontPicker
                                     | SuggestInput

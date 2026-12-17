@@ -3,20 +3,46 @@ use gpui::{
     div, prelude::*, px, rgb, size, App, Application, Bounds, Context, Entity, Timer,
     TitlebarOptions, Window, WindowBounds, WindowOptions,
 };
-use guyantools_native_ui_contract::gallery::Gallery;
+use guyantools_native_ui_contract::gallery::{
+    input::{Event, Input},
+    Gallery,
+};
 use guyantools_ui_tokens::ThemeMode;
 use std::time::Duration;
+
+#[path = "../gallery/web_port/mod.rs"]
+mod web_port;
 
 struct Preview {
     gallery: Gallery,
     component: Option<Entity<NativeComponent>>,
+    generated_stage: gpui::FocusHandle,
+    generated_focus: gpui::FocusHandle,
+    generated_input: Input,
+    switch_motion: guyantools_native_ui_contract::gallery::SwitchMotion,
 }
 impl Preview {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut s = Self {
             gallery: Gallery::new(),
             component: None,
+            generated_stage: cx.focus_handle(),
+            generated_focus: cx.focus_handle().tab_stop(true),
+            generated_input: Input::default(),
+            switch_motion: Default::default(),
         };
+        cx.on_blur(&s.generated_focus, window, |s, _, cx| {
+            s.handle_generated(Event::Blur, cx);
+        })
+        .detach();
+        cx.observe_window_activation(window, |s, w, cx| {
+            if !w.is_window_active() {
+                s.handle_generated(Event::Blur, cx);
+            }
+        })
+        .detach();
+        // Consume the initial poll before mounting, not in the middle of the first press.
+        s.gallery.poll();
         s.sync(window, cx);
         let mut first_tick = true;
         cx.spawn_in(window, async move |view, cx| loop {
@@ -54,6 +80,24 @@ impl Preview {
         })
     }
     fn sync(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if !self.gallery.generated()
+            || !matches!(self.gallery.component(), "switch" | "setting-row")
+        {
+            self.switch_motion = Default::default();
+        }
+        self.generated_input =
+            Input::new(self.gallery.generated() && self.gallery.props()["disabled"] != true);
+        if self.gallery.generated() {
+            self.component = None;
+            w.set_window_title("GuYanTools Gallery · GPUI · Generated");
+            w.focus(&self.generated_stage);
+            cx.notify();
+            return;
+        }
+        if self.generated_focus.is_focused(w) || self.generated_stage.is_focused(w) {
+            w.blur();
+        }
+        w.set_window_title(TITLE);
         let theme = self.theme();
         let props = self.gallery.props().clone();
         if let Some(kind) = GpuiComponentKind::from_id(self.gallery.component()) {
@@ -90,7 +134,7 @@ impl Preview {
     }
 }
 impl Render for Preview {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.theme();
         div()
             .size_full()
@@ -100,7 +144,11 @@ impl Render for Preview {
             .bg(rgb(t.background))
             .text_color(rgb(t.text))
             .children(self.component.clone())
-            .when(self.component.is_none(), |d| {
+            .when(self.gallery.generated(), |d| {
+                self.bind_generated_keys(d, cx)
+                    .child(self.generated_view(window, cx))
+            })
+            .when(self.component.is_none() && !self.gallery.generated(), |d| {
                 d.child(format!("Unknown component: {}", self.gallery.component()))
             })
     }
@@ -224,16 +272,27 @@ mod tests {
                 {
                     p["open"] = json!(true)
                 }
+                let floating_menu = kind == GpuiComponentKind::Menu
+                    && guyantools_native_ui_contract::menu::visible(&p);
                 load(&view, cx, id, p, dark);
-                let b = cx
-                    .debug_bounds(selector)
-                    .unwrap_or_else(|| panic!("missing {id}"));
                 let viewport = cx.update(|w, _| w.viewport_size());
-                assert!(
-                    (f32::from(b.center().x - viewport.width / 2.)).abs() <= 2.
-                        && (f32::from(b.center().y - viewport.height / 2.)).abs() <= 2.,
-                    "{id} {b:?} vs {viewport:?}"
-                );
+                let b = if floating_menu {
+                    // The in-flow anchor is empty; the panel is positioned in the viewport.
+                    let panel = cx.debug_bounds("#menu-panel-0").unwrap();
+                    assert!(panel.left() >= px(0.) && panel.top() >= px(0.));
+                    assert!(panel.right() <= viewport.width && panel.bottom() <= viewport.height);
+                    panel
+                } else {
+                    let b = cx
+                        .debug_bounds(selector)
+                        .unwrap_or_else(|| panic!("missing {id}"));
+                    assert!(
+                        (f32::from(b.center().x - viewport.width / 2.)).abs() <= 2.
+                            && (f32::from(b.center().y - viewport.height / 2.)).abs() <= 2.,
+                        "{id} {b:?} vs {viewport:?}"
+                    );
+                    b
+                };
                 assert!(
                     b.size.width > px(0.) && b.size.height > px(0.),
                     "{id} {b:?}"
@@ -241,6 +300,166 @@ mod tests {
             }
         }
     }
+    fn generated(view: &Entity<Preview>, cx: &mut VisualTestContext, kind: &str, props: Value) {
+        cx.update(|w, cx| {
+            view.update(cx, |s, cx| {
+                assert!(s.gallery.set_story(
+                    json!({"component":kind, "implementation":"generated", "props":props})
+                ));
+                s.sync(w, cx);
+                assert!(s.component.is_none());
+            })
+        });
+        cx.run_until_parked();
+    }
+
+    fn key_up(cx: &mut VisualTestContext, key: &str) {
+        cx.simulate_event(gpui::KeyUpEvent {
+            keystroke: gpui::Keystroke::parse(key).unwrap(),
+        });
+    }
+
+    #[gpui::test]
+    async fn generated_gallery_replaces_the_view_and_round_trips_input(cx: &mut TestAppContext) {
+        let (view, cx) = cx.add_window_view(Preview::new);
+        generated(
+            &view,
+            cx,
+            "checkbox",
+            json!({"checked":false,"indeterminate":true}),
+        );
+        click(cx, "#generated-mark");
+        assert_eq!(
+            props(&view, cx),
+            json!({"checked":true,"indeterminate":false})
+        );
+        cx.simulate_keystrokes("space");
+        assert_eq!(props(&view, cx)["checked"], true);
+        key_up(cx, "space");
+        assert_eq!(props(&view, cx)["checked"], false);
+        load(&view, cx, "checkbox", json!({"checked":false}), false);
+        // Reused test frames retain old debug bounds. Check the mounted entity instead.
+        cx.update(|_, cx| {
+            let s = view.read(cx);
+            assert!(!s.gallery.generated());
+            assert_eq!(
+                s.component.as_ref().unwrap().read(cx).kind(),
+                GpuiComponentKind::Checkbox
+            );
+        });
+        click(cx, "#checkbox");
+        assert_eq!(props(&view, cx)["checked"], true);
+    }
+
+    #[gpui::test]
+    async fn generated_native_input_tracks_the_control_and_cancels_stale_releases(
+        cx: &mut TestAppContext,
+    ) {
+        use gpui::MouseButton::Left;
+        use guyantools_native_ui_contract::gallery::input::Visuals;
+        let (view, cx) = cx.add_window_view(Preview::new);
+        cx.simulate_resize(size(px(640.), px(480.)));
+        let state = |cx: &mut VisualTestContext| {
+            cx.update(|_, cx| view.read(cx).generated_input.visuals(&Value::Null))
+        };
+        let outside = gpui::point(px(8.), px(8.));
+        for kind in [
+            "button",
+            "icon-button",
+            "switch",
+            "radio",
+            "checkbox",
+            "setting-row",
+        ] {
+            generated(
+                &view,
+                cx,
+                kind,
+                json!({"checked":false,"label":"Save","icon":"+","reducedMotion":true}),
+            );
+            let action = matches!(kind, "button" | "icon-button");
+            let bounds = cx
+                .debug_bounds(if action {
+                    "#generated-action"
+                } else {
+                    "#generated-mark"
+                })
+                .unwrap();
+            let point = bounds.center();
+            cx.simulate_mouse_move(point, None, Modifiers::none());
+            assert!(state(cx).hovered, "{kind} {bounds:?}");
+            cx.simulate_mouse_down(point, Left, Modifiers::none());
+            assert!(state(cx).pressed && !state(cx).focused, "{kind} {bounds:?}");
+            cx.simulate_mouse_move(outside, Left, Modifiers::none());
+            assert_eq!(state(cx), Visuals::default());
+            cx.simulate_mouse_up(outside, Left, Modifiers::none());
+            assert_eq!(props(&view, cx)["checked"], false);
+            if kind == "setting-row" {
+                assert_eq!(cx.debug_bounds("#generated-target").unwrap(), bounds);
+                let text = gpui::point(px(140.), point.y);
+                cx.simulate_mouse_move(text, None, Modifiers::none());
+                cx.simulate_click(text, Modifiers::none());
+                assert_eq!(state(cx), Visuals::default());
+                assert_eq!(props(&view, cx)["checked"], false);
+            }
+            cx.simulate_keystrokes("tab enter");
+            assert!(state(cx).focused && state(cx).pressed, "{kind}");
+            cx.simulate_event(gpui::KeyDownEvent {
+                keystroke: gpui::Keystroke::parse("enter").unwrap(),
+                is_held: true,
+            });
+            assert_eq!(props(&view, cx)["checked"], false);
+            key_up(cx, "enter");
+            key_up(cx, "enter");
+            assert!(state(cx).focused && !state(cx).pressed);
+            assert_eq!(props(&view, cx)["checked"], !action, "{kind}");
+            cx.simulate_keystrokes("space");
+            cx.simulate_click(outside, Modifiers::none());
+            key_up(cx, "space");
+            assert_eq!(state(cx), Visuals::default());
+            assert_eq!(props(&view, cx)["checked"], !action);
+        }
+        generated(
+            &view,
+            cx,
+            "checkbox",
+            json!({"checked":false, "label":"Remember me"}),
+        );
+        let label = cx.debug_bounds("#generated-label").unwrap().center();
+        cx.simulate_mouse_move(label, None, Modifiers::none());
+        assert!(state(cx).hovered);
+        cx.simulate_click(label, Modifiers::none());
+        assert_eq!(props(&view, cx)["checked"], true);
+        generated(&view, cx, "switch", json!({"checked":false}));
+        let center = cx.debug_bounds("#generated-mark").unwrap().center();
+        cx.simulate_mouse_down(center, Left, Modifiers::none());
+        generated(&view, cx, "checkbox", json!({"checked":false}));
+        cx.simulate_mouse_up(center, Left, Modifiers::none());
+        assert_eq!(props(&view, cx)["checked"], false);
+        cx.simulate_keystrokes("tab space");
+        generated(
+            &view,
+            cx,
+            "checkbox",
+            json!({"checked":false,"disabled":true}),
+        );
+        key_up(cx, "space");
+        cx.simulate_click(center, Modifiers::none());
+        cx.simulate_keystrokes("tab enter");
+        key_up(cx, "enter");
+        assert_eq!(props(&view, cx)["checked"], false);
+        assert_eq!(state(cx), Visuals::default());
+        generated(&view, cx, "checkbox", json!({"checked":false}));
+        cx.update(|w, _| w.activate_window());
+        cx.simulate_mouse_down(center, Left, Modifiers::none());
+        assert!(state(cx).pressed);
+        cx.deactivate_window();
+        cx.run_until_parked();
+        assert_eq!(state(cx), Visuals::default());
+        cx.simulate_mouse_up(center, Left, Modifiers::none());
+        assert_eq!(props(&view, cx)["checked"], false);
+    }
+
     #[gpui::test]
     async fn clicks_round_trip_through_the_shared_driver(cx: &mut TestAppContext) {
         let (view, cx) = cx.add_window_view(Preview::new);
@@ -332,6 +551,119 @@ mod tests {
             assert_eq!(props(&view, cx)["value"], 50, "{id}");
         }
     }
+    #[gpui::test]
+    async fn menu_cascades_at_window_edges_and_closes_only_outside(cx: &mut TestAppContext) {
+        let (view, cx) = cx.add_window_view(Preview::new);
+        cx.simulate_resize(size(px(640.), px(480.)));
+        load(
+            &view,
+            cx,
+            "menu",
+            json!({"visible":true,"x":628,"y":462,"items":[
+                {"label":"Open","icon":"◇"}, {"divider":true},
+                {"label":"More","children":[
+                    {"label":"Disabled","disabled":true},
+                    {"label":"Other","children":[{"id":"remove","label":"Delete","danger":true}]}
+                ]}
+            ]}),
+            false,
+        );
+        let root = cx.debug_bounds("#menu-panel-0").unwrap();
+        // GPUI rounds the anchored layer offset, not the centered host origin.
+        let at_anchor = |p: gpui::Point<gpui::Pixels>| {
+            (p.x - px(628.)).abs() <= px(0.5) && (p.y - px(462.)).abs() <= px(0.5)
+        };
+        assert!(at_anchor(root.bottom_right()), "{root:?}");
+        let branch = cx.debug_bounds("#menu-row-0-2").unwrap();
+        cx.simulate_mouse_move(branch.center(), None, Modifiers::none());
+        assert_eq!(props(&view, cx)["menuPath"], json!([2]));
+        let child = cx.debug_bounds("#menu-panel-1").unwrap();
+        assert!(child.right() <= root.left());
+        assert!(child.bottom() <= px(480.));
+        click(cx, "#menu-row-1-0");
+        assert_eq!(props(&view, cx)["menuPath"], json!([2]));
+        click(cx, "#menu-row-1-1");
+        assert_eq!(props(&view, cx)["menuPath"], json!([2, 1]));
+        assert_eq!(props(&view, cx)["menuFocus"], 0);
+        click(cx, "#menu-row-2-0");
+        assert_eq!(props(&view, cx)["visible"], false);
+        click(cx, "#open");
+        assert_eq!(props(&view, cx)["menuPath"], json!([]));
+        click(cx, "#menu-row-0-2");
+        assert_eq!(props(&view, cx)["menuFocus"], 1);
+        cx.simulate_resize(size(px(1080.), px(640.)));
+        cx.run_until_parked();
+        let root = cx.debug_bounds("#menu-panel-0").unwrap();
+        assert!(at_anchor(root.origin), "{root:?}");
+        assert!(cx.debug_bounds("#menu-panel-1").unwrap().left() >= root.right());
+        cx.simulate_click(gpui::point(px(2.), px(2.)), Modifiers::none());
+        assert_eq!(props(&view, cx)["visible"], false);
+    }
+
+    #[gpui::test]
+    async fn menu_hides_trigger_and_dismisses_at_its_former_position(cx: &mut TestAppContext) {
+        let (view, cx) = cx.add_window_view(Preview::new);
+        cx.simulate_resize(size(px(640.), px(480.)));
+        load(
+            &view,
+            cx,
+            "menu",
+            json!({"visible":true,"x":12,"y":12,"items":["Open", "Save"]}),
+            false,
+        );
+        assert!(cx.debug_bounds("#open").is_none());
+        cx.simulate_keystrokes("escape");
+        let center = cx.debug_bounds("#open").unwrap().center();
+        cx.simulate_click(center, Modifiers::none());
+        cx.simulate_keystrokes("down");
+        assert_eq!(props(&view, cx)["menuFocus"], 0);
+        assert!(!cx.debug_bounds("#menu-panel-0").unwrap().contains(&center));
+        cx.simulate_click(center, Modifiers::none());
+        assert_eq!(props(&view, cx)["visible"], false);
+        assert_eq!(cx.debug_bounds("#open").unwrap().center(), center);
+    }
+
+    #[gpui::test]
+    async fn menu_keyboard_pops_levels_and_picks_scrolled_flat_rows(cx: &mut TestAppContext) {
+        let (view, cx) = cx.add_window_view(Preview::new);
+        load(
+            &view,
+            cx,
+            "menu",
+            json!({"open":true,"items":["First",{"label":"More","children":[
+                {"divider":true}, {"label":"Disabled","disabled":true}, "Last"
+            ]}]}),
+            true,
+        );
+        cx.simulate_keystrokes("down up right");
+        assert_eq!(props(&view, cx)["menuPath"], json!([1]));
+        assert_eq!(props(&view, cx)["menuFocus"], 2);
+        cx.simulate_keystrokes("left");
+        assert_eq!(props(&view, cx)["menuFocus"], 1);
+        cx.simulate_keystrokes("space escape");
+        assert_eq!(props(&view, cx)["menuPath"], json!([]));
+        assert_eq!(props(&view, cx)["open"], true);
+        cx.simulate_keystrokes("enter enter");
+        assert_eq!(props(&view, cx)["open"], false);
+        cx.simulate_keystrokes("space");
+        assert_eq!(props(&view, cx)["visible"], true);
+        cx.simulate_keystrokes("escape");
+        assert_eq!(props(&view, cx)["visible"], false);
+        load(
+            &view,
+            cx,
+            "menu",
+            json!({"open":true,"maxHeight":50,"items":["A","B","C"]}),
+            false,
+        );
+        cx.simulate_keystrokes("end home");
+        assert_eq!(props(&view, cx)["menuFocus"], 0);
+        cx.simulate_keystrokes("end");
+        assert_eq!(props(&view, cx)["menuFocus"], 2);
+        click(cx, "#menu-row-0-2");
+        assert_eq!(props(&view, cx)["open"], false);
+    }
+
     #[gpui::test]
     async fn overlay_and_nested_actions(cx: &mut TestAppContext) {
         let (view, cx) = cx.add_window_view(Preview::new);

@@ -101,7 +101,7 @@ impl NativeComponent {
                     self.send("change", json!(v.clamp(min, max)), cx)
                 }
             }
-            Select | FontPicker | RadialMenu | Menu if !self.open() => {
+            Select | FontPicker | RadialMenu if !self.open() => {
                 self.send("activate", Value::Null, cx)
             }
             Tree | TreeNodeItem => self.tree_key(k, cx),
@@ -124,7 +124,7 @@ impl NativeComponent {
                 }
             }
             Tabs | Select | CommandPalette | FontPicker | MagneticDock | RadialMenu
-            | SuggestInput | Menu => {
+            | SuggestInput => {
                 let items = self.choices();
                 let n = items.len();
                 if n == 0 {
@@ -153,10 +153,7 @@ impl NativeComponent {
 
                 self.cursor = index;
                 self.scroll.scroll_to_item(index);
-                if self.kind == Menu && confirm {
-                    self.send("gt-click", value, cx);
-                    self.send("close", json!("select"), cx)
-                } else if self.kind == Tabs || confirm {
+                if self.kind == Tabs || confirm {
                     self.send(
                         if matches!(self.kind, Tabs | Select | SuggestInput | FontPicker) {
                             "change"

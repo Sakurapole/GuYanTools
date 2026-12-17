@@ -113,37 +113,6 @@ impl NativeComponent {
                 "activate",
                 cx,
             )),
-            Menu => {
-                let mut menu = self.panel().w(px(208.)).gap_1().p_1().shadow_md();
-                for (i, item) in list(&self.props["items"]).iter().enumerate() {
-                    if i > 0 {
-                        menu = menu.child(self.line())
-                    }
-                    let base = row()
-                        .px_3()
-                        .h(px(32.))
-                        .rounded_md()
-                        .when(self.cursor == i && !flag(&item["disabled"]), |d| {
-                            d.bg(rgb(self.tint()))
-                        })
-                        .child(label(item));
-                    let value = key(item);
-                    menu = if flag(&item["disabled"]) {
-                        menu.child(base.opacity(0.45))
-                    } else {
-                        menu.child(
-                            base.id(("entry", i))
-                                .cursor_pointer()
-                                .hover(move |d| d.bg(rgb(t.surface_muted)))
-                                .on_click(cx.listener(move |s, _, _, cx| {
-                                    s.send("gt-click", value.clone(), cx);
-                                    s.send("close", json!("select"), cx)
-                                })),
-                        )
-                    };
-                }
-                menu
-            }
             PopupSurface => self
                 .panel()
                 .w(px(260.))
