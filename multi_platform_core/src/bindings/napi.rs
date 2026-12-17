@@ -157,6 +157,13 @@ impl JsTerminalHost {
             .map_err(|e| Error::from_reason(format!("关闭终端独立视图失败: {}", e)))
     }
 
+    #[napi(js_name = "unregisterEventSink")]
+    pub fn unregister_event_sink(&self) -> Result<()> {
+        self.inner
+            .set_event_sink(None)
+            .map_err(|e| Error::from_reason(format!("unregisterEventSink failed: {}", e)))
+    }
+
     #[napi(js_name = "registerEventSink")]
     pub fn register_event_sink(&self, callback: JsFunction) -> Result<()> {
         let tsfn: ThreadsafeFunction<String, ErrorStrategy::Fatal> = callback
@@ -165,7 +172,7 @@ impl JsTerminalHost {
             })?;
 
         self.inner
-            .register_event_sink(tsfn)
+            .set_event_sink(Some(tsfn))
             .map_err(|e| Error::from_reason(format!("注册终端事件回调失败: {}", e)))
     }
 }
@@ -2764,6 +2771,13 @@ impl JsMultiDeviceClipboardHost {
         MultiDeviceClipboardManager::compute_content_hash(parts)
     }
 
+    #[napi(js_name = "unregisterEventSink")]
+    pub fn unregister_event_sink(&self) -> Result<()> {
+        self.inner
+            .set_event_sink(None)
+            .map_err(|e| Error::from_reason(format!("unregisterEventSink failed: {}", e)))
+    }
+
     #[napi(js_name = "registerEventSink")]
     pub fn register_event_sink(&self, callback: JsFunction) -> Result<()> {
         let tsfn: ThreadsafeFunction<String, ErrorStrategy::Fatal> = callback
@@ -2771,7 +2785,7 @@ impl JsMultiDeviceClipboardHost {
                 Ok(vec![ctx.value])
             })?;
         self.inner
-            .register_event_sink(tsfn)
+            .set_event_sink(Some(tsfn))
             .map_err(|e| Error::from_reason(format!("registerEventSink failed: {}", e)))
     }
 }
@@ -3079,6 +3093,13 @@ impl JsSshHost {
     /// Register the JS callback that receives SSH events.
     /// Events are forwarded in the same envelope format as terminal events,
     /// with session_id prefixed "ssh-" to allow client-side routing.
+    #[napi(js_name = "unregisterEventSink")]
+    pub fn unregister_event_sink(&self) -> Result<()> {
+        self.inner
+            .set_event_sink(None)
+            .map_err(|e| Error::from_reason(format!("unregisterEventSink failed: {}", e)))
+    }
+
     #[napi(js_name = "registerEventSink")]
     pub fn register_event_sink(&self, callback: JsFunction) -> Result<()> {
         let tsfn: ThreadsafeFunction<String, ErrorStrategy::Fatal> = callback
@@ -3086,7 +3107,7 @@ impl JsSshHost {
                 Ok(vec![ctx.value])
             })?;
         self.inner
-            .register_event_sink(tsfn)
+            .set_event_sink(Some(tsfn))
             .map_err(|e| Error::from_reason(format!("registerSshEventSink failed: {}", e)))
     }
 
@@ -3716,6 +3737,13 @@ impl JsFtpHost {
             .map_err(|e| Error::from_reason(format!("resumeAllTasks failed: {}", e)))
     }
 
+    #[napi(js_name = "unregisterEventSink")]
+    pub fn unregister_event_sink(&self) -> Result<()> {
+        self.inner
+            .set_event_sink(None)
+            .map_err(|e| Error::from_reason(format!("unregisterEventSink failed: {}", e)))
+    }
+
     #[napi(js_name = "registerEventSink")]
     pub fn register_event_sink(&self, callback: JsFunction) -> Result<()> {
         let tsfn: ThreadsafeFunction<String, ErrorStrategy::Fatal> = callback
@@ -3723,7 +3751,7 @@ impl JsFtpHost {
                 Ok(vec![ctx.value])
             })?;
         self.inner
-            .register_event_sink(tsfn)
+            .set_event_sink(Some(tsfn))
             .map_err(|e| Error::from_reason(format!("registerFtpEventSink failed: {}", e)))
     }
 }

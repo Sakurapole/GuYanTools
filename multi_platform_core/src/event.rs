@@ -21,8 +21,9 @@ pub(crate) fn emit_serialized_event<T>(
 ) where
     T: Serialize,
 {
-    let sink = sink_store.lock().ok().and_then(|value| value.clone());
-    if let Some(sink) = sink {
+    // Borrow through the non-blocking call: cloning a TSFN during environment teardown can panic.
+    let Ok(store) = sink_store.lock() else { return };
+    if let Some(sink) = store.as_ref() {
         if let Ok(payload) = serde_json::to_string(event) {
             let status = sink.call(payload, ThreadsafeFunctionCallMode::NonBlocking);
             if status != Status::Ok && status != Status::Closing {
@@ -33,14 +34,17 @@ pub(crate) fn emit_serialized_event<T>(
 }
 
 #[cfg(feature = "napi")]
-pub(crate) fn register_event_sink(
+pub(crate) fn replace_event_sink(
     sink_store: &Mutex<Option<EventSink>>,
-    sink: EventSink,
+    sink: Option<EventSink>,
     label: &str,
 ) -> Result<()> {
-    let mut store = sink_store
+    let previous = sink_store
         .lock()
+        .map(|mut store| std::mem::replace(&mut *store, sink))
         .map_err(|_| anyhow!("{label} event sink poisoned"))?;
-    *store = Some(sink);
+    if let Some(previous) = previous {
+        previous.abort()?;
+    }
     Ok(())
 }

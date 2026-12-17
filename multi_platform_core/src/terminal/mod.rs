@@ -341,8 +341,8 @@ impl TerminalSessionManager {
     }
 
     #[cfg(feature = "napi")]
-    pub fn register_event_sink(&self, sink: EventSink) -> Result<()> {
-        crate::event::register_event_sink(&self.inner.event_sink, sink, "terminal")
+    pub fn set_event_sink(&self, sink: Option<EventSink>) -> Result<()> {
+        crate::event::replace_event_sink(&self.inner.event_sink, sink, "terminal")
     }
 
     fn update_attached_target(&self, session_id: &str, target: &str) -> Result<()> {

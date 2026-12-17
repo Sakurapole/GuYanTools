@@ -367,8 +367,8 @@ impl FtpManager {
     }
 
     #[cfg(feature = "napi")]
-    pub fn register_event_sink(&self, sink: EventSink) -> Result<()> {
-        crate::event::register_event_sink(&self.inner.event_sink, sink, "ftp")
+    pub fn set_event_sink(&self, sink: Option<EventSink>) -> Result<()> {
+        crate::event::replace_event_sink(&self.inner.event_sink, sink, "ftp")
     }
 }
 

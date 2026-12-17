@@ -12,6 +12,8 @@ export function listVisibleWindowsNative(): Promise<string>;
 
 export class JsTerminalHost {
   constructor(...args: unknown[]);
+  registerEventSink(callback: (payload: string) => void): void;
+  unregisterEventSink(): void;
   [key: string]: any;
 }
 
@@ -24,16 +26,22 @@ export class JsDatabase {
 
 export class JsSshHost {
   constructor(db: JsDatabase);
+  registerEventSink(callback: (payload: string) => void): void;
+  unregisterEventSink(): void;
   [key: string]: any;
 }
 
 export class JsFtpHost {
   constructor(db: JsDatabase);
+  registerEventSink(callback: (payload: string) => void): void;
+  unregisterEventSink(): void;
   [key: string]: any;
 }
 
 export class JsMultiDeviceClipboardHost {
   constructor(db: JsDatabase);
+  registerEventSink(callback: (payload: string) => void): void;
+  unregisterEventSink(): void;
   [key: string]: any;
 }
 `;

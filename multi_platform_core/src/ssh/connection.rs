@@ -238,8 +238,8 @@ impl super::SshConnectionManager {
     }
 
     #[cfg(feature = "napi")]
-    pub fn register_event_sink(&self, sink: super::EventSink) -> Result<()> {
-        crate::event::register_event_sink(&self.inner.event_sink, sink, "ssh")
+    pub fn set_event_sink(&self, sink: Option<super::EventSink>) -> Result<()> {
+        crate::event::replace_event_sink(&self.inner.event_sink, sink, "ssh")
     }
 
     fn spawn_session_task(

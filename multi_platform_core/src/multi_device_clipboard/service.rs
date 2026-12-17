@@ -14,7 +14,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
 #[cfg(feature = "napi")]
-use crate::event::{emit_serialized_event, register_event_sink, EventSink};
+use crate::event::{emit_serialized_event, replace_event_sink, EventSink};
 
 pub struct MultiDeviceClipboardManager {
     db: Arc<Database>,
@@ -418,8 +418,8 @@ impl MultiDeviceClipboardManager {
     }
 
     #[cfg(feature = "napi")]
-    pub fn register_event_sink(&self, sink: EventSink) -> anyhow::Result<()> {
-        register_event_sink(&self.event_sink, sink, "multi-device clipboard")
+    pub fn set_event_sink(&self, sink: Option<EventSink>) -> anyhow::Result<()> {
+        replace_event_sink(&self.event_sink, sink, "multi-device clipboard")
     }
 }
 
