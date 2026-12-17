@@ -2,6 +2,35 @@ use super::interaction::apply;
 use super::*;
 
 #[test]
+fn generated_is_opt_in_and_rejects_unknown_or_stale_stories() {
+    let mut g = Gallery::default();
+    assert!(!g.generated());
+    for id in [
+        "switch",
+        "radio",
+        "checkbox",
+        "button",
+        "icon-button",
+        "setting-row",
+    ] {
+        assert!(g.set_story(
+            json!({"component":id,"revision":2,"props":{},"implementation":"generated"})
+        ));
+        assert!(g.generated());
+    }
+    assert!(!g.set_story(
+        json!({"component":"tabs","revision":3,"props":{},"implementation":"generated"})
+    ));
+    assert!(!g.set_story(json!({"component":"button","revision":1,"props":{}})));
+    assert!(g.generated());
+    assert!(g.set_story(json!({"component":"checkbox","revision":3,"props":{"indeterminate":true},"implementation":"generated"})));
+    g.dispatch("change", json!(true));
+    assert_eq!(g.props(), &json!({"indeterminate":false,"checked":true}));
+    assert!(g.set_story(json!({"component":"tabs","revision":4,"props":{}})));
+    assert!(!g.generated());
+}
+
+#[test]
 fn stale_story_cannot_replace_selected_component() {
     let mut g = Gallery::default();
     assert!(g.set_story(

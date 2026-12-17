@@ -1,14 +1,25 @@
 //! Line-delimited story transport for native preview windows. UI threads never block on stdin.
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
     io::{self, BufRead, Write},
     sync::mpsc::{self, Receiver, TryRecvError},
 };
 
+pub mod input;
 mod interaction;
+mod motion;
+pub use motion::SwitchMotion;
 #[cfg(test)]
 mod tests;
+
+#[derive(Debug, Default, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum Implementation {
+    #[default]
+    Manual,
+    Generated,
+}
 
 #[derive(Debug, Deserialize)]
 struct Story {
@@ -17,6 +28,8 @@ struct Story {
     component: String,
     #[serde(default)]
     dark: bool,
+    #[serde(default)]
+    implementation: Implementation,
     props: Value,
 }
 
@@ -34,6 +47,7 @@ impl Default for Gallery {
                 revision: 0,
                 component: "button".into(),
                 dark: false,
+                implementation: Implementation::Manual,
                 props: json!({"label":"Save changes","variant":"primary","size":"md"}),
             },
             receiver: None,
@@ -70,6 +84,9 @@ impl Gallery {
     pub fn is_dark(&self) -> bool {
         self.story.dark
     }
+    pub fn generated(&self) -> bool {
+        self.story.implementation == Implementation::Generated
+    }
     pub fn closed(&self) -> bool {
         self.closed
     }
@@ -82,6 +99,11 @@ impl Gallery {
         if !story.props.is_object()
             || story.component.is_empty()
             || story.revision < self.story.revision
+            || (story.implementation == Implementation::Generated
+                && !matches!(
+                    story.component.as_str(),
+                    "switch" | "radio" | "checkbox" | "button" | "icon-button" | "setting-row"
+                ))
         {
             return false;
         }
@@ -120,6 +142,13 @@ impl Gallery {
         changed
     }
     pub fn dispatch(&mut self, action: &str, value: Value) {
+        if self.generated()
+            && self.component() == "radio"
+            && self.props()["checked"] == true
+            && matches!(action, "activate" | "change" | "gt-change")
+        {
+            return;
+        }
         for (event, detail) in
             interaction::apply(&self.story.component, &mut self.story.props, action, value)
         {
@@ -132,6 +161,7 @@ impl Gallery {
         }
         message["component"] = json!(self.component());
         message["revision"] = self.story.revision.into();
+        message["implementation"] = json!(self.story.implementation);
         let mut writer = io::stdout().lock();
         if writeln!(writer, "{message}")
             .and_then(|()| writer.flush())
