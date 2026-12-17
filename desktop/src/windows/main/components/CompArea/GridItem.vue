@@ -8,6 +8,7 @@ import UiScrollbar from '../ui/UiScrollbar.vue';
 import OpenIcon from '../svgs/icons/OpenIcon.vue';
 import EditIcon from '../svgs/icons/EditIcon.vue';
 import DeleteIcon from '../svgs/icons/DeleteIcon.vue';
+import { findPluginWidget, usePluginWidgets } from '../../widgets/home/plugin_widgets';
 import { getHomeWidgetDefinition } from '../../widgets/home/registry';
 import { buildBackgroundTextVars } from '../../utils/backgroundTextColor';
 import { useAppConfigStore } from '../../stores/app_config_store';
@@ -63,7 +64,10 @@ const itemClass = computed(() => ({
 const itemWidth = computed(() => parseStyleSize(props.style.width, 72));
 const itemHeight = computed(() => parseStyleSize(props.style.height, 72));
 const usesInternalScroll = computed(() => props.item.widgetType === 'webview_keepalive');
+const pluginWidgets = usePluginWidgets();
 const hasOpenAction = computed(() => {
+  if (props.item.widgetType === 'plugin')
+    return !!findPluginWidget(pluginWidgets.value, props.item.widgetConfig)?.contribution.pageId;
   const definition = getHomeWidgetDefinition(props.item.widgetType);
   const action = props.item.action;
 
@@ -224,7 +228,31 @@ function handleContextMenu(event: MouseEvent) {
     }
   );
 
-  contextMenu.open(event.clientX, event.clientY, menuItems);
+  const { id: instanceId, widgetType, widgetConfig } = props.item;
+  const element = event.currentTarget as HTMLElement;
+  const config =
+    widgetConfig && 'pluginId' in widgetConfig && 'widgetId' in widgetConfig
+      ? widgetConfig
+      : undefined;
+  const widget =
+    widgetType === 'plugin' &&
+    typeof config?.pluginId === 'string' &&
+    typeof config?.widgetId === 'string'
+      ? { pluginId: config.pluginId, widgetId: config.widgetId, instanceId }
+      : { widgetId: widgetType, instanceId };
+  const trigger = event.type === 'click' ? element.getBoundingClientRect() : undefined;
+  contextMenu.open(trigger?.left ?? event.clientX, trigger?.bottom ?? event.clientY, menuItems, {
+    metadata: { widget },
+    isCurrent: () =>
+      element.isConnected &&
+      props.item.id === instanceId &&
+      props.item.widgetType === widgetType &&
+      props.item.widgetConfig === widgetConfig &&
+      (widgetType !== 'plugin' ||
+        (!!widget.pluginId &&
+          config?.pluginId === widget.pluginId &&
+          config.widgetId === widget.widgetId)),
+  });
 }
 
 function handleWidgetEditorClose() {
@@ -286,9 +314,20 @@ function handleWidgetEditorConfirm(payload: WidgetEditPayload) {
         thumb-hover-color="rgba(255, 255, 255, 0.62)"
         track-color="rgba(255, 255, 255, 0.12)"
       >
-        <HomeWidgetRenderer :item="props.item" :interactive="!props.isDragging" />
+        <HomeWidgetRenderer
+          :item="props.item"
+          :interactive="!props.isDragging"
+          @open="emit('open', props.item)"
+          @menu="handleContextMenu"
+        />
       </UiScrollbar>
-      <HomeWidgetRenderer v-else :item="props.item" :interactive="!props.isDragging" />
+      <HomeWidgetRenderer
+        v-else
+        :item="props.item"
+        :interactive="!props.isDragging"
+        @open="emit('open', props.item)"
+        @menu="handleContextMenu"
+      />
     </div>
 
     <WidgetEditor

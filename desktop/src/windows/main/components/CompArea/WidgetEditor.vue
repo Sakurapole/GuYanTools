@@ -1,5 +1,14 @@
 <script lang="ts" setup>
 import { computed, ref, watch } from 'vue';
+import { isCommandAllowed } from '@guyantools/plugin-sdk';
+import UiCheckbox from '../ui/UiCheckbox.vue';
+import { useWidgetSettings } from '../../widgets/home/widget_settings';
+import {
+  constrainWidgetSpan,
+  pluginWidgetSizes,
+  findPluginWidget,
+  usePluginWidgets,
+} from '../../widgets/home/plugin_widgets';
 import type {
   GridItem,
   WidgetConfig,
@@ -11,11 +20,7 @@ import type {
   WidgetActionType,
   WebpageOpenMode,
 } from '../../types/grid';
-import type {
-  InstalledPluginRecord,
-  PluginPageDescriptor,
-  PluginCommandContribution,
-} from '@/contracts/plugin_host';
+import type { InstalledPluginRecord, PluginPageDescriptor } from '@/contracts/plugin_host';
 import type { CompressQuality } from '@/contracts/media';
 import { useAppConfigStore } from '../../stores/app_config_store';
 import { resolveThemeBackground, withThemeBackground } from '@/contracts/background';
@@ -91,7 +96,6 @@ const editActionOpenMode = ref<WebpageOpenMode>('main_window');
 // ─── 插件数据（用于选择器） ───
 const pluginList = ref<InstalledPluginRecord[]>([]);
 const pluginPageList = ref<PluginPageDescriptor[]>([]);
-const pluginCommandList = ref<PluginCommandContribution[]>([]);
 
 // ─── 尺寸 ───
 const editColSpan = ref(1);
@@ -202,8 +206,40 @@ watch(bgTab, (next, previous) => {
 const showIconPicker = ref(false);
 const widgetDefinition = computed(() => getHomeWidgetDefinition(props.item.widgetType));
 const isShortcutWidget = computed(() => props.item.widgetType === 'shortcut');
+const pluginWidgets = usePluginWidgets();
+const pluginWidget = computed(() =>
+  props.item.widgetType === 'plugin'
+    ? findPluginWidget(pluginWidgets.value, props.item.widgetConfig)
+    : undefined
+);
+const limits = computed(() => ({
+  min: pluginWidget.value?.contribution.minSize ?? { colSpan: 1, rowSpan: 1 },
+  max: pluginWidget.value?.contribution.maxSize ?? { colSpan: 12, rowSpan: 12 },
+}));
+const settings = useWidgetSettings(() => {
+  const current = pluginWidget.value;
+  if (!current || !props.visible) return;
+  const record = pluginList.value.find(
+    (plugin) => plugin.enabled && plugin.manifest.id === current.pluginId
+  );
+  if (record?.manifest.settings)
+    return {
+      pluginId: current.pluginId,
+      instanceId: props.item.id,
+      schema: record.manifest.settings,
+    };
+});
+const fixedSize = computed(() => {
+  if (props.item.widgetType !== 'plugin') return false;
+  if (pluginWidget.value) return pluginWidget.value.contribution.layout === 'fixed';
+  const config = props.item.widgetConfig;
+  return config && typeof config === 'object' && 'layout' in config && config.layout === 'fixed';
+});
 const hasWidgetConfig = computed(
-  () => !isShortcutWidget.value && props.item.widgetType !== 'webview_keepalive'
+  () =>
+    props.item.widgetType !== 'plugin' &&
+    !isShortcutWidget.value &&
+    props.item.widgetType !== 'webview_keepalive'
 );
 const sizePresetOptions = computed(() => widgetDefinition.value.supportedSizes);
 const responsiveBreakpointOptions = [
@@ -243,8 +279,18 @@ const pluginPageSelectOptions = computed(() =>
     .map((p) => ({ label: p.title, value: p.pageId }))
 );
 
-const pluginCommandSelectOptions = computed(() =>
-  pluginCommandList.value.map((c) => ({ label: c.title, value: c.id }))
+const pluginCommandSelectOptions = computed(() => {
+  const plugin = pluginList.value.find((p) => p.manifest.id === editActionPluginId.value);
+  if (!plugin?.enabled || plugin.status !== 'enabled') return [];
+  return (plugin.manifest.contributes.commands ?? [])
+    .filter((command) => isCommandAllowed(command, 'public'))
+    .map((command) => ({ label: command.title, value: command.id }));
+});
+const invalidPluginCommand = computed(
+  () =>
+    isShortcutWidget.value &&
+    editActionType.value === 'plugin_command' &&
+    !pluginCommandSelectOptions.value.some((option) => option.value === editActionCommandId.value)
 );
 
 async function loadPluginData() {
@@ -257,14 +303,15 @@ async function loadPluginData() {
   }
 }
 
-// 选中插件时更新命令列表
-watch(editActionPluginId, (pluginId) => {
-  const plugin = pluginList.value.find((p) => p.manifest.id === pluginId);
-  pluginCommandList.value = plugin?.manifest.contributes.commands ?? [];
-  // 切换插件后重置 pageId / commandId
-  editActionPageId.value = '';
-  editActionCommandId.value = '';
-});
+// 同步重置，避免打开编辑器时覆盖随后回填的页面和命令。
+watch(
+  editActionPluginId,
+  () => {
+    editActionPageId.value = '';
+    editActionCommandId.value = '';
+  },
+  { flush: 'sync' }
+);
 
 watch([editColSpan, editRowSpan], ([colSpan, rowSpan]) => {
   editSizePreset.value = findWidgetSizePreset(props.item.widgetType, colSpan, rowSpan);
@@ -299,9 +346,12 @@ function handleResponsiveBreakpointChange(value: string | number) {
 }
 
 function updateWidgetSpan(axis: 'column' | 'row', value: string) {
-  const normalized = normalizeWidgetSpan(
-    axis === 'column' ? value : editColSpan.value,
-    axis === 'row' ? value : editRowSpan.value
+  const normalized = constrainWidgetSpan(
+    pluginWidget.value?.contribution,
+    normalizeWidgetSpan(
+      axis === 'column' ? value : editColSpan.value,
+      axis === 'row' ? value : editRowSpan.value
+    )
   );
   editColSpan.value = normalized.colSpan;
   editRowSpan.value = normalized.rowSpan;
@@ -535,7 +585,8 @@ function buildAction(): WidgetAction | undefined {
   return action;
 }
 
-function handleConfirm() {
+async function handleConfirm() {
+  if (invalidPluginCommand.value) return;
   if (bgTab.value === 'video' && !isInlineVideoWithinLimit(selectedVideo.value)) {
     notifyWarning(
       `视频超过 ${formatMediaBytes(MAX_INLINE_VIDEO_BYTES)}，未保存到组件配置。`,
@@ -585,10 +636,18 @@ function handleConfirm() {
     }
   );
 
-  const responsiveSizes = normalizeResponsiveWidgetSizes(editResponsiveSizes.value, {
-    colSpan: editColSpan.value,
-    rowSpan: editRowSpan.value,
-  });
+  const responsiveSizes = pluginWidget.value
+    ? pluginWidgetSizes(pluginWidget.value.contribution, editResponsiveSizes.value)
+    : normalizeResponsiveWidgetSizes(
+        fixedSize.value ? undefined : editResponsiveSizes.value,
+        fixedSize.value
+          ? props.item
+          : {
+              colSpan: editColSpan.value,
+              rowSpan: editRowSpan.value,
+            }
+      );
+
   const activeSize = responsiveSizes[resolveResponsiveWidgetBreakpoint(window.innerWidth)];
   const payload: WidgetEditPayload = {
     label: editLabel.value,
@@ -605,6 +664,7 @@ function handleConfirm() {
     backgroundStyle: scopedBackground.backgroundStyle,
   };
 
+  if (settings.fields.value.length && !(await settings.save())) return;
   emit('confirm', payload);
   emit('close');
 }
@@ -639,10 +699,9 @@ watch(
       editActionOpenMode.value = action?.openMode || 'main_window';
 
       // 尺寸
-      editResponsiveSizes.value = normalizeResponsiveWidgetSizes(
-        props.item.responsiveSizes,
-        props.item
-      );
+      editResponsiveSizes.value = pluginWidget.value
+        ? pluginWidgetSizes(pluginWidget.value.contribution, props.item.responsiveSizes)
+        : normalizeResponsiveWidgetSizes(props.item.responsiveSizes, props.item);
       handleResponsiveBreakpointChange(resolveResponsiveWidgetBreakpoint(window.innerWidth));
       editSizePreset.value = findWidgetSizePreset(
         props.item.widgetType,
@@ -734,10 +793,44 @@ watch(
           />
 
           <div v-if="!isShortcutWidget" class="widget-editor__builtin-hint">
-            <div class="widget-editor__builtin-title">{{ widgetDefinition.title }}</div>
-            <div class="widget-editor__builtin-desc">{{ widgetDefinition.description }}</div>
+            <div class="widget-editor__builtin-title">
+              {{ pluginWidget?.contribution.title ?? widgetDefinition.title }}
+            </div>
+            <div class="widget-editor__builtin-desc">
+              {{ pluginWidget?.pluginName ?? widgetDefinition.description }}
+            </div>
           </div>
 
+          <template v-if="settings.fields.value.length">
+            <div class="widget-editor__builtin-hint">以下设置仅应用于这张卡片</div>
+            <UiField v-for="[key, field] in settings.fields.value" :key="key" :label="field.title">
+              <UiCheckbox
+                v-if="field.type === 'boolean'"
+                :model-value="Boolean(settings.value(key))"
+                :disabled="settings.busy.value"
+                @update:model-value="settings.edit(key, $event)"
+              />
+              <UiSelect
+                v-else-if="field.type === 'select'"
+                :model-value="settings.value(key) as string | number"
+                :options="field.options ?? []"
+                :disabled="settings.busy.value"
+                @update:model-value="settings.edit(key, $event)"
+              />
+              <UiInput
+                v-else
+                :model-value="String(settings.value(key) ?? '')"
+                :type="field.type === 'number' ? 'number' : 'text'"
+                :min="field.minimum"
+                :max="field.maximum"
+                :disabled="settings.busy.value"
+                @update:model-value="settings.edit(key, $event)"
+              />
+            </UiField>
+            <div v-if="settings.error.value || settings.invalid.value" role="alert">
+              {{ settings.error.value || '请检查卡片设置的取值范围' }}
+            </div>
+          </template>
           <HomeWidgetConfigFields
             v-if="hasWidgetConfig"
             v-model="editWidgetConfig"
@@ -803,7 +896,8 @@ watch(
             </UiField>
             <UiField v-if="editActionPluginId" label="选择命令">
               <UiSelect
-                v-model="editActionCommandId"
+                :model-value="invalidPluginCommand ? '' : editActionCommandId"
+                @update:model-value="editActionCommandId = String($event)"
                 :options="pluginCommandSelectOptions"
                 size="md"
                 placeholder="请选择命令"
@@ -828,7 +922,11 @@ watch(
 
         <!-- ═══ 尺寸配置 ═══ -->
         <div v-else-if="activeTab === 'size'" class="widget-editor__section">
+          <div v-if="fixedSize" class="widget-editor__builtin-hint">
+            插件指定了固定尺寸 {{ editColSpan }} × {{ editRowSpan }}，所有窗口宽度下保持一致。
+          </div>
           <UiTabs
+            v-else
             :model-value="activeResponsiveBreakpoint"
             :items="responsiveBreakpointOptions"
             variant="segmented"
@@ -852,25 +950,29 @@ watch(
             </UiButton>
           </div>
 
-          <div class="widget-editor__size-fields">
-            <UiField label="宽度 (列数，1–12)">
+          <div v-if="!fixedSize" class="widget-editor__size-fields">
+            <UiField :label="'宽度 (列数，' + limits.min.colSpan + '–' + limits.max.colSpan + ')'">
               <UiInput
                 :model-value="String(editColSpan)"
                 type="number"
-                :min="1"
-                :max="12"
+                :min="limits.min.colSpan"
+                :max="limits.max.colSpan"
                 size="md"
-                @update:modelValue="(value) => updateWidgetSpan('column', String(value))"
+                @update:modelValue="
+                  (value: string | number) => updateWidgetSpan('column', String(value))
+                "
               />
             </UiField>
-            <UiField label="高度 (行数，1–12)">
+            <UiField :label="'高度 (行数，' + limits.min.rowSpan + '–' + limits.max.rowSpan + ')'">
               <UiInput
                 :model-value="String(editRowSpan)"
                 type="number"
-                :min="1"
-                :max="12"
+                :min="limits.min.rowSpan"
+                :max="limits.max.rowSpan"
                 size="md"
-                @update:modelValue="(value) => updateWidgetSpan('row', String(value))"
+                @update:modelValue="
+                  (value: string | number) => updateWidgetSpan('row', String(value))
+                "
               />
             </UiField>
           </div>
@@ -1118,7 +1220,15 @@ watch(
     <template #footer>
       <div class="widget-editor__footer">
         <UiButton variant="secondary" @click="handleClose">取消</UiButton>
-        <UiButton variant="primary" :disabled="!editLabel.trim()" @click="handleConfirm"
+        <UiButton
+          variant="primary"
+          :disabled="
+            !editLabel.trim() ||
+            invalidPluginCommand ||
+            settings.busy.value ||
+            settings.invalid.value
+          "
+          @click="handleConfirm"
           >保存</UiButton
         >
       </div>

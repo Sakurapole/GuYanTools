@@ -44,6 +44,18 @@ const builtinSizes: WidgetSizeDefinition[] = [
 
 export const HOME_WIDGET_DEFINITIONS: HomeWidgetDefinition[] = [
   {
+    sourceType: 'plugin',
+    widgetType: 'plugin',
+    title: '插件卡片',
+    description: '从已启用的插件中选择首页卡片。',
+    defaultLabel: '插件卡片',
+    defaultColor: 'linear-gradient(135deg, #155e75, #0f766e)',
+    allowAction: false,
+    allowCustomIcon: false,
+    supportedSizes: [],
+    createDefaultConfig: () => undefined,
+  },
+  {
     sourceType: 'builtin',
     widgetType: 'pomodoro',
     title: '番茄钟',

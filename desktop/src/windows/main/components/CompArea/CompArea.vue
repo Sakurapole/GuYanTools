@@ -38,17 +38,25 @@ import {
   normalizeResponsiveWidgetSizes,
   resolveResponsiveWidgetBreakpoint,
 } from '../../widgets/home/responsive_widget_size';
+import {
+  findPluginWidget,
+  pluginWidgetConfig,
+  pluginWidgetSizes,
+  usePluginWidgets,
+} from '../../widgets/home/plugin_widgets';
+import { provideWidgetGrid } from '../../widgets/home/plugin_widget_viewport';
 import type { ResponsiveWidgetBreakpoint } from '@/contracts/home_widget';
 
 const props = defineProps<{
   category: CategoryItem;
   config: GridConfig;
+  widgetsActive?: boolean;
 }>();
 
 const emit = defineEmits<{
   layoutChange: [categoryId: string, gridItems: GridItem[]];
   itemDeleted: [categoryId: string, itemId: string];
-  itemCreated: [categoryId: string, item: GridItem];
+  itemCreated: [categoryId: string, item: GridItem, onPersisted?: () => void];
   changeBackground: [];
 }>();
 
@@ -124,9 +132,24 @@ const {
   isWithinBounds,
 } = layoutHelpers;
 
+const pluginWidgets = usePluginWidgets();
+
 function applyResponsiveWidgetSizes(breakpoint: ResponsiveWidgetBreakpoint) {
   let changed = false;
   for (const item of gridItems.value) {
+    if (item.widgetType === 'plugin') {
+      const widget = findPluginWidget(pluginWidgets.value, item.widgetConfig);
+      const config = item.widgetConfig;
+      if (widget) {
+        const next = pluginWidgetConfig(widget);
+        const sameLayout = config && 'layout' in config && config.layout === next.layout;
+        item.responsiveSizes = pluginWidgetSizes(
+          widget.contribution,
+          sameLayout ? item.responsiveSizes : undefined
+        );
+        if (!sameLayout) item.widgetConfig = next;
+      }
+    }
     item.responsiveSizes = normalizeResponsiveWidgetSizes(item.responsiveSizes, item);
     const size = item.responsiveSizes[breakpoint];
     if (item.colSpan !== size.colSpan || item.rowSpan !== size.rowSpan) {
@@ -398,7 +421,20 @@ function handleAreaPanContextMenu(event: MouseEvent) {
 const barStore = useBarStore();
 
 async function handleItemOpen(item: GridItem) {
-  const action = item.action;
+  const widget =
+    item.widgetType === 'plugin'
+      ? findPluginWidget(pluginWidgets.value, item.widgetConfig)
+      : undefined;
+  const action: GridItem['action'] =
+    item.widgetType === 'plugin'
+      ? widget?.contribution.pageId
+        ? {
+            type: 'plugin_page' as const,
+            pluginId: widget.pluginId,
+            pageId: widget.contribution.pageId,
+          }
+        : undefined
+      : item.action;
   if (!action || action.type === 'none') return;
 
   try {
@@ -411,6 +447,13 @@ async function handleItemOpen(item: GridItem) {
     } else if (action.type === 'plugin_page' && action.pluginId && action.pageId) {
       // 优先使用宿主贡献描述中的路径，兼容插件声明自定义 routePath。
       const pluginPages = await window.pluginHostApi?.listPages();
+      if (
+        widget &&
+        !pluginPages?.some(
+          (page) => page.pluginId === action.pluginId && page.pageId === action.pageId
+        )
+      )
+        return;
       registerPluginRoutes(pluginPages ?? []);
       const routePath = resolvePluginPageRoute(pluginPages, action.pluginId, action.pageId);
       barStore.openTab(routePath, item.label || '插件页面', item.icon);
@@ -455,6 +498,16 @@ function handleItemUpdateWidget(item: GridItem, payload: WidgetEditPayload) {
   const index = gridItems.value.findIndex((i) => i.id === item.id);
   if (index !== -1) {
     const widget = gridItems.value[index];
+    const contribution =
+      widget.widgetType === 'plugin' && findPluginWidget(pluginWidgets.value, widget.widgetConfig);
+    if (contribution) {
+      const responsiveSizes = pluginWidgetSizes(contribution.contribution, payload.responsiveSizes);
+      payload = {
+        ...payload,
+        ...responsiveSizes[activeResponsiveBreakpoint.value],
+        responsiveSizes,
+      };
+    }
     const sizeChanged = widget.colSpan !== payload.colSpan || widget.rowSpan !== payload.rowSpan;
 
     // 基础信息
@@ -488,6 +541,15 @@ function handleItemUpdateWidget(item: GridItem, payload: WidgetEditPayload) {
 // ─── 空白区域右键菜单 ───
 const showSizePicker = ref(false);
 const contextMenu = useContextMenu();
+provideWidgetGrid({
+  active: () =>
+    props.widgetsActive !== false &&
+    !draggingItem.value &&
+    !isAreaPanning.value &&
+    !showSizePicker.value &&
+    !contextMenu.visible.value,
+  viewport: getScrollbarViewport,
+});
 
 function handleAreaContextMenu(event: MouseEvent) {
   const target = event.target as HTMLElement;
@@ -565,17 +627,31 @@ function handleCreateWidget(payload: WidgetCreatePayload) {
   tempItem.preferredCol = pos.col;
   tempItem.preferredRow = pos.row;
 
-  // 加入到网格
-  gridItems.value.push(tempItem);
-  clearLayoutMemory(props.category.id); // widget 变化后旧快照失效
+  const category = props.category;
+  function insert() {
+    if (category.gridItems.some((existing) => existing.id === tempItem.id)) return;
+    category.gridItems.push(tempItem);
+    clearLayoutMemory(category.id);
+    if (category !== props.category || !compArea.value) return;
+    shouldEmitLayoutChangeAfterReflow.value = true;
+    scheduleReflow({ forceNotify: true });
+  }
 
-  // 触发重排和持久化
-  shouldEmitLayoutChangeAfterReflow.value = true;
-  scheduleReflow({ forceNotify: true });
-
-  // 通知父组件创建新 widget
-  emit('itemCreated', props.category.id, tempItem);
+  // The host verifies instance ownership even on the first load or mount.
+  if (tempItem.widgetType === 'plugin') {
+    emit('itemCreated', category.id, tempItem, insert);
+  } else {
+    insert();
+    emit('itemCreated', category.id, tempItem);
+  }
 }
+
+watch(pluginWidgets, () => {
+  if (applyResponsiveWidgetSizes(activeResponsiveBreakpoint.value)) {
+    clearLayoutMemory(props.category.id);
+    scheduleReflow({ forceNotify: true });
+  }
+});
 
 // 监听 category 变化，重新计算布局
 watch(

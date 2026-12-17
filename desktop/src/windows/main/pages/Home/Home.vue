@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+import PluginExtensionHost from '@/windows/shared/PluginExtensionHost.vue';
 import {
   computed,
   defineAsyncComponent,
@@ -17,6 +18,8 @@ import IconPicker from '../../components/ui/IconPicker.vue';
 import IconRenderer from '../../components/ui/IconRenderer.vue';
 import { notifyError } from '../../composables/useInAppNotification';
 import EditIcon from '../../components/svgs/icons/EditIcon.vue';
+import { provideWidgetOverlay } from '../../widgets/home/plugin_widget_viewport';
+import { persistWidgetCreation, providePluginWidgets } from '../../widgets/home/plugin_widgets';
 import { useGridPersistence } from '../../composables/useGridPersistence';
 import { useContextMenu, type ContextMenuItem } from '../../composables/useContextMenu';
 import { useHomeProfileStore } from '../../stores/home_profile_store';
@@ -142,6 +145,8 @@ let layoutGeneration = 0;
 
 const showCategoryBgPicker = ref(false);
 const contextMenu = useContextMenu();
+providePluginWidgets();
+provideWidgetOverlay();
 const homeProfileStore = useHomeProfileStore();
 const appConfigStore = useAppConfigStore();
 let profileReloadReady = false;
@@ -208,6 +213,15 @@ const sidebarBg = reactive({
   style: undefined as import('../../types/grid').BackgroundStyleConfig | undefined,
 });
 const showSidebarBgPicker = ref(false);
+const widgetsActive = computed(
+  () =>
+    !isLoading.value &&
+    !isTransitioning.value &&
+    !showCategoryBgPicker.value &&
+    !showAddCategoryDialog.value &&
+    !showCategoryIconPicker.value &&
+    !showSidebarBgPicker.value
+);
 const activeSidebarBg = computed(() =>
   resolveThemeBackground(
     {
@@ -677,7 +691,11 @@ function handleItemDeleted(_categoryId: string, itemId: string) {
   });
 }
 
-function handleItemCreated(categoryId: string, item: GridItem) {
+function handleItemCreated(categoryId: string, item: GridItem, onPersisted?: () => void) {
+  const generation = layoutGeneration;
+  const profile = homeProfileStore.activeProfileKey;
+  const isCurrent = () =>
+    generation === layoutGeneration && profile === homeProfileStore.activeProfileKey;
   void enqueueMutation(async () => {
     const payload: CreateHomeWidgetPayload = {
       id: item.id,
@@ -703,7 +721,7 @@ function handleItemCreated(categoryId: string, item: GridItem) {
       backgroundStyle: item.backgroundStyle ? { ...item.backgroundStyle } : undefined,
       hidden: item.hidden,
     };
-    await createWidget(payload);
+    await persistWidgetCreation(() => createWidget(payload), isCurrent, onPersisted);
   });
 }
 
@@ -947,6 +965,7 @@ watch(
       </aside>
 
       <section class="home-stage">
+        <PluginExtensionHost location="home" />
         <div class="comp-area-wrapper" ref="compAreaWrapper">
           <gt-card
             class="comp-area-panel"
@@ -986,6 +1005,7 @@ watch(
                 <CompArea
                   v-if="slotACategory"
                   :category="slotACategory"
+                  :widgets-active="widgetsActive && activeSlot === 'A'"
                   :config="gridConfig"
                   @layout-change="handleLayoutChange"
                   @item-deleted="handleItemDeleted"
@@ -1003,6 +1023,7 @@ watch(
                 <CompArea
                   v-if="slotBCategory"
                   :category="slotBCategory"
+                  :widgets-active="widgetsActive && activeSlot === 'B'"
                   :config="gridConfig"
                   @layout-change="handleLayoutChange"
                   @item-deleted="handleItemDeleted"

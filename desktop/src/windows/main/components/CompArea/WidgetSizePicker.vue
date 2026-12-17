@@ -31,7 +31,16 @@ import { useAppConfigStore } from '../../stores/app_config_store';
 import { resolveThemeBackground, withThemeBackground } from '@/contracts/background';
 import { buildBackgroundTextVars } from '../../utils/backgroundTextColor';
 import { normalizeWidgetSpan } from '../../widgets/home/widget_size';
-import { normalizeResponsiveWidgetSizes } from '../../widgets/home/responsive_widget_size';
+import {
+  normalizeResponsiveWidgetSizes,
+  resolveResponsiveWidgetBreakpoint,
+} from '../../widgets/home/responsive_widget_size';
+import {
+  describePluginWidgetSize,
+  pluginWidgetConfig,
+  pluginWidgetSizes,
+  usePluginWidgets,
+} from '../../widgets/home/plugin_widgets';
 
 const props = defineProps<{
   visible: boolean;
@@ -60,8 +69,52 @@ const appConfigStore = useAppConfigStore();
 const selectedDefinition = computed(() => getHomeWidgetDefinition(selectedWidgetType.value));
 const sizeOptions = computed(() => selectedDefinition.value.supportedSizes);
 const isShortcutWidget = computed(() => selectedWidgetType.value === 'shortcut');
+const isPluginWidget = computed(() => selectedWidgetType.value === 'plugin');
+const plugins = usePluginWidgets();
+
+const pluginId = ref('');
+const widgetId = ref('');
+const pluginOptions = computed(() => {
+  const names = new Map(
+    plugins.value?.map((widget) => [widget.pluginId, widget.pluginName] as const)
+  );
+  return Array.from(names, ([value, label]) => ({ value, label }));
+});
+const availableWidgets = computed(
+  () => plugins.value?.filter((item) => item.pluginId === pluginId.value) ?? []
+);
+const cardOptions = computed(() =>
+  availableWidgets.value.map(({ contribution }) => ({
+    value: contribution.id,
+    label: contribution.title + (contribution.layout === 'fixed' ? ' · 固定尺寸' : ' · 响应式'),
+  }))
+);
+const selectedPluginWidget = computed(() =>
+  isPluginWidget.value
+    ? availableWidgets.value.find((item) => item.contribution.id === widgetId.value)
+    : undefined
+);
+function selectPlugin(value: string | number) {
+  pluginId.value = String(value);
+  widgetId.value = availableWidgets.value[0]?.contribution.id ?? '';
+}
+watch(pluginOptions, (options) => {
+  if (!pluginId.value && options.length > 0) selectPlugin(options[0].value);
+});
+watch(selectedPluginWidget, (widget, previous) => {
+  if (!widget) return;
+  if (
+    widget.pluginId !== previous?.pluginId ||
+    widget.contribution.id !== previous?.contribution.id
+  ) {
+    editLabel.value = widget.contribution.title;
+  }
+});
 const hasWidgetConfig = computed(
-  () => !isShortcutWidget.value && selectedWidgetType.value !== 'webview_keepalive'
+  () =>
+    !isPluginWidget.value &&
+    !isShortcutWidget.value &&
+    selectedWidgetType.value !== 'webview_keepalive'
 );
 const currentBackgroundTheme = computed(() => appConfigStore.config.appearance.theme);
 const activeCreateBackground = computed(() =>
@@ -112,6 +165,7 @@ const PRESET_COLORS = [
 function applyWidgetDefaults(widgetType: HomeWidgetType) {
   const definition = getHomeWidgetDefinition(widgetType);
   selectedWidgetType.value = widgetType;
+  if (widgetType === 'plugin') selectPlugin(pluginOptions.value[0]?.value ?? '');
   selectedSizePreset.value = definition.supportedSizes[0]?.preset ?? 'custom';
   editColSpan.value = definition.supportedSizes[0]?.colSpan ?? 2;
   editRowSpan.value = definition.supportedSizes[0]?.rowSpan ?? 2;
@@ -140,8 +194,21 @@ function selectSizePreset(preset: WidgetSizePreset) {
   editRowSpan.value = size.rowSpan;
 }
 
+function getCreationSize() {
+  const widget = selectedPluginWidget.value;
+  const size = normalizeWidgetSpan(editColSpan.value, editRowSpan.value);
+  const responsiveSizes = widget
+    ? pluginWidgetSizes(widget.contribution)
+    : normalizeResponsiveWidgetSizes(undefined, size);
+  return {
+    responsiveSizes,
+    ...responsiveSizes[resolveResponsiveWidgetBreakpoint(window.innerWidth)],
+  };
+}
+
 function handleConfirm() {
-  const selectedSize = normalizeWidgetSpan(editColSpan.value, editRowSpan.value);
+  if (isPluginWidget.value && !selectedPluginWidget.value) return;
+  const selectedSize = getCreationSize();
 
   const background = activeCreateBackground.value;
 
@@ -152,8 +219,10 @@ function handleConfirm() {
     sourceType: selectedDefinition.value.sourceType,
     widgetType: selectedWidgetType.value,
     sizePreset: selectedSizePreset.value,
-    widgetConfig: widgetConfig.value,
-    responsiveSizes: normalizeResponsiveWidgetSizes(undefined, selectedSize),
+    widgetConfig: selectedPluginWidget.value
+      ? pluginWidgetConfig(selectedPluginWidget.value)
+      : widgetConfig.value,
+    responsiveSizes: selectedSize.responsiveSizes,
     colSpan: selectedSize.colSpan,
     rowSpan: selectedSize.rowSpan,
     color: background.color || selectedDefinition.value.defaultColor,
@@ -231,7 +300,7 @@ function handleDialogModelValueChange(value: boolean) {
 }
 
 const previewItem = computed<GridItem>(() => {
-  const selectedSize = normalizeWidgetSpan(editColSpan.value, editRowSpan.value);
+  const selectedSize = getCreationSize();
   const background = activeCreateBackground.value;
   return {
     id: 'widget-preview',
@@ -241,8 +310,10 @@ const previewItem = computed<GridItem>(() => {
     sourceType: selectedDefinition.value.sourceType,
     widgetType: selectedWidgetType.value,
     sizePreset: selectedSizePreset.value,
-    widgetConfig: widgetConfig.value,
-    responsiveSizes: normalizeResponsiveWidgetSizes(undefined, selectedSize),
+    widgetConfig: selectedPluginWidget.value
+      ? pluginWidgetConfig(selectedPluginWidget.value)
+      : widgetConfig.value,
+    responsiveSizes: selectedSize.responsiveSizes,
     col: 1,
     row: 1,
     colSpan: selectedSize?.colSpan ?? 2,
@@ -378,13 +449,41 @@ watch(
                 @update:modelValue="handleWidgetTypeChange"
               />
             </UiField>
-            <div class="widget-size-picker__type-summary">
+            <template v-if="isPluginWidget">
+              <template v-if="pluginOptions.length">
+                <UiField label="插件">
+                  <UiSelect
+                    :model-value="pluginId"
+                    :options="pluginOptions"
+                    @update:modelValue="selectPlugin"
+                  />
+                </UiField>
+                <UiField label="首页卡片">
+                  <UiSelect v-model="widgetId" :options="cardOptions" />
+                </UiField>
+                <div v-if="selectedPluginWidget" class="widget-size-picker__type-summary">
+                  <strong>{{ describePluginWidgetSize(selectedPluginWidget.contribution) }}</strong>
+                  <span>{{ selectedPluginWidget.contribution.description }}</span>
+                </div>
+                <div v-else class="widget-size-picker__type-summary">
+                  卡片已不可用，请重新选择插件和卡片。
+                </div>
+              </template>
+              <div v-else class="widget-size-picker__type-summary">
+                {{
+                  plugins
+                    ? '暂无可用卡片。请在插件平台启用提供首页卡片的插件。'
+                    : '正在加载插件卡片…'
+                }}
+              </div>
+            </template>
+            <div v-else class="widget-size-picker__type-summary">
               <strong>{{ selectedDefinition.title }}</strong>
               <span>{{ selectedDefinition.description }}</span>
             </div>
           </section>
 
-          <section class="widget-size-picker__panel">
+          <section v-if="!isPluginWidget" class="widget-size-picker__panel">
             <div v-if="!isShortcutWidget" class="widget-size-picker__section-title">尺寸</div>
             <div v-if="!isShortcutWidget" class="widget-size-picker__size-grid">
               <UiButton
@@ -413,7 +512,9 @@ watch(
                     :min="1"
                     :max="12"
                     size="md"
-                    @update:modelValue="(value) => updateWidgetSpan('column', String(value))"
+                    @update:modelValue="
+                      (value: string | number) => updateWidgetSpan('column', String(value))
+                    "
                   />
                 </UiField>
                 <UiField label="高度 (行数)">
@@ -423,7 +524,9 @@ watch(
                     :min="1"
                     :max="12"
                     size="md"
-                    @update:modelValue="(value) => updateWidgetSpan('row', String(value))"
+                    @update:modelValue="
+                      (value: string | number) => updateWidgetSpan('row', String(value))
+                    "
                   />
                 </UiField>
               </div>
@@ -518,11 +621,14 @@ watch(
                 />
               </div>
               <div class="widget-size-picker__preview-content" :style="previewContentStyle">
-                <HomeWidgetRenderer :item="previewItem" :interactive="false" />
+                <span v-if="selectedPluginWidget?.contribution.render === 'remote'">
+                  {{ previewItem.label }} · 静态预览
+                </span>
+                <HomeWidgetRenderer v-else :item="previewItem" :interactive="false" />
               </div>
             </div>
             <div class="widget-size-picker__preview-meta">
-              <strong>{{ selectedDefinition.title }}</strong>
+              <strong>{{ selectedPluginWidget?.pluginName ?? selectedDefinition.title }}</strong>
               <span>{{ previewItem.colSpan }} × {{ previewItem.rowSpan }}</span>
             </div>
           </div>
@@ -533,7 +639,10 @@ watch(
     <template #footer>
       <div class="widget-size-picker__footer">
         <UiButton variant="secondary" @click="handleClose">取消</UiButton>
-        <UiButton variant="primary" :disabled="!editLabel.trim()" @click="handleConfirm"
+        <UiButton
+          variant="primary"
+          :disabled="!editLabel.trim() || (isPluginWidget && !selectedPluginWidget)"
+          @click="handleConfirm"
           >确认创建</UiButton
         >
       </div>

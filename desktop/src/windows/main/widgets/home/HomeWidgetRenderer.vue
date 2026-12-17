@@ -11,8 +11,10 @@ import FtpProfileWidget from './renderers/FtpProfileWidget.vue';
 import TerminalProfileGroupWidget from './renderers/TerminalProfileGroupWidget.vue';
 import TerminalProfileWidget from './renderers/TerminalProfileWidget.vue';
 import WebViewKeepAliveWidget from './renderers/WebViewKeepAliveWidget.vue';
+import PluginWidget from './renderers/PluginWidget.vue';
 import ShortcutWidget from './renderers/ShortcutWidget.vue';
 
+const emit = defineEmits<{ open: []; menu: [event: MouseEvent] }>();
 const props = withDefaults(
   defineProps<{
     item: GridItem;
@@ -24,6 +26,7 @@ const props = withDefaults(
 );
 
 const rendererComponent = computed(() => {
+  if (props.item.widgetType === 'plugin') return PluginWidget;
   if (props.item.widgetType === 'pomodoro') return BuiltinPomodoroWidget;
   if (props.item.widgetType === 'date') return BuiltinDateWidget;
   if (props.item.widgetType === 'weather') return BuiltinWeatherWidget;
@@ -39,5 +42,11 @@ const rendererComponent = computed(() => {
 </script>
 
 <template>
-  <component :is="rendererComponent" :item="props.item" :interactive="props.interactive" />
+  <component
+    :is="rendererComponent"
+    :item="props.item"
+    :interactive="props.interactive"
+    @open="emit('open')"
+    @menu="emit('menu', $event)"
+  />
 </template>
