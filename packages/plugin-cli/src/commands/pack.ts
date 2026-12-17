@@ -70,6 +70,7 @@ export async function packPlugin(rootPath = process.cwd()) {
     await fs.writeFile(path.join(root, 'catalog-entry.json'), `${JSON.stringify({
       id: manifest.id,
       version: manifest.version,
+      hostVersionRange: manifest.hostVersionRange,
       permissions: manifest.permissions ?? [],
       capabilities: manifest.capabilities ?? [],
       dependencies: manifest.dependencies ?? [],

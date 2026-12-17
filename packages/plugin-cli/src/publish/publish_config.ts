@@ -19,6 +19,8 @@ export interface MarketplaceCatalogEntry {
   refType: 'tag';
   resolvedCommit: string;
   hostVersionRange?: string;
+  workerRuntime?: 'pooled';
+  executionApiVersion?: 1;
   permissions: string[];
   capabilities: unknown[];
 }

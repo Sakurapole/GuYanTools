@@ -1,7 +1,10 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { stripVTControlCharacters } from 'node:util';
 import { spawn } from 'node:child_process';
+import { buildPlugin } from './build.js';
 import { createSessionToken, removeSessionFile, writeSessionFile } from '../session_file.js';
+import { validateProductionManifest, viteCliPath } from '@guyantools/plugin-vite';
 import type { PluginDevSession } from '@guyantools/plugin-sdk';
 import { attachToDevChannel, type PluginDevChannelEndpoint } from '../dev_channel.js';
 
@@ -16,23 +19,40 @@ export interface DevOptions {
 
 export async function devPlugin(options: DevOptions = {}) {
   const rootPath = path.resolve(options.rootPath ?? process.cwd());
-  const command = options.command ?? 'vite';
+  const manifest = JSON.parse(
+    await fs.readFile(path.join(rootPath, 'guyantools.plugin.json'), 'utf8')
+  );
+  const pooled = manifest.workerRuntime === 'pooled';
+  if (
+    manifest.workerRuntime !== undefined ||
+    manifest.executionApiVersion !== undefined ||
+    manifest.contributes?.widgets !== undefined
+  )
+    validateProductionManifest(manifest);
+  if (pooled) await buildPlugin(rootPath, true);
+  const command = options.command ?? process.execPath;
   const port = options.port ?? 5173;
   const child = spawn(
     command,
-    options.commandArgs ?? ['--host', '127.0.0.1', '--port', String(port), '--strictPort'],
+    options.commandArgs ?? [
+      ...(options.command ? [] : [viteCliPath()]),
+      ...(pooled ? ['preview'] : []),
+      '--host',
+      '127.0.0.1',
+      '--port',
+      String(port),
+      '--strictPort',
+    ],
     { cwd: rootPath, shell: false, stdio: ['ignore', 'pipe', 'pipe'] }
   );
+  const closed = new Promise<void>((resolve) => child.once('close', () => resolve()));
   const actualPort = await waitForVitePort(child, port);
-  const pluginId = (
-    JSON.parse(await fs.readFile(path.join(rootPath, 'guyantools.plugin.json'), 'utf8')) as {
-      id: string;
-    }
-  ).id;
+  const pluginId = manifest.id;
   const session = {
     pluginId,
-    uiUrl: `http://127.0.0.1:${actualPort}/index.html`,
-    workerUrl: `http://127.0.0.1:${actualPort}/worker.html`,
+    // The legacy dev channel requires a loopback uiUrl even for headless plugins.
+    uiUrl: 'http://127.0.0.1:' + actualPort + (pooled ? '/guyantools.plugin.json' : '/index.html'),
+    workerUrl: 'http://127.0.0.1:' + actualPort + (pooled ? '/worker.js' : '/worker.html'),
     sessionToken: createSessionToken(),
   };
   const devSession: PluginDevSession = {
@@ -42,15 +62,22 @@ export async function devPlugin(options: DevOptions = {}) {
     port: actualPort,
     startedAt: new Date().toISOString(),
   };
-  const sessionPath = await writeSessionFile(rootPath, session);
+  let sessionPath: string;
   const cleanup = async () => {
-    if (!child.killed) child.kill();
+    process.off('SIGINT', cleanup);
+    process.off('SIGTERM', cleanup);
+    child.off('exit', cleanup);
+    child.off('error', cleanup);
+    if (child.exitCode === null && !child.killed) child.kill();
+    await closed;
     await removeSessionFile(rootPath);
   };
-  child.once('error', () => void cleanup());
-  process.once('SIGINT', () => void cleanup());
-  process.once('SIGTERM', () => void cleanup());
+  child.once('error', cleanup);
+  child.once('exit', cleanup);
+  process.once('SIGINT', cleanup);
+  process.once('SIGTERM', cleanup);
   try {
+    sessionPath = await writeSessionFile(rootPath, session);
     if (options.attach) await options.attach(devSession);
     else if (options.channel) await attachToDevChannel(options.channel, devSession);
   } catch (error) {
@@ -65,7 +92,7 @@ function waitForVitePort(child: ReturnType<typeof spawn>, fallbackPort: number):
     let output = '';
     const onData = (chunk: Buffer | string) => {
       output += chunk.toString();
-      const match = output.match(/https?:\/\/127\.0\.0\.1:(\d+)\//);
+      const match = stripVTControlCharacters(output).match(/https?:\/\/127\.0\.0\.1:(\d+)\//);
       if (match) finish(Number(match[1]));
     };
     const onExit = (code: number | null) =>

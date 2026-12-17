@@ -19,6 +19,9 @@ export function createCatalogEntry(
     refType: 'tag',
     resolvedCommit,
     hostVersionRange: optionalString(manifest, 'hostVersionRange'),
+    ...(manifest.workerRuntime === 'pooled' ? {
+      workerRuntime: 'pooled' as const, executionApiVersion: 1 as const,
+    } : {}),
     permissions: stringArray(manifest.permissions),
     capabilities: Array.isArray(manifest.capabilities) ? [...manifest.capabilities] : [],
   };

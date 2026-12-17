@@ -27,6 +27,29 @@ describe('plugin create', () => {
     expect(pkg.dependencies).not.toHaveProperty('@guyantools/plugin-ui');
   });
 
+  it.each(['vue', 'react'] as const)('uses local tools in workspace examples for %s', async framework => {
+    const repo = await fs.mkdtemp(path.join(os.tmpdir(), 'guyantools-cli-'));
+    try {
+      await fs.writeFile(path.join(repo, 'pnpm-workspace.yaml'), 'packages: [examples/*, packages/*]');
+      for (const name of ['plugin-cli', 'plugin-sdk']) {
+        const dir = path.join(repo, 'packages', name);
+        await fs.mkdir(dir, { recursive: true });
+        await fs.writeFile(path.join(dir, 'package.json'), JSON.stringify({ name: `@guyantools/${name}` }));
+      }
+      const root = await createPlugin('demo', framework, path.join(repo, 'examples'));
+      const pkg = JSON.parse(await fs.readFile(path.join(root, 'package.json'), 'utf8'));
+      expect(pkg.devDependencies).toMatchObject({
+        '@guyantools/plugin-cli': 'workspace:*',
+        '@guyantools/plugin-sdk': 'workspace:*',
+      });
+      expect(pkg.scripts.typecheck).toContain('tsc --noEmit');
+      expect(await fs.readFile(path.join(root, 'src/env.d.ts'), 'utf8')).toContain('pluginAPI?: PluginRuntimeApi');
+      await fs.access(path.join(root, 'tsconfig.json'));
+    } finally {
+      await fs.rm(repo, { recursive: true, force: true });
+    }
+  });
+
   it.each(['vue', 'react'] as const)('creates, builds, validates, and packs the %s template', async (framework) => {
     const parent = await fs.mkdtemp(path.join(process.cwd(), '.guyantools-cli-test-'));
     try {
