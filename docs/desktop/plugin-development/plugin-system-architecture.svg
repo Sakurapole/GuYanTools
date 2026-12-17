@@ -1,0 +1,357 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1168" width="1600" height="1168" role="img" aria-labelledby="title desc" lang="zh-CN">
+  <title id="title">GuYanTools 桌面端插件架构</title>
+  <desc id="desc">宿主界面和第三方插件沙箱各自通过预加载接口与 Electron 主进程通信。声明式与 Remote UI 卡片由首页绘制。Remote UI 的 Vue 组件在插件 Worker 中运行，主进程校验会话、增量和事件。custom HTML 卡片使用独立沙箱。PluginHost 负责注册、鉴权、调度和资源管理，原生入口仅供受信任的内置插件使用。</desc>
+  <rect width="1600" height="1168" fill="#FFFFFF"/>
+  <g fill="#122D4F" font-family="Arial, 'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', sans-serif" font-weight="bold" text-anchor="start" font-size="36px">
+    <text x="40" y="61">GuYanTools  桌面端插件架构</text>
+  </g>
+  <g fill="#304B68" font-family="Arial, 'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', sans-serif" text-anchor="start" font-size="19px">
+    <text x="40" y="100.5">contributes 声明扩展入口     ·     capabilities 声明插件提供的业务能力     ·     permissions 申请宿主权限</text>
+  </g>
+  <g fill="#304B68" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" text-anchor="start" font-size="18px">
+    <text x="1016" y="56">调用与分发</text>
+  </g>
+  <g fill="#304B68" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" text-anchor="start" font-size="18px">
+    <text x="1232" y="56">事件与通知</text>
+  </g>
+  <g fill="#304B68" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" text-anchor="start" font-size="18px">
+    <text x="1448" y="56">安装与注册</text>
+  </g>
+  <rect x="40" y="136" width="744" height="232" rx="16" ry="16" fill="#eff5ff" stroke="#b2cbf5" stroke-width="1.6"/>
+  <g fill="#164EB2" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" font-weight="bold" text-anchor="start" font-size="25px">
+    <text x="64" y="178">宿主界面</text>
+  </g>
+  <g fill="#164EB2" font-family="Arial, 'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', sans-serif" text-anchor="end" font-size="18px">
+    <text x="760" y="176">Vue 3  ·  可信渲染进程</text>
+  </g>
+  <rect x="64" y="192" width="696" height="1.5" fill="#b2cbf5" stroke="none"/>
+  <g fill="#122D4F" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" font-weight="bold" text-anchor="middle" font-size="21px">
+    <text x="172" y="228">应用入口</text>
+  </g>
+  <g fill="#304B68" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" text-anchor="middle" font-size="18px">
+    <text x="172" y="260">插件管理与页面挂载</text>
+  </g>
+  <g fill="#304B68" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" text-anchor="middle" font-size="18px">
+    <text x="172" y="286">快速启动、菜单与快捷键</text>
+  </g>
+  <rect x="292" y="216" width="1.5" height="72" fill="#b2cbf5" stroke="none"/>
+  <g fill="#122D4F" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" font-weight="bold" text-anchor="middle" font-size="21px">
+    <text x="412" y="228">界面扩展</text>
+  </g>
+  <g fill="#304B68" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" text-anchor="middle" font-size="18px">
+    <text x="412" y="260">工具栏、侧栏、托盘</text>
+  </g>
+  <g fill="#304B68" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" text-anchor="middle" font-size="18px">
+    <text x="412" y="286">文件预览等 11 个位置</text>
+  </g>
+  <rect x="532" y="216" width="1.5" height="72" fill="#b2cbf5" stroke="none"/>
+  <g fill="#122D4F" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" font-weight="bold" text-anchor="middle" font-size="21px">
+    <text x="652" y="228">首页卡片</text>
+  </g>
+  <g fill="#304B68" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" text-anchor="middle" font-size="18px">
+    <text x="652" y="260">声明式：数据与按钮</text>
+  </g>
+  <g fill="#304B68" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" text-anchor="middle" font-size="18px">
+    <text x="652" y="286">Remote UI：绘制与事件</text>
+  </g>
+  <rect x="40" y="312" width="744" height="56" rx="14" ry="14" fill="#225ad3" stroke="none"/>
+  <g fill="#FFFFFF" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" font-weight="bold" text-anchor="start" font-size="19px">
+    <text x="64" y="348.5">宿主接口</text>
+  </g>
+  <rect x="40" y="312" width="744" height="14" fill="#225ad3" stroke="none"/>
+  <rect x="160" y="328" width="1.5" height="24" fill="#8eadf1" stroke="none"/>
+  <g fill="#FFFFFF" font-family="Arial, 'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', sans-serif" font-weight="bold" text-anchor="start" font-size="21px">
+    <text x="184" y="349.5">window.pluginHostApi    /    window.quickLaunchApi</text>
+  </g>
+  <rect x="816" y="136" width="744" height="232" rx="16" ry="16" fill="#eaf8f5" stroke="#9dd8cd" stroke-width="1.6"/>
+  <g fill="#076D65" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" font-weight="bold" text-anchor="start" font-size="25px">
+    <text x="840" y="178">第三方插件沙箱</text>
+  </g>
+  <g fill="#076D65" font-family="Arial, 'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', sans-serif" text-anchor="end" font-size="18px">
+    <text x="1536" y="176">独立的 WebContentsView</text>
+  </g>
+  <rect x="840" y="192" width="696" height="1.5" fill="#9dd8cd" stroke="none"/>
+  <g fill="#122D4F" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" font-weight="bold" text-anchor="middle" font-size="21px">
+    <text x="948" y="228">HTML 卡片（custom）</text>
+  </g>
+  <g fill="#304B68" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" text-anchor="middle" font-size="18px">
+    <text x="948" y="260">每个实例独立挂载</text>
+  </g>
+  <g fill="#304B68" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" text-anchor="middle" font-size="18px">
+    <text x="948" y="286">通过 SDK 调用插件命令</text>
+  </g>
+  <rect x="1068" y="216" width="1.5" height="72" fill="#9dd8cd" stroke="none"/>
+  <g fill="#122D4F" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" font-weight="bold" text-anchor="middle" font-size="21px">
+    <text x="1188" y="228">插件页面</text>
+  </g>
+  <g fill="#304B68" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" text-anchor="middle" font-size="18px">
+    <text x="1188" y="260">独立工具页</text>
+  </g>
+  <g fill="#304B68" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" text-anchor="middle" font-size="18px">
+    <text x="1188" y="286">知识库编辑器</text>
+  </g>
+  <rect x="1308" y="216" width="1.5" height="72" fill="#9dd8cd" stroke="none"/>
+  <g fill="#122D4F" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" font-weight="bold" text-anchor="middle" font-size="21px">
+    <text x="1428" y="228">后台 Worker</text>
+  </g>
+  <g fill="#304B68" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" text-anchor="middle" font-size="18px">
+    <text x="1428" y="260">注册命令和业务能力</text>
+  </g>
+  <g fill="#304B68" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" text-anchor="middle" font-size="18px">
+    <text x="1428" y="286">Remote UI：组件与补丁</text>
+  </g>
+  <rect x="816" y="312" width="744" height="56" rx="14" ry="14" fill="#047e77" stroke="none"/>
+  <g fill="#FFFFFF" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" font-weight="bold" text-anchor="start" font-size="19px">
+    <text x="840" y="348.5">插件接口</text>
+  </g>
+  <rect x="816" y="312" width="744" height="14" fill="#047e77" stroke="none"/>
+  <rect x="936" y="328" width="1.5" height="24" fill="#69bcb2" stroke="none"/>
+  <g fill="#FFFFFF" font-family="Arial, 'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', sans-serif" font-weight="bold" text-anchor="start" font-size="21px">
+    <text x="960" y="349.5">window.pluginAPI</text>
+  </g>
+  <g fill="#E1FFF8" font-family="Arial, 'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', sans-serif" text-anchor="end" font-size="18px">
+    <text x="1536" y="348">SDK  ·  contextBridge</text>
+  </g>
+  <rect x="40" y="448" width="1520" height="408" rx="16" ry="16" fill="#f5f8fd" stroke="#a6bfd9" stroke-width="1.6"/>
+  <rect x="40" y="448" width="1520" height="72" rx="16" ry="16" fill="#122e53" stroke="none"/>
+  <g fill="#FFFFFF" font-family="Arial, 'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', sans-serif" font-weight="bold" text-anchor="start" font-size="30px">
+    <text x="64" y="498">PluginHost</text>
+  </g>
+  <rect x="40" y="504" width="1520" height="16" fill="#122e53" stroke="none"/>
+  <rect x="248" y="470" width="1.5" height="28" fill="#5d7da6" stroke="none"/>
+  <g fill="#DDEBFF" font-family="Arial, 'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', sans-serif" text-anchor="start" font-size="21px">
+    <text x="272" y="493.5">Electron 主进程</text>
+  </g>
+  <g fill="#F3F8FF" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" text-anchor="end" font-size="19px">
+    <text x="1536" y="492.5">IPC 校验     /     发送者身份     ·     启用状态     ·     已批权限     ·     工作区与资源归属</text>
+  </g>
+  <rect x="64" y="544" width="320" height="128" rx="12" ry="12" fill="#ffffff" stroke="#aec8ee" stroke-width="1.6"/>
+  <g fill="#164EB2" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" font-weight="bold" text-anchor="middle" font-size="22px">
+    <text x="224" y="581">安装与启停</text>
+  </g>
+  <g fill="#304B68" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" text-anchor="middle" font-size="18px">
+    <text x="224" y="620">清单解析、签名策略与依赖检查</text>
+  </g>
+  <g fill="#304B68" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" text-anchor="middle" font-size="18px">
+    <text x="224" y="648">权限审批、更新与回滚</text>
+  </g>
+  <rect x="448" y="544" width="320" height="128" rx="12" ry="12" fill="#ffffff" stroke="#aec8ee" stroke-width="1.6"/>
+  <g fill="#164EB2" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" font-weight="bold" text-anchor="middle" font-size="22px">
+    <text x="608" y="581">贡献注册与筛选</text>
+  </g>
+  <g fill="#304B68" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" text-anchor="middle" font-size="18px">
+    <text x="608" y="620">扩展位置、上下文与 when 条件</text>
+  </g>
+  <g fill="#304B68" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" text-anchor="middle" font-size="18px">
+    <text x="608" y="648">菜单绑定、快速启动匹配</text>
+  </g>
+  <rect x="832" y="544" width="320" height="128" rx="12" ry="12" fill="#ffffff" stroke="#aec8ee" stroke-width="1.6"/>
+  <g fill="#164EB2" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" font-weight="bold" text-anchor="middle" font-size="22px">
+    <text x="992" y="581">命令与能力路由</text>
+  </g>
+  <g fill="#304B68" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" text-anchor="middle" font-size="18px">
+    <text x="992" y="620">检查命令来源与参数契约</text>
+  </g>
+  <g fill="#304B68" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" text-anchor="middle" font-size="18px">
+    <text x="992" y="648">按版本选择能力提供者</text>
+  </g>
+  <rect x="1216" y="544" width="320" height="128" rx="12" ry="12" fill="#ffffff" stroke="#aec8ee" stroke-width="1.6"/>
+  <g fill="#164EB2" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" font-weight="bold" text-anchor="middle" font-size="22px">
+    <text x="1376" y="581">激活与运行调度</text>
+  </g>
+  <g fill="#304B68" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" text-anchor="middle" font-size="18px">
+    <text x="1376" y="620">按需唤醒、空闲挂起</text>
+  </g>
+  <g fill="#304B68" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" text-anchor="middle" font-size="18px">
+    <text x="1376" y="648">管理视图与 Remote UI 会话</text>
+  </g>
+  <g fill="#122D4F" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" font-weight="bold" text-anchor="middle" font-size="21px">
+    <text x="224" y="716">事件总线</text>
+  </g>
+  <g fill="#304B68" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" text-anchor="middle" font-size="18px">
+    <text x="224" y="754">向获授权的订阅者投递宿主事件</text>
+  </g>
+  <rect x="416" y="704" width="1.5" height="56" fill="#c8d7e7" stroke="none"/>
+  <g fill="#122D4F" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" font-weight="bold" text-anchor="middle" font-size="21px">
+    <text x="608" y="716">后台任务</text>
+  </g>
+  <g fill="#304B68" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" text-anchor="middle" font-size="18px">
+    <text x="608" y="754">定时命令、进度与取消</text>
+  </g>
+  <rect x="800" y="704" width="1.5" height="56" fill="#c8d7e7" stroke="none"/>
+  <g fill="#122D4F" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" font-weight="bold" text-anchor="middle" font-size="21px">
+    <text x="992" y="716">工作流</text>
+  </g>
+  <g fill="#304B68" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" text-anchor="middle" font-size="18px">
+    <text x="992" y="754">编排命令、能力与受控写入</text>
+  </g>
+  <rect x="1184" y="704" width="1.5" height="56" fill="#c8d7e7" stroke="none"/>
+  <g fill="#122D4F" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" font-weight="bold" text-anchor="middle" font-size="21px">
+    <text x="1376" y="716">AI 工具</text>
+  </g>
+  <g fill="#304B68" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" text-anchor="middle" font-size="18px">
+    <text x="1376" y="754">按工作区、会话与模型授权</text>
+  </g>
+  <rect x="64" y="784" width="1472" height="48" rx="8" ry="8" fill="#e4edfb" stroke="none"/>
+  <g fill="#164EB2" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" font-weight="bold" text-anchor="start" font-size="18px">
+    <text x="88" y="816">运行保障</text>
+  </g>
+  <rect x="216" y="798" width="1.5" height="20" fill="#bacfea" stroke="none"/>
+  <g fill="#122D4F" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" text-anchor="middle" font-size="18px">
+    <text x="328" y="816">资源配额与监控</text>
+  </g>
+  <rect x="440" y="798" width="1.5" height="20" fill="#bacfea" stroke="none"/>
+  <g fill="#122D4F" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" text-anchor="middle" font-size="18px">
+    <text x="544" y="816">审计日志</text>
+  </g>
+  <rect x="648" y="798" width="1.5" height="20" fill="#bacfea" stroke="none"/>
+  <g fill="#122D4F" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" text-anchor="middle" font-size="18px">
+    <text x="752" y="816">崩溃恢复</text>
+  </g>
+  <rect x="856" y="798" width="1.5" height="20" fill="#bacfea" stroke="none"/>
+  <g fill="#122D4F" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" text-anchor="middle" font-size="18px">
+    <text x="960" y="816">安全模式</text>
+  </g>
+  <rect x="1064" y="798" width="1.5" height="20" fill="#bacfea" stroke="none"/>
+  <g fill="#122D4F" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" text-anchor="middle" font-size="18px">
+    <text x="1300" y="816">停用时清理订阅、任务和视图</text>
+  </g>
+  <rect x="40" y="936" width="360" height="192" rx="14" ry="14" fill="#fffaf0" stroke="#e8ca9d" stroke-width="1.6"/>
+  <g fill="#904C0C" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" font-weight="bold" text-anchor="start" font-size="22px">
+    <text x="64" y="973">开发与分发</text>
+  </g>
+  <g fill="#304B68" font-family="Arial, 'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', sans-serif" text-anchor="start" font-size="18px">
+    <text x="64" y="1020">Vue / React  ·  SDK、CLI 与 Vite</text>
+  </g>
+  <g fill="#304B68" font-family="Arial, 'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', sans-serif" text-anchor="start" font-size="18px">
+    <text x="64" y="1058">guyantools.plugin.json  +  构建产物</text>
+  </g>
+  <g fill="#304B68" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" text-anchor="start" font-size="18px">
+    <text x="64" y="1096">本地目录、Git 仓库或插件市场</text>
+  </g>
+  <rect x="432" y="936" width="736" height="192" rx="14" ry="14" fill="#f2f7fe" stroke="#c2d3e7" stroke-width="1.6"/>
+  <g fill="#122D4F" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" font-weight="bold" text-anchor="start" font-size="22px">
+    <text x="456" y="973">受控宿主服务</text>
+  </g>
+  <g fill="#506783" font-family="Arial, 'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', sans-serif" text-anchor="end" font-size="18px">
+    <text x="1144" y="976">HostServiceRegistry  ·  ModelRuntimeService</text>
+  </g>
+  <g fill="#304B68" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" text-anchor="middle" font-size="18px">
+    <text x="568" y="1012">私有存储、设置</text>
+  </g>
+  <g fill="#304B68" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" text-anchor="middle" font-size="18px">
+    <text x="568" y="1040">工作区、密钥</text>
+  </g>
+  <rect x="680" y="998" width="1.5" height="48" fill="#c2d3e7" stroke="none"/>
+  <g fill="#304B68" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" text-anchor="middle" font-size="18px">
+    <text x="800" y="1012">文件授权、网络</text>
+  </g>
+  <g fill="#304B68" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" text-anchor="middle" font-size="18px">
+    <text x="800" y="1040">下载、媒体处理</text>
+  </g>
+  <rect x="912" y="998" width="1.5" height="48" fill="#c2d3e7" stroke="none"/>
+  <g fill="#304B68" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" text-anchor="middle" font-size="18px">
+    <text x="1032" y="1012">模型运行环境</text>
+  </g>
+  <g fill="#304B68" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" text-anchor="middle" font-size="18px">
+    <text x="1032" y="1040">Android 设备</text>
+  </g>
+  <rect x="456" y="1064" width="688" height="48" rx="8" ry="8" fill="#e1eaf8" stroke="none"/>
+  <g fill="#122D4F" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" text-anchor="middle" font-size="18px">
+    <text x="800" y="1096">Rust 核心（N-API）与 SQLite      /      文件系统、网络和操作系统</text>
+  </g>
+  <rect x="1200" y="936" width="360" height="192" rx="14" ry="14" fill="#f5f6fa" stroke="#c7d0de" stroke-width="1.6"/>
+  <g fill="#122D4F" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" font-weight="bold" text-anchor="start" font-size="22px">
+    <text x="1224" y="973">受信任的内置插件</text>
+  </g>
+  <g fill="#304B68" font-family="Arial, 'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', sans-serif" font-weight="bold" text-anchor="start" font-size="20px">
+    <text x="1224" y="1021">NativeRuntimeManager</text>
+  </g>
+  <g fill="#304B68" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" text-anchor="start" font-size="18px">
+    <text x="1224" y="1058">管理独立原生进程与窗口</text>
+  </g>
+  <g fill="#304B68" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" text-anchor="start" font-size="18px">
+    <text x="1224" y="1096">第三方插件不能声明原生入口</text>
+  </g>
+  <g transform="translate(0.5,0.5)">
+    <path d="M 944 48 L 984.65 48" fill="none" stroke="#225ad3" stroke-width="3" stroke-miterlimit="10"/>
+    <path d="M 996.65 48 L 984.65 54 L 984.65 42 Z" fill="#225ad3" stroke="#225ad3" stroke-width="3" stroke-miterlimit="10"/>
+  </g>
+  <g transform="translate(0.5,0.5)">
+    <path d="M 1160 48 L 1200.65 48" fill="none" stroke="#047e77" stroke-width="3" stroke-miterlimit="10" stroke-dasharray="12 9"/>
+    <path d="M 1212.65 48 L 1200.65 54 L 1200.65 42 Z" fill="#047e77" stroke="#047e77" stroke-width="3" stroke-miterlimit="10"/>
+  </g>
+  <g transform="translate(0.5,0.5)">
+    <path d="M 1376 48 L 1416.65 48" fill="none" stroke="#af5d0a" stroke-width="3" stroke-miterlimit="10" stroke-dasharray="3 6"/>
+    <path d="M 1428.65 48 L 1416.65 54 L 1416.65 42 Z" fill="#af5d0a" stroke="#af5d0a" stroke-width="3" stroke-miterlimit="10"/>
+  </g>
+  <g transform="translate(0.5,0.5)">
+    <path d="M 384 608 L 432.65 608" fill="none" stroke="#af5d0a" stroke-width="3" stroke-miterlimit="10" stroke-dasharray="3 6"/>
+    <path d="M 444.65 608 L 432.65 614 L 432.65 602 Z" fill="#af5d0a" stroke="#af5d0a" stroke-width="3" stroke-miterlimit="10"/>
+  </g>
+  <g transform="translate(0.5,0.5)">
+    <path d="M 768 608 L 816.65 608" fill="none" stroke="#225ad3" stroke-width="3" stroke-miterlimit="10"/>
+    <path d="M 828.65 608 L 816.65 614 L 816.65 602 Z" fill="#225ad3" stroke="#225ad3" stroke-width="3" stroke-miterlimit="10"/>
+  </g>
+  <g transform="translate(0.5,0.5)">
+    <path d="M 1152 608 L 1200.65 608" fill="none" stroke="#225ad3" stroke-width="3" stroke-miterlimit="10"/>
+    <path d="M 1212.65 608 L 1200.65 614 L 1200.65 602 Z" fill="#225ad3" stroke="#225ad3" stroke-width="3" stroke-miterlimit="10"/>
+  </g>
+  <g transform="translate(0.5,0.5)">
+    <path d="M 136 368 L 136 432.65" fill="none" stroke="#225ad3" stroke-width="3" stroke-miterlimit="10"/>
+    <path d="M 136 444.65 L 130 432.65 L 142 432.65 Z" fill="#225ad3" stroke="#225ad3" stroke-width="3" stroke-miterlimit="10"/>
+  </g>
+  <g fill="#225AD3" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" font-weight="bold" text-anchor="start" font-size="18px">
+    <text x="154" y="416">挂载视图或执行命令</text>
+  </g>
+  <g transform="translate(0.5,0.5)">
+    <path d="M 496 448 L 496 383.35" fill="none" stroke="#047e77" stroke-width="3" stroke-miterlimit="10" stroke-dasharray="12 9"/>
+    <path d="M 496 371.35 L 502 383.35 L 490 383.35 Z" fill="#047e77" stroke="#047e77" stroke-width="3" stroke-miterlimit="10"/>
+  </g>
+  <g fill="#047E77" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" font-weight="bold" text-anchor="start" font-size="18px">
+    <text x="514" y="416">贡献变更通知</text>
+  </g>
+  <g transform="translate(0.5,0.5)">
+    <path d="M 864 448 L 864 383.35" fill="none" stroke="#225ad3" stroke-width="3" stroke-miterlimit="10"/>
+    <path d="M 864 371.35 L 870 383.35 L 858 383.35 Z" fill="#225ad3" stroke="#225ad3" stroke-width="3" stroke-miterlimit="10"/>
+  </g>
+  <g fill="#225AD3" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" font-weight="bold" text-anchor="start" font-size="18px">
+    <text x="882" y="416">命令与能力分发</text>
+  </g>
+  <g transform="translate(0.5,0.5)">
+    <path d="M 1128 448 L 1128 383.35" fill="none" stroke="#047e77" stroke-width="3" stroke-miterlimit="10" stroke-dasharray="12 9"/>
+    <path d="M 1128 371.35 L 1134 383.35 L 1122 383.35 Z" fill="#047e77" stroke="#047e77" stroke-width="3" stroke-miterlimit="10"/>
+  </g>
+  <g fill="#047E77" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" font-weight="bold" text-anchor="start" font-size="18px">
+    <text x="1146" y="416">事件投递</text>
+  </g>
+  <g transform="translate(0.5,0.5)">
+    <path d="M 1360 368 L 1360 432.65" fill="none" stroke="#225ad3" stroke-width="3" stroke-miterlimit="10"/>
+    <path d="M 1360 444.65 L 1354 432.65 L 1366 432.65 Z" fill="#225ad3" stroke="#225ad3" stroke-width="3" stroke-miterlimit="10"/>
+  </g>
+  <g fill="#225AD3" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" font-weight="bold" text-anchor="start" font-size="18px">
+    <text x="1378" y="416">命令与服务请求</text>
+  </g>
+  <g transform="translate(0.5,0.5)">
+    <path d="M 136 936 L 136 871.35" fill="none" stroke="#af5d0a" stroke-width="3" stroke-miterlimit="10" stroke-dasharray="3 6"/>
+    <path d="M 136 859.35 L 142 871.35 L 130 871.35 Z" fill="#af5d0a" stroke="#af5d0a" stroke-width="3" stroke-miterlimit="10"/>
+  </g>
+  <g fill="#AF5D0A" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" font-weight="bold" text-anchor="start" font-size="18px">
+    <text x="154" y="904">安装与登记</text>
+  </g>
+  <g transform="translate(0.5,0.5)">
+    <path d="M 704 856 L 704 920.65" fill="none" stroke="#225ad3" stroke-width="3" stroke-miterlimit="10"/>
+    <path d="M 704 932.65 L 698 920.65 L 710 920.65 Z" fill="#225ad3" stroke="#225ad3" stroke-width="3" stroke-miterlimit="10"/>
+  </g>
+  <g fill="#225AD3" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" font-weight="bold" text-anchor="start" font-size="18px">
+    <text x="722" y="904">按授权访问资源</text>
+  </g>
+  <g transform="translate(0.5,0.5)">
+    <path d="M 1280 856 L 1280 920.65" fill="none" stroke="#225ad3" stroke-width="3" stroke-miterlimit="10"/>
+    <path d="M 1280 932.65 L 1274 920.65 L 1286 920.65 Z" fill="#225ad3" stroke="#225ad3" stroke-width="3" stroke-miterlimit="10"/>
+  </g>
+  <g fill="#225AD3" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif" font-weight="bold" text-anchor="start" font-size="18px">
+    <text x="1298" y="904">校验后启动</text>
+  </g>
+</svg>

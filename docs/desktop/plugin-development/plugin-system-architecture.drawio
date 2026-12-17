@@ -1,0 +1,390 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<mxfile host="app.diagrams.net" type="device">
+  <diagram id="plugin-architecture" name="桌面端插件架构">
+    <mxGraphModel dx="1600" dy="1168" grid="1" gridSize="8" guides="1" tooltips="1" connect="1" arrows="1" fold="0" page="1" pageScale="1" pageWidth="1600" pageHeight="1168" math="0" background="#ffffff">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="heading" value="GuYanTools  桌面端插件架构" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif;fontColor=#122D4F;fontSize=36;fontStyle=1;align=left;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="1">
+          <mxGeometry x="40" y="14" width="744" height="60" as="geometry"/>
+        </mxCell>
+        <mxCell id="manifest-fields" value="contributes 声明扩展入口     ·     capabilities 声明插件提供的业务能力     ·     permissions 申请宿主权限" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif;fontColor=#304B68;fontSize=19;align=left;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="1">
+          <mxGeometry x="40" y="76" width="1312" height="32" as="geometry"/>
+        </mxCell>
+        <mxCell id="dispatch-from" value="" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#122D4F;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;opacity=0;" vertex="1" parent="1">
+          <mxGeometry x="944" y="48" width="0" height="0" as="geometry"/>
+        </mxCell>
+        <mxCell id="dispatch-to" value="" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#122D4F;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;opacity=0;" vertex="1" parent="1">
+          <mxGeometry x="1000" y="48" width="0" height="0" as="geometry"/>
+        </mxCell>
+        <mxCell id="dispatch-label" value="调用与分发" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#304B68;fontSize=18;align=left;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="1">
+          <mxGeometry x="1016" y="32" width="112" height="32" as="geometry"/>
+        </mxCell>
+        <mxCell id="notification-from" value="" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#122D4F;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;opacity=0;" vertex="1" parent="1">
+          <mxGeometry x="1160" y="48" width="0" height="0" as="geometry"/>
+        </mxCell>
+        <mxCell id="notification-to" value="" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#122D4F;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;opacity=0;" vertex="1" parent="1">
+          <mxGeometry x="1216" y="48" width="0" height="0" as="geometry"/>
+        </mxCell>
+        <mxCell id="notification-label" value="事件与通知" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#304B68;fontSize=18;align=left;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="1">
+          <mxGeometry x="1232" y="32" width="112" height="32" as="geometry"/>
+        </mxCell>
+        <mxCell id="install-from" value="" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#122D4F;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;opacity=0;" vertex="1" parent="1">
+          <mxGeometry x="1376" y="48" width="0" height="0" as="geometry"/>
+        </mxCell>
+        <mxCell id="install-to" value="" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#122D4F;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;opacity=0;" vertex="1" parent="1">
+          <mxGeometry x="1432" y="48" width="0" height="0" as="geometry"/>
+        </mxCell>
+        <mxCell id="install-label" value="安装与注册" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#304B68;fontSize=18;align=left;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="1">
+          <mxGeometry x="1448" y="32" width="112" height="32" as="geometry"/>
+        </mxCell>
+        <mxCell id="app" value="宿主界面" style="html=0;rounded=1;absoluteArcSize=1;arcSize=32;fillColor=#EFF5FF;strokeColor=#B2CBF5;strokeWidth=1.6;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#164EB2;fontSize=25;fontStyle=1;align=left;verticalAlign=top;spacing=0;spacingTop=18;spacingLeft=24;spacingRight=24;collapsible=0;" vertex="1" parent="1">
+          <mxGeometry x="40" y="136" width="744" height="232" as="geometry"/>
+        </mxCell>
+        <mxCell id="app-caption" value="Vue 3  ·  可信渲染进程" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif;fontColor=#164EB2;fontSize=18;align=right;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="app">
+          <mxGeometry x="296" y="16" width="424" height="32" as="geometry"/>
+        </mxCell>
+        <mxCell id="app-line" value="" style="html=0;fillColor=#B2CBF5;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#122D4F;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="app">
+          <mxGeometry x="24" y="56" width="696" height="1.5" as="geometry"/>
+        </mxCell>
+        <mxCell id="app-part-0" value="应用入口" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#122D4F;fontSize=21;fontStyle=1;align=center;verticalAlign=top;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="app">
+          <mxGeometry x="16" y="72" width="232" height="88" as="geometry"/>
+        </mxCell>
+        <mxCell id="app-part-0-detail" value="插件管理与页面挂载" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#304B68;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="app-part-0">
+          <mxGeometry x="0" y="32" width="232" height="24" as="geometry"/>
+        </mxCell>
+        <mxCell id="app-part-0-action" value="快速启动、菜单与快捷键" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#304B68;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="app-part-0">
+          <mxGeometry x="0" y="58" width="232" height="24" as="geometry"/>
+        </mxCell>
+        <mxCell id="app-split-1" value="" style="html=0;fillColor=#B2CBF5;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#122D4F;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="app">
+          <mxGeometry x="252" y="80" width="1.5" height="72" as="geometry"/>
+        </mxCell>
+        <mxCell id="app-part-1" value="界面扩展" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#122D4F;fontSize=21;fontStyle=1;align=center;verticalAlign=top;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="app">
+          <mxGeometry x="256" y="72" width="232" height="88" as="geometry"/>
+        </mxCell>
+        <mxCell id="app-part-1-detail" value="工具栏、侧栏、托盘" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#304B68;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="app-part-1">
+          <mxGeometry x="0" y="32" width="232" height="24" as="geometry"/>
+        </mxCell>
+        <mxCell id="app-part-1-action" value="文件预览等 11 个位置" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#304B68;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="app-part-1">
+          <mxGeometry x="0" y="58" width="232" height="24" as="geometry"/>
+        </mxCell>
+        <mxCell id="app-split-2" value="" style="html=0;fillColor=#B2CBF5;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#122D4F;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="app">
+          <mxGeometry x="492" y="80" width="1.5" height="72" as="geometry"/>
+        </mxCell>
+        <mxCell id="app-part-2" value="首页卡片" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#122D4F;fontSize=21;fontStyle=1;align=center;verticalAlign=top;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="app">
+          <mxGeometry x="496" y="72" width="232" height="88" as="geometry"/>
+        </mxCell>
+        <mxCell id="app-part-2-detail" value="声明式：数据与按钮" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#304B68;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="app-part-2">
+          <mxGeometry x="0" y="32" width="232" height="24" as="geometry"/>
+        </mxCell>
+        <mxCell id="app-part-2-action" value="Remote UI：绘制与事件" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#304B68;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="app-part-2">
+          <mxGeometry x="0" y="58" width="232" height="24" as="geometry"/>
+        </mxCell>
+        <mxCell id="app-api" value="宿主接口" style="html=0;rounded=1;absoluteArcSize=1;arcSize=28;fillColor=#225AD3;strokeColor=none;strokeWidth=0;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#FFFFFF;fontSize=19;fontStyle=1;align=left;verticalAlign=middle;spacing=0;spacingLeft=24;spacingRight=24;collapsible=0;" vertex="1" parent="app">
+          <mxGeometry x="0" y="176" width="744" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="app-api-flat" value="" style="html=0;fillColor=#225AD3;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#122D4F;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="app-api">
+          <mxGeometry x="0" y="0" width="744" height="14" as="geometry"/>
+        </mxCell>
+        <mxCell id="app-api-vr" value="" style="html=0;fillColor=#8EADF1;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#122D4F;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="app-api">
+          <mxGeometry x="120" y="16" width="1.5" height="24" as="geometry"/>
+        </mxCell>
+        <mxCell id="app-api-key" value="window.pluginHostApi    /    window.quickLaunchApi" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif;fontColor=#FFFFFF;fontSize=21;fontStyle=1;align=left;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="app-api">
+          <mxGeometry x="144" y="12" width="576" height="32" as="geometry"/>
+        </mxCell>
+        <mxCell id="plugin" value="第三方插件沙箱" style="html=0;rounded=1;absoluteArcSize=1;arcSize=32;fillColor=#EAF8F5;strokeColor=#9DD8CD;strokeWidth=1.6;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#076D65;fontSize=25;fontStyle=1;align=left;verticalAlign=top;spacing=0;spacingTop=18;spacingLeft=24;spacingRight=24;collapsible=0;" vertex="1" parent="1">
+          <mxGeometry x="816" y="136" width="744" height="232" as="geometry"/>
+        </mxCell>
+        <mxCell id="plugin-caption" value="独立的 WebContentsView" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif;fontColor=#076D65;fontSize=18;align=right;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="plugin">
+          <mxGeometry x="296" y="16" width="424" height="32" as="geometry"/>
+        </mxCell>
+        <mxCell id="plugin-line" value="" style="html=0;fillColor=#9DD8CD;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#122D4F;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="plugin">
+          <mxGeometry x="24" y="56" width="696" height="1.5" as="geometry"/>
+        </mxCell>
+        <mxCell id="plugin-part-0" value="HTML 卡片（custom）" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#122D4F;fontSize=21;fontStyle=1;align=center;verticalAlign=top;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="plugin">
+          <mxGeometry x="16" y="72" width="232" height="88" as="geometry"/>
+        </mxCell>
+        <mxCell id="plugin-part-0-detail" value="每个实例独立挂载" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#304B68;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="plugin-part-0">
+          <mxGeometry x="0" y="32" width="232" height="24" as="geometry"/>
+        </mxCell>
+        <mxCell id="plugin-part-0-action" value="通过 SDK 调用插件命令" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#304B68;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="plugin-part-0">
+          <mxGeometry x="0" y="58" width="232" height="24" as="geometry"/>
+        </mxCell>
+        <mxCell id="plugin-split-1" value="" style="html=0;fillColor=#9DD8CD;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#122D4F;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="plugin">
+          <mxGeometry x="252" y="80" width="1.5" height="72" as="geometry"/>
+        </mxCell>
+        <mxCell id="plugin-part-1" value="插件页面" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#122D4F;fontSize=21;fontStyle=1;align=center;verticalAlign=top;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="plugin">
+          <mxGeometry x="256" y="72" width="232" height="88" as="geometry"/>
+        </mxCell>
+        <mxCell id="plugin-part-1-detail" value="独立工具页" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#304B68;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="plugin-part-1">
+          <mxGeometry x="0" y="32" width="232" height="24" as="geometry"/>
+        </mxCell>
+        <mxCell id="plugin-part-1-action" value="知识库编辑器" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#304B68;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="plugin-part-1">
+          <mxGeometry x="0" y="58" width="232" height="24" as="geometry"/>
+        </mxCell>
+        <mxCell id="plugin-split-2" value="" style="html=0;fillColor=#9DD8CD;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#122D4F;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="plugin">
+          <mxGeometry x="492" y="80" width="1.5" height="72" as="geometry"/>
+        </mxCell>
+        <mxCell id="plugin-part-2" value="后台 Worker" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#122D4F;fontSize=21;fontStyle=1;align=center;verticalAlign=top;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="plugin">
+          <mxGeometry x="496" y="72" width="232" height="88" as="geometry"/>
+        </mxCell>
+        <mxCell id="plugin-part-2-detail" value="注册命令和业务能力" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#304B68;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="plugin-part-2">
+          <mxGeometry x="0" y="32" width="232" height="24" as="geometry"/>
+        </mxCell>
+        <mxCell id="plugin-part-2-action" value="Remote UI：组件与补丁" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#304B68;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="plugin-part-2">
+          <mxGeometry x="0" y="58" width="232" height="24" as="geometry"/>
+        </mxCell>
+        <mxCell id="plugin-api" value="插件接口" style="html=0;rounded=1;absoluteArcSize=1;arcSize=28;fillColor=#047E77;strokeColor=none;strokeWidth=0;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#FFFFFF;fontSize=19;fontStyle=1;align=left;verticalAlign=middle;spacing=0;spacingLeft=24;spacingRight=24;collapsible=0;" vertex="1" parent="plugin">
+          <mxGeometry x="0" y="176" width="744" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="plugin-api-flat" value="" style="html=0;fillColor=#047E77;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#122D4F;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="plugin-api">
+          <mxGeometry x="0" y="0" width="744" height="14" as="geometry"/>
+        </mxCell>
+        <mxCell id="plugin-api-vr" value="" style="html=0;fillColor=#69BCB2;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#122D4F;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="plugin-api">
+          <mxGeometry x="120" y="16" width="1.5" height="24" as="geometry"/>
+        </mxCell>
+        <mxCell id="plugin-api-key" value="window.pluginAPI" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif;fontColor=#FFFFFF;fontSize=21;fontStyle=1;align=left;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="plugin-api">
+          <mxGeometry x="144" y="12" width="272" height="32" as="geometry"/>
+        </mxCell>
+        <mxCell id="plugin-api-via" value="SDK  ·  contextBridge" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif;fontColor=#E1FFF8;fontSize=18;align=right;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="plugin-api">
+          <mxGeometry x="424" y="12" width="296" height="32" as="geometry"/>
+        </mxCell>
+        <mxCell id="host" value="" style="html=0;rounded=1;absoluteArcSize=1;arcSize=32;fillColor=#F5F8FD;strokeColor=#A6BFD9;strokeWidth=1.6;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#122D4F;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;" vertex="1" parent="1">
+          <mxGeometry x="40" y="448" width="1520" height="408" as="geometry"/>
+        </mxCell>
+        <mxCell id="host-guard" value="PluginHost" style="html=0;rounded=1;absoluteArcSize=1;arcSize=32;fillColor=#122E53;strokeColor=none;strokeWidth=0;fontFamily=Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif;fontColor=#FFFFFF;fontSize=30;fontStyle=1;align=left;verticalAlign=middle;spacing=0;spacingLeft=24;spacingRight=24;collapsible=0;" vertex="1" parent="host">
+          <mxGeometry x="0" y="0" width="1520" height="72" as="geometry"/>
+        </mxCell>
+        <mxCell id="guard-flat" value="" style="html=0;fillColor=#122E53;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#122D4F;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="host-guard">
+          <mxGeometry x="0" y="56" width="1520" height="16" as="geometry"/>
+        </mxCell>
+        <mxCell id="guard-vr" value="" style="html=0;fillColor=#5D7DA6;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#122D4F;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="host-guard">
+          <mxGeometry x="208" y="22" width="1.5" height="28" as="geometry"/>
+        </mxCell>
+        <mxCell id="main-process" value="Electron 主进程" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif;fontColor=#DDEBFF;fontSize=21;align=left;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="host-guard">
+          <mxGeometry x="232" y="16" width="272" height="40" as="geometry"/>
+        </mxCell>
+        <mxCell id="guard-goal" value="IPC 校验     /     发送者身份     ·     启用状态     ·     已批权限     ·     工作区与资源归属" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#F3F8FF;fontSize=19;align=right;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="host-guard">
+          <mxGeometry x="552" y="16" width="944" height="40" as="geometry"/>
+        </mxCell>
+        <mxCell id="lifecycle" value="安装与启停" style="html=0;rounded=1;absoluteArcSize=1;arcSize=24;fillColor=#FFFFFF;strokeColor=#AEC8EE;strokeWidth=1.6;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#164EB2;fontSize=22;fontStyle=1;align=center;verticalAlign=top;spacing=0;spacingTop=16;collapsible=0;" vertex="1" parent="host">
+          <mxGeometry x="24" y="96" width="320" height="128" as="geometry"/>
+        </mxCell>
+        <mxCell id="lifecycle-one" value="清单解析、签名策略与依赖检查" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#304B68;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="lifecycle">
+          <mxGeometry x="4" y="56" width="312" height="24" as="geometry"/>
+        </mxCell>
+        <mxCell id="lifecycle-two" value="权限审批、更新与回滚" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#304B68;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="lifecycle">
+          <mxGeometry x="4" y="84" width="312" height="24" as="geometry"/>
+        </mxCell>
+        <mxCell id="contributions" value="贡献注册与筛选" style="html=0;rounded=1;absoluteArcSize=1;arcSize=24;fillColor=#FFFFFF;strokeColor=#AEC8EE;strokeWidth=1.6;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#164EB2;fontSize=22;fontStyle=1;align=center;verticalAlign=top;spacing=0;spacingTop=16;collapsible=0;" vertex="1" parent="host">
+          <mxGeometry x="408" y="96" width="320" height="128" as="geometry"/>
+        </mxCell>
+        <mxCell id="contributions-one" value="扩展位置、上下文与 when 条件" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#304B68;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="contributions">
+          <mxGeometry x="4" y="56" width="312" height="24" as="geometry"/>
+        </mxCell>
+        <mxCell id="contributions-two" value="菜单绑定、快速启动匹配" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#304B68;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="contributions">
+          <mxGeometry x="4" y="84" width="312" height="24" as="geometry"/>
+        </mxCell>
+        <mxCell id="routes" value="命令与能力路由" style="html=0;rounded=1;absoluteArcSize=1;arcSize=24;fillColor=#FFFFFF;strokeColor=#AEC8EE;strokeWidth=1.6;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#164EB2;fontSize=22;fontStyle=1;align=center;verticalAlign=top;spacing=0;spacingTop=16;collapsible=0;" vertex="1" parent="host">
+          <mxGeometry x="792" y="96" width="320" height="128" as="geometry"/>
+        </mxCell>
+        <mxCell id="routes-one" value="检查命令来源与参数契约" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#304B68;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="routes">
+          <mxGeometry x="4" y="56" width="312" height="24" as="geometry"/>
+        </mxCell>
+        <mxCell id="routes-two" value="按版本选择能力提供者" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#304B68;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="routes">
+          <mxGeometry x="4" y="84" width="312" height="24" as="geometry"/>
+        </mxCell>
+        <mxCell id="activation" value="激活与运行调度" style="html=0;rounded=1;absoluteArcSize=1;arcSize=24;fillColor=#FFFFFF;strokeColor=#AEC8EE;strokeWidth=1.6;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#164EB2;fontSize=22;fontStyle=1;align=center;verticalAlign=top;spacing=0;spacingTop=16;collapsible=0;" vertex="1" parent="host">
+          <mxGeometry x="1176" y="96" width="320" height="128" as="geometry"/>
+        </mxCell>
+        <mxCell id="activation-one" value="按需唤醒、空闲挂起" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#304B68;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="activation">
+          <mxGeometry x="4" y="56" width="312" height="24" as="geometry"/>
+        </mxCell>
+        <mxCell id="activation-two" value="管理视图与 Remote UI 会话" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#304B68;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="activation">
+          <mxGeometry x="4" y="84" width="312" height="24" as="geometry"/>
+        </mxCell>
+        <mxCell id="events" value="事件总线" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#122D4F;fontSize=21;fontStyle=1;align=center;verticalAlign=top;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="host">
+          <mxGeometry x="24" y="248" width="320" height="72" as="geometry"/>
+        </mxCell>
+        <mxCell id="events-detail" value="向获授权的订阅者投递宿主事件" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#304B68;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="events">
+          <mxGeometry x="0" y="36" width="320" height="28" as="geometry"/>
+        </mxCell>
+        <mxCell id="background-split" value="" style="html=0;fillColor=#C8D7E7;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#122D4F;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="host">
+          <mxGeometry x="376" y="256" width="1.5" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="background" value="后台任务" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#122D4F;fontSize=21;fontStyle=1;align=center;verticalAlign=top;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="host">
+          <mxGeometry x="408" y="248" width="320" height="72" as="geometry"/>
+        </mxCell>
+        <mxCell id="background-detail" value="定时命令、进度与取消" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#304B68;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="background">
+          <mxGeometry x="0" y="36" width="320" height="28" as="geometry"/>
+        </mxCell>
+        <mxCell id="workflow-split" value="" style="html=0;fillColor=#C8D7E7;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#122D4F;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="host">
+          <mxGeometry x="760" y="256" width="1.5" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="workflow" value="工作流" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#122D4F;fontSize=21;fontStyle=1;align=center;verticalAlign=top;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="host">
+          <mxGeometry x="792" y="248" width="320" height="72" as="geometry"/>
+        </mxCell>
+        <mxCell id="workflow-detail" value="编排命令、能力与受控写入" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#304B68;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="workflow">
+          <mxGeometry x="0" y="36" width="320" height="28" as="geometry"/>
+        </mxCell>
+        <mxCell id="ai-split" value="" style="html=0;fillColor=#C8D7E7;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#122D4F;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="host">
+          <mxGeometry x="1144" y="256" width="1.5" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="ai" value="AI 工具" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#122D4F;fontSize=21;fontStyle=1;align=center;verticalAlign=top;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="host">
+          <mxGeometry x="1176" y="248" width="320" height="72" as="geometry"/>
+        </mxCell>
+        <mxCell id="ai-detail" value="按工作区、会话与模型授权" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#304B68;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="ai">
+          <mxGeometry x="0" y="36" width="320" height="28" as="geometry"/>
+        </mxCell>
+        <mxCell id="safeguards" value="运行保障" style="html=0;rounded=1;absoluteArcSize=1;arcSize=16;fillColor=#E4EDFB;strokeColor=none;strokeWidth=0;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#164EB2;fontSize=18;fontStyle=1;align=left;verticalAlign=middle;spacing=0;spacingLeft=24;spacingRight=24;collapsible=0;" vertex="1" parent="host">
+          <mxGeometry x="24" y="336" width="1472" height="48" as="geometry"/>
+        </mxCell>
+        <mxCell id="guards-vr-0" value="" style="html=0;fillColor=#BACFEA;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#122D4F;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="safeguards">
+          <mxGeometry x="152" y="14" width="1.5" height="20" as="geometry"/>
+        </mxCell>
+        <mxCell id="guards-note-0" value="资源配额与监控" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#122D4F;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="safeguards">
+          <mxGeometry x="152" y="8" width="224" height="32" as="geometry"/>
+        </mxCell>
+        <mxCell id="guards-vr-1" value="" style="html=0;fillColor=#BACFEA;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#122D4F;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="safeguards">
+          <mxGeometry x="376" y="14" width="1.5" height="20" as="geometry"/>
+        </mxCell>
+        <mxCell id="guards-note-1" value="审计日志" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#122D4F;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="safeguards">
+          <mxGeometry x="376" y="8" width="208" height="32" as="geometry"/>
+        </mxCell>
+        <mxCell id="guards-vr-2" value="" style="html=0;fillColor=#BACFEA;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#122D4F;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="safeguards">
+          <mxGeometry x="584" y="14" width="1.5" height="20" as="geometry"/>
+        </mxCell>
+        <mxCell id="guards-note-2" value="崩溃恢复" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#122D4F;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="safeguards">
+          <mxGeometry x="584" y="8" width="208" height="32" as="geometry"/>
+        </mxCell>
+        <mxCell id="guards-vr-3" value="" style="html=0;fillColor=#BACFEA;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#122D4F;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="safeguards">
+          <mxGeometry x="792" y="14" width="1.5" height="20" as="geometry"/>
+        </mxCell>
+        <mxCell id="guards-note-3" value="安全模式" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#122D4F;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="safeguards">
+          <mxGeometry x="792" y="8" width="208" height="32" as="geometry"/>
+        </mxCell>
+        <mxCell id="guards-vr-4" value="" style="html=0;fillColor=#BACFEA;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#122D4F;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="safeguards">
+          <mxGeometry x="1000" y="14" width="1.5" height="20" as="geometry"/>
+        </mxCell>
+        <mxCell id="guards-note-4" value="停用时清理订阅、任务和视图" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#122D4F;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="safeguards">
+          <mxGeometry x="1000" y="8" width="472" height="32" as="geometry"/>
+        </mxCell>
+        <mxCell id="dist" value="开发与分发" style="html=0;rounded=1;absoluteArcSize=1;arcSize=28;fillColor=#FFFAF0;strokeColor=#E8CA9D;strokeWidth=1.6;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#904C0C;fontSize=22;fontStyle=1;align=left;verticalAlign=top;spacing=0;spacingTop=16;spacingLeft=24;spacingRight=24;collapsible=0;" vertex="1" parent="1">
+          <mxGeometry x="40" y="936" width="360" height="192" as="geometry"/>
+        </mxCell>
+        <mxCell id="dist-tools" value="Vue / React  ·  SDK、CLI 与 Vite" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif;fontColor=#304B68;fontSize=18;align=left;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="dist">
+          <mxGeometry x="24" y="62" width="320" height="28" as="geometry"/>
+        </mxCell>
+        <mxCell id="dist-manifest" value="guyantools.plugin.json  +  构建产物" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif;fontColor=#304B68;fontSize=18;align=left;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="dist">
+          <mxGeometry x="24" y="100" width="320" height="28" as="geometry"/>
+        </mxCell>
+        <mxCell id="dist-origin" value="本地目录、Git 仓库或插件市场" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#304B68;fontSize=18;align=left;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="dist">
+          <mxGeometry x="24" y="138" width="320" height="28" as="geometry"/>
+        </mxCell>
+        <mxCell id="services" value="受控宿主服务" style="html=0;rounded=1;absoluteArcSize=1;arcSize=28;fillColor=#F2F7FE;strokeColor=#C2D3E7;strokeWidth=1.6;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#122D4F;fontSize=22;fontStyle=1;align=left;verticalAlign=top;spacing=0;spacingTop=16;spacingLeft=24;spacingRight=24;collapsible=0;" vertex="1" parent="1">
+          <mxGeometry x="432" y="936" width="736" height="192" as="geometry"/>
+        </mxCell>
+        <mxCell id="host-service-class" value="HostServiceRegistry  ·  ModelRuntimeService" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif;fontColor=#506783;fontSize=18;align=right;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="services">
+          <mxGeometry x="192" y="16" width="520" height="32" as="geometry"/>
+        </mxCell>
+        <mxCell id="service-group-0" value="私有存储、设置" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#304B68;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="services">
+          <mxGeometry x="32" y="56" width="208" height="24" as="geometry"/>
+        </mxCell>
+        <mxCell id="service-group-info-0" value="工作区、密钥" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#304B68;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="services">
+          <mxGeometry x="32" y="84" width="208" height="24" as="geometry"/>
+        </mxCell>
+        <mxCell id="host-divider-1" value="" style="html=0;fillColor=#C2D3E7;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#122D4F;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="services">
+          <mxGeometry x="248" y="62" width="1.5" height="48" as="geometry"/>
+        </mxCell>
+        <mxCell id="service-group-1" value="文件授权、网络" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#304B68;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="services">
+          <mxGeometry x="264" y="56" width="208" height="24" as="geometry"/>
+        </mxCell>
+        <mxCell id="service-group-info-1" value="下载、媒体处理" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#304B68;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="services">
+          <mxGeometry x="264" y="84" width="208" height="24" as="geometry"/>
+        </mxCell>
+        <mxCell id="host-divider-2" value="" style="html=0;fillColor=#C2D3E7;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#122D4F;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="services">
+          <mxGeometry x="480" y="62" width="1.5" height="48" as="geometry"/>
+        </mxCell>
+        <mxCell id="service-group-2" value="模型运行环境" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#304B68;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="services">
+          <mxGeometry x="496" y="56" width="208" height="24" as="geometry"/>
+        </mxCell>
+        <mxCell id="service-group-info-2" value="Android 设备" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#304B68;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="services">
+          <mxGeometry x="496" y="84" width="208" height="24" as="geometry"/>
+        </mxCell>
+        <mxCell id="resources" value="Rust 核心（N-API）与 SQLite      /      文件系统、网络和操作系统" style="html=0;rounded=1;absoluteArcSize=1;arcSize=16;fillColor=#E1EAF8;strokeColor=none;strokeWidth=0;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#122D4F;fontSize=18;align=center;verticalAlign=middle;spacing=0;collapsible=0;" vertex="1" parent="services">
+          <mxGeometry x="24" y="128" width="688" height="48" as="geometry"/>
+        </mxCell>
+        <mxCell id="native" value="受信任的内置插件" style="html=0;rounded=1;absoluteArcSize=1;arcSize=28;fillColor=#F5F6FA;strokeColor=#C7D0DE;strokeWidth=1.6;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#122D4F;fontSize=22;fontStyle=1;align=left;verticalAlign=top;spacing=0;spacingTop=16;spacingLeft=24;spacingRight=24;collapsible=0;" vertex="1" parent="1">
+          <mxGeometry x="1200" y="936" width="360" height="192" as="geometry"/>
+        </mxCell>
+        <mxCell id="native-manager" value="NativeRuntimeManager" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif;fontColor=#304B68;fontSize=20;fontStyle=1;align=left;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="native">
+          <mxGeometry x="24" y="62" width="316" height="28" as="geometry"/>
+        </mxCell>
+        <mxCell id="native-host" value="管理独立原生进程与窗口" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#304B68;fontSize=18;align=left;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="native">
+          <mxGeometry x="24" y="100" width="316" height="28" as="geometry"/>
+        </mxCell>
+        <mxCell id="native-limit" value="第三方插件不能声明原生入口" style="html=0;fillColor=none;strokeColor=none;strokeWidth=1;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontColor=#304B68;fontSize=18;align=left;verticalAlign=middle;spacing=0;collapsible=0;connectable=0;" vertex="1" parent="native">
+          <mxGeometry x="24" y="138" width="316" height="28" as="geometry"/>
+        </mxCell>
+        <mxCell id="dispatch-legend" style="edgeStyle=none;rounded=0;html=0;exitPerimeter=0;entryPerimeter=0;endSize=9;exitX=1;exitY=0.5;entryX=0;entryY=0.5;endArrow=block;endFill=1;strokeColor=#225AD3;strokeWidth=3;dashed=0;" edge="1" parent="1" source="dispatch-from" target="dispatch-to">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="notification-legend" style="edgeStyle=none;rounded=0;html=0;exitPerimeter=0;entryPerimeter=0;endSize=9;exitX=1;exitY=0.5;entryX=0;entryY=0.5;endArrow=block;endFill=1;strokeColor=#047E77;strokeWidth=3;dashed=1;dashPattern=4 3;" edge="1" parent="1" source="notification-from" target="notification-to">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="install-legend" style="edgeStyle=none;rounded=0;html=0;exitPerimeter=0;entryPerimeter=0;endSize=9;exitX=1;exitY=0.5;entryX=0;entryY=0.5;endArrow=block;endFill=1;strokeColor=#AF5D0A;strokeWidth=3;dashed=1;dashPattern=1 2;" edge="1" parent="1" source="install-from" target="install-to">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="lifecycle-to-contributions" style="edgeStyle=none;rounded=0;html=0;exitPerimeter=0;entryPerimeter=0;endSize=9;exitX=1;exitY=0.5;entryX=0;entryY=0.5;endArrow=block;endFill=1;strokeColor=#AF5D0A;strokeWidth=3;dashed=1;dashPattern=1 2;" edge="1" parent="1" source="lifecycle" target="contributions">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="contributions-to-routes" style="edgeStyle=none;rounded=0;html=0;exitPerimeter=0;entryPerimeter=0;endSize=9;exitX=1;exitY=0.5;entryX=0;entryY=0.5;endArrow=block;endFill=1;strokeColor=#225AD3;strokeWidth=3;dashed=0;" edge="1" parent="1" source="contributions" target="routes">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="routes-to-activation" style="edgeStyle=none;rounded=0;html=0;exitPerimeter=0;entryPerimeter=0;endSize=9;exitX=1;exitY=0.5;entryX=0;entryY=0.5;endArrow=block;endFill=1;strokeColor=#225AD3;strokeWidth=3;dashed=0;" edge="1" parent="1" source="routes" target="activation">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="host-request" style="edgeStyle=none;rounded=0;html=0;exitPerimeter=0;entryPerimeter=0;endSize=9;exitX=0.129032;exitY=1;entryX=0.063158;entryY=0;endArrow=block;endFill=1;strokeColor=#225AD3;strokeWidth=3;dashed=0;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontSize=18;fontColor=#225AD3;fontStyle=1;align=left;verticalAlign=middle;labelBackgroundColor=none;" edge="1" parent="1" source="app-api" target="host-guard" value="挂载视图或执行命令">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="16" y="0" as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="contribution-update" style="edgeStyle=none;rounded=0;html=0;exitPerimeter=0;entryPerimeter=0;endSize=9;exitX=0.3;exitY=0;entryX=0.612903;entryY=1;endArrow=block;endFill=1;strokeColor=#047E77;strokeWidth=3;dashed=1;dashPattern=4 3;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontSize=18;fontColor=#047E77;fontStyle=1;align=left;verticalAlign=middle;labelBackgroundColor=none;" edge="1" parent="1" source="host-guard" target="app-api" value="贡献变更通知">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="16" y="0" as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="dispatch-runtime" style="edgeStyle=none;rounded=0;html=0;exitPerimeter=0;entryPerimeter=0;endSize=9;exitX=0.542105;exitY=0;entryX=0.064516;entryY=1;endArrow=block;endFill=1;strokeColor=#225AD3;strokeWidth=3;dashed=0;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontSize=18;fontColor=#225AD3;fontStyle=1;align=left;verticalAlign=middle;labelBackgroundColor=none;" edge="1" parent="1" source="host-guard" target="plugin-api" value="命令与能力分发">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="16" y="0" as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="event-delivery" style="edgeStyle=none;rounded=0;html=0;exitPerimeter=0;entryPerimeter=0;endSize=9;exitX=0.715789;exitY=0;entryX=0.419355;entryY=1;endArrow=block;endFill=1;strokeColor=#047E77;strokeWidth=3;dashed=1;dashPattern=4 3;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontSize=18;fontColor=#047E77;fontStyle=1;align=left;verticalAlign=middle;labelBackgroundColor=none;" edge="1" parent="1" source="host-guard" target="plugin-api" value="事件投递">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="16" y="0" as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="sdk-access" style="edgeStyle=none;rounded=0;html=0;exitPerimeter=0;entryPerimeter=0;endSize=9;exitX=0.731183;exitY=1;entryX=0.868421;entryY=0;endArrow=block;endFill=1;strokeColor=#225AD3;strokeWidth=3;dashed=0;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontSize=18;fontColor=#225AD3;fontStyle=1;align=left;verticalAlign=middle;labelBackgroundColor=none;" edge="1" parent="1" source="plugin-api" target="host-guard" value="命令与服务请求">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="16" y="0" as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="install-source" style="edgeStyle=none;rounded=0;html=0;exitPerimeter=0;entryPerimeter=0;endSize=9;exitX=0.266667;exitY=0;entryX=0.063158;entryY=1;endArrow=block;endFill=1;strokeColor=#AF5D0A;strokeWidth=3;dashed=1;dashPattern=1 2;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontSize=18;fontColor=#AF5D0A;fontStyle=1;align=left;verticalAlign=middle;labelBackgroundColor=none;" edge="1" parent="1" source="dist" target="host" value="安装与登记">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="16" y="0" as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="authorized-api" style="edgeStyle=none;rounded=0;html=0;exitPerimeter=0;entryPerimeter=0;endSize=9;exitX=0.436842;exitY=1;entryX=0.369565;entryY=0;endArrow=block;endFill=1;strokeColor=#225AD3;strokeWidth=3;dashed=0;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontSize=18;fontColor=#225AD3;fontStyle=1;align=left;verticalAlign=middle;labelBackgroundColor=none;" edge="1" parent="1" source="host" target="services" value="按授权访问资源">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="16" y="0" as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="trusted-only" style="edgeStyle=none;rounded=0;html=0;exitPerimeter=0;entryPerimeter=0;endSize=9;exitX=0.815789;exitY=1;entryX=0.222222;entryY=0;endArrow=block;endFill=1;strokeColor=#225AD3;strokeWidth=3;dashed=0;fontFamily=Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif;fontSize=18;fontColor=#225AD3;fontStyle=1;align=left;verticalAlign=middle;labelBackgroundColor=none;" edge="1" parent="1" source="host" target="native" value="校验后启动">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="16" y="0" as="offset"/>
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

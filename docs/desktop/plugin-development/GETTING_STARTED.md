@@ -1,49 +1,67 @@
 # 插件开发入门
 
-GuYanTools 桌面端插件运行在受限的 Electron 页面环境中。页面和后台 Worker 都通过 `window.pluginAPI` 调用宿主，不能直接使用 Node、Electron 或宿主数据库。本指南针对当前仓库中的 manifest schema `1.1`、Plugin API `1.0.0` 和 Windows 桌面端实现。
+新插件使用 **pooled Worker + Remote UI**。Worker 在没有页面 DOM 的环境中执行，宿主负责绘制页面和卡片。插件从 `activate(api, context, signal)` 接收 API，不使用 `window.pluginAPI`、Node、Electron 或宿主数据库。
+
+**先做离线验证，再检查执行资格。** 当前平台版本为 `1.2.0`。普通新建项目能构建、校验和运行 Mock，但没有平台审批的 Worker 不能在桌面端执行。受限隔离后端 L2 尚不可用，旧 HTML 专属视图默认关闭。详见[开发流程](DEVELOPMENT.md)。
 
 ## 开发前准备
 
-在 GuYanTools 仓库根目录安装依赖，并先构建插件工具链和组件库：
+在 GuYanTools 仓库根目录安装依赖，按顺序构建插件工具链：
 
 ```powershell
 pnpm install
+pnpm --dir packages/plugin-sdk run build
+pnpm --dir packages/plugin-vite run build
 pnpm --dir packages/plugin-cli run build
-pnpm run build:ui-vue
 ```
 
 当前 `@guyantools/plugin-cli` 与组件库包是仓库内 workspace 包。仓库内示例使用 `workspace:*`，直接复制到独立仓库前需要先改为实际可获取的包版本或本地路径。
 
 ## 从示例开始
 
-打开 `examples/hello-plugin`，这是一个完整的 Vue + 组件库示例。构建与检查命令：
+[Hello Plugin](../../../examples/hello-plugin/README.md) 演示同一个 Worker 如何服务一个页面和两张声明式卡片。前两条命令检查类型并在临时目录构建、测试，不覆盖示例的 `dist/`。后两条命令才生成和校验实际发行文件。
 
 ```powershell
+pnpm --dir examples/hello-plugin exec vue-tsc --noEmit
+pnpm --dir examples/hello-plugin run test
 pnpm --dir examples/hello-plugin run build
 pnpm --dir examples/hello-plugin run validate
 ```
 
-构建输出 `dist/index.html`、`dist/worker.html` 和 `dist/worker-bootstrap.js`。在应用的“插件平台”页注册示例目录，批准它声明的三项权限，启用后打开 **Hello Plugin** 页面。点击按钮会通过 `commands.execute` 调用沙箱 Worker；问候次数通过 `storage.self` 持久化。
+打开 [src/worker.ts](../../../examples/hello-plugin/src/worker.ts) 对照注册顺序：先注册问候和统计命令，再注册 `page:main`，最后报告就绪。`greeting` 卡片调用命令，`stats` 卡片读取页面与首页的累计次数。测试模拟工作区和网络重试，不访问公网。
+
+| 示例行为 | 需用户批准的权限 |
+| --- | --- |
+| 显示页面、卡片及刷新统计 | `ui.contribute` |
+| 注册和执行命令 | `commands.execute` |
+| 保存次数、读取卡片实例偏好 | `storage.self`、`settings.self` |
+| 查看工作区、按按钮请求公开数据 | `workspace.read`、`network.fetch` |
+
+在符合平台准入策略的宿主上，选择包含清单和 `dist/` 的项目根目录，核对来源和权限后启用。打开 Hello Plugin 页面，或在首页添加「快捷问候」和「问候统计」。如果出现 `ISOLATION_UNAVAILABLE`，先检查[准入策略与摘要](DEVELOPMENT.md)，不要增加 API 权限或改用 HTML。
 
 ## 创建自己的插件
 
-CLI 提供 Vue 和 React 模板。当前 CLI 是仓库内包，请在仓库根目录执行下面的命令，把新项目放入 `examples/` workspace：
+使用 Vue 计数器模板。当前 CLI 是仓库内包，请在仓库根目录执行下面的命令，把新项目放入 `examples/` workspace：
 
 ```powershell
 Set-Location examples
-node ../packages/plugin-cli/dist/index.js create my-plugin --framework vue
+node ../packages/plugin-cli/dist/index.js create my-plugin --framework vue --remote-widget
 Set-Location my-plugin
 pnpm install
+pnpm run typecheck
+pnpm run test
 pnpm run build
 pnpm run validate
 pnpm run pack
 ```
 
-模板与示例共用相同的 manifest、构建和打包规则。安装前建议先从最小权限开始，只有需要宿主能力时才新增对应 `permissions`。
+在本仓库 `examples/` 下创建项目时，CLI 会把 CLI 和 SDK 依赖写为 `workspace:*`。在仓库外创建时保留版本号，请确认所用仓库能提供这些包。旧模板遇到 `ERR_PNPM_FETCH_404` 时，检查项目是否在本仓库的 `examples/` 下，并将这两项开发依赖改为 `workspace:*` 再安装。
+
+`--remote-widget` 仅支持 Vue，生成按需加载的首页卡片，不自动创建页面。如需页面，按[迁移步骤](DEVELOPMENT.md)增加 `contributes.pages` 和 `page:main`。不带此参数的 Vue/React 模板仍面向旧 HTML 运行时，不能作为当前宿主的执行示例。
 
 ## 运行与调试
 
-本地开发可运行 `pnpm run dev`。CLI 只绑定 `127.0.0.1`，并写入 `.guyantools/plugin.dev.json`；在应用插件管理页连接本地目录后，宿主才接受该开发会话。生产 manifest 不允许包含开发 URL 或 session token。调试时先看插件管理页的状态、错误与 Job，再检查页面控制台。
+`pnpm run dev` 预览带源码映射的构建结果，监听 `127.0.0.1`，写入 `.guyantools/plugin.dev.json`。修改后重启预览。它不是独立网页，不会授予执行资格；不要把 URL 或会话令牌写进生产清单。详见[工具链与 Mock](TOOLING.md)。
 
 ## 下一步
 
