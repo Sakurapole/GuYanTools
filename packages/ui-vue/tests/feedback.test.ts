@@ -1,8 +1,16 @@
 import { mount } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
-import { UiButton, UiField, UiStateCard } from '../src';
+import { UiButton, UiCard, UiField, UiStateCard } from '../src';
 
 describe('Vue feedback adapters', () => {
+  it('only assigns card header and footer when supplied by the caller', () => {
+    const plain = mount(UiCard, { slots: { default: 'body' } });
+    expect(plain.find('[slot]').exists()).toBe(false);
+    const named = mount(UiCard, { slots: { header: 'heading', footer: 'actions' } });
+    expect(named.get('[slot=header]').text()).toBe('heading');
+    expect(named.get('[slot=footer]').text()).toBe('actions');
+  });
+
   it('forwards button attributes and prefix/suffix slots', () => {
     const wrapper = mount(UiButton, {
       props: { type: 'submit', title: 'Save plugin' },

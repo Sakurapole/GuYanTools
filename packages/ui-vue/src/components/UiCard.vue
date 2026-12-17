@@ -21,8 +21,9 @@ withDefaults(
     :interactive="variant === 'interactive'"
     :bordered="bordered"
     v-bind="$attrs"
-    ><div slot="header"><slot name="header" /></div>
+  >
+    <div v-if="$slots.header" slot="header"><slot name="header" /></div>
     <slot />
-    <div slot="footer"><slot name="footer" /></div
-  ></gt-card>
+    <div v-if="$slots.footer" slot="footer"><slot name="footer" /></div>
+  </gt-card>
 </template>
