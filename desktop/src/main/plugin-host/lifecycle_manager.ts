@@ -11,6 +11,7 @@ import { PluginManifestResolver } from './manifest_resolver';
 import { PluginPermissionManager } from './permission_manager';
 import { PluginRegistry } from './plugin_registry';
 import { GitPluginInstaller } from './git_installer';
+import { recheckMarketplaceInstall } from './marketplace_releases';
 import { PluginPaths } from './plugin_paths';
 import { diffPermissionSets } from './permission_matrix';
 import {
@@ -25,14 +26,16 @@ function nowIso() {
 
 export type PluginInstallProgressReporter = (progress: PluginInstallProgress) => void;
 
+type MarketplaceInstallSummary = Pick<
+  MarketplacePluginSummary,
+  'id' | 'version' | 'resolvedCommit' | 'permissions' | 'capabilities' | 'packageSha256'
+> & { [recheckMarketplaceInstall]?: (grants: readonly PluginPermission[]) => Promise<void> };
+
 export interface GitPluginInstallInput {
   url: string;
   ref: string;
   refType: 'branch' | 'tag' | 'commit';
-  expected?: Pick<
-    MarketplacePluginSummary,
-    'id' | 'version' | 'resolvedCommit' | 'permissions' | 'capabilities'
-  >;
+  expected?: MarketplaceInstallSummary;
   marketplaceId?: string;
   approvedPermissions?: PluginPermission[];
 }
@@ -58,11 +61,19 @@ function stableSerialize(value: unknown): string {
 export function validateMarketplaceSummary(
   manifest: InstalledPluginRecord['manifest'],
   resolvedCommit: string,
-  expected?: Pick<
-    MarketplacePluginSummary,
-    'id' | 'version' | 'resolvedCommit' | 'permissions' | 'capabilities'
-  >
+  expected?: MarketplaceInstallSummary,
+  packageSha256?: string
 ) {
+  const pin = expected?.packageSha256;
+  if (
+    pin !== undefined &&
+    (typeof pin !== 'string' ||
+      !/^[a-f0-9]{64}$/i.test(pin) ||
+      typeof packageSha256 !== 'string' ||
+      pin.toLowerCase() !== packageSha256.toLowerCase())
+  ) {
+    throw new Error('PLUGIN_CATALOG_MISMATCH: packageSha256 does not match the downloaded package');
+  }
   if (
     expected &&
     (expected.id !== manifest.id ||
@@ -167,6 +178,30 @@ export class PluginLifecycleManager {
     return this.registry.upsert(record);
   }
 
+  async restoreWorkerEntry(record: InstalledPluginRecord): Promise<InstalledPluginRecord> {
+    const { manifest, installSource, resolvedEntryPaths } = record;
+    if (!manifest.entry.worker || resolvedEntryPaths.worker) return record;
+
+    // 旧注册表只保存了 UI 路径。按安装时的清单恢复，避免采纳磁盘上未经审批的变更。
+    let root: string;
+    if (installSource.type === 'git' || installSource.type === 'marketplace') {
+      root = this.pluginPaths.currentPath(manifest.id);
+    } else if (installSource.type === 'npm') {
+      const name = record.packageName ?? installSource.value;
+      if (!name) throw new Error(`PLUGIN_INSTALL_SOURCE_INVALID: ${manifest.id}`);
+      root = path.join(this.pluginBaseDir, 'node_modules', name);
+    } else {
+      const source = record.localPath ?? installSource.value;
+      if (!source || !path.isAbsolute(source)) {
+        throw new Error(`PLUGIN_INSTALL_SOURCE_INVALID: ${manifest.id}`);
+      }
+      root = await this.manifestResolver.resolveDirectory(source);
+    }
+
+    const paths = await this.manifestResolver.resolveEntryPaths(root, manifest);
+    return this.registry.upsert({ ...record, resolvedEntryPaths: paths });
+  }
+
   async approvePermissions(pluginId: string, approvedPermissions: PluginPermission[]) {
     const current = this.registry.get(pluginId);
     if (!current) {
@@ -191,8 +226,11 @@ export class PluginLifecycleManager {
 
   async installFromGit(
     input: GitPluginInstallInput,
-    reportProgress?: PluginInstallProgressReporter
+    reportProgress?: PluginInstallProgressReporter,
+    updating?: InstalledPluginRecord
   ): Promise<InstalledPluginRecord> {
+    const expected = input.expected;
+    const requested = input.approvedPermissions?.slice();
     const tempDir = await this.pluginPaths.createTemp('guyantools-plugin-git-');
     try {
       reportProgress?.({ phase: 'cloning', progress: 0.2 });
@@ -206,7 +244,17 @@ export class PluginLifecycleManager {
       const { manifest } = await this.manifestResolver.resolveFromDirectory(tempDir);
       this.permissionManager.validateManifest(manifest);
       this.permissionManager.validateCompatibility(manifest);
-      validateMarketplaceSummary(manifest, result.resolvedCommit, input.expected);
+      validateMarketplaceSummary(manifest, result.resolvedCommit, expected, result.packageSha256);
+      const existing = this.registry.get(manifest.id);
+      if (
+        existing?.installSource.type === 'marketplace' &&
+        (!expected?.[recheckMarketplaceInstall] ||
+          existing.installSource.marketplaceId !== input.marketplaceId)
+      ) {
+        throw new Error('PLUGIN_MARKETPLACE_SOURCE_CONFLICT');
+      }
+      if (input.marketplaceId && !expected)
+        throw new Error('PLUGIN_CATALOG_MISMATCH: missing marketplace pin');
       const signature = await readPackageSignature(tempDir);
       const signatureResult = evaluatePackageSignaturePolicy(
         this.signaturePolicy(),
@@ -214,15 +262,26 @@ export class PluginLifecycleManager {
         result.packageSha256
       );
       // Explicit empty default: never auto-approve.
-      const approvedPermissions = input.approvedPermissions ?? [];
+      if (updating && updating.manifest.id !== manifest.id)
+        throw new Error('PLUGIN_UPDATE_ID_MISMATCH');
+      const approvedPermissions =
+        requested ??
+        updating?.approvedPermissions.filter((permission) =>
+          manifest.permissions.includes(permission)
+        ) ??
+        [];
       this.permissionManager.validateApprovedPermissions(manifest, approvedPermissions);
       const versionPath = this.pluginPaths.packageVersion(manifest.id, result.resolvedCommit);
       await fs.ensureDir(path.dirname(versionPath));
       if (!(await fs.pathExists(versionPath))) {
         await fs.copy(tempDir, versionPath, { dereference: true });
       }
+      await expected?.[recheckMarketplaceInstall]?.(approvedPermissions);
+      if (updating && this.registry.get(manifest.id) !== updating)
+        throw new Error('PLUGIN_UPDATE_INSTALLATION_CHANGED');
       reportProgress?.({ phase: 'activating', progress: 0.75, pluginId: manifest.id });
-      const activated = await this.pluginPaths.activate(manifest.id, versionPath);
+      // A cached directory can differ from the checkout whose commit and digest were verified.
+      const activated = await this.pluginPaths.activate(manifest.id, tempDir);
       const activatedManifest = await this.manifestResolver.resolveFromDirectory(
         activated.destination
       );
@@ -285,23 +344,51 @@ export class PluginLifecycleManager {
         ref: current.installSource.ref,
         refType: current.installSource.refType,
         // Preserve previously approved set only; new permissions require re-approval.
-        approvedPermissions: approvedPermissions ?? current.approvedPermissions,
+        approvedPermissions,
       },
-      reportProgress
+      reportProgress,
+      current
     );
   }
 
-  async rollback(pluginId: string) {
+  async rollback(
+    pluginId: string,
+    beforeActivate: (candidate: InstalledPluginRecord) => Promise<void>
+  ) {
     const current = this.registry.get(pluginId);
     if (!current) throw new Error(`Plugin ${pluginId} is not registered`);
     const previousPath = `${this.pluginPaths.currentPath(pluginId)}.previous`;
     if (!(await fs.pathExists(previousPath)))
       throw new Error(`Plugin ${pluginId} has no previous version`);
+    const { manifest, resolvedEntryPaths } =
+      await this.manifestResolver.resolveFromDirectory(previousPath);
+    if (manifest.id !== pluginId) throw new Error('PLUGIN_ROLLBACK_ID_MISMATCH');
+    this.permissionManager.validateManifest(manifest);
+    this.permissionManager.validateCompatibility(manifest);
+    const approvedPermissions = current.approvedPermissions.filter((permission) =>
+      manifest.permissions.includes(permission)
+    );
+    this.permissionManager.validateApprovedPermissions(manifest, approvedPermissions);
+    // Check ownership, grants, backend availability and the actual bytes before replacing the current tree.
+    await beforeActivate({
+      ...current,
+      manifest,
+      resolvedEntryPaths,
+      approvedPermissions,
+      packageSha256: undefined,
+      signatureVerified: false,
+    });
     const activated = await this.pluginPaths.activate(pluginId, previousPath);
     const resolved = await this.manifestResolver.resolveFromDirectory(activated.destination);
     return this.registry.upsert({
       ...current,
       manifest: resolved.manifest,
+      approvedPermissions,
+      // The previous directory has no recorded commit or digest of its own.
+      installSource: { ...current.installSource, resolvedCommit: undefined },
+      packageSha256: undefined,
+      signatureVerified: false,
+      signatureWarning: undefined,
       resolvedEntryPaths: resolved.resolvedEntryPaths,
       status: 'disabled',
       enabled: false,

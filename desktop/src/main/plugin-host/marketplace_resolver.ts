@@ -1,3 +1,9 @@
+import {
+  catalogEntries,
+  catalogSigner,
+  httpsAddress,
+  validateRelease,
+} from './marketplace_releases';
 import crypto from 'node:crypto';
 import type {
   MarketplaceCacheRecord,
@@ -27,7 +33,9 @@ export function validateMarketplaceCatalog(value: unknown): asserts value is Mar
   }
   if (typeof catalog.name !== 'string' || !Array.isArray(catalog.plugins))
     fail('name and plugins are required');
-  for (const plugin of catalog.plugins) {
+  catalogSigner(catalog as MarketplaceCatalog);
+  const seen = new Set<string>();
+  for (const plugin of catalogEntries(catalog as MarketplaceCatalog)) {
     if (!plugin || typeof plugin !== 'object') fail('plugin entry must be an object');
     const entry = plugin as Partial<MarketplacePluginSummary>;
     if (
@@ -38,6 +46,9 @@ export function validateMarketplaceCatalog(value: unknown): asserts value is Mar
     ) {
       fail('plugin id, name, and version are required');
     }
+    const identity = JSON.stringify([entry.id, entry.version]);
+    if (seen.has(identity)) fail('duplicate plugin version');
+    seen.add(identity);
     if (typeof entry.repository !== 'string') fail(`plugin ${entry.id} repository is required`);
     let repository: URL;
     try {
@@ -57,6 +68,7 @@ export function validateMarketplaceCatalog(value: unknown): asserts value is Mar
     if (!Array.isArray(entry.permissions) || !Array.isArray(entry.capabilities)) {
       fail(`plugin ${entry.id} must declare permission and capability summaries`);
     }
+    validateRelease(plugin);
   }
 }
 
@@ -72,7 +84,7 @@ export class MarketplaceResolver {
     } catch {
       throw new Error('PLUGIN_MARKETPLACE_URL_INVALID: URL is invalid');
     }
-    if (parsed.protocol !== 'https:')
+    if (parsed.username || parsed.password || parsed.hash || parsed.protocol !== 'https:')
       throw new Error('PLUGIN_MARKETPLACE_URL_INVALID: URL must use HTTPS');
     try {
       const raw = await this.fetchCatalog(input.url, input.ref);
@@ -92,8 +104,10 @@ export class MarketplaceResolver {
       return record;
     } catch (error) {
       const cached = this.cache.get(input.id);
-      if (!cached) throw error;
-      return { ...cached, fromCache: true };
+      if (!cached || cached.url !== input.url || cached.ref !== input.ref) throw error;
+      const fallback = { ...cached, fromCache: true };
+      this.cache.set(input.id, fallback);
+      return fallback;
     }
   }
 
@@ -102,7 +116,21 @@ export class MarketplaceResolver {
   }
 
   hydrate(records: MarketplaceCacheRecord[]) {
-    for (const record of records) this.cache.set(record.marketplaceId, record);
+    for (const record of records) {
+      try {
+        httpsAddress(record.url);
+        validateMarketplaceCatalog(record.catalog);
+        if (
+          record.catalog.marketplaceId !== record.marketplaceId ||
+          !record.ref ||
+          !record.catalogSha256
+        )
+          continue;
+        this.cache.set(record.marketplaceId, { ...record, fromCache: true });
+      } catch {
+        /* Discard broken or unverifiable persisted catalogs. */
+      }
+    }
   }
 
   search(query: string) {
