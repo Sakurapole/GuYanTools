@@ -1,3 +1,4 @@
+import { PlaybackService } from './playback_service';
 import { describe, expect, it, vi } from 'vitest';
 import { FileGrantService } from './file_grant_service';
 import { MediaService } from './media_service';
@@ -101,5 +102,108 @@ describe('MediaService', () => {
         { secretKey: 'bilibili.session', allowedOrigins: ['https://cdn.example'] }
       )
     ).rejects.toThrow('PLUGIN_MEDIA_PREVIEW_CREDENTIAL_ORIGIN_DENIED');
+  });
+});
+
+describe('MediaService playback', () => {
+  const url = 'https://cdn.example/chime.wav';
+  it('returns scoped snapshots without resolving a secret or exposing upstream data in the grant', async () => {
+    const secret = vi.fn();
+    const media = new MediaService(new FileGrantService(), vi.fn(), vi.fn(), secret);
+    const credential = { secretKey: 'session', allowedOrigins: ['https://cdn.example'] };
+    const grant = await media.createPreview(
+      'plugin.one',
+      url,
+      'audio/wav',
+      { Accept: 'audio/wav' },
+      credential
+    );
+    const { id } = grant;
+    expect(JSON.stringify(grant)).not.toContain('cdn.example');
+    expect(() => media.getPlaybackPreview('plugin.two', id)).toThrow('PLUGIN_MEDIA_PREVIEW_DENIED');
+    const record = media.getPlaybackPreview('plugin.one', id);
+    expect(record).toMatchObject({ grant, sourceUrl: url, credential });
+    record.headers.set('accept', 'other');
+    record.credential!.allowedOrigins.length = 0;
+    grant.expiresAt = 'invalid';
+    record.grant.pluginId = 'plugin.two';
+    credential.allowedOrigins.length = 0;
+    const current = media.getPlaybackPreview('plugin.one', id);
+    expect(current.headers.get('accept')).toBe('audio/wav');
+    expect(current.credential?.allowedOrigins).toEqual(['https://cdn.example']);
+    expect(secret).not.toHaveBeenCalled();
+  });
+
+  it('rejects an expired grant on both playback and preview paths', async () => {
+    vi.useFakeTimers();
+    try {
+      const media = new MediaService(new FileGrantService());
+      const grant = await media.createPreview('plugin.one', url);
+      vi.setSystemTime(Date.parse(grant.expiresAt));
+      expect(() => media.getPlaybackPreview('plugin.one', grant.id)).toThrow(
+        'PLUGIN_MEDIA_PREVIEW_DENIED'
+      );
+      expect((await media.handlePreviewRequest(new Request(grant.url))).status).toBe(404);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('revokes a playing preview immediately through the host subscription', async () => {
+    const files = new FileGrantService();
+    const media = new MediaService(files);
+    const pluginId = 'plugin.one';
+    const grant = await media.createPreview(pluginId, url, 'audio/wav');
+    const close = vi.fn();
+    const playback = new PlaybackService({
+      files,
+      media,
+      send: vi.fn(),
+      network: {
+        fetch: async () => ({
+          status: 200,
+          headers: { 'content-type': 'audio/wav' },
+          body: Buffer.from('RIFF1234WAVEfmt data').toString('base64'),
+          finalUrl: url,
+        }),
+      },
+      output: { start: () => ({ close, seek: vi.fn(), activate: vi.fn() }), dispose: vi.fn() },
+    });
+    const revoked = vi.fn((owner: string, id: string) => playback.revokeGrant(owner, id));
+    const off = media.subscribePlaybackRevocation(revoked);
+    const ctx = {
+      runtimeId: -8,
+      workspaceId: 'test',
+      pluginId,
+      pluginRoot: 'unused',
+      assertPermission: vi.fn(),
+    };
+    try {
+      const { playerId } = await playback.handle(ctx, {
+        action: 'createPlayer',
+        options: { source: { kind: 'preview', grantId: grant.id } },
+      });
+      await playback.handle(ctx, { action: 'play', playerId });
+      expect(() => media.revokePreview('plugin.two', grant.id)).toThrow(
+        'PLUGIN_MEDIA_PREVIEW_DENIED'
+      );
+      expect(revoked).not.toHaveBeenCalled();
+      expect(playback.hasActivePlayback(pluginId)).toBe(true);
+      media.revokePreview(pluginId, grant.id);
+      expect(close).toHaveBeenCalledOnce();
+      expect(playback.hasActivePlayback(pluginId)).toBe(false);
+      expect(() => media.getPlaybackPreview(pluginId, grant.id)).toThrow(
+        'PLUGIN_MEDIA_PREVIEW_DENIED'
+      );
+      expect((await media.handlePreviewRequest(new Request(grant.url))).status).toBe(404);
+      expect(() => media.revokePreview(pluginId, grant.id)).toThrow('PLUGIN_MEDIA_PREVIEW_DENIED');
+      off();
+      const second = await media.createPreview(pluginId, url);
+      media.revokePreview(pluginId, second.id);
+      expect(revoked.mock.calls).toEqual([[pluginId, grant.id]]);
+    } finally {
+      off();
+      playback.dispose();
+    }
   });
 });

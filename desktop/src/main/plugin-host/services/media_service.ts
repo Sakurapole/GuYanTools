@@ -12,7 +12,7 @@ type ProcessRunner = (command: 'ffprobe' | 'ffmpeg', args: string[]) => Promise<
 type PreviewFetcher = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 type SecretReader = (pluginId: string, key: string) => Promise<string | null>;
 
-type PreviewRecord = {
+export type PreviewRecord = {
   grant: PreviewGrant;
   sourceUrl: string;
   headers: Headers;
@@ -68,6 +68,15 @@ function runProcess(command: 'ffprobe' | 'ffmpeg', args: string[]) {
 
 export class MediaService {
   private readonly previews = new Map<string, PreviewRecord>();
+
+  private readonly playbackRevocations = new Set<(pluginId: string, id: string) => void>();
+
+  subscribePlaybackRevocation(callback: (pluginId: string, id: string) => void): () => void {
+    this.playbackRevocations.add(callback);
+    return () => {
+      this.playbackRevocations.delete(callback);
+    };
+  }
 
   constructor(
     private readonly grants: FileGrantService,
@@ -199,15 +208,53 @@ export class MediaService {
       expiresAt: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
     };
     grant.url = `app://plugin-media-preview/${encodeURIComponent(grant.id)}`;
-    this.previews.set(grant.id, { grant, sourceUrl: upstream.toString(), headers, credential });
-    return grant;
+    this.previews.set(grant.id, {
+      grant,
+      sourceUrl: upstream.toString(),
+      headers,
+      credential: credential && { ...credential, allowedOrigins: [...credential.allowedOrigins] },
+    });
+    return { ...grant };
+  }
+
+  /** Main-process only: never expose upstream metadata through plugin IPC. */
+  getPlaybackPreview(pluginId: string, id: string): PreviewRecord {
+    const preview = this.previews.get(id);
+    if (!preview || preview.grant.pluginId !== pluginId)
+      throw new Error('PLUGIN_MEDIA_PREVIEW_DENIED');
+    if (!(Date.parse(preview.grant.expiresAt) > Date.now())) {
+      this.previews.delete(id);
+      throw new Error('PLUGIN_MEDIA_PREVIEW_DENIED');
+    }
+    const { grant, sourceUrl, headers, credential } = preview;
+    return {
+      grant: { ...grant },
+      sourceUrl,
+      headers: new Headers(headers),
+      credential: credential && { ...credential, allowedOrigins: [...credential.allowedOrigins] },
+    };
+  }
+
+  revokePreview(pluginId: string, id: string): void {
+    const preview = this.previews.get(id);
+    if (!preview || preview.grant.pluginId !== pluginId)
+      throw new Error('PLUGIN_MEDIA_PREVIEW_DENIED');
+    this.previews.delete(id);
+    for (const callback of [...this.playbackRevocations]) {
+      try {
+        callback(pluginId, id);
+      } catch {
+        // One failed consumer must not prevent the remaining players from stopping.
+        console.warn('PLAYBACK_REVOCATION_LISTENER_FAILED');
+      }
+    }
   }
 
   async handlePreviewRequest(request: Request): Promise<Response> {
     const url = new URL(request.url);
     const previewId = decodeURIComponent(url.pathname.slice(1));
     const preview = this.previews.get(previewId);
-    if (!preview || Date.parse(preview.grant.expiresAt) <= Date.now()) {
+    if (!preview || !(Date.parse(preview.grant.expiresAt) > Date.now())) {
       this.previews.delete(previewId);
       return new Response('Preview not found', { status: 404 });
     }
@@ -264,7 +311,7 @@ export class MediaService {
     const input = this.grants.resolve(pluginId, inputGrantId, inputPath, 'read');
     if (Object.keys(tags).some((key) => !/^[A-Za-z][A-Za-z0-9_-]*$/.test(key)))
       throw new Error('PLUGIN_MEDIA_TAG_INVALID');
-    const output = `${input}.tagged`;
+    const output = this.grants.resolve(pluginId, inputGrantId, `${inputPath}.tagged`, 'write');
     await this.run('ffmpeg', [
       '-y',
       '-i',

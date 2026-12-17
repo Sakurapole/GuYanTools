@@ -1,5 +1,6 @@
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { emitPluginDomainEvent } from '../domain_events';
 import { NetworkService } from './network_service';
 import { FileGrantService } from './file_grant_service';
 
@@ -88,8 +89,34 @@ export class DownloadsService {
       : this.grants.write(pluginId, source.grantId, fileName, bytes);
   }
 
+  private async downloadWithRetries(
+    pluginId: string,
+    source: DownloadSource,
+    maxRetries: number,
+    signal?: AbortSignal,
+    rateLimit?: number
+  ) {
+    const downloadId = crypto.randomUUID();
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        const result = await this.downloadOne(
+          pluginId,
+          source,
+          signal,
+          source.rateLimitBytesPerSecond ?? rateLimit
+        );
+        emitPluginDomainEvent({ name: 'downloads.completed', pluginId, data: { downloadId } });
+        return result;
+      } catch (error) {
+        if (!signal?.aborted && attempt < maxRetries) continue;
+        emitPluginDomainEvent({ name: 'downloads.failed', pluginId, data: { downloadId } });
+        throw error;
+      }
+    }
+  }
+
   async download(pluginId: string, source: DownloadSource, options: { signal?: AbortSignal } = {}) {
-    return this.downloadOne(pluginId, source, options.signal, source.rateLimitBytesPerSecond);
+    return this.downloadWithRetries(pluginId, source, 0, options.signal);
   }
 
   async downloadMany(
@@ -106,26 +133,16 @@ export class DownloadsService {
     const total = sources.length;
     for (let index = 0; index < sources.length; index += 1) {
       const source = sources[index];
-      let lastError: unknown;
-      for (let attempt = 0; attempt <= (options.maxRetries ?? 2); attempt += 1) {
-        try {
-          results.push(
-            await this.downloadOne(
-              pluginId,
-              source,
-              options.signal,
-              source.rateLimitBytesPerSecond ?? options.rateLimitBytesPerSecond
-            )
-          );
-          options.onProgress?.(index + 1, total);
-          lastError = undefined;
-          break;
-        } catch (error) {
-          lastError = error;
-          if (attempt >= (options.maxRetries ?? 2)) throw error;
-        }
-      }
-      if (lastError) throw lastError;
+      results.push(
+        await this.downloadWithRetries(
+          pluginId,
+          source,
+          options.maxRetries ?? 2,
+          options.signal,
+          options.rateLimitBytesPerSecond
+        )
+      );
+      options.onProgress?.(index + 1, total);
     }
     return results;
   }
