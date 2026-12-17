@@ -1,0 +1,790 @@
+{
+  "medianRuns": {
+    "legacy0": [
+      {
+        "type": "legacy",
+        "actual": {
+          "title": "落日航线",
+          "playing": true,
+          "progress": "0.2"
+        }
+      },
+      {
+        "type": "legacy",
+        "count": 1,
+        "wcv": 1,
+        "workers": 1,
+        "nPids": 3,
+        "privateMiB": 120.5,
+        "workingMiB": 400.3,
+        "cdp": [
+          {
+            "js": 10.1,
+            "nodes": 4122
+          },
+          {
+            "js": 1.6,
+            "nodes": 32
+          },
+          {
+            "js": 1.9,
+            "nodes": 79
+          }
+        ]
+      },
+      {
+        "type": "legacy",
+        "moveLost": false,
+        "live": 1
+      },
+      {
+        "type": "legacy",
+        "duringGridTransform": true,
+        "activeCards": 1,
+        "originalLost": false
+      },
+      {
+        "type": "legacy",
+        "menu": {
+          "menu": true,
+          "intersects": true,
+          "connected": false,
+          "rect": {
+            "x": 92,
+            "y": 200,
+            "width": 330,
+            "height": 186
+          }
+        },
+        "activeCards": 0,
+        "originalReleased": true,
+        "surface": null
+      },
+      {
+        "type": "legacy",
+        "shared": {
+          "title": "雾林漫步",
+          "playing": true,
+          "progress": "0"
+        }
+      },
+      {
+        "type": "legacy",
+        "count": 2,
+        "wcv": 2,
+        "workers": 1,
+        "nPids": 4,
+        "privateMiB": 159.3,
+        "workingMiB": 533.2,
+        "cdp": [
+          {
+            "js": 11.2,
+            "nodes": 5201
+          },
+          {
+            "js": 1.7,
+            "nodes": 32
+          },
+          {
+            "js": 1.8,
+            "nodes": 82
+          },
+          {
+            "js": 1.9,
+            "nodes": 84
+          }
+        ]
+      }
+    ],
+    "legacy3": [
+      {
+        "type": "legacy",
+        "actual": {
+          "title": "落日航线",
+          "playing": true,
+          "progress": "0.2"
+        }
+      },
+      {
+        "type": "legacy",
+        "count": 1,
+        "wcv": 1,
+        "workers": 1,
+        "nPids": 3,
+        "privateMiB": 116,
+        "workingMiB": 397.9,
+        "cdp": [
+          {
+            "js": 10.1,
+            "nodes": 4122
+          },
+          {
+            "js": 1.6,
+            "nodes": 32
+          },
+          {
+            "js": 1.9,
+            "nodes": 79
+          }
+        ]
+      },
+      {
+        "type": "legacy",
+        "moveLost": false,
+        "live": 1
+      },
+      {
+        "type": "legacy",
+        "duringGridTransform": true,
+        "activeCards": 1,
+        "originalLost": false
+      },
+      {
+        "type": "legacy",
+        "menu": {
+          "menu": true,
+          "intersects": true,
+          "connected": false,
+          "rect": {
+            "x": 92,
+            "y": 200,
+            "width": 330,
+            "height": 186
+          }
+        },
+        "activeCards": 0,
+        "originalReleased": true,
+        "surface": null
+      },
+      {
+        "type": "legacy",
+        "shared": {
+          "title": "雾林漫步",
+          "playing": true,
+          "progress": "0"
+        }
+      },
+      {
+        "type": "legacy",
+        "count": 2,
+        "wcv": 2,
+        "workers": 1,
+        "nPids": 4,
+        "privateMiB": 154.8,
+        "workingMiB": 530.1,
+        "cdp": [
+          {
+            "js": 11.2,
+            "nodes": 5201
+          },
+          {
+            "js": 1.7,
+            "nodes": 32
+          },
+          {
+            "js": 1.9,
+            "nodes": 84
+          },
+          {
+            "js": 1.9,
+            "nodes": 84
+          }
+        ]
+      }
+    ],
+    "legacy4": [
+      {
+        "type": "legacy",
+        "actual": {
+          "title": "落日航线",
+          "playing": true,
+          "progress": "0.2"
+        }
+      },
+      {
+        "type": "legacy",
+        "count": 1,
+        "wcv": 1,
+        "workers": 1,
+        "nPids": 3,
+        "privateMiB": 118.1,
+        "workingMiB": 399.5,
+        "cdp": [
+          {
+            "js": 10.1,
+            "nodes": 4122
+          },
+          {
+            "js": 1.6,
+            "nodes": 32
+          },
+          {
+            "js": 1.9,
+            "nodes": 79
+          }
+        ]
+      },
+      {
+        "type": "legacy",
+        "moveLost": false,
+        "live": 1
+      },
+      {
+        "type": "legacy",
+        "duringGridTransform": true,
+        "activeCards": 1,
+        "originalLost": false
+      },
+      {
+        "type": "legacy",
+        "menu": {
+          "menu": true,
+          "intersects": true,
+          "connected": false,
+          "rect": {
+            "x": 92,
+            "y": 200,
+            "width": 330,
+            "height": 186
+          }
+        },
+        "activeCards": 0,
+        "originalReleased": true,
+        "surface": null
+      },
+      {
+        "type": "legacy",
+        "shared": {
+          "title": "雾林漫步",
+          "playing": true,
+          "progress": "0"
+        }
+      },
+      {
+        "type": "legacy",
+        "count": 2,
+        "wcv": 2,
+        "workers": 1,
+        "nPids": 4,
+        "privateMiB": 154.8,
+        "workingMiB": 529.9,
+        "cdp": [
+          {
+            "js": 11.2,
+            "nodes": 5201
+          },
+          {
+            "js": 1.7,
+            "nodes": 32
+          },
+          {
+            "js": 1.9,
+            "nodes": 84
+          },
+          {
+            "js": 1.9,
+            "nodes": 84
+          }
+        ]
+      }
+    ],
+    "surface1": [
+      {
+        "type": "surface",
+        "actual": {
+          "title": "落日航线",
+          "playing": true,
+          "progress": "0.2",
+          "art": 680,
+          "buttons": 5,
+          "w": 298,
+          "h": 97
+        }
+      },
+      {
+        "type": "surface",
+        "count": 1,
+        "wcv": 0,
+        "workers": 1,
+        "nPids": 2,
+        "privateMiB": 90.6,
+        "workingMiB": 280.2,
+        "cdp": [
+          {
+            "js": 11,
+            "nodes": 4168
+          },
+          {
+            "js": 1.8,
+            "nodes": 87
+          }
+        ]
+      },
+      {
+        "type": "surface",
+        "moveLost": false,
+        "live": 0
+      },
+      {
+        "type": "surface",
+        "duringGridTransform": true,
+        "activeCards": 0,
+        "originalLost": false
+      },
+      {
+        "type": "surface",
+        "menu": {
+          "menu": true,
+          "intersects": true,
+          "connected": true,
+          "rect": {
+            "x": 92,
+            "y": 200,
+            "width": 330,
+            "height": 186
+          }
+        },
+        "activeCards": 0,
+        "start": "4.4",
+        "surface": {
+          "title": "落日航线",
+          "playing": true,
+          "progress": "5.2",
+          "art": 680,
+          "buttons": 5,
+          "w": 298,
+          "h": 97
+        }
+      },
+      {
+        "type": "surface",
+        "shared": {
+          "title": "雾林漫步",
+          "playing": true,
+          "progress": "0",
+          "art": 680,
+          "buttons": 5,
+          "w": 298,
+          "h": 97
+        }
+      },
+      {
+        "type": "surface",
+        "count": 2,
+        "wcv": 0,
+        "workers": 1,
+        "nPids": 2,
+        "privateMiB": 111.5,
+        "workingMiB": 299.4,
+        "cdp": [
+          {
+            "js": 8.9,
+            "nodes": 3983
+          },
+          {
+            "js": 2.4,
+            "nodes": 96
+          }
+        ]
+      }
+    ],
+    "surface2": [
+      {
+        "type": "surface",
+        "actual": {
+          "title": "落日航线",
+          "playing": true,
+          "progress": "0.2",
+          "art": 680,
+          "buttons": 5,
+          "w": 298,
+          "h": 97
+        }
+      },
+      {
+        "type": "surface",
+        "count": 1,
+        "wcv": 0,
+        "workers": 1,
+        "nPids": 2,
+        "privateMiB": 93.7,
+        "workingMiB": 282.8,
+        "cdp": [
+          {
+            "js": 11.1,
+            "nodes": 4168
+          },
+          {
+            "js": 1.8,
+            "nodes": 87
+          }
+        ]
+      },
+      {
+        "type": "surface",
+        "moveLost": false,
+        "live": 0
+      },
+      {
+        "type": "surface",
+        "duringGridTransform": true,
+        "activeCards": 0,
+        "originalLost": false
+      },
+      {
+        "type": "surface",
+        "menu": {
+          "menu": true,
+          "intersects": true,
+          "connected": true,
+          "rect": {
+            "x": 92,
+            "y": 200,
+            "width": 330,
+            "height": 186
+          }
+        },
+        "activeCards": 0,
+        "start": "4.4",
+        "surface": {
+          "title": "落日航线",
+          "playing": true,
+          "progress": "5.2",
+          "art": 680,
+          "buttons": 5,
+          "w": 298,
+          "h": 97
+        }
+      },
+      {
+        "type": "surface",
+        "shared": {
+          "title": "雾林漫步",
+          "playing": true,
+          "progress": "0.2",
+          "art": 680,
+          "buttons": 5,
+          "w": 298,
+          "h": 97
+        }
+      },
+      {
+        "type": "surface",
+        "count": 2,
+        "wcv": 0,
+        "workers": 1,
+        "nPids": 2,
+        "privateMiB": 113.2,
+        "workingMiB": 301.6,
+        "cdp": [
+          {
+            "js": 8.8,
+            "nodes": 3983
+          },
+          {
+            "js": 2.4,
+            "nodes": 96
+          }
+        ]
+      }
+    ],
+    "surface5": [
+      {
+        "type": "surface",
+        "actual": {
+          "title": "落日航线",
+          "playing": true,
+          "progress": "0.2",
+          "art": 680,
+          "buttons": 5,
+          "w": 298,
+          "h": 97
+        }
+      },
+      {
+        "type": "surface",
+        "count": 1,
+        "wcv": 0,
+        "workers": 1,
+        "nPids": 2,
+        "privateMiB": 95.5,
+        "workingMiB": 283.7,
+        "cdp": [
+          {
+            "js": 10.5,
+            "nodes": 4168
+          },
+          {
+            "js": 1.8,
+            "nodes": 87
+          }
+        ]
+      },
+      {
+        "type": "surface",
+        "moveLost": false,
+        "live": 0
+      },
+      {
+        "type": "surface",
+        "duringGridTransform": true,
+        "activeCards": 0,
+        "originalLost": false
+      },
+      {
+        "type": "surface",
+        "menu": {
+          "menu": true,
+          "intersects": true,
+          "connected": true,
+          "rect": {
+            "x": 92,
+            "y": 200,
+            "width": 330,
+            "height": 186
+          }
+        },
+        "activeCards": 0,
+        "start": "4.4",
+        "surface": {
+          "title": "落日航线",
+          "playing": true,
+          "progress": "5.2",
+          "art": 680,
+          "buttons": 5,
+          "w": 298,
+          "h": 97
+        }
+      },
+      {
+        "type": "surface",
+        "shared": {
+          "title": "雾林漫步",
+          "playing": true,
+          "progress": "0.2",
+          "art": 680,
+          "buttons": 5,
+          "w": 298,
+          "h": 97
+        }
+      },
+      {
+        "type": "surface",
+        "count": 2,
+        "wcv": 0,
+        "workers": 1,
+        "nPids": 2,
+        "privateMiB": 112.5,
+        "workingMiB": 300.3,
+        "cdp": [
+          {
+            "js": 11.8,
+            "nodes": 5283
+          },
+          {
+            "js": 2.4,
+            "nodes": 96
+          }
+        ]
+      }
+    ]
+  },
+  "cssTransition": {
+    "legacy": [
+      {
+        "type": "legacy",
+        "actual": {
+          "title": "落日航线",
+          "playing": true,
+          "progress": "0.2"
+        }
+      },
+      {
+        "type": "legacy",
+        "count": 1,
+        "wcv": 1,
+        "workers": 1,
+        "nPids": 3,
+        "privateMiB": 122.2,
+        "workingMiB": 403,
+        "cdp": [
+          {
+            "js": 10.1,
+            "nodes": 4122
+          },
+          {
+            "js": 1.6,
+            "nodes": 32
+          },
+          {
+            "js": 1.9,
+            "nodes": 79
+          }
+        ]
+      },
+      {
+        "type": "legacy",
+        "moveLost": false,
+        "live": 1
+      },
+      {
+        "type": "legacy",
+        "duringGridTransform": true,
+        "activeCards": 0,
+        "originalLost": true
+      },
+      {
+        "type": "legacy",
+        "menu": {
+          "menu": true,
+          "intersects": true,
+          "connected": false,
+          "rect": {
+            "x": 92,
+            "y": 200,
+            "width": 330,
+            "height": 186
+          }
+        },
+        "activeCards": 0,
+        "originalReleased": true,
+        "surface": null
+      },
+      {
+        "type": "legacy",
+        "shared": {
+          "title": "雾林漫步",
+          "playing": true,
+          "progress": "0"
+        }
+      },
+      {
+        "type": "legacy",
+        "count": 2,
+        "wcv": 2,
+        "workers": 1,
+        "nPids": 4,
+        "privateMiB": 157.8,
+        "workingMiB": 533.4,
+        "cdp": [
+          {
+            "js": 11.2,
+            "nodes": 5211
+          },
+          {
+            "js": 1.7,
+            "nodes": 32
+          },
+          {
+            "js": 1.9,
+            "nodes": 84
+          },
+          {
+            "js": 1.9,
+            "nodes": 84
+          }
+        ]
+      }
+    ],
+    "surface": [
+      {
+        "type": "surface",
+        "actual": {
+          "title": "落日航线",
+          "playing": true,
+          "progress": "0.2",
+          "art": 680,
+          "buttons": 5,
+          "w": 298,
+          "h": 97
+        }
+      },
+      {
+        "type": "surface",
+        "count": 1,
+        "wcv": 0,
+        "workers": 1,
+        "nPids": 2,
+        "privateMiB": 92.5,
+        "workingMiB": 281.2,
+        "cdp": [
+          {
+            "js": 10.5,
+            "nodes": 4168
+          },
+          {
+            "js": 1.8,
+            "nodes": 87
+          }
+        ]
+      },
+      {
+        "type": "surface",
+        "moveLost": false,
+        "live": 0
+      },
+      {
+        "type": "surface",
+        "duringGridTransform": true,
+        "activeCards": 0,
+        "originalLost": false
+      },
+      {
+        "type": "surface",
+        "menu": {
+          "menu": true,
+          "intersects": true,
+          "connected": true,
+          "rect": {
+            "x": 92,
+            "y": 200,
+            "width": 330,
+            "height": 186
+          }
+        },
+        "activeCards": 0,
+        "start": "4.4",
+        "surface": {
+          "title": "落日航线",
+          "playing": true,
+          "progress": "5.2",
+          "art": 680,
+          "buttons": 5,
+          "w": 298,
+          "h": 97
+        }
+      },
+      {
+        "type": "surface",
+        "shared": {
+          "title": "雾林漫步",
+          "playing": true,
+          "progress": "0",
+          "art": 680,
+          "buttons": 5,
+          "w": 298,
+          "h": 97
+        }
+      },
+      {
+        "type": "surface",
+        "count": 2,
+        "wcv": 0,
+        "workers": 1,
+        "nPids": 2,
+        "privateMiB": 110.2,
+        "workingMiB": 297.9,
+        "cdp": [
+          {
+            "js": 11.9,
+            "nodes": 5283
+          },
+          {
+            "js": 2.4,
+            "nodes": 96
+          }
+        ]
+      }
+    ]
+  }
+}
