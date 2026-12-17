@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+import PluginExtensionHost from '@/windows/shared/PluginExtensionHost.vue';
 import type { AiAgentMode, AiInteractionMode } from '@/contracts/ai';
 import type {
   AppConfigPatch,
@@ -2924,6 +2925,7 @@ function scriptTypeLabel(type: string) {
         size="md"
         @update:modelValue="handleSettingsTabChange"
       />
+      <PluginExtensionHost location="settings" />
     </nav>
 
     <div class="page-body">

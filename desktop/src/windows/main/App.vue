@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PluginExtensionHost from '@/windows/shared/PluginExtensionHost.vue';
 import { useElementSize } from '@vueuse/core';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -348,6 +349,7 @@ onBeforeUnmount(() => {
         :parent-height="containerHeight"
         :parent-width="containerWidth"
       />
+      <PluginExtensionHost v-if="!isPopupMode" location="sidebar.left" />
       <div class="page-router-viewport">
         <div
           v-show="firstVisitProgressVisible"
@@ -411,7 +413,9 @@ onBeforeUnmount(() => {
       </div>
       <!-- WebView 保活容器：与 router-view 平级 -->
       <WebViewKeepAlive v-if="!isPopupMode" />
+      <PluginExtensionHost v-if="!isPopupMode" location="sidebar.right" />
     </div>
+    <PluginExtensionHost v-if="!isPopupMode" location="statusbar" />
     <GlobalContextMenu />
     <ConfirmDialog />
     <TextPromptDialog />

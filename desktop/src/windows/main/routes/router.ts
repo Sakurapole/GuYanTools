@@ -21,6 +21,13 @@ const routes: RouteRecordRaw[] = [
     component: () => import('../pages/Plugins/Plugins.vue'),
     meta: { title: '插件平台' },
   },
+  // Keep canonical links actionable even after removal or a failed upgrade. Registered
+  // static routes win; the runtime page independently checks the installed contribution.
+  {
+    path: '/plugins/runtime/:pluginId/:pageId',
+    component: () => import('../pages/Plugins/PluginRuntimePage.vue'),
+    meta: { title: '插件页面' },
+  },
   {
     path: '/plugins/docs',
     component: () => import('../pages/Plugins/PluginDevelopmentDocs.vue'),

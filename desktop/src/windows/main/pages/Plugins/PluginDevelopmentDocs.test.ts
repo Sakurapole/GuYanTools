@@ -87,6 +87,27 @@ const parsedDocs = [
 ];
 
 describe('PluginDevelopmentDocs parsing, highlighting, and style contracts', () => {
+  it('keeps the first build and Hello permissions aligned with the example', () => {
+    const manifest = JSON.parse(readFileSync(
+      resolve(process.cwd(), '../examples/hello-plugin/guyantools.plugin.json'), 'utf8'
+    ));
+    for (const source of [gettingStartedSource, fullGuideSource, exampleSource]) {
+      const steps = ['plugin-sdk', 'plugin-vite', 'plugin-cli'].map(name =>
+        source.indexOf(`pnpm --dir packages/${name} run build`)
+      );
+      expect(steps[0]).toBeGreaterThan(-1);
+      expect(steps[1]).toBeGreaterThan(steps[0]);
+      expect(steps[2]).toBeGreaterThan(steps[1]);
+    }
+    for (const permission of manifest.permissions) {
+      expect(gettingStartedSource).toContain(permission);
+      expect(developmentSource).toContain(permission);
+    }
+    expect(demoPageSource).toContain('src/env.d.ts?raw');
+    expect(demoPageSource).toContain('tsconfig.json?raw');
+    expect(fullGuideSource).not.toContain('guyan-tools.plugin.json');
+  });
+
   it('parses all five markdown docs into structured sections, code frames, and tables', () => {
     const startDoc = parsedDocs[0];
     const referenceDoc = parsedDocs[2];
@@ -104,7 +125,8 @@ describe('PluginDevelopmentDocs parsing, highlighting, and style contracts', () 
     const structureSection = fullGuideDoc.sections.find((s) => s.title.includes('项目结构'));
     expect(structureSection?.blocks.some((b) => b.kind === 'code' && b.lang === 'text')).toBe(true);
 
-    expect(exampleDoc.sections).toHaveLength(0);
+    const headings = Array.from(exampleSource.matchAll(/^## (.+)$/gm), match => match[1].trim());
+    expect(exampleDoc.sections.map(section => section.title)).toEqual(headings);
     expect(exampleDoc.introBlocks.some((b) => b.kind === 'code' && b.lang === 'shell')).toBe(true);
   });
 

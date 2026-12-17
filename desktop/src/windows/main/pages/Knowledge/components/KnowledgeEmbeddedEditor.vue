@@ -1,119 +1,145 @@
 <script setup lang="ts">
-import { nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue';
-import type { PluginViewportBounds } from '@/contracts/plugin_host';
+import { onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue';
+import type { PluginKnowledgeEditorViewInput, PluginViewportBounds } from '@/contracts/plugin_host';
+import UiButton from '../../../components/ui/UiButton.vue';
+import PluginSurfaceNotice from '../../Plugins/PluginSurfaceNotice.vue';
+import { usePluginSurface, surfaceError, type SurfaceIssue } from '../../Plugins/plugin_surface';
+import { exportKnowledgeOriginal, prepareLegacyEditor } from '../knowledge_editor_migration';
 
-const props = defineProps<{
-  active: boolean;
-  pluginId: string;
-  pageId: string;
-  editorId: string;
-  formatId: string;
-  knowledgePageId: string;
-  assetId: string;
-}>();
-
+const props = defineProps<Omit<PluginKnowledgeEditorViewInput, 'bounds'> & { active: boolean }>();
 const emit = defineEmits<{
   ready: [mountId: string];
   error: [message: string];
+  preview: [];
 }>();
-
-const hostRef = ref<HTMLElement | null>(null);
-let mountId = '';
-let resizeObserver: ResizeObserver | null = null;
-let disposed = false;
+const { mode } = usePluginSurface(props.pluginId, props.pageId, props);
+const hostRef = ref<HTMLElement>();
+const issue = ref<SurfaceIssue>();
+const exporting = ref(false);
+const controller = new AbortController();
+const mountId = ref('');
+let resizeObserver: ResizeObserver;
+let activated = true;
 let mounting = false;
-let lastBounds: PluginViewportBounds | null = null;
+let lastBounds: PluginViewportBounds | undefined;
 
-function readBounds(): PluginViewportBounds | null {
-  const element = hostRef.value;
-  if (!element) return null;
-  const rect = element.getBoundingClientRect();
-  if (rect.width <= 0 || rect.height <= 0) return null;
-  return {
-    x: Math.round(rect.x),
-    y: Math.round(rect.y),
-    width: Math.round(rect.width),
-    height: Math.round(rect.height),
-  };
+function blocked() {
+  return controller.signal.aborted || mode.value !== 'legacy' || !!issue.value;
 }
 
 async function syncView() {
-  if (!mountId || disposed) return;
-  const bounds = readBounds();
-  if (!bounds) return;
-  lastBounds = bounds;
+  const el = hostRef.value;
+  if (!el || controller.signal.aborted) return;
+  const rect = el.getBoundingClientRect();
+  const visible =
+    activated &&
+    props.active &&
+    !document.hidden &&
+    !blocked() &&
+    rect.width >= 1 &&
+    rect.height >= 1;
+  if (visible)
+    lastBounds = {
+      x: Math.round(rect.x),
+      y: Math.round(rect.y),
+      width: Math.round(rect.width),
+      height: Math.round(rect.height),
+    };
+  if (!lastBounds || (mounting && !mountId.value)) return;
+  const api = window.pluginHostApi;
   try {
-    await window.pluginHostApi?.updateKnowledgeEditorView(mountId, bounds, props.active);
-  } catch (error) {
-    if (!disposed) emit('error', error instanceof Error ? error.message : String(error));
-  }
-}
-
-async function mount() {
-  if (mountId || mounting || disposed) return;
-  const bounds = readBounds();
-  if (!bounds || !window.pluginHostApi) return;
-  mounting = true;
-  try {
-    const result = await window.pluginHostApi.mountKnowledgeEditor({
-      pluginId: props.pluginId,
-      pageId: props.pageId,
-      editorId: props.editorId,
-      formatId: props.formatId,
-      knowledgePageId: props.knowledgePageId,
-      assetId: props.assetId,
-      bounds,
-    });
-    if (disposed) {
-      await window.pluginHostApi.unmountKnowledgeEditor(result.mountId);
+    if (mountId.value) {
+      await api.updateKnowledgeEditorView(mountId.value, lastBounds, visible);
       return;
     }
-    mountId = result.mountId;
-    lastBounds = bounds;
-    emit('ready', mountId);
-    await window.pluginHostApi.updateKnowledgeEditorView(mountId, bounds, props.active);
+    if (!visible) return;
+    mounting = true;
+    await prepareLegacyEditor(props, blocked);
+    if (blocked() || !activated || !props.active || document.hidden) return;
+    const { pluginId, pageId, editorId, formatId, knowledgePageId, assetId } = props;
+    const result = await api.mountKnowledgeEditor({
+      pluginId,
+      pageId,
+      editorId,
+      formatId,
+      knowledgePageId,
+      assetId,
+      bounds: lastBounds,
+    });
+    if (blocked()) {
+      await api.unmountKnowledgeEditor(result.mountId);
+      return;
+    }
+    mountId.value = result.mountId;
+    emit('ready', result.mountId);
+    await api.updateKnowledgeEditorView(
+      result.mountId,
+      lastBounds,
+      activated && props.active && !document.hidden
+    );
   } catch (error) {
-    if (!disposed) emit('error', error instanceof Error ? error.message : String(error));
+    if (blocked()) return;
+    issue.value = surfaceError(error);
+    emit('error', '编辑器不可用，请检查插件状态或导出导入时的原件。');
   } finally {
     mounting = false;
   }
 }
 
-onMounted(() => {
-  resizeObserver = new ResizeObserver(() => void syncView());
-  if (hostRef.value) resizeObserver.observe(hostRef.value);
-  void nextTick(() => {
-    requestAnimationFrame(() => requestAnimationFrame(() => void mount()));
-  });
-});
-
-watch(() => props.active, () => void syncView());
-onDeactivated(() => {
-  if (!mountId || !lastBounds) return;
-  void window.pluginHostApi?.updateKnowledgeEditorView(mountId, lastBounds, false);
-});
-onActivated(() => void syncView());
-
-onBeforeUnmount(() => {
-  disposed = true;
-  resizeObserver?.disconnect();
-  resizeObserver = null;
-  if (mountId) {
-    void window.pluginHostApi?.unmountKnowledgeEditor(mountId).catch((error: unknown) => {
-      console.error('释放知识库编辑器失败', error);
-    });
+async function exportOriginal() {
+  if (exporting.value) return;
+  exporting.value = true;
+  try {
+    await exportKnowledgeOriginal(props, controller.signal);
+  } catch {
+    if (!controller.signal.aborted) emit('error', '无法导出原件，请返回知识库检查源文件。');
+  } finally {
+    exporting.value = false;
   }
-  mountId = '';
+}
+
+onMounted(() => {
+  resizeObserver = new ResizeObserver(syncView);
+  resizeObserver.observe(hostRef.value!);
+  document.addEventListener('visibilitychange', syncView);
+});
+watch([mode, () => props.active], syncView, { flush: 'post' });
+onDeactivated(() => {
+  activated = false;
+  void syncView();
+});
+onActivated(() => {
+  activated = true;
+  void syncView();
+});
+onBeforeUnmount(() => {
+  controller.abort();
+  resizeObserver.disconnect();
+  document.removeEventListener('visibilitychange', syncView);
+  if (mountId.value)
+    void window.pluginHostApi.unmountKnowledgeEditor(mountId.value).catch(() => {});
 });
 </script>
 
 <template>
-  <div ref="hostRef" class="knowledge-embedded-editor" :aria-hidden="!active" />
+  <div ref="hostRef" class="knowledge-embedded-editor" :aria-hidden="!props.active">
+    <div v-if="mode === 'checking'" role="status">正在检查编辑器…</div>
+    <PluginSurfaceNotice
+      v-else-if="issue || mode !== 'legacy'"
+      :issue="issue || (mode === 'remote' || mode === 'legacy' ? 'editor' : mode)"
+      :plugin-id="pluginId"
+    >
+      <p>导出的是导入时的原件，不包含工作副本中的修改。请勿删除原件或工作副本。</p>
+      <template #actions>
+        <UiButton v-if="!mountId" size="sm" @click="emit('preview')">返回预览</UiButton>
+        <UiButton size="sm" :disabled="exporting" @click="exportOriginal">导出原件</UiButton>
+      </template>
+    </PluginSurfaceNotice>
+  </div>
 </template>
 
 <style scoped>
 .knowledge-embedded-editor {
-  position: relative;
   width: 100%;
   height: 100%;
   min-width: 0;

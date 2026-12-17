@@ -70,7 +70,12 @@ async function bootstrap() {
   await updaterStore.initialize();
   reportSplashProgress(75);
 
-  router.afterEach((to) => {
+  router.afterEach((to, _from, failure) => {
+    // A tab action can select or close the old tab before a plugin's leave guard runs.
+    if (failure) {
+      syncRouteToPageTabs(router.currentRoute.value, barStore);
+      return;
+    }
     const globalStore = useGlobalStore(pinia);
     const title = typeof to.meta.title === 'string' ? to.meta.title : 'GuYanTools';
     globalStore.setCurrentPage(title);
@@ -83,6 +88,15 @@ async function bootstrap() {
   app.mount('#guyan-tools');
   await nextTick();
   reportSplashProgress(100);
+  window.pluginHostApi?.onStartupPages?.((pages) => {
+    if (!pages.length) return;
+    registerPluginRoutes(pages);
+    // Open all tabs, but mount only the selected page surface.
+    for (const page of pages.slice(0, -1)) {
+      syncRouteToPageTabs(router.resolve(page.routePath), barStore);
+    }
+    void router.push(pages[pages.length - 1].routePath);
+  });
   window.splashApi?.notifyMainRendererReady();
 
   // Font enumeration can be slow on Windows and is only needed by Settings.

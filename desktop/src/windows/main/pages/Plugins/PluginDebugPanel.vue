@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import PluginAIToolsPanel from './PluginAIToolsPanel.vue';
+import PluginRuntimeMetrics from './PluginRuntimeMetrics.vue';
 import PluginActionIcon from './PluginActionIcon.vue';
 import { computed, ref, watch } from 'vue';
 import type {
@@ -55,10 +57,8 @@ const filteredAudit = computed(() => {
     : info.value.audit;
 });
 
-function settingValue(key: string, schema: PluginSettingSchema): string | number {
-  return schema.type === 'number'
-    ? Number(settings.value[key] ?? schema.default ?? 0)
-    : String(settings.value[key] ?? schema.default ?? '');
+function settingValue(key: string, schema: PluginSettingSchema): string {
+  return String(settings.value[key] ?? schema.default ?? (schema.type === 'number' ? 0 : ''));
 }
 
 function settingOptions(schema: PluginSettingSchema): UiSelectOption[] {
@@ -137,6 +137,8 @@ watch(
           最近错误：{{ info.record.error }}
         </p>
 
+        <PluginRuntimeMetrics :plugin-id="pluginId" :visible="visible" />
+        <PluginAIToolsPanel :plugin-id="pluginId" />
         <section class="plugin-debug__section">
           <h3>权限</h3>
           <ul class="plugin-debug__list">

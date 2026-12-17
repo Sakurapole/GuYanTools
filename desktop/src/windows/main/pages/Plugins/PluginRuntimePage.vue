@@ -1,130 +1,106 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
-import { useRoute } from 'vue-router';
-import { notifyError } from '../../composables/useInAppNotification';
+import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute } from 'vue-router';
+import { useConfirmDialog } from '../../composables/useConfirmDialog';
+import UiButton from '../../components/ui/UiButton.vue';
 import { resolvePluginPageIdentity } from './plugin_runtime_identity';
+import { usePluginSurface } from './plugin_surface';
+import PluginSurfaceNotice from './PluginSurfaceNotice.vue';
+import RemotePluginPage from './RemotePluginPage.vue';
+import LegacyPluginPage from './LegacyPluginPage.vue';
 
 const route = useRoute();
-const hostRef = ref<HTMLElement | null>(null);
+const { pluginId, pageId } = resolvePluginPageIdentity(route);
+const { knowledgePageId, assetId, editorId, formatId } = route.query;
+// assetId alone can also be a regular tool's deep link.
+const editorRequest =
+  knowledgePageId !== undefined || (editorId !== undefined && formatId !== undefined);
+const knowledgeEditor =
+  typeof knowledgePageId === 'string' &&
+  typeof assetId === 'string' &&
+  typeof editorId === 'string' &&
+  typeof formatId === 'string' &&
+  knowledgePageId &&
+  assetId &&
+  editorId &&
+  formatId
+    ? { pageId: knowledgePageId, assetId, editorId, formatId }
+    : undefined;
+const { mode, refresh } = usePluginSurface(pluginId, pageId, knowledgeEditor);
+const { show } = useConfirmDialog();
+const edited = ref(false);
 
-const pluginIdentity = resolvePluginPageIdentity({
-  meta: route.meta as Record<string, unknown>,
-  params: route.params as Record<string, unknown>,
-});
-const pluginId = pluginIdentity.pluginId;
-const pageId = pluginIdentity.pageId;
-const errorMessage = ref('');
-
-let resizeObserver: ResizeObserver | null = null;
-let boundsSyncTimers: number[] = [];
-
-function readBounds() {
-  const element = hostRef.value;
-  if (!element) {
-    return null;
-  }
-
-  const rect = element.getBoundingClientRect();
-  return {
-    x: Math.round(rect.x),
-    y: Math.round(rect.y),
-    width: Math.round(rect.width),
-    height: Math.round(rect.height),
-  };
-}
-
-async function syncPageMount() {
-  if (!window.pluginHostApi) {
-    errorMessage.value = 'pluginHostApi 不可用';
-    return;
-  }
-
-  const bounds = readBounds();
-  if (!bounds || bounds.width <= 0 || bounds.height <= 0) {
-    return;
-  }
-
-  try {
-    const query = route.query as Record<string, unknown>;
-    const knowledgeEditor =
-      typeof query.knowledgePageId === 'string' &&
-      typeof query.assetId === 'string' &&
-      typeof query.editorId === 'string' &&
-      typeof query.formatId === 'string'
-        ? { pageId: query.knowledgePageId, assetId: query.assetId, editorId: query.editorId, formatId: query.formatId }
-        : undefined;
-    await window.pluginHostApi.mountPage(pluginId, pageId, bounds, knowledgeEditor);
-    errorMessage.value = '';
-  } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : '插件页面挂载失败';
-    notifyError(error, '插件页面挂载失败');
-  }
-}
-
-function scheduleBoundsSync() {
-  boundsSyncTimers.forEach((timer) => window.clearTimeout(timer));
-  boundsSyncTimers = [0, 100, 300, 700].map((delay) =>
-    window.setTimeout(() => {
-      void updateBounds();
-    }, delay)
+// Remote UI has no durable-save acknowledgement. Do not infer a save from a patch or an ACK.
+function confirmLeave() {
+  return (
+    !edited.value ||
+    show({
+      title: '离开插件页面？',
+      message: '此页面有输入，宿主无法确认是否已保存。请先在插件内保存或复制内容。',
+      confirmText: '仍然离开',
+      cancelText: '返回页面',
+      danger: true,
+    })
   );
 }
-
-async function updateBounds() {
-  if (!window.pluginHostApi) {
-    return;
-  }
-
-  const bounds = readBounds();
-  if (!bounds || bounds.width <= 0 || bounds.height <= 0) {
-    return;
-  }
-
-  await window.pluginHostApi.updateMountedPageBounds(bounds);
+function beforeUnload(event: BeforeUnloadEvent) {
+  if (!edited.value) return;
+  event.preventDefault();
+  event.returnValue = '';
 }
-
-onMounted(() => {
-  resizeObserver = new ResizeObserver(() => {
-    scheduleBoundsSync();
-  });
-
-  if (hostRef.value) {
-    resizeObserver.observe(hostRef.value);
-  }
-
-  void nextTick(async () => {
-    // The route host can receive its final width after the main shell's
-    // sidebar and bottom bar finish their first layout pass. Mount once after
-    // two frames, then re-apply bounds during that settling window.
-    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-    await syncPageMount();
-    scheduleBoundsSync();
-  });
-  window.addEventListener('resize', updateBounds);
+onBeforeRouteLeave(confirmLeave);
+onBeforeRouteUpdate((to, from) => {
+  // The shell keys pages by path, not query. Never reuse a document session for another asset.
+  if (to.path !== from.path) return confirmLeave();
+  if (
+    !editorRequest &&
+    to.query.knowledgePageId === undefined &&
+    (to.query.editorId === undefined || to.query.formatId === undefined)
+  )
+    return true;
+  return ['knowledgePageId', 'assetId', 'editorId', 'formatId'].every(
+    (key) => to.query[key] === from.query[key]
+  );
 });
-
-onBeforeUnmount(() => {
-  resizeObserver?.disconnect();
-  resizeObserver = null;
-  boundsSyncTimers.forEach((timer) => window.clearTimeout(timer));
-  boundsSyncTimers = [];
-  window.removeEventListener('resize', updateBounds);
-  void window.pluginHostApi?.unmountPage(pluginId, pageId);
-});
+onMounted(() => window.addEventListener('beforeunload', beforeUnload));
+onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload));
 </script>
 
 <template>
-  <div ref="hostRef" class="plugin-runtime-page">
-    <div
-      v-if="errorMessage"
-      class="plugin-runtime-page__error ui-status-banner ui-status-banner--danger"
-    >
-      {{ errorMessage }}
-    </div>
+  <div class="plugin-runtime-page">
+    <div v-if="mode === 'checking'" role="status">正在检查插件…</div>
+    <PluginSurfaceNotice
+      v-else-if="editorRequest && !knowledgeEditor"
+      issue="editor"
+      :plugin-id="pluginId"
+    />
+    <RemotePluginPage
+      v-else-if="mode === 'remote'"
+      :plugin-id="pluginId"
+      :page-id="pageId"
+      @edited="edited = true"
+    />
+    <LegacyPluginPage
+      v-else-if="mode === 'legacy'"
+      :plugin-id="pluginId"
+      :page-id="pageId"
+      :knowledge-editor="knowledgeEditor"
+    />
+    <PluginSurfaceNotice v-else :issue="mode" :plugin-id="pluginId">
+      <template #actions>
+        <UiButton
+          v-if="knowledgeEditor"
+          size="sm"
+          @click="$router.push({ path: '/knowledge', query: { nodeId: knowledgeEditor.pageId } })"
+          >在知识库查看</UiButton
+        >
+        <UiButton v-if="mode === 'failed'" size="sm" @click="refresh">重试</UiButton>
+      </template>
+    </PluginSurfaceNotice>
   </div>
 </template>
 
-<style scoped lang="scss">
+<style scoped>
 .plugin-runtime-page {
   position: relative;
   width: 100%;
@@ -132,13 +108,5 @@ onBeforeUnmount(() => {
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  background: transparent;
-}
-
-.plugin-runtime-page__error {
-  position: absolute;
-  z-index: 1;
-  inset: 16px;
-  height: fit-content;
 }
 </style>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import PluginExtensionHost from '@/windows/shared/PluginExtensionHost.vue';
 import { computed, onBeforeUnmount, onMounted, ref, watch, type CSSProperties } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
 import IconRenderer from '@/windows/main/components/ui/IconRenderer.vue';
 import UiButton from '@/windows/main/components/ui/UiButton.vue';
 import UiColorPicker from '@/windows/main/components/ui/UiColorPicker.vue';
@@ -24,7 +25,7 @@ import {
   setKnowledgeTabZoom,
   type KnowledgeTab,
 } from './knowledge_tabs';
-import { useContextMenu } from '@/windows/main/composables/useContextMenu';
+import { knowledgeMenuSelection, textMenuSelection, useContextMenu } from '@/windows/main/composables/useContextMenu';
 import { getKnowledgeMenuPosition } from './knowledge_menu_position';
 import { getKnowledgeImagePreviewSize } from './knowledge_image_preview';
 import { createKnowledgeSpaceMenuItems } from './knowledge_space_menu';
@@ -160,7 +161,7 @@ const aiConfigStore = useAiConfigStore();
 const route = useRoute();
 const router = useRouter();
 const todoStore = useTodoStore();
-const { show: showConfirm } = useConfirmDialog();
+const { show: showConfirm, visible: confirming } = useConfirmDialog();
 const { show: showTextPrompt } = useTextPromptDialog();
 const {
   open: openContextMenu,
@@ -450,6 +451,10 @@ const matchingKnowledgeEditors = computed(() => {
     )
   );
 });
+const previewExtension = computed(() => {
+  const extension = store.selectedAsset?.extension?.toLowerCase().replace(/^\./, '');
+  return extension && /^[a-z0-9_-]{1,32}$/.test(extension) ? extension : undefined;
+});
 const documentSections = computed(() => originalFilePreview.value?.sections ?? []);
 const documentSlides = computed(() => originalFilePreview.value?.slides ?? []);
 const documentSheets = computed(() => originalFilePreview.value?.sheets ?? []);
@@ -571,18 +576,8 @@ onMounted(() => {
     void window.pluginHostApi
       ?.listContributions()
       .then((summary) => {
-        const nextEditors = summary.knowledgeEditors ?? [];
-        const available = new Set(
-          nextEditors.map((editor) => `${editor.pluginId}:${editor.editorId}`)
-        );
-        knowledgeEditors.value = nextEditors;
-        knowledgeTabs.value = knowledgeTabs.value.map((tab) => {
-          if (!tab.embeddedEditor) return tab;
-          const key = `${tab.embeddedEditor.pluginId}:${tab.embeddedEditor.editorId}`;
-          return available.has(key)
-            ? tab
-            : { ...tab, embeddedEditor: undefined, editorMountId: undefined, dirty: false };
-        });
+        // Keep open documents and their dirty flags until the user confirms closing them.
+        knowledgeEditors.value = summary.knowledgeEditors ?? [];
       })
       .catch(() => {
         knowledgeEditors.value = [];
@@ -620,29 +615,8 @@ async function openKnowledgeEditor(editor: PluginKnowledgeEditorDescriptor) {
       item.mimeTypes?.some((mimeType) => mimeType.toLowerCase() === asset.mimeType.toLowerCase())
   );
   if (!format) return;
-  const properties = store.selectedPage.page.propertiesJson
-    ? (JSON.parse(store.selectedPage.page.propertiesJson) as Record<string, unknown>)
-    : {};
-  if (!window.knowledgeApi) return;
-  try {
-    await window.knowledgeApi.updatePage(store.selectedPage.node.id, {
-      propertiesJson: JSON.stringify({
-        ...properties,
-        schema: 'guyantools.external-editor-page',
-        version: 1,
-        pluginId: editor.pluginId,
-        editorId: editor.editorId,
-        formatId: format.id,
-        originalAssetId: asset.id,
-        workingAssetId: asset.id,
-        originalFileName: asset.originalName,
-        mimeType: asset.mimeType,
-      }),
-    });
-  } catch (error) {
-    notifyError(error, '知识库编辑器打开失败');
-    return;
-  }
+  // Binding metadata is prepared only after the embedded host admits a legacy editor.
+  if (knowledgeTabs.value.some((tab) => tab.id === page.node.id && tab.embeddedEditor)) return;
   const result = openKnowledgeTab(knowledgeTabs.value, {
     id: page.node.id,
     nodeId: page.node.id,
@@ -776,7 +750,7 @@ watch(
   [() => store.markdownDirty, () => store.blockDirty, () => store.canvasDirty],
   ([markdownDirty, blockDirty, canvasDirty]) => {
     const nodeId = activeKnowledgeTabId.value;
-    if (!nodeId) return;
+    if (!nodeId || knowledgeTabs.value.some((tab) => tab.id === nodeId && tab.embeddedEditor)) return;
     markKnowledgeTabDirty(nodeId, markdownDirty || blockDirty || canvasDirty);
   }
 );
@@ -1285,6 +1259,8 @@ function openKnowledgePersonalizationMenu(
   event: MouseEvent,
   region: KnowledgePersonalizationRegion
 ) {
+  const node = region === 'editor' && store.selectedNode;
+  const target = node ? knowledgeMenuSelection(node, store, event.currentTarget as HTMLElement) : undefined;
   openContextMenu(event.clientX, event.clientY, [
     {
       id: 'knowledge-personalization-page',
@@ -1297,7 +1273,7 @@ function openKnowledgePersonalizationMenu(
       divided: true,
       action: () => openKnowledgePersonalizationPanel(region),
     },
-  ]);
+  ], region === 'editor' ? textMenuSelection(event, target) : undefined);
 }
 
 function openKnowledgeCreateMenu(event: MouseEvent) {
@@ -2121,7 +2097,7 @@ async function closeKnowledgeTabById(tabId: string) {
   const tab = knowledgeTabs.value.find((item) => item.id === tabId);
   if (!tab) return;
   const editorDirty = tab.editorMountId
-    ? await window.pluginHostApi?.getKnowledgeEditorDirty(tab.editorMountId).catch(() => false)
+    ? (await window.pluginHostApi?.getKnowledgeEditorDirty(tab.editorMountId).catch(() => true)) ?? true
     : false;
   const selectedDraftDirty = store.selectedNodeId === tab.nodeId && hasUnsavedDraft();
   if (tab.dirty || editorDirty || selectedDraftDirty) {
@@ -2153,6 +2129,13 @@ async function closeKnowledgeTabById(tabId: string) {
 
 function markKnowledgeTabDirty(tabId: string, dirty: boolean) {
   knowledgeTabs.value = setKnowledgeTabDirty(knowledgeTabs.value, tabId, dirty);
+}
+
+function returnToKnowledgePreview(tab: KnowledgeTab) {
+  if (tab.editorMountId || tab.dirty) return;
+  knowledgeTabs.value = knowledgeTabs.value.map((item) =>
+    item.id === tab.id ? { ...item, embeddedEditor: undefined } : item
+  );
 }
 
 function setKnowledgeEditorMountId(tabId: string, mountId: string) {
@@ -2211,9 +2194,24 @@ async function saveDirtyDrafts() {
   }
 }
 
+function hasDirtyEditor() {
+  return knowledgeTabs.value.some((tab) => tab.embeddedEditor && tab.dirty);
+}
+
+onBeforeRouteLeave(() => {
+  if (!hasDirtyEditor()) return true;
+  return showConfirm({
+    title: '离开知识库？',
+    message: '编辑器有未保存的修改。离开可能关闭文档会话，请先在编辑器内保存。',
+    confirmText: '仍然离开',
+    cancelText: '返回编辑器',
+    danger: true,
+  });
+});
+
 function handleBeforeUnload(event: BeforeUnloadEvent) {
-  if (!hasUnsavedDraft()) return;
-  void saveDirtyDrafts();
+  if (!hasUnsavedDraft() && !hasDirtyEditor()) return;
+  if (hasUnsavedDraft()) void saveDirtyDrafts();
   event.preventDefault();
   event.returnValue = '';
 }
@@ -3426,6 +3424,10 @@ function formatFileSize(value?: number) {
               </UiButton>
             </div>
             <div v-if="store.selectedPage" class="knowledge-editor__conversion">
+              <PluginExtensionHost
+                location="knowledge.toolbar"
+                :context="{ resource: { origin: 'knowledge', kind: store.selectedPage.page.pageType === 'markdown' ? 'markdown' : 'document' } }"
+              />
               <UiButton
                 v-if="store.selectedPage.page.pageType === 'markdown'"
                 type="button"
@@ -3557,6 +3559,10 @@ function formatFileSize(value?: number) {
                 <p>{{ store.selectedAsset?.originalName || '已入库资产' }}</p>
               </div>
             </div>
+            <PluginExtensionHost
+              location="file.preview"
+              :context="{ resource: { origin: 'knowledge', kind: 'document', extension: previewExtension } }"
+            />
             <dl class="knowledge-document-view__meta">
               <div>
                 <dt>格式</dt>
@@ -3909,7 +3915,8 @@ function formatFileSize(value?: number) {
           <KnowledgeEmbeddedEditor
             v-for="tab in knowledgeTabs.filter((item) => item.embeddedEditor)"
             :key="embeddedEditorKey(tab)"
-            :active="activeKnowledgeTabId === tab.id"
+            class="knowledge-plugin-view-layer__item"
+            :active="activeKnowledgeTabId === tab.id && !confirming"
             :plugin-id="tab.embeddedEditor!.pluginId"
             :page-id="tab.embeddedEditor!.pageId"
             :editor-id="tab.embeddedEditor!.editorId"
@@ -3922,6 +3929,7 @@ function formatFileSize(value?: number) {
             }"
             @ready="setKnowledgeEditorMountId(tab.id, $event)"
             @error="handleEmbeddedEditorError"
+            @preview="returnToKnowledgePreview(tab)"
           />
         </div>
       </main>

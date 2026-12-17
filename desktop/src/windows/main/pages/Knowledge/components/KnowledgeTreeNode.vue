@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import type { ContextMenuItem } from '@/windows/main/composables/useContextMenu';
-import { useContextMenu } from '@/windows/main/composables/useContextMenu';
+import { knowledgeMenuSelection, useContextMenu } from '@/windows/main/composables/useContextMenu';
 import { useConfirmDialog } from '@/windows/main/composables/useConfirmDialog';
 import IconRenderer from '@/windows/main/components/ui/IconRenderer.vue';
 import UiButton from '@/windows/main/components/ui/UiButton.vue';
@@ -297,7 +297,10 @@ function handleContextMenu(event: MouseEvent) {
     },
   ];
 
-  openContextMenu(event.clientX, event.clientY, items);
+  openContextMenu(
+    event.clientX, event.clientY, items,
+    knowledgeMenuSelection(props.node, store, event.currentTarget as HTMLElement)
+  );
 }
 </script>
 

@@ -10,6 +10,9 @@ import { detectFileLanguage, highlightPluginCodeLines } from './plugin_docs_cont
 
 import manifestSource from '../../../../../../examples/hello-plugin/guyantools.plugin.json?raw';
 import packageSource from '../../../../../../examples/hello-plugin/package.json?raw';
+import configSource from '../../../../../../examples/hello-plugin/tsconfig.json?raw';
+// eslint-disable-next-line import/default
+import envSource from '../../../../../../examples/hello-plugin/src/env.d.ts?raw';
 import readmeSource from '../../../../../../examples/hello-plugin/README.md?raw';
 import indexSource from '../../../../../../examples/hello-plugin/index.html?raw';
 import appSource from '../../../../../../examples/hello-plugin/src/ui/App.vue?raw';
@@ -44,6 +47,13 @@ const files: readonly DemoSourceFile[] = [
     content: packageSource,
   },
   {
+    path: 'tsconfig.json',
+    name: 'tsconfig.json',
+    group: '项目根目录',
+    summary: 'Vue 页面和沙箱 Worker 的 TypeScript 检查配置',
+    content: configSource,
+  },
+  {
     path: 'README.md',
     name: 'README.md',
     group: '项目根目录',
@@ -70,6 +80,13 @@ const files: readonly DemoSourceFile[] = [
     group: 'src/ui',
     summary: '插件主界面：调用命令、存储、工作区与网络 API',
     content: appSource,
+  },
+  {
+    path: 'src/env.d.ts',
+    name: 'env.d.ts',
+    group: 'src',
+    summary: '用 SDK 的 PluginRuntimeApi 声明 window.pluginAPI',
+    content: envSource,
   },
   {
     path: 'src/worker.ts',

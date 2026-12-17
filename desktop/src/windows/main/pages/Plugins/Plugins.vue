@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { nativeWindowActions } from './native_window_actions';
 import type { NativeRuntimeHandleSummary, NativeWindowAction } from '@/contracts/native_runtime';
 import { useRouter } from 'vue-router';
 import { registerPluginRoutes } from '../../routes/router';
+import { getPluginStartupPage, supportsStandaloneWindow } from '@/contracts/plugin_host';
 import { useGlobalStore } from '../../stores/global_store';
 import { topbarHeight } from '../../constants/layout';
 import type {
@@ -28,16 +29,26 @@ import UiScrollbar from '../../components/ui/UiScrollbar.vue';
 import PluginPagination from './PluginPagination.vue';
 import PluginActionIcon from './PluginActionIcon.vue';
 import { notifyError } from '../../composables/useInAppNotification';
-import { useConfirmDialog } from '../../composables/useConfirmDialog';
+import PluginUninstallDialog from './PluginUninstallDialog.vue';
+import type { PluginStateRetention } from '@/contracts/plugin_state_management';
 import PluginPermissionDialog from './PluginPermissionDialog.vue';
 import { getPluginPageDescriptors } from './plugin_page_links';
 import { useBarStore } from '../../stores/bar_store';
 import { syncRouteToPageTabs } from '../../route_tab_sync';
 import PluginJobPanel from './PluginJobPanel.vue';
+import type {
+  MarketplaceOverview,
+  MarketplaceRelease,
+  MarketplaceInstallRequest,
+} from '@/contracts/plugin_marketplace_management';
+import PluginMarketplaceDetails from './PluginMarketplaceDetails.vue';
+import PluginSettingsPanel from './PluginSettingsPanel.vue';
 import PluginDebugPanel from './PluginDebugPanel.vue';
 import { serializeApprovedPermissions } from './plugin_install_serialization';
 
-type PluginTab = 'installed' | 'marketplace';
+const PluginWorkflowEditor = defineAsyncComponent(() => import('./PluginWorkflowEditor.vue'));
+const PluginPlayground = defineAsyncComponent(() => import('./PluginPlayground.vue'));
+type PluginTab = 'installed' | 'marketplace' | 'workflows' | 'playground';
 type InstallMethod = 'npm' | 'local' | 'git';
 type PluginViewMode = 'cards' | 'list';
 type PluginStatusFilter = 'all' | 'enabled' | 'updatable' | 'disabled';
@@ -53,7 +64,7 @@ const DEFAULT_MARKETPLACE_REF = 'main';
 const router = useRouter();
 const globalStore = useGlobalStore();
 const barStore = useBarStore();
-const { show: showConfirmDialog } = useConfirmDialog();
+const pendingUninstall = ref<InstalledPluginRecord | null>(null);
 
 const activeTab = ref<PluginTab>('installed');
 const viewMode = ref<PluginViewMode>('cards');
@@ -89,7 +100,42 @@ const marketplaceQuery = ref('');
 const marketplaceId = ref(DEFAULT_MARKETPLACE_ID);
 const marketplaceUrl = ref(DEFAULT_MARKETPLACE_URL);
 const marketplaceRef = ref(DEFAULT_MARKETPLACE_REF);
-const marketplaceLoaded = ref(false);
+const overviews = ref<MarketplaceOverview[]>([]);
+const marketSelection = ref<{ marketplaceId: string; pluginId: string } | null>(null);
+const installSelection = ref<Omit<MarketplaceInstallRequest, 'approvedPermissions'> | null>(null);
+const marketOverview = computed(() =>
+  overviews.value.find((item) => item.marketplaceId === marketplaceId.value.trim())
+);
+const selectedMarket = computed(() =>
+  overviews.value.find((item) => item.marketplaceId === marketSelection.value?.marketplaceId)
+);
+const selectedListing = computed(() =>
+  selectedMarket.value?.listings.find((item) => item.pluginId === marketSelection.value?.pluginId)
+);
+const installedListing = computed(() => listingFor(selectedPlugin.value));
+const isToolTab = computed(
+  () => activeTab.value === 'workflows' || activeTab.value === 'playground'
+);
+let marketRead = 0;
+async function readOverviews() {
+  const ticket = ++marketRead;
+  const results = await Promise.allSettled(
+    marketplaces.value.map((item) =>
+      window.pluginHostApi!.getMarketplaceOverview(item.marketplaceId)
+    )
+  );
+  if (ticket !== marketRead) return;
+  overviews.value = results.flatMap((result) =>
+    result.status === 'fulfilled' ? [result.value] : []
+  );
+  if (results.some((result) => result.status === 'rejected'))
+    errorMessage.value = '部分市场目录不可用，请检查来源后重试。';
+}
+function listingFor(plugin?: InstalledPluginRecord | null) {
+  return overviews.value
+    .find((item) => item.marketplaceId === plugin?.installSource.marketplaceId)
+    ?.listings.find((item) => item.pluginId === plugin?.manifest.id);
+}
 const isBusy = ref(false);
 const isMarketplaceRefreshing = ref(false);
 const errorMessage = ref('');
@@ -110,9 +156,6 @@ const debugPluginId = ref<string | null>(null);
 let removeInstallProgressListener: (() => void) | undefined;
 
 const enabledCount = computed(() => plugins.value.filter((plugin) => plugin.enabled).length);
-const runningCount = computed(
-  () => plugins.value.filter((plugin) => plugin.status === 'enabled').length
-);
 const installProgressPercent = computed(() =>
   Math.round((installProgress.value?.progress ?? 0) * 100)
 );
@@ -121,9 +164,11 @@ const installProgressLabel = computed(() =>
 );
 const marketplacePlugins = computed<MarketplacePluginSummary[]>(() => {
   const query = marketplaceQuery.value.trim().toLowerCase();
-  return marketplaces.value
-    .filter((item) => item.marketplaceId === marketplaceId.value)
-    .flatMap((item) => item.catalog.plugins)
+  return (marketOverview.value?.listings ?? [])
+    .map(
+      (item) =>
+        item.releases.find((entry) => entry.version === item.recommended) ?? item.releases[0]
+    )
     .filter(
       (plugin) =>
         !query ||
@@ -142,16 +187,11 @@ const sortedMarketplacePlugins = computed(() => {
   if (marketplaceSort.value === 'name') result.sort((a, b) => a.name.localeCompare(b.name));
   return result;
 });
-const availableUpdates = computed(() => {
-  const versions = new Map(
-    (marketplaceStatus.value?.catalog.plugins ?? []).map((plugin) => [plugin.id, plugin.version])
-  );
-  return plugins.value.filter((plugin) => {
-    if (plugin.installSource.type !== 'marketplace') return false;
-    const latest = versions.get(plugin.manifest.id);
-    return latest && comparePluginVersions(latest, plugin.manifest.version) > 0;
-  });
-});
+const availableUpdates = computed(() =>
+  plugins.value.filter(
+    (plugin) => plugin.installSource.type === 'marketplace' && listingFor(plugin)?.updateAvailable
+  )
+);
 const availableUpdateIds = computed(
   () => new Set(availableUpdates.value.map((plugin) => plugin.manifest.id))
 );
@@ -185,7 +225,9 @@ const paginatedMarketplacePlugins = computed(() =>
 );
 const mainTabs = computed(() => [
   { key: 'installed', label: `已安装插件 ${plugins.value.length}` },
-  { key: 'marketplace', label: `插件市场浏览 ${marketplacePlugins.value.length}` },
+  { key: 'marketplace', label: `插件市场 ${marketplacePlugins.value.length}` },
+  { key: 'workflows', label: '工作流' },
+  { key: 'playground', label: '试验场' },
 ]);
 const categoryTabs = [
   { key: 'all', label: '全部' },
@@ -206,7 +248,7 @@ const detailTabs = computed(() => [
     label: `沙盒权限 (${selectedPlugin.value?.manifest.permissions.length ?? 0})`,
   },
   { key: 'changelog', label: '更新日志' },
-  { key: 'settings', label: '参数 Schema' },
+  { key: 'settings', label: '插件设置' },
 ]);
 const statusOptions = computed(() => [
   { value: 'all', label: `全部状态 (${plugins.value.length})` },
@@ -315,7 +357,7 @@ function pagesForPlugin(pluginId: string): PluginPageDescriptor[] {
 }
 
 function availableVersion(pluginId: string): string | undefined {
-  return marketplaceStatus.value?.catalog.plugins.find((plugin) => plugin.id === pluginId)?.version;
+  return listingFor(plugins.value.find((item) => item.manifest.id === pluginId))?.recommended;
 }
 
 async function openPluginDirectory() {
@@ -359,6 +401,7 @@ async function refresh() {
     getPluginPageDescriptors(plugin, registeredPages)
   );
   marketplaces.value = await window.pluginHostApi.listMarketplaces();
+  await readOverviews();
   devSessions.value = await window.pluginHostApi.listDevSessions();
   const jobEntries = await Promise.all(
     plugins.value.map(
@@ -558,13 +601,18 @@ async function handleRefreshMarketplace() {
   errorMessage.value = '';
   isMarketplaceRefreshing.value = true;
   try {
-    await window.pluginHostApi.refreshMarketplace({
+    const source = {
       id: marketplaceId.value.trim(),
       url: marketplaceUrl.value.trim(),
       ref: marketplaceRef.value.trim(),
-    });
+    };
+    const existing = marketOverview.value;
+    if (existing && existing.source === source.url && existing.ref === source.ref)
+      await window.pluginHostApi.checkMarketplaceUpdates(source.id);
+    else await window.pluginHostApi.refreshMarketplace(source);
     await refresh();
-    marketplaceLoaded.value = true;
+    if (marketOverview.value?.fromCache)
+      errorMessage.value = '同步失败，正在显示上次成功获取的目录。';
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '市场仓库拉取失败';
     notifyError(error, '市场仓库拉取失败');
@@ -573,7 +621,26 @@ async function handleRefreshMarketplace() {
   }
 }
 
-function requestMarketplaceInstall(plugin: MarketplacePluginSummary) {
+function openMarketDetails(pluginId: string, sourceId = marketplaceId.value.trim()) {
+  const market = overviews.value.find((item) => item.marketplaceId === sourceId);
+  if (!market?.listings.some((item) => item.pluginId === pluginId)) {
+    errorMessage.value = '该插件的市场目录不可用，请先检查更新。';
+    return;
+  }
+  closePluginDetails();
+  marketSelection.value = { marketplaceId: sourceId, pluginId };
+}
+function requestMarketplaceInstall(plugin: MarketplaceRelease, confirmDowngrade: boolean) {
+  if (!selectedMarket.value) return;
+  installSelection.value = {
+    marketplaceId: selectedMarket.value.marketplaceId,
+    pluginId: plugin.id,
+    version: plugin.version,
+    resolvedCommit: plugin.resolvedCommit,
+    catalogSha256: selectedMarket.value.catalogSha256,
+    confirmDowngrade,
+  };
+  marketSelection.value = null;
   pendingMarketplacePlugin.value = plugin;
 }
 
@@ -581,19 +648,23 @@ async function confirmMarketplaceInstall(
   approvedPermissions: import('@/contracts/plugin_host').PluginPermission[]
 ) {
   const plugin = pendingMarketplacePlugin.value;
-  if (!plugin || !window.pluginHostApi) return;
+  const selection = installSelection.value;
+  if (!plugin || !selection || !window.pluginHostApi) return;
   pendingMarketplacePlugin.value = null;
-  const safePermissions = serializeApprovedPermissions(approvedPermissions);
+  installSelection.value = null;
   await runInstall(async () => {
-    await window.pluginHostApi!.installFromMarketplace(
-      marketplaceId.value,
-      plugin.id,
-      safePermissions
-    );
+    await window.pluginHostApi!.installMarketplaceRelease({
+      ...selection,
+      approvedPermissions: serializeApprovedPermissions(approvedPermissions),
+    });
   }, plugin.id);
 }
 
 async function updatePlugin(plugin: InstalledPluginRecord) {
+  if (plugin.installSource.type === 'marketplace') {
+    openMarketDetails(plugin.manifest.id, plugin.installSource.marketplaceId);
+    return;
+  }
   if (!window.pluginHostApi) return;
   await runInstall(async () => {
     await window.pluginHostApi!.updatePlugin(plugin.manifest.id);
@@ -607,21 +678,22 @@ async function rollbackPlugin(plugin: InstalledPluginRecord) {
   });
 }
 
-async function uninstallPlugin(plugin: InstalledPluginRecord) {
-  if (!window.pluginHostApi) return;
-  const reopenPluginId = selectedPluginId.value;
+function uninstallPlugin(plugin: InstalledPluginRecord) {
+  pendingUninstall.value = plugin;
   closePluginDetails();
-  const confirmed = await showConfirmDialog({
-    title: '卸载插件',
-    message: `确定卸载 ${plugin.manifest.displayName} 吗？`,
-    confirmText: '卸载',
-    danger: true,
-  });
-  if (!confirmed) {
-    selectedPluginId.value = reopenPluginId;
-    return;
-  }
-  await runMutation(() => window.pluginHostApi!.uninstallPlugin(plugin.manifest.id));
+}
+
+async function confirmUninstall(retention: PluginStateRetention) {
+  const plugin = pendingUninstall.value;
+  if (!plugin) return;
+  pendingUninstall.value = null;
+  await runMutation(() =>
+    window.pluginHostApi!.uninstallPluginWithState(plugin.manifest.id, retention)
+  );
+}
+
+async function openNativeWindow(pluginId: string) {
+  await runMutation(() => window.pluginHostApi!.openNativeWindow(pluginId));
 }
 
 async function togglePlugin(plugin: InstalledPluginRecord) {
@@ -633,7 +705,8 @@ async function togglePlugin(plugin: InstalledPluginRecord) {
 }
 
 watch(activeTab, (tab) => {
-  if (tab === 'marketplace' && !marketplaceLoaded.value) void handleRefreshMarketplace();
+  if (tab === 'marketplace' && !marketplaceStatus.value && !isMarketplaceRefreshing.value)
+    void handleRefreshMarketplace();
 });
 
 onMounted(() => {
@@ -672,7 +745,7 @@ onBeforeUnmount(() => {
         aria-label="插件视图"
         @update:model-value="setActiveTab"
       />
-      <div class="plugin-search-shell">
+      <div v-if="!isToolTab" class="plugin-search-shell">
         <UiInput
           v-if="activeTab === 'installed'"
           v-model="installedQuery"
@@ -729,8 +802,7 @@ onBeforeUnmount(() => {
       aria-live="polite"
     >
       <div class="install-progress__head">
-        <strong>{{ installProgressLabel }}</strong
-        ><span>{{ installProgressPercent }}%</span>
+        <strong>{{ installProgressLabel }}</strong><span>{{ installProgressPercent }}%</span>
       </div>
       <div
         class="install-progress__bar"
@@ -746,7 +818,7 @@ onBeforeUnmount(() => {
       </p>
     </section>
 
-    <section class="plugins-filterbar" aria-label="插件筛选">
+    <section v-if="activeTab === 'installed'" class="plugins-filterbar" aria-label="插件筛选">
       <div v-if="activeTab === 'installed'" class="plugin-categories-shell">
         <UiScrollbar class="plugin-categories-scroll" :x="true" :y="false" aria-label="插件分类">
           <div class="plugin-categories" role="group">
@@ -813,9 +885,9 @@ onBeforeUnmount(() => {
       <section class="plugin-metrics" aria-label="插件概览">
         <div class="plugin-metric">
           <div>
-            <span>运行中插件</span
+            <span>已启用插件</span
             ><strong
-              >{{ runningCount }} <small>/ {{ plugins.length }}</small></strong
+              >{{ enabledCount }} <small>/ {{ plugins.length }}</small></strong
             >
           </div>
           <span class="plugin-metric__icon" aria-hidden="true"
@@ -938,7 +1010,7 @@ onBeforeUnmount(() => {
                     plugin.status === 'errored'
                       ? '运行异常'
                       : plugin.status === 'enabled'
-                        ? '运行中'
+                        ? '已启用'
                         : '已停用'
                   }}</span
                 >
@@ -985,8 +1057,9 @@ onBeforeUnmount(() => {
                       {{ plugin.manifest.displayName.slice(0, 1) }}
                     </div>
                     <div>
-                      <strong>{{ plugin.manifest.displayName }}</strong
-                      ><small>{{ plugin.manifest.id }}</small>
+                      <strong>{{ plugin.manifest.displayName }}</strong><small>{{
+                        plugin.manifest.id
+                      }}</small>
                       <UiTagChip
                         :label="installSourceLabel(plugin)"
                         :color="plugin.installSource.type === 'marketplace' ? '#0284c7' : '#64748b'"
@@ -1054,12 +1127,25 @@ onBeforeUnmount(() => {
       />
     </main>
 
-    <main v-else class="plugin-view plugin-view--market" role="tabpanel">
+    <main
+      v-else-if="activeTab === 'marketplace'"
+      class="plugin-view plugin-view--market"
+      role="tabpanel"
+    >
       <div class="marketplace-heading">
         <div class="marketplace-heading__identity">
           <span aria-hidden="true">◉</span>
-          <h2>远端插件市场探索 (Marketplace)</h2>
-          <small>Registry: {{ marketplaceStatus?.catalog.name || marketplaceId }}</small>
+          <h2>插件市场</h2>
+          <small
+            >{{ marketplaceStatus?.catalog.name || marketplaceId }} ·
+            {{
+              marketOverview
+                ? (marketOverview.fromCache ? '离线缓存' : '已同步') +
+                  ' · ' +
+                  new Date(marketOverview.refreshedAt).toLocaleString()
+                : '尚未同步'
+            }}</small
+          >
         </div>
         <div class="marketplace-sorting" role="group" aria-label="市场排序">
           <span>排序:</span>
@@ -1111,11 +1197,14 @@ onBeforeUnmount(() => {
               >市场目录插件 · v{{ sortedMarketplacePlugins[0].version }}</span
             >
             <h3>{{ sortedMarketplacePlugins[0].name }}</h3>
-            <UiTagChip label="远端市场" color="#0284c7" subtle />
+            <UiTagChip
+              :label="marketOverview?.fromCache ? '本地缓存' : '远端目录'"
+              color="#0284c7"
+              subtle
+            />
             <p>{{ sortedMarketplacePlugins[0].description || sortedMarketplacePlugins[0].id }}</p>
             <div class="marketplace-feature__meta">
-              <span>{{ sortedMarketplacePlugins[0].id }}</span
-              ><span
+              <span>{{ sortedMarketplacePlugins[0].id }}</span><span
                 >运行时权限:
                 {{ sortedMarketplacePlugins[0].permissions?.length || 0 }} 项需确认</span
               >
@@ -1125,13 +1214,8 @@ onBeforeUnmount(() => {
             <UiButton
               variant="primary"
               :disabled="isBusy"
-              @click="requestMarketplaceInstall(sortedMarketplacePlugins[0])"
-              ><template #prefix><PluginActionIcon name="download" /></template
-              >{{
-                isBusy && activeInstallPluginId === sortedMarketplacePlugins[0].id
-                  ? installProgressLabel || '准备安装'
-                  : '立即安装插件'
-              }}</UiButton
+              @click="openMarketDetails(sortedMarketplacePlugins[0].id)"
+              >详情与版本</UiButton
             ><small
               >{{ sortedMarketplacePlugins[0].refType }} ·
               {{ sortedMarketplacePlugins[0].ref }}</small
@@ -1153,7 +1237,11 @@ onBeforeUnmount(() => {
               </div>
               <h3>{{ plugin.name }}</h3>
               <small>{{ plugin.id }} · v{{ plugin.version }}</small>
-              <UiTagChip label="远端市场" color="#0284c7" subtle />
+              <UiTagChip
+                :label="marketOverview?.fromCache ? '本地缓存' : '远端目录'"
+                color="#0284c7"
+                subtle
+              />
               <p>{{ plugin.description || plugin.id }}</p>
               <div class="marketplace-card__footer">
                 <span>{{ plugin.permissions?.length || 0 }} 项权限</span
@@ -1161,13 +1249,8 @@ onBeforeUnmount(() => {
                   variant="secondary"
                   size="sm"
                   :disabled="isBusy"
-                  @click="requestMarketplaceInstall(plugin)"
-                  ><template #prefix><PluginActionIcon name="download" /></template
-                  >{{
-                    isBusy && activeInstallPluginId === plugin.id
-                      ? installProgressLabel || '准备安装'
-                      : '安装'
-                  }}</UiButton
+                  @click="openMarketDetails(plugin.id)"
+                  >查看详情</UiButton
                 >
               </div>
             </article>
@@ -1182,6 +1265,37 @@ onBeforeUnmount(() => {
       </template>
     </main>
 
+    <PluginWorkflowEditor v-else-if="activeTab === 'workflows'" />
+    <PluginPlayground v-else-if="activeTab === 'playground'" />
+    <UiDrawer
+      :model-value="!!selectedListing"
+      width="min(520px, 100vw)"
+      :style="drawerOffsetStyle"
+      z-index="var(--ui-z-secure-modal)"
+      aria-label="市场插件详情"
+      @update:model-value="!$event && (marketSelection = null)"
+    >
+      <template #header
+        ><div class="drawer-header-row">
+          <strong>{{ selectedListing?.releases[0].name }}</strong><UiButton
+            variant="ghost"
+            size="sm"
+            @click="marketSelection = null"
+            >关闭</UiButton
+          >
+        </div></template
+      >
+      <div v-if="selectedMarket && selectedListing" class="drawer-body">
+        <PluginMarketplaceDetails
+          :key="selectedMarket.catalogSha256 + selectedListing.pluginId"
+          :market="selectedMarket"
+          :listing="selectedListing"
+          :installed="plugins.find((item) => item.manifest.id === selectedListing?.pluginId)"
+          @install="requestMarketplaceInstall"
+          @changed="readOverviews"
+        />
+      </div>
+    </UiDrawer>
     <UiDrawer
       :model-value="installDrawerVisible"
       width="min(480px, 100vw)"
@@ -1333,7 +1447,7 @@ onBeforeUnmount(() => {
                 selectedPlugin.status === 'errored'
                   ? '运行异常'
                   : selectedPlugin.status === 'enabled'
-                    ? '运行中'
+                    ? '已启用'
                     : '已停用'
               }}</span
             >
@@ -1355,8 +1469,7 @@ onBeforeUnmount(() => {
               size="sm"
               :disabled="isBusy"
               @click="openDebugPanel(selectedPlugin.manifest.id)"
-              ><template #prefix><PluginActionIcon name="settings" /></template>配置 /
-              调试</UiButton
+              ><template #prefix><PluginActionIcon name="settings" /></template>调试</UiButton
             >
             <UiButton
               variant="danger"
@@ -1387,6 +1500,14 @@ onBeforeUnmount(() => {
               @update:model-value="togglePlugin(selectedPlugin!)"
             />
           </div>
+          <UiButton
+            v-if="supportsStandaloneWindow(selectedPlugin)"
+            size="sm"
+            variant="primary"
+            :disabled="isBusy || !selectedPlugin.enabled || selectedPlugin.status !== 'enabled'"
+            @click="openNativeWindow(selectedPlugin.manifest.id)"
+            >打开窗口</UiButton
+          >
           <p class="detail-description">
             {{ selectedPlugin.manifest.description || '暂无描述' }}
           </p>
@@ -1521,25 +1642,34 @@ onBeforeUnmount(() => {
         </div>
         <div v-else-if="detailTab === 'changelog'" class="detail-section">
           <h3>更新日志</h3>
-          <p class="detail-note">当前插件清单未提供更新日志。</p>
-        </div>
-        <div v-else class="detail-section">
-          <h3>参数 Schema</h3>
-          <div
-            v-if="Object.keys(selectedPlugin.manifest.settings ?? {}).length"
-            class="settings-schema"
-          >
-            <div
-              v-for="[key, schema] in Object.entries(selectedPlugin.manifest.settings ?? {})"
-              :key="key"
+          <template v-if="installedListing">
+            <UiButton
+              size="sm"
+              @click="
+                openMarketDetails(
+                  selectedPlugin.manifest.id,
+                  selectedPlugin.installSource.marketplaceId
+                )
+              "
+              >版本、更新策略与反馈</UiButton
             >
-              <strong>{{ schema.title }}</strong
-              ><small>{{ key }} · {{ schema.type }}</small>
-              <p>{{ schema.description || '暂无说明' }}</p>
-            </div>
-          </div>
-          <p v-else class="detail-note">当前插件没有声明可配置参数。</p>
+            <article v-for="release in installedListing.releases" :key="release.version">
+              <strong>v{{ release.version }}</strong>
+              <p class="detail-note" style="white-space: pre-line">
+                {{ release.changelog || '此版本未提供更新日志。' }}
+              </p>
+            </article>
+          </template>
+          <p v-else class="detail-note">当前插件没有可用的市场更新日志。</p>
         </div>
+        <PluginSettingsPanel
+          v-else
+          :key="selectedPlugin.manifest.id"
+          :plugin-id="selectedPlugin.manifest.id"
+          :schema="selectedPlugin.manifest.settings"
+          :standalone-window="supportsStandaloneWindow(selectedPlugin)"
+          :startup-page="getPluginStartupPage(selectedPlugin)?.title"
+        />
       </div>
     </UiDrawer>
 
@@ -1555,9 +1685,19 @@ onBeforeUnmount(() => {
       :plugin="pendingPermissionPlugin"
       :visible="Boolean(pendingPermissionPlugin)"
       mode="approve"
-      :remote="pendingPermissionPlugin?.installSource.type === 'npm' || pendingPermissionPlugin?.installSource.type === 'git' || pendingPermissionPlugin?.installSource.type === 'marketplace'"
+      :remote="
+        pendingPermissionPlugin?.installSource.type === 'npm' ||
+        pendingPermissionPlugin?.installSource.type === 'git' ||
+        pendingPermissionPlugin?.installSource.type === 'marketplace'
+      "
       @cancel="pendingPermissionPlugin = null"
       @confirm="confirmApprovePermissions"
+    />
+    <PluginUninstallDialog
+      v-if="pendingUninstall"
+      :name="pendingUninstall.manifest.displayName"
+      @cancel="pendingUninstall = null"
+      @confirm="confirmUninstall"
     />
     <PluginDebugPanel
       :plugin-id="debugPluginId || ''"
