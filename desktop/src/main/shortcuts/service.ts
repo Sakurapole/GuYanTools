@@ -1,3 +1,4 @@
+import { isCommandAllowed } from '@guyantools/plugin-sdk';
 import { BrowserWindow, globalShortcut } from 'electron';
 import type { AppConfig, AppSystemShortcutsConfig } from '@/contracts/app_config';
 import { createDefaultAppConfig } from '@/contracts/app_config';
@@ -14,7 +15,7 @@ import type {
 import { normalizeAccelerator } from '@/shared/shortcuts';
 import { appConfigManager } from '@/main/app-config/manager';
 import { pluginHost } from '@/main/plugin-host';
-import type { PluginContributionsSummary } from '@/contracts/plugin_host';
+import type { InstalledPluginRecord, PluginContributionsSummary } from '@/contracts/plugin_host';
 import type { WorkspaceWindowKey } from '@/contracts/workspace_window';
 
 export interface PluginShortcutRegistrationResult {
@@ -23,6 +24,16 @@ export interface PluginShortcutRegistrationResult {
   accelerator: string;
   status: 'registered' | 'conflict' | 'invalid' | 'permission-denied' | 'unavailable';
   message: string;
+}
+
+function isShortcutCommandAvailable(record: InstalledPluginRecord, commandId: string) {
+  return (
+    record.enabled &&
+    record.status === 'enabled' &&
+    record.manifest.contributes.commands?.some(
+      (command) => command.id === commandId && isCommandAllowed(command, 'shortcut')
+    )
+  );
 }
 
 type WindowGetter = () => BrowserWindow | null;
@@ -336,13 +347,7 @@ export class ShortcutService {
         message,
       });
       const record = records.get(pluginId);
-      if (
-        !record?.enabled ||
-        record.status !== 'enabled' ||
-        !record.manifest.contributes.commands?.some(
-          (command) => command.id === contribution.commandId
-        )
-      ) {
+      if (!record || !isShortcutCommandAvailable(record, contribution.commandId)) {
         results.push(result('unavailable', '插件或命令当前不可用。'));
         continue;
       }
@@ -365,6 +370,13 @@ export class ShortcutService {
       let registered = false;
       try {
         registered = globalShortcut.register(accelerator, () => {
+          const current = pluginHost.listPlugins().find((p) => p.manifest.id === pluginId);
+          if (
+            !current?.approvedPermissions.includes('system.shortcuts') ||
+            !isShortcutCommandAvailable(current, contribution.commandId)
+          ) {
+            return;
+          }
           void pluginHost.executePluginCommand(pluginId, contribution.commandId).catch((error) => {
             console.warn(
               `[ShortcutService] Plugin shortcut ${pluginId}:${contribution.id} failed:`,

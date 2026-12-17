@@ -19,7 +19,7 @@ import type {
   FtpTransferOptions,
 } from '@/contracts/ftp';
 import type { useFtpStore } from '@/windows/main/stores/ftp_store';
-import type { ContextMenuItem } from '@/windows/main/composables/useContextMenu';
+import type { ContextMenuItem, MenuSelection } from '@/windows/main/composables/useContextMenu';
 import type { EntrySortKey, PanelKind } from '../types';
 
 type UseFtpPanelInteractionsOptions = {
@@ -35,7 +35,8 @@ type UseFtpPanelInteractionsOptions = {
   busyMessage?: Ref<string>;
   setPanelSortKey: (kind: 'local' | 'remote', sortKey: EntrySortKey) => void;
   togglePanelSortDirection: (kind: 'local' | 'remote') => void;
-  openContextMenu: (x: number, y: number, items: ContextMenuItem[]) => void;
+  openContextMenu: (x: number, y: number, items: ContextMenuItem[], target?: MenuSelection) => void;
+  getEntryMenuSelection?: (kind: PanelKind) => MenuSelection | undefined;
   requestEntryName: (options: {
     title: string;
     label: string;
@@ -869,7 +870,12 @@ export function useFtpPanelInteractions(options: UseFtpPanelInteractionsOptions)
     event.preventDefault();
     event.stopPropagation();
     ensureEntryContextSelection(kind, entry, index);
-    openPanelContextMenu(event, kind);
+    options.openContextMenu(
+      event.clientX,
+      event.clientY,
+      buildPanelContextMenuItems(kind),
+      options.getEntryMenuSelection?.(kind)
+    );
   }
 
   function handleLocalDragStart(event: DragEvent, entry: FileTransferEntry) {

@@ -771,6 +771,7 @@ async function handleContextMenu(event: MouseEvent) {
   event.stopPropagation();
   if (!terminal) return;
 
+  const source = terminal;
   const selection = terminal.getSelection();
   const hasSelection = selection.length > 0;
 
@@ -790,7 +791,11 @@ async function handleContextMenu(event: MouseEvent) {
         void pasteClipboard();
       },
     },
-  ]);
+  ], selection.trim() && selection.length <= 16384 ? {
+    metadata: { selection: { count: 1, hasText: true } },
+    text: selection,
+    isCurrent: () => terminal === source && source.getSelection() === selection,
+  } : undefined);
 }
 
 function fitTerminal() {

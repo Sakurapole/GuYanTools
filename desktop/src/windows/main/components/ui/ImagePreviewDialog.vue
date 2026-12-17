@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+import PluginExtensionHost from '@/windows/shared/PluginExtensionHost.vue';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import UiDialog from './UiDialog.vue';
 import UiIconButton from './UiIconButton.vue';
@@ -150,6 +151,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown));
           </span>
         </div>
         <div class="image-preview__actions">
+          <PluginExtensionHost
+            v-if="modelValue && currentImage"
+            location="file.preview"
+            :context="{ resource: { origin: 'local', kind: 'image' } }"
+          />
           <UiIconButton size="sm" variant="ghost" title="缩小" @click="zoomOut">
             <IconRenderer icon="iconify:lucide:zoom-out" :size="17" />
           </UiIconButton>

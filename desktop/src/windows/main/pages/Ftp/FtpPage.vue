@@ -20,7 +20,7 @@ import UiInput from '@/windows/main/components/ui/UiInput.vue';
 import UiSelect from '@/windows/main/components/ui/UiSelect.vue';
 import UiTimePicker from '@/windows/main/components/ui/UiTimePicker.vue';
 import { useConfirmDialog } from '@/windows/main/composables/useConfirmDialog';
-import { useContextMenu } from '@/windows/main/composables/useContextMenu';
+import { fileMenuSelection, useContextMenu } from '@/windows/main/composables/useContextMenu';
 import { notifyError, notifySuccess } from '@/windows/main/composables/useInAppNotification';
 import {
   CONNECTION_LAYOUTS_CHANGED_EVENT,
@@ -792,6 +792,17 @@ const {
   setPanelSortKey,
   togglePanelSortDirection,
   openContextMenu,
+  getEntryMenuSelection: (kind) => {
+    const pane = activeFtpWorkspacePane();
+    if (!pane || pane.kind !== kind) return undefined;
+    const { key, sessionId, path } = pane;
+    return fileMenuSelection(kind === 'local' ? 'local' : 'ftp', () => {
+      const live = activeFtpWorkspacePane();
+      if (live?.key !== key || live.path !== path || live.sessionId !== sessionId) return [];
+      if (kind === 'remote' && (!sessionId || activeSession.value?.sessionId !== sessionId)) return [];
+      return selectedActivePaneEntries.value;
+    });
+  },
   requestEntryName,
   showConfirm,
   changeRemotePermissions,
@@ -1899,6 +1910,12 @@ function sortFtpPaneByColumn(pane: FtpWorkspacePane, sortKey: EntrySortKey) {
 
 function updateFtpPaneSelection(pane: FtpWorkspacePane, paths: string[], lastSelectedIndex = -1) {
   updateFtpWorkspacePane(pane.key, { selectedPaths: paths, lastSelectedIndex });
+}
+
+function openFtpEntryMenu(pane: FtpWorkspacePane, event: MouseEvent, entry: FileTransferEntry, index: number) {
+  if (activeBrowserPanel.value !== pane.key) setActiveBrowserPanel(pane.key);
+  if (!pane.selectedPaths.includes(entry.path)) updateFtpPaneSelection(pane, [entry.path], index);
+  handleEntryContextMenu(event, pane.kind, entry, index);
 }
 
 function handleFtpPaneEntryClick(
@@ -5417,7 +5434,7 @@ onBeforeUnmount(() => {
               @entry-dragstart="setFtpPaneDragPayload($event.event, item.pane, $event.entry)"
               @entry-dragend="handleFtpPaneEntryDragEnd"
               @entry-contextmenu="
-                handleEntryContextMenu($event.event, item.pane.kind, $event.entry, $event.index)
+                openFtpEntryMenu(item.pane, $event.event, $event.entry, $event.index)
               "
             />
           </div>

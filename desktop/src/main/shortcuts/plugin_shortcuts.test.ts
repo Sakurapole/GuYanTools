@@ -46,6 +46,16 @@ const shortcut = (pluginId: string, id: string, accelerator: string) => ({
   contribution: { id, accelerator, commandId: 'run' },
 });
 
+const pluginRecord = (visibility?: string) => ({
+  manifest: {
+    id: 'plugin.one',
+    contributes: { commands: [{ id: 'run', visibility }] },
+  },
+  enabled: true,
+  status: 'enabled',
+  approvedPermissions: ['system.shortcuts'],
+});
+
 describe('plugin shortcut registrations', () => {
   let shortcutService: ShortcutService;
   beforeEach(() => {
@@ -53,14 +63,7 @@ describe('plugin shortcut registrations', () => {
     registered.clear();
     configState.config.shortcuts.system.toggleQuickLaunch = 'Control+Space';
     executePluginCommand.mockClear();
-    listPlugins.mockReturnValue([
-      {
-        manifest: { id: 'plugin.one', contributes: { commands: [{ id: 'run' }] } },
-        enabled: true,
-        status: 'enabled',
-        approvedPermissions: ['system.shortcuts'],
-      },
-    ]);
+    listPlugins.mockReturnValue([pluginRecord()]);
   });
 
   it('registers an approved shortcut and removes it when contributions disappear', async () => {
@@ -74,6 +77,22 @@ describe('plugin shortcut registrations', () => {
     await shortcutService.syncPluginShortcuts([]);
     expect(registered.has('CommandOrControl+Alt+P')).toBe(false);
   });
+
+  it.each(['internal', 'widget', 'context', 'background', 'automation'])(
+    'unregisters an existing shortcut when its command becomes %s',
+    async (visibility) => {
+      const binding = shortcut('plugin.one', 'run-shortcut', 'Control+Alt+P');
+      listPlugins.mockReturnValue([pluginRecord('public')]);
+      await shortcutService.syncPluginShortcuts([binding]);
+      expect(registered.size).toBe(1);
+      listPlugins.mockReturnValue([pluginRecord(visibility)]);
+      registered.get('CommandOrControl+Alt+P')?.();
+      expect(executePluginCommand).not.toHaveBeenCalled();
+      const [result] = await shortcutService.syncPluginShortcuts([binding]);
+      expect(result.status).toBe('unavailable');
+      expect(registered.size).toBe(0);
+    }
+  );
 
   it('reports app and plugin accelerator conflicts without replacing the existing action', async () => {
     const results = await shortcutService.syncPluginShortcuts([

@@ -1,3 +1,4 @@
+import {bindExtensionWindow} from '../plugin-host/extension_windows';
 import { BrowserWindow, ipcMain, screen } from 'electron';
 import path from 'path';
 import { waitForDevServer } from '../windows/wait_for_dev_server';
@@ -95,6 +96,7 @@ export async function showTrayMenu(trayBounds: Electron.Rectangle): Promise<void
       contextIsolation: true,
     },
   });
+  bindExtensionWindow(menuWindow, 'tray');
 
   // Load the tray menu renderer
   if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {

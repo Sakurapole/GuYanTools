@@ -1,3 +1,4 @@
+import {bindExtensionWindow} from '../plugin-host/extension_windows';
 import { BrowserWindow, screen } from 'electron';
 import fs from 'fs/promises';
 import path from 'path';
@@ -205,6 +206,7 @@ export async function showNotification(payload: NotificationPayload): Promise<vo
       preload: path.join(__dirname, 'preload.js'),
     },
   });
+  bindExtensionWindow(win, 'notification');
 
   // 初始位置（屏幕外右侧），加载后再滑入
   const { workAreaSize, workArea } = screen.getPrimaryDisplay();

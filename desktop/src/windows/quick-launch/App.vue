@@ -31,14 +31,55 @@
         </button>
         <input
           ref="inputRef"
-          v-model="query"
+          v-model="searchText"
+          :disabled="!!pendingPlugin"
+          :maxlength="4096"
           class="quick-launch-search__input"
           :placeholder="searchInputPlaceholder"
           spellcheck="false"
           @keydown="handleKeydown"
         />
+        <PluginExtensionHost
+          v-if="
+            windowVisible &&
+            !actionPanelOpen &&
+            !pendingPlugin &&
+            quickLaunchConfig.enabled &&
+            quickLaunchConfig.enabledProviders.includes('plugin')
+          "
+          location="quick-launch"
+          @invoked="api?.close()"
+        />
       </div>
 
+      <div
+        v-if="!actionPanelOpen && quickLaunchConfig.enabledProviders.includes('plugin')"
+        class="plugin-tools"
+      >
+        <button v-if="live || inputLabel" type="button" @click="leavePlugin">
+          {{ live ? '实时 · ' + live.label : inputLabel }} × Esc
+        </button>
+        <template v-else-if="!pendingPlugin">
+          <button
+            v-for="source in sources"
+            :key="source.id"
+            :title="source.label + ' · Alt+' + source.id[0].toUpperCase()"
+            type="button"
+            @click="pickInput(source.id)"
+          >
+            {{ source.label }}
+          </button>
+        </template>
+        <small v-if="!pendingPlugin && activeResult?.providerId === 'plugin'"
+          >{{ activeResult.primaryLabel || '执行' }} ↵ · 预览 F1 · 操作 ⇧↵</small
+        >
+      </div>
+      <PluginArguments
+        v-if="pendingPlugin"
+        :result="pendingPlugin"
+        @cancel="cancelArguments"
+        @submit="submitArguments"
+      />
       <div v-if="!loading && errors.length" class="quick-launch-status" role="status">
         {{ errors[0] }}
       </div>
@@ -91,6 +132,7 @@
       </section>
 
       <UiScrollbar
+        v-if="!pendingPlugin && !commandOutput"
         ref="resultsScrollbarRef"
         class="quick-launch-results-scrollbar"
         :x="false"
@@ -167,6 +209,9 @@
               <span v-if="item.result.iconDataUrl" class="quick-launch-result__icon">
                 <img :src="item.result.iconDataUrl" alt="" />
               </span>
+              <span v-else-if="item.result.glyph" class="quick-launch-result__provider">{{
+                item.result.glyph
+              }}</span>
               <span v-else class="quick-launch-result__provider">{{
                 providerLabels[item.result.providerId]
               }}</span>
@@ -179,14 +224,25 @@
             </button>
           </section>
 
-          <div v-if="!loading && query && results.length === 0" class="quick-launch-empty">
+          <div
+            v-if="!loading && (query || inputLabel) && results.length === 0"
+            class="quick-launch-empty"
+          >
             {{ emptyStateText }}
           </div>
           <div v-if="loading && results.length === 0" class="quick-launch-empty">正在搜索</div>
         </div>
       </UiScrollbar>
 
-      <section v-if="previewVisible && activeResult" class="quick-launch-preview">
+      <section v-if="commandOutput" class="plugin-output" role="status">
+        <button type="button" @click="copyOutput">复制 Ctrl+C</button>
+        <button type="button" @click="commandOutput = ''">返回 Esc</button>
+        <pre tabindex="0">{{ commandOutput }}</pre>
+      </section>
+      <section
+        v-else-if="previewVisible && activeResult && !pendingPlugin && !actionPanelOpen"
+        class="quick-launch-preview"
+      >
         <span class="quick-launch-preview__provider">{{
           providerLabels[activeResult.providerId]
         }}</span>
@@ -202,6 +258,8 @@
 </template>
 
 <script lang="ts" setup>
+import PluginExtensionHost from '@/windows/shared/PluginExtensionHost.vue';
+import PluginArguments from './PluginArguments.vue';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRaw, watch } from 'vue';
 import type { CSSProperties } from 'vue';
 import { createDefaultAppConfig, type AppConfig } from '@/contracts/app_config';
@@ -210,6 +268,8 @@ import {
   QUICK_LAUNCH_PROVIDER_DISPLAY_ORDER,
   QUICK_LAUNCH_PROVIDER_SECTION_LABELS,
   type QuickLaunchExecuteOptions,
+  type QuickLaunchFeedback,
+  type QuickLaunchPick,
   type QuickLaunchExecutionMode,
   type QuickLaunchProviderId,
   type QuickLaunchResult,
@@ -275,6 +335,7 @@ const MAX_QUERY_HISTORY = 30;
 const SEARCH_INPUT_DEBOUNCE_MS = 180;
 
 type QuickLaunchContextActionId =
+  | `extra-${number}`
   | 'open'
   | 'open-detached-window'
   | 'open-containing-folder'
@@ -315,6 +376,26 @@ const runtimeMaxResults = ref<number | null>(null);
 const actionPanelOpen = ref(false);
 const actionPanelIndex = ref(0);
 const actionPanelReturnQuery = ref('');
+const menuQuery = ref('');
+const searchText = computed({
+  get: () => (actionPanelOpen.value ? menuQuery.value : query.value),
+  set: (value: string) => {
+    if (actionPanelOpen.value) {
+      menuQuery.value = value;
+      actionPanelIndex.value = 0;
+    } else query.value = value;
+  },
+});
+const sources: { id: QuickLaunchPick; label: string }[] = [
+  { id: 'image', label: '图片' },
+  { id: 'file', label: '文件' },
+  { id: 'directory', label: '目录' },
+  { id: 'window', label: '上个应用窗口' },
+];
+const live = ref<QuickLaunchFeedback['live']>();
+const inputLabel = ref('');
+const commandOutput = ref('');
+const pendingPlugin = ref<QuickLaunchResult>();
 const contextPanelTargetResult = ref<QuickLaunchResult | null>(null);
 const previewVisible = ref(false);
 const historyVisible = ref(false);
@@ -387,7 +468,16 @@ const contextActions = computed<QuickLaunchContextAction[]>(() => {
     return [];
   }
 
-  const actions: QuickLaunchContextAction[] = [{ id: 'open', label: '打开', shortcut: 'Enter' }];
+  const actions: QuickLaunchContextAction[] = [
+    { id: 'open', label: actionTargetResult.value.primaryLabel || '打开', shortcut: 'Enter' },
+  ];
+  actionTargetResult.value.extraActions?.forEach((item, index) =>
+    actions.push({
+      id: `extra-${index}`,
+      label: item.label,
+      shortcut: actionPanelShortcut(index + 1),
+    })
+  );
 
   if (actionTargetCanOpenDetached.value) {
     actions.push({ id: 'open-detached-window', label: '在独立窗口打开', shortcut: 'Alt+Enter' });
@@ -419,7 +509,7 @@ const filteredContextActions = computed(() => {
     return contextActions.value;
   }
 
-  const normalizedQuery = normalizeActionPanelQuery(query.value);
+  const normalizedQuery = normalizeActionPanelQuery(menuQuery.value);
   if (!normalizedQuery) {
     return contextActions.value;
   }
@@ -582,14 +672,17 @@ let removeSearchResultsListener: (() => void) | undefined;
 let clearSearchProgressTimer: number | undefined;
 let searchDebounceTimer: number | undefined;
 
-watch(query, () => {
-  if (actionPanelOpen.value) {
-    actionPanelIndex.value = 0;
-    void nextTick(() => resultsScrollbarRef.value?.refresh());
-    return;
-  }
-  scheduleSearch();
-});
+watch(
+  query,
+  () => {
+    if (inputLabel.value) {
+      inputLabel.value = '';
+      live.value = undefined;
+    }
+    scheduleSearch();
+  },
+  { flush: 'sync' }
+);
 
 watch(selectedProviderFilters, () => {
   if (actionPanelOpen.value) {
@@ -638,6 +731,18 @@ onMounted(async () => {
     await loadGameModeStatus();
     removeConfigListener = window.appConfigApi?.onDidChange((config) => {
       appConfig.value = config;
+      const feature = config.features.quickLaunch;
+      if (
+        (!feature.enabled || !feature.enabledProviders.includes('plugin')) &&
+        (live.value ||
+          pendingPlugin.value ||
+          inputLabel.value ||
+          commandOutput.value ||
+          activeResult.value?.providerId === 'plugin')
+      ) {
+        closeActionPanel();
+        leavePlugin();
+      }
     });
     void nextTick(() => inputRef.value?.focus());
     void search();
@@ -688,14 +793,84 @@ async function playWindowReveal() {
   await nextTick();
   await waitForAnimationFrame();
   windowVisible.value = true;
+  if (!activeSessionId) void search();
   void nextTick(() => inputRef.value?.focus());
 }
 
 function resetWindowReveal() {
   windowVisible.value = false;
+  historyVisible.value = false;
+  if (
+    live.value ||
+    inputLabel.value ||
+    commandOutput.value ||
+    pendingPlugin.value ||
+    activeResult.value?.providerId === 'plugin'
+  )
+    query.value = '';
+  activeSessionId = '';
+  window.clearTimeout(searchDebounceTimer);
+  pendingPlugin.value = undefined;
+  live.value = undefined;
+  inputLabel.value = '';
+  commandOutput.value = '';
+  contextPanelTargetResult.value = null;
+  actionPanelOpen.value = false;
+  actionPanelReturnQuery.value = '';
+  menuQuery.value = '';
+  previewVisible.value = false;
+  results.value = [];
+  loading.value = false;
+  searchProgress.value = null;
+  errors.value = [];
 }
 
-async function search() {
+function pickInput(source: QuickLaunchPick) {
+  contextPanelTargetResult.value = null;
+  commandOutput.value = '';
+  query.value = '';
+  historyVisible.value = false;
+  void search(source);
+  void nextTick(() => inputRef.value?.focus());
+}
+function leavePlugin() {
+  contextPanelTargetResult.value = null;
+  previewVisible.value = false;
+  live.value = undefined;
+  inputLabel.value = '';
+  pendingPlugin.value = undefined;
+  commandOutput.value = '';
+  query.value = '';
+  void search();
+  void nextTick(() => inputRef.value?.focus());
+}
+function cancelArguments() {
+  pendingPlugin.value = undefined;
+  void nextTick(() => inputRef.value?.focus());
+}
+function submitArguments(args: Record<string, unknown>) {
+  const target = pendingPlugin.value;
+  cancelArguments();
+  if (target) void execute(target, 'default', '', args);
+}
+async function copyOutput() {
+  try {
+    await api.value?.execute(
+      {
+        id: 'plugin-output',
+        providerId: 'plugin',
+        score: 0,
+        title: '复制',
+        action: { type: 'copy-text', text: commandOutput.value },
+      },
+      { mode: 'copy' }
+    );
+  } catch {
+    errors.value = ['复制失败'];
+  }
+}
+
+async function search(pick?: QuickLaunchPick) {
   window.clearTimeout(searchDebounceTimer);
   const sessionId = `renderer-${Date.now()}-${++sessionCounter}`;
   activeSessionId = sessionId;
@@ -717,10 +892,15 @@ async function search() {
   };
 
   try {
-    const response = await api.value?.search(cloneQuickLaunchSearchInput(sessionId));
+    const response = await api.value?.search({
+      ...cloneQuickLaunchSearchInput(sessionId),
+      pick,
+      liveToken: live.value?.token,
+    });
     if (response?.sessionId !== activeSessionId) {
       return;
     }
+    if (pick) inputLabel.value = response.inputLabel || '';
     if (!receivedIncrementalResults.value) {
       results.value = sortQuickLaunchResults(response?.results ?? []);
     } else {
@@ -746,6 +926,19 @@ async function search() {
 }
 
 function scheduleSearch() {
+  if (
+    live.value ||
+    inputLabel.value ||
+    executing.value ||
+    results.value.some((r) => r.action.type === 'plugin-selection')
+  ) {
+    void api.value
+      ?.search({ query: '', cancel: true, liveToken: live.value?.token })
+      .catch((): void => {});
+  }
+  commandOutput.value = '';
+  contextPanelTargetResult.value = null;
+  results.value = [];
   activeSessionId = '';
   loading.value = false;
   searchPendingProviderIds.value = [];
@@ -795,12 +988,20 @@ function handleSearchResults(payload: QuickLaunchSearchResultsEvent) {
 async function execute(
   result: QuickLaunchResult,
   mode: QuickLaunchExecutionMode = 'default',
-  historyQuery = query.value
+  historyQuery = query.value,
+  args?: Record<string, unknown>
 ) {
   if (executing.value) {
     return;
   }
 
+  const plugin =
+    result.action.type === 'plugin-selection' || result.action.type === 'execute-plugin-command';
+  if (plugin && mode === 'default' && !args && (result.confirmation || result.arguments?.length)) {
+    pendingPlugin.value = result;
+    return;
+  }
+  const session = activeSessionId;
   executing.value = true;
   try {
     if (result.action.type === 'start-everything') {
@@ -808,13 +1009,29 @@ async function execute(
       return;
     }
 
+    if (plugin) {
+      const feedback = await api.value?.execute(cloneQuickLaunchResult(result), {
+        mode,
+        arguments: args,
+      });
+      if (session !== activeSessionId || !feedback) return;
+      if (feedback.live) {
+        live.value = feedback.live;
+        previewVisible.value = true;
+        await search();
+      } else if (feedback.output) commandOutput.value = feedback.output;
+      return;
+    }
     if (mode !== 'copy' && mode !== 'copy-path') {
-      recordQueryHistory(historyQuery);
+      if (result.providerId !== 'plugin') recordQueryHistory(historyQuery);
       await hideForLaunchBeforeExecute();
     }
     await api.value?.execute(cloneQuickLaunchResult(result), cloneQuickLaunchExecuteOptions(mode));
   } catch (error) {
-    errors.value = [`启动失败：${formatError(error)}`];
+    if (!plugin || session === activeSessionId)
+      errors.value = [
+        plugin ? '插件调用失败或超时，请检查参数后重试' : `启动失败：${formatError(error)}`,
+      ];
   } finally {
     executing.value = false;
   }
@@ -931,6 +1148,7 @@ function searchProgressProviderPercent(progress: QuickLaunchSearchProgressEvent)
 }
 
 function expectedSearchProviderIds() {
+  if (live.value || inputLabel.value) return ['plugin'] as QuickLaunchProviderId[];
   const configuredProviderIds = selectedProviderFilters.value.length
     ? selectedProviderFilters.value
     : quickLaunchConfig.value.enabledProviders;
@@ -955,7 +1173,44 @@ function sortQuickLaunchResults(items: QuickLaunchResult[]) {
 }
 
 function handleKeydown(event: KeyboardEvent) {
-  if (actionPanelOpen.value && handleActionPanelKeydown(event)) {
+  if (event.isComposing) return;
+  if (commandOutput.value) {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      commandOutput.value = '';
+    }
+    if (
+      (event.ctrlKey || event.metaKey) &&
+      event.key.toLowerCase() === 'c' &&
+      !hasInputSelection()
+    ) {
+      event.preventDefault();
+      void copyOutput();
+    }
+    if (event.key === 'Enter') event.preventDefault();
+    return;
+  }
+  if (event.key === 'Escape' && !actionPanelOpen.value && (live.value || inputLabel.value)) {
+    event.preventDefault();
+    leavePlugin();
+    return;
+  }
+  if (
+    event.altKey &&
+    !actionPanelOpen.value &&
+    !live.value &&
+    !inputLabel.value &&
+    quickLaunchConfig.value.enabledProviders.includes('plugin')
+  ) {
+    const source = sources.find((item) => item.id[0] === event.key.toLowerCase());
+    if (source) {
+      event.preventDefault();
+      pickInput(source.id);
+      return;
+    }
+  }
+  if (actionPanelOpen.value) {
+    handleActionPanelKeydown(event);
     return;
   }
 
@@ -975,10 +1230,10 @@ function handleKeydown(event: KeyboardEvent) {
   } else if ((event.ctrlKey || event.metaKey) && event.key.toLocaleLowerCase() === 'o') {
     event.preventDefault();
     openActionPanel();
-  } else if (event.key === 'ArrowRight') {
+  } else if (event.key === 'ArrowRight' && !live.value) {
     event.preventDefault();
     openActionPanel();
-  } else if (event.key === 'ArrowLeft') {
+  } else if (event.key === 'ArrowLeft' && !live.value) {
     event.preventDefault();
     closeActionPanel();
   } else if (
@@ -1060,7 +1315,7 @@ function handleKeydown(event: KeyboardEvent) {
     event.preventDefault();
     void refreshIndex();
   } else if (event.key === ' ' && !event.isComposing) {
-    if (commitProviderFilterFromQuery()) {
+    if (!live.value && commitProviderFilterFromQuery()) {
       event.preventDefault();
     }
   } else if (event.key === 'Backspace' && !query.value && selectedProviderFilters.value.length) {
@@ -1085,7 +1340,11 @@ function handleGlobalKeydown(event: KeyboardEvent) {
 
   if (event.key === 'Escape') {
     event.preventDefault();
-    if (actionPanelOpen.value) {
+    if (commandOutput.value) {
+      commandOutput.value = '';
+      inputRef.value?.focus();
+    } else if (live.value || inputLabel.value) leavePlugin();
+    else if (actionPanelOpen.value) {
       closeActionPanel();
     } else {
       void api.value?.close();
@@ -1115,7 +1374,7 @@ function cloneQuickLaunchSearchInput(sessionId: string): QuickLaunchSearchInput 
   };
 }
 
-function setResultButtonRef(element: Element | null, index: number) {
+function setResultButtonRef(element: unknown, index: number) {
   resultButtonRefs.value[index] = element instanceof HTMLElement ? element : null;
 }
 
@@ -1242,13 +1501,13 @@ function openActionPanel(
 
   const target = cloneQuickLaunchResult(result);
   contextPanelTargetResult.value = target;
-  saveLastActionPanelTarget(target);
+  if (target.providerId !== 'plugin') saveLastActionPanelTarget(target);
   actionPanelReturnQuery.value = actionPanelOpen.value ? actionPanelReturnQuery.value : query.value;
   historyVisible.value = false;
   previewVisible.value = false;
   actionPanelOpen.value = true;
   actionPanelIndex.value = 0;
-  query.value = '';
+  menuQuery.value = '';
   void nextTick(() => {
     inputRef.value?.focus();
     resultsScrollbarRef.value?.scrollTo({ top: 0 });
@@ -1283,6 +1542,12 @@ function runActionPanelAction(actionId?: QuickLaunchContextActionId) {
 
   const historyQuery = actionPanelReturnQuery.value || query.value;
   closeActionPanel({ restoreQuery: true });
+  if (actionId.startsWith('extra-')) {
+    const target = contextPanelTargetResult.value;
+    const extra = target?.extraActions?.[Number(actionId.slice(6))];
+    if (target && extra) void execute({ ...target, action: extra.action });
+    return;
+  }
   switch (actionId) {
     case 'open':
       executeContextTargetResult('default', historyQuery);
@@ -1349,6 +1614,7 @@ function moveActionPanelIndex(delta: 1 | -1) {
 
 function toggleHistory() {
   closeActionPanel();
+  if (live.value || inputLabel.value) leavePlugin();
   historyVisible.value = !historyVisible.value;
   historyActiveIndex.value = 0;
   void nextTick(() => inputRef.value?.focus());
@@ -1666,7 +1932,47 @@ function formatError(error: unknown) {
   transition: opacity 160ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+.plugin-tools,
+.plugin-output {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 16px 8px;
+  color: var(--quick-launch-text-color, #17202b);
+  button {
+    background: color-mix(in srgb, var(--quick-launch-selection-color, #3b82f6) 10%, transparent);
+    border: 0;
+    border-radius: 5px;
+    padding: 4px 8px;
+    font-size: 12px;
+    color: inherit;
+    cursor: pointer;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  small {
+    margin-left: auto;
+    font-size: 11px;
+    white-space: nowrap;
+  }
+}
+.plugin-output {
+  flex-wrap: wrap;
+  pre {
+    margin: 6px 0;
+    flex-basis: 100%;
+    max-height: calc(100vh - 200px);
+    white-space: pre-wrap;
+    overflow: auto;
+    overflow-wrap: anywhere;
+    user-select: text;
+  }
+}
 .quick-launch-panel {
+  max-height: calc(100vh - 32px);
   position: relative;
   isolation: isolate;
   width: min(100%, 680px);
@@ -1793,7 +2099,7 @@ function formatError(error: unknown) {
   position: relative;
   z-index: 1;
   height: min(360px, calc(100vh - 148px));
-  min-height: 140px;
+  min-height: 60px;
   background: rgba(250, 252, 255, calc(var(--quick-launch-window-opacity, 0.96) * 0.68));
 
   :deep(.ui-scrollbar__rail--y) {
@@ -2212,6 +2518,14 @@ function formatError(error: unknown) {
 }
 
 .quick-launch-preview {
+  max-height: 120px;
+  overflow: auto;
+  flex-shrink: 0;
+  .quick-launch-preview__content span {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    overflow: visible;
+  }
   position: relative;
   z-index: 1;
   display: grid;

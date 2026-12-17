@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PluginExtensionHost from '@/windows/shared/PluginExtensionHost.vue';
 import SvgIcon from '@/windows/main/components/svgs/SVGIcon.vue';
 import { useTheme } from '@/windows/main/composables/theme';
 import {
@@ -631,6 +632,7 @@ watch(
     </div>
     <div class="drag-area"></div>
     <div class="window-btn-group">
+      <PluginExtensionHost location="toolbar" />
       <PluginAppMenu
         :host-overlay="isPluginRuntimePage"
         :overlay-open="pluginAppMenuOverlayOpen"

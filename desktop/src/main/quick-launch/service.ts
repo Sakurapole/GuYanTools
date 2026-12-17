@@ -7,6 +7,7 @@ import {
   QUICK_LAUNCH_PROVIDER_DISPLAY_ORDER,
   type QuickLaunchAction,
   type QuickLaunchExecuteOptions,
+  type QuickLaunchFeedback,
   type QuickLaunchExecutionMode,
   type QuickLaunchProviderId,
   type QuickLaunchRefreshInput,
@@ -20,7 +21,8 @@ import {
   type QuickLaunchStartEverythingResponse,
 } from '@/contracts/quick_launch';
 import { appConfigManager } from '@/main/app-config/manager';
-import { pluginHost } from '@/main/plugin-host';
+import { PluginLaunchSession, textInput } from './plugin_session';
+import { selectPluginInput } from './plugin_input';
 import { quickLaunchHistoryStore } from './history_store';
 import { internalRouteProvider } from './providers/internal_route_provider';
 import { terminalProvider } from './providers/terminal_provider';
@@ -28,7 +30,7 @@ import { sshProvider } from './providers/ssh_provider';
 import { ftpProvider } from './providers/ftp_provider';
 import { todoProvider } from './providers/todo_provider';
 import { knowledgeProvider } from './providers/knowledge_provider';
-import { pluginProvider } from './providers/plugin_provider';
+import { executeQuickLaunchPluginCommand, pluginProvider } from './providers/plugin_provider';
 import { appProvider } from './providers/app_provider';
 import { everythingFileProvider } from './providers/everything_file_provider';
 import { startEverything } from './everything_client';
@@ -69,6 +71,12 @@ function compareQuickLaunchResults(left: QuickLaunchResult, right: QuickLaunchRe
 }
 
 export class QuickLaunchService {
+  private readonly plugins = new PluginLaunchSession();
+
+  resetPluginInput() {
+    this.plugins.begin();
+  }
+
   private mainWindowBridge: MainWindowBridge | null = null;
   private readonly providers = new Map<QuickLaunchProviderId, QuickLaunchProvider>(
     [
@@ -94,15 +102,24 @@ export class QuickLaunchService {
     onResults?: QuickLaunchSearchResultsReporter
   ): Promise<QuickLaunchSearchResponse> {
     const startedAt = Date.now();
+    const signal = this.plugins.begin(input.liveToken);
     const config = await appConfigManager.getConfig();
     const feature = config.features.quickLaunch;
     const query = input.query ?? '';
+    if (!signal.aborted && (!feature.enabled || !feature.enabledProviders.includes('plugin'))) {
+      this.plugins.resetConsent();
+    }
     const sessionId = input.sessionId || `main-${startedAt}`;
     const limit = Math.max(
       1,
       Math.min(50, Math.round(input.limit ?? feature.maxResults ?? DEFAULT_LIMIT))
     );
-    const requestedProviders = input.providers?.length ? input.providers : feature.enabledProviders;
+    const requestedProviders: QuickLaunchProviderId[] =
+      input.liveToken || input.pick
+        ? ['plugin']
+        : input.providers?.length
+          ? [...new Set(input.providers)]
+          : feature.enabledProviders;
     const searchedProviders = requestedProviders.filter(
       (providerId) =>
         feature.enabledProviders.includes(providerId) && this.providers.has(providerId)
@@ -140,7 +157,7 @@ export class QuickLaunchService {
       });
     };
 
-    if (!feature.enabled || searchedProviders.length === 0) {
+    if (input.cancel || signal.aborted || !feature.enabled || searchedProviders.length === 0) {
       emitProgress('completed', {
         message: feature.enabled ? '没有启用的搜索源。' : '快速启动已关闭。',
       });
@@ -157,6 +174,7 @@ export class QuickLaunchService {
 
     emitProgress('started', { message: '准备搜索。' });
     const errors: QuickLaunchSearchResponse['errors'] = [];
+    let inputLabel: string | undefined;
     const batches = await Promise.all(
       searchedProviders.map(async (providerId) => {
         const provider = this.providers.get(providerId);
@@ -166,10 +184,42 @@ export class QuickLaunchService {
 
         emitProgress('provider-started', { providerId });
         try {
-          const providerResults = await provider.search({ query, limit });
+          let providerResults: QuickLaunchResult[];
+          if (providerId === 'plugin' && input.liveToken) {
+            providerResults = await this.plugins.query(input.liveToken, query, limit);
+          } else if (providerId === 'plugin' && input.pick) {
+            const resource = await selectPluginInput(input.pick);
+            if (signal.aborted || !resource) return [];
+            inputLabel =
+              'name' in resource
+                ? resource.name
+                : resource.type === 'window'
+                  ? resource.title
+                  : undefined;
+            providerResults = this.plugins.offers(resource, limit);
+          } else {
+            const offers =
+              providerId === 'plugin' && query.trim()
+                ? this.plugins.offers(textInput(query), limit)
+                : [];
+            providerResults = [...offers, ...(await provider.search({ query, limit }))]
+              .sort(compareQuickLaunchResults)
+              .slice(0, limit);
+          }
+          if (signal.aborted) return [];
           emitResults(providerId, providerResults);
           return providerResults;
         } catch (error) {
+          if (signal.aborted) return [];
+          if (providerId === 'plugin') {
+            errors.push({
+              providerId,
+              message: input.pick
+                ? '无法使用该输入，请检查选择或图片大小'
+                : '查询失败或超时，请重试',
+            });
+            return [];
+          }
           const message = error instanceof Error ? error.message : String(error);
           errors.push({ providerId, message });
           console.warn(`[quick-launch] Provider "${providerId}" failed:`, error);
@@ -200,7 +250,8 @@ export class QuickLaunchService {
     return {
       query,
       sessionId,
-      results,
+      results: signal.aborted ? [] : results,
+      inputLabel,
       searchedProviders,
       elapsedMs: Date.now() - startedAt,
       partial: errors.length > 0,
@@ -208,19 +259,42 @@ export class QuickLaunchService {
     };
   }
 
-  async execute(result: QuickLaunchResult, options?: QuickLaunchExecuteOptions): Promise<void> {
+  async execute(
+    result: QuickLaunchResult,
+    options?: QuickLaunchExecuteOptions
+  ): Promise<void | QuickLaunchFeedback> {
     const mode = normalizeQuickLaunchExecutionMode(options?.mode);
     if (mode === 'copy' || mode === 'copy-path') {
       await clipboard.writeText(copyQuickLaunchResultText(result, mode === 'copy-path'));
       return;
     }
 
+    const action = result.action;
+    if (action.type === 'plugin-selection' || action.type === 'execute-plugin-command') {
+      if (mode !== 'default') throw new Error('不支持该插件操作');
+      const { quickLaunch } = appConfigManager.getCachedConfig().features;
+      if (!quickLaunch.enabled || !quickLaunch.enabledProviders.includes('plugin')) {
+        this.resetPluginInput();
+        throw new Error('插件搜索已关闭');
+      }
+      if (action.type === 'execute-plugin-command') {
+        return executeQuickLaunchPluginCommand(
+          { ...action, payload: options?.arguments ?? action.payload },
+          this.plugins
+        );
+      }
+      const next = await this.plugins.select(action.token, options?.arguments);
+      if (!('type' in next)) return next;
+      await this.executeAction(next);
+      if (next.type === 'copy-text') return { output: '已复制' };
+      return;
+    }
     try {
       await quickLaunchHistoryStore.record(result);
     } catch (error) {
       console.warn('[quick-launch] Failed to record usage history:', error);
     }
-    await this.executeAction(result.action, mode);
+    await this.executeAction(action, mode);
   }
 
   async refreshIndex(input?: QuickLaunchRefreshInput): Promise<QuickLaunchRefreshResponse> {
@@ -266,7 +340,7 @@ export class QuickLaunchService {
   }
 
   private async executeAction(
-    action: QuickLaunchAction,
+    action: Exclude<QuickLaunchAction, { type: 'plugin-selection' | 'execute-plugin-command' }>,
     mode: QuickLaunchExecutionMode = 'default'
   ): Promise<void> {
     if (mode === 'open-detached-window') {
@@ -329,9 +403,6 @@ export class QuickLaunchService {
         await this.openMainRoute(
           action.routePath || `/plugins/${action.pluginId}/${action.pageId}`
         );
-        return;
-      case 'execute-plugin-command':
-        await pluginHost.executePluginCommand(action.pluginId, action.commandId, action.payload);
         return;
       case 'open-path':
         await this.openPath(action.path);

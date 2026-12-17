@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+import PluginExtensionHost from '@/windows/shared/PluginExtensionHost.vue';
 import { onBeforeUnmount, onMounted } from 'vue';
 import type { AppConfig } from '@/contracts/app_config';
 import { SYSTEM_FONT_OPTION_VALUE, SYSTEM_FONT_STACK } from '@/contracts/app_config';
@@ -16,6 +17,10 @@ if (
 }
 
 // ── Actions ────────────────────────────────────────────────────────────────────
+
+function closeMenu() {
+  window.close();
+}
 
 function handleShowWindow() {
   ipc?.send('tray:show-window');
@@ -84,6 +89,7 @@ onBeforeUnmount(() => {
         </svg>
       </div>
       <span class="tray-menu__header-title">GuYan Tools</span>
+      <PluginExtensionHost location="tray" @invoked="closeMenu" />
     </div>
 
     <div class="tray-menu__divider" />
@@ -210,6 +216,10 @@ body {
   border-radius: 6px;
   overflow: hidden;
   flex-shrink: 0;
+}
+
+.tray-menu__header:has(.plugin-extensions) {
+  padding-block: 2px;
 }
 
 .tray-menu__header-title {

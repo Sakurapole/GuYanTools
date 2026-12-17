@@ -1,3 +1,4 @@
+import {bindExtensionWindow} from '../plugin-host/extension_windows';
 import { waitForDevServer } from '@/main/windows/wait_for_dev_server';
 import { appConfigManager } from '@/main/app-config/manager';
 import { BrowserWindow, screen } from 'electron';
@@ -12,6 +13,33 @@ const MAX_WINDOW_HEIGHT = 820;
 const RENDERER_READY_TIMEOUT_MS = 700;
 
 let quickLaunchWindow: BrowserWindow | null = null;
+let previousWindowId: number | undefined;
+let pickingInput = false;
+
+export function launcherWindow(senderId: number) {
+  const win = quickLaunchWindow;
+  if (!win || win.isDestroyed() || win.webContents.id !== senderId)
+    throw new Error('快速启动窗口不可用');
+  return win;
+}
+
+export function previousWindowTitle() {
+  if (previousWindowId === undefined) return;
+  const win = BrowserWindow.fromId(previousWindowId);
+  if (win && !win.isDestroyed()) return win.getTitle().trim().slice(0, 256);
+}
+
+export async function withInputDialog<T>(open: (win: BrowserWindow) => Promise<T>) {
+  const win = quickLaunchWindow;
+  if (pickingInput || !win?.isVisible()) throw new Error('快速启动窗口不可用');
+  pickingInput = true;
+  try {
+    return await open(win);
+  } finally {
+    pickingInput = false;
+  }
+}
+
 let quickLaunchGameModeEnabled = false;
 let quickLaunchLoadPromise: Promise<BrowserWindow | null> | null = null;
 let pendingRendererReady: {
@@ -30,6 +58,8 @@ export async function preloadQuickLaunchWindow() {
 }
 
 export async function showQuickLaunchWindow() {
+  const previous = BrowserWindow.getFocusedWindow();
+  if (previous !== quickLaunchWindow) previousWindowId = previous?.id;
   const win = await ensureQuickLaunchWindow();
   if (!win || win.isDestroyed()) {
     return;
@@ -80,6 +110,7 @@ async function createQuickLaunchWindow() {
       nodeIntegration: false,
     },
   });
+  bindExtensionWindow(quickLaunchWindow, 'quick-launch');
 
   const win = quickLaunchWindow;
   const currentWebContentsId = win.webContents.id;
@@ -92,7 +123,7 @@ async function createQuickLaunchWindow() {
 
   win.on('blur', () => {
     const shouldHide = appConfigManager.getCachedConfig().features.quickLaunch.hideOnBlur;
-    if (shouldHide) {
+    if (shouldHide && !pickingInput) {
       closeQuickLaunchWindow();
     }
   });

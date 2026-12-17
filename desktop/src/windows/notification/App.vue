@@ -64,6 +64,13 @@
         />
       </div>
 
+      <PluginExtensionHost
+        v-if="visible"
+        location="notification"
+        @panel="handleExtensionPanel"
+        @invoked="close"
+      />
+
       <!-- 进度条 -->
       <div v-if="duration > 0" class="notification-progress">
         <div
@@ -79,6 +86,7 @@
 </template>
 
 <script setup lang="ts">
+import PluginExtensionHost from '@/windows/shared/PluginExtensionHost.vue';
 import { onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import type { NotificationPayload, NotificationTheme } from '@/contracts/notification';
 
@@ -123,7 +131,15 @@ function pauseAutoClose() {
   remainingTime = Math.max(0, remainingTime - elapsed);
 }
 
+let extensionPanelOpen = false;
+function handleExtensionPanel(open: boolean) {
+  extensionPanelOpen = open;
+  if (open) pauseAutoClose();
+  else if (visible.value && paused.value) resumeAutoClose();
+}
+
 function resumeAutoClose() {
+  if (extensionPanelOpen || autoCloseTimer) return;
   if (duration.value <= 0) return;
   paused.value = false;
   if (remainingTime > 0) {
