@@ -63,6 +63,29 @@ fn with_story(kind: &'static str, props: Value) -> (GalleryWindow, Rc<RefCell<Ga
     (window, shared)
 }
 #[test]
+fn generated_gallery_switches_back_and_keeps_controlled_input() {
+    let (window, gallery) = with_story(
+        "checkbox",
+        json!({"label":"","checked":false,"indeterminate":true}),
+    );
+    window.set_generated(true);
+    click(&window, 320., 240.);
+    assert_eq!(gallery.borrow().props()["checked"], true);
+    assert_eq!(gallery.borrow().props()["indeterminate"], false);
+    window
+        .window()
+        .dispatch_event(WindowEvent::KeyPressed { text: " ".into() });
+    window
+        .window()
+        .dispatch_event(WindowEvent::KeyReleased { text: " ".into() });
+    assert_eq!(gallery.borrow().props()["checked"], false);
+    window.set_generated(false);
+    click(&window, 320., 240.);
+    assert_eq!(gallery.borrow().props()["checked"], true);
+    window.hide().unwrap();
+}
+
+#[test]
 fn switch_click_and_slider_position_reach_the_driver() {
     let (window, gallery) = with_story("switch", json!({"checked":false}));
     click(&window, 320., 240.);
@@ -476,4 +499,191 @@ fn reduced_motion_preserves_confirmation_deadline_and_cancellation() {
         .window()
         .dispatch_event(WindowEvent::PointerReleased { position, button });
     window.hide().unwrap();
+}
+
+fn menu_story() -> Value {
+    json!({"visible":true,"x":12,"y":24,"items":[
+        {"id":"open","label":"Open","icon":"file"},
+        {"divider":true},
+        {"id":"more","label":"More","children":[
+            {"id":"blocked","label":"Unavailable","disabled":true},
+            {"id":"nested","label":"Nested","children":[
+                {"id":"remove","label":"Delete","danger":true}
+            ]}
+        ]}
+    ]})
+}
+
+fn menu_point(p: &Value, size: (f32, f32), depth: usize, index: usize) -> (f32, f32) {
+    let panel = menu_panels(p, size.0, size.1).row_data(depth).unwrap();
+    let row = panel.rows.iter().find(|r| r.index == index as i32).unwrap();
+    (
+        panel.x + panel.width / 2.,
+        panel.y + row.y + row.height / 2.,
+    )
+}
+
+#[test]
+fn menu_hover_opens_cascades_and_picking_a_leaf_closes_all_panels() {
+    let (window, gallery) = with_story("menu", menu_story());
+    let point = |depth, index| menu_point(gallery.borrow().props(), (640., 480.), depth, index);
+    frame(&window);
+    let (x, y) = point(0, 2);
+    window.window().dispatch_event(WindowEvent::PointerMoved {
+        position: slint::LogicalPosition::new(x, y),
+    });
+    assert_eq!(gallery.borrow().props()["menuPath"], json!([2]));
+    assert_eq!(actions(), vec![("menu-hover".into(), json!("0:2"))]);
+    let (x, y) = point(0, 1);
+    click(&window, x, y);
+    assert_eq!(gallery.borrow().props()["menuPath"], json!([]));
+    assert_eq!(actions(), vec![("menu-hover".into(), json!("0:1"))]);
+    let (x, y) = point(0, 2);
+    click(&window, x, y);
+    assert!(actions().contains(&("menu-pick".into(), json!("0:2"))));
+    let (x, y) = point(1, 0);
+    click(&window, x, y);
+    assert_eq!(gallery.borrow().props()["menuPath"], json!([2]));
+    assert!(actions().iter().all(|(action, _)| action == "menu-hover"));
+    let (x, y) = point(1, 1);
+    click(&window, x, y);
+    assert_eq!(gallery.borrow().props()["menuPath"], json!([2, 1]));
+    assert!(actions().contains(&("menu-pick".into(), json!("1:1"))));
+    let (x, y) = point(2, 0);
+    click(&window, x, y);
+    assert!(actions().contains(&("menu-pick".into(), json!("2:0"))));
+    assert_eq!(gallery.borrow().props()["visible"], false);
+    click(&window, 320., 240.);
+    assert_eq!(gallery.borrow().props()["open"], true);
+    assert_eq!(gallery.borrow().props()["menuPath"], json!([]));
+    click(&window, 600., 440.);
+    assert_eq!(gallery.borrow().props()["open"], false);
+    assert!(actions().contains(&("close".into(), json!("outside"))));
+    window.hide().unwrap();
+}
+
+#[test]
+fn menu_keys_navigate_skip_blocked_rows_and_pop_one_level_at_a_time() {
+    use slint::platform::Key;
+    let (window, gallery) = with_story("menu", menu_story());
+    frame(&window);
+    key(&window, Key::Home);
+    assert_eq!(gallery.borrow().props()["menuFocus"], 0);
+    key(&window, Key::UpArrow);
+    assert_eq!(gallery.borrow().props()["menuFocus"], 2);
+    key(&window, Key::DownArrow);
+    assert_eq!(gallery.borrow().props()["menuFocus"], 0);
+    key(&window, Key::End);
+    key(&window, Key::RightArrow);
+    assert_eq!(gallery.borrow().props()["menuPath"], json!([2]));
+    assert_eq!(gallery.borrow().props()["menuFocus"], 1);
+    key(&window, Key::Return);
+    assert_eq!(gallery.borrow().props()["menuPath"], json!([2, 1]));
+    key(&window, Key::Escape);
+    assert_eq!(gallery.borrow().props()["menuPath"], json!([2]));
+    key(&window, Key::LeftArrow);
+    assert_eq!(gallery.borrow().props()["menuPath"], json!([]));
+    assert_eq!(gallery.borrow().props()["menuFocus"], 2);
+    key(&window, Key::Home);
+    window
+        .window()
+        .dispatch_event(WindowEvent::KeyPressed { text: " ".into() });
+    window
+        .window()
+        .dispatch_event(WindowEvent::KeyReleased { text: " ".into() });
+    assert_eq!(gallery.borrow().props()["visible"], false);
+    frame(&window);
+    key(&window, Key::Return);
+    assert_eq!(gallery.borrow().props()["visible"], true);
+    frame(&window);
+    key(&window, Key::Escape);
+    assert_eq!(gallery.borrow().props()["visible"], false);
+    window.hide().unwrap();
+}
+
+#[test]
+fn menu_flat_rows_keep_source_indices_after_scrolling_and_resize() {
+    let props = json!({"open":true, "maxHeight":44, "items":["A","B","C","D"]});
+    let (window, gallery) = with_story("menu", props);
+    frame(&window);
+    key(&window, slint::platform::Key::End);
+    assert_eq!(gallery.borrow().props()["menuFocus"], 3);
+    SOFTWARE_WINDOW.with(|w| w.set_size(slint::PhysicalSize::new(420, 360)));
+    advance(0);
+    let (x, y) = menu_point(gallery.borrow().props(), (420., 360.), 0, 3);
+    click(&window, x, y);
+    assert!(actions().contains(&("menu-pick".into(), json!("0:3"))));
+    assert_eq!(gallery.borrow().props()["open"], false);
+    window.hide().unwrap();
+}
+
+#[test]
+fn menu_fixture_syncs_eventless_hover_and_emits_one_leaf_click_then_close() {
+    let mut adapter = SlintKitAdapter::for_component("menu");
+    adapter
+        .mount(&FixtureInitialState {
+            state: "open".into(),
+            props: menu_story(),
+        })
+        .unwrap();
+    let window = adapter.window.as_ref().unwrap();
+    window.invoke_menu_action("menu-hover".into(), "0:2".into());
+    let snapshot = adapter.snapshot_semantics().unwrap();
+    assert!(snapshot.events.is_empty());
+    assert_eq!(snapshot.final_state["props"]["menuPath"], json!([2]));
+    let panels = window.invoke_layout_menu(420., 260.);
+    let row = panels.row_data(0).unwrap().rows.row_data(2).unwrap();
+    assert!(row.branch && row.active && row.expanded);
+    window.invoke_menu_action("menu-pick".into(), "1:1".into());
+    window.invoke_menu_action("menu-key".into(), "Enter".into());
+    let snapshot = adapter.snapshot_semantics().unwrap();
+    assert_eq!(snapshot.events, ["gt-click", "gt-close"]);
+    assert_eq!(snapshot.final_state["state"], "closed");
+    assert_eq!(snapshot.final_state["props"]["visible"], false);
+    assert!(!window.get_view().open);
+}
+
+#[test]
+fn menu_reserves_an_icon_column_only_in_panels_with_icons() {
+    let props = json!({"open":true,"x":12,"y":12,"menuPath":[1],"items":[
+        {"id":"a","label":"Menu"},
+        {"id":"b","label":"Menu","icon":"◇","children":[{"id":"c","label":"Menu"}]}
+    ]});
+    let (window, _) = with_story("menu", props);
+    let pixels = frame(&window);
+    let panels = window.invoke_layout_menu(640., 480.);
+    let root = panels.row_data(0).unwrap();
+    let child = panels.row_data(1).unwrap();
+    assert!(root.has_icons && !child.has_icons);
+    // The diamond and both copies of the same caption must have separate ink bounds.
+    let first_ink = |panel: &MenuPanel, index, start, end| {
+        let row = panel.rows.row_data(index).unwrap();
+        let top = (panel.y + row.y) as usize;
+        (start..end).find(|x| {
+            (top..top + row.height as usize)
+                .any(|y| pixels[640 * y + panel.x as usize + x].red < 150)
+        })
+    };
+    assert_eq!(first_ink(&root, 0, 8, 36), None);
+    assert!(first_ink(&root, 1, 8, 36).is_some());
+    assert!(first_ink(&child, 0, 8, 36).is_some());
+    let label_x = first_ink(&root, 0, 36, 80).unwrap();
+    assert_eq!(first_ink(&root, 1, 36, 80), Some(label_x));
+    window.hide().unwrap();
+}
+
+#[test]
+fn generated_setting_row_only_activates_the_nested_switch() {
+    let (window, gallery) = with_story(
+        "setting-row",
+        json!({
+            "label":"Synchronize all recent workspace settings automatically",
+            "hint":"Sync recent configuration", "value":0, "checked":false
+        }),
+    );
+    window.set_generated(true);
+    click(&window, 320., 240.);
+    assert_eq!(gallery.borrow().props()["checked"], false);
+    click(&window, 519., 240.);
+    assert_eq!(gallery.borrow().props()["checked"], true);
 }

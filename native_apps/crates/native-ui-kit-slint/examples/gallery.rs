@@ -6,6 +6,7 @@ use slint::{ComponentHandle, PlatformError, Timer, TimerMode};
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
 fn render(window: &GalleryWindow, gallery: &Gallery) {
+    window.set_generated(gallery.generated());
     render_gallery(
         window,
         gallery.component(),

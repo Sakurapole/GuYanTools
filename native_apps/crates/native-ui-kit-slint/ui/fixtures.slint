@@ -4,16 +4,20 @@ import { NativeTree, NativeTransferBox, NativeTagChip, NativeFileIcon } from "st
 import { NativeCard, NativePanel, NativeToolbar, NativeScrollbar } from "layout.slint";
 import { NativeModal, NativeTooltip, NativeDisclosure } from "overlays.slint";
 import { NativePicker } from "pickers.slint";
+import { NativeMenu, MenuPanel, MenuRow } from "components.slint";
 import { NativeChoices } from "choices.slint";
 import { NativeEditor, NativeTextarea, NativeRange, NativeToggle, NativeTabs } from "forms.slint";
 import { UiTheme, View, Entry, NativeButton, NativeText, NativeInput } from "base.slint";
-export { UiTheme, View, Entry }
+import { GeneratedPreview } from "../gallery/web_port/preview.slint";
+export { UiTheme, View, Entry, MenuPanel, MenuRow }
 
 component Showcase inherits FocusScope {
     in property <View> v;
+    in property <bool> generated;
     callback send(string, string);
+    pure callback layout-menu(length, length) -> [MenuPanel];
     key-pressed(e) => {
-        if e.text == Key.Escape && v.open && v.close-esc { root.send("close", "escape"); return accept; }
+        if e.text == Key.Escape && v.kind != "menu" && v.open && v.close-esc { root.send("close", "escape"); return accept; }
         reject
     }
     if v.kind == "magnetic-dock": NativeDock {
@@ -75,7 +79,7 @@ component Showcase inherits FocusScope {
         width: min(parent.width - 40px,360px); height: self.preferred-height;
         v: root.v; clicked => { root.send("activate", ""); }
     }
-    if v.kind == "setting-row" || v.kind == "panel-header": NativePanel {
+    if !generated && (v.kind == "setting-row" || v.kind == "panel-header"): NativePanel {
         width: min(parent.width - 40px,448px); height: 76px;
         v: root.v; action(k) => { root.send("activate", k); }
     }
@@ -104,10 +108,19 @@ component Showcase inherits FocusScope {
     if v.kind == "color-picker" || v.kind == "date-picker" || v.kind == "time-picker" || v.kind == "date-time-picker": NativePicker {
         v: root.v; send(a,b) => { root.send(a,b); }
     }
-    if v.kind == "select" || v.kind == "command-palette" || v.kind == "font-picker" || v.kind == "suggest-input" || v.kind == "menu": NativeChoices {
+    if v.kind == "menu": NativeMenu {
+        open: root.v.open; label: root.v.label; disabled: root.v.disabled; focused: root.v.focused;
+        panels: root.v.open ? root.layout-menu(self.width, self.height) : [];
+        send(a,b) => { root.send(a,b); }
+    }
+    if v.kind == "select" || v.kind == "command-palette" || v.kind == "font-picker" || v.kind == "suggest-input": NativeChoices {
         v: root.v; send(a,b) => { root.send(a,b); }
     }
-    if v.kind == "checkbox" || v.kind == "radio" || v.kind == "switch": NativeToggle {
+    if generated: GeneratedPreview {
+        v: root.v;
+        send(a,b) => { root.send(a,b); }
+    }
+    if !generated && (v.kind == "checkbox" || v.kind == "radio" || v.kind == "switch"): NativeToggle {
         v: root.v; width: min(parent.width - 32px, self.preferred-width); height: 34px;
         label: root.v.kind == "switch" ? "" : root.v.label;
         clicked => { root.send("activate", ""); }
@@ -130,7 +143,7 @@ component Showcase inherits FocusScope {
         v: root.v; send(a,b) => { root.send(a,b); }
     }
     if v.kind == "text": NativeText { tone: root.v.variant; text: root.v.value == "" ? root.v.label : root.v.value; }
-    if v.kind == "button" || v.kind == "icon-button": NativeButton {
+    if !generated && (v.kind == "button" || v.kind == "icon-button"): NativeButton {
         label: root.v.kind == "button" ? root.v.label : "";
         icon: root.v.icon;
         aria-label: root.v.aria-label;
@@ -146,15 +159,19 @@ component Showcase inherits FocusScope {
 }
 
 export component GalleryWindow inherits Window {
-    title: "GuYanTools Gallery · Slint";
+    in property <bool> generated;
+    title: generated ? "GuYanTools Gallery · Slint · Generated" : "GuYanTools Gallery · Slint";
     preferred-width: 640px; preferred-height: 480px;
     min-width: 380px; min-height: 340px;
     background: UiTheme.background;
     in property <View> view;
+    pure callback layout-menu(length, length) -> [MenuPanel];
     callback dispatch(string, string);
     forward-focus: stage;
     stage := Showcase {
+        generated: root.generated;
         v: root.view;
+        layout-menu(w,h) => { root.layout-menu(w,h) }
         send(a, b) => { root.dispatch(a, b); }
     }
 }
@@ -193,7 +210,16 @@ export component KitFixtureWindow inherits Window {
     title: "GuYanTools Fixture";
     background: UiTheme.background;
     in property <View> view;
-    Showcase { v: root.view; send(a, b) => { if a == "activate" { root.apply-action(a); } } }
+    pure callback layout-menu(length, length) -> [MenuPanel];
+    callback menu-action(string, string);
+    Showcase {
+        v: root.view;
+        layout-menu(w,h) => { root.layout-menu(w,h) }
+        send(a, b) => {
+            if root.component == "menu" { root.menu-action(a,b); }
+            else if a == "activate" { root.apply-action(a); }
+        }
+    }
     apply-action(action) => {
         if action == "focus" { root.focused = true; }
         if action == "activate" && !root.disabled {
@@ -202,7 +228,7 @@ export component KitFixtureWindow inherits Window {
             if root.component == "switch" { root.checked = !root.checked; root.state = root.checked ? "on" : "off"; root.fixture-event("gt-change"); }
             if root.component == "input" { root.value = root.next-value; root.fixture-event("gt-input"); root.fixture-event("gt-change"); }
             if root.component == "tabs" { root.selected = root.next-value; root.fixture-event("gt-change"); }
-            if root.component == "menu" { root.fixture-event("gt-close"); }
+            if root.component == "menu" { root.menu-action("activate", ""); }
             if root.component == "dialog" { root.open = !root.open; root.state = root.open ? "open" : "closed"; root.fixture-event("gt-open-change"); }
             if root.component == "select" { root.selected = root.next-value; root.fixture-event("gt-change"); root.fixture-event("gt-focus"); root.fixture-event("gt-blur"); }
         }

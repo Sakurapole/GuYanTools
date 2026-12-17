@@ -1,4 +1,5 @@
 export global UiTheme {
+    in property <bool> dark;
     in property <bool> reduced-motion;
     in property <bool> native-color-tools;
     out property <duration> motion-time: reduced-motion ? 0ms : animation-tick();
@@ -61,7 +62,7 @@ export struct View {
     placeholder: string, value: string, display: string, query: string, icon: string,
     action-label: string, aria-label: string, size: string, variant: string, position: string,
     state: string, prefix: string, suffix: string, error: string, input-type: string,
-    disabled: bool, checked: bool, mixed: bool, focused: bool, active: bool, open: bool,
+    disabled: bool, checked: bool, mixed: bool, hovered: bool, pressed: bool, focused: bool, active: bool, open: bool,
     read-only: bool, required: bool, clearable: bool, transparent: bool, bordered: bool,
     interactive: bool, hoverable: bool, block: bool, removable: bool, close-mask: bool,
     close-esc: bool, loading: bool, failed: bool, streaming: bool, show-on-hover: bool,
@@ -77,7 +78,96 @@ export struct View {
     entries: [Entry], secondary: [Entry], samples: [float],
 }
 
+// Mirror gallery::input without changing the drag and key-down behavior of manual controls.
+export component GeneratedPressable inherits TouchArea {
+    in property <bool> tab-stop: true;
+    private property <bool> keyboard;
+    private property <string> key;
+    private property <bool> armed;
+    private property <bool> pointer-live;
+    // A grabbed TouchArea can still report hover while dragging outside its bounds.
+    out property <bool> native-hovered: self.enabled && pointer-live && self.has-hover
+        && self.mouse-x >= 0px && self.mouse-y >= 0px && self.mouse-x < self.width && self.mouse-y < self.height;
+    out property <bool> keyboard-focus: self.enabled && keys.has-focus && keyboard;
+    out property <bool> native-pressed: self.enabled && ((armed && native-hovered) || (keyboard-focus && key != ""));
+    callback activate();
+    mouse-cursor: self.enabled ? pointer : default;
+    accessible-role: button;
+    accessible-enabled: self.enabled;
+    accessible-action-default => { if root.enabled { root.activate(); } }
+    forward-focus: keys;
+    function reset() {
+        root.key = "";
+        root.armed = false;
+        root.keyboard = false;
+        root.pointer-live = false;
+    }
+    changed enabled => {
+        if !root.enabled {
+            root.reset();
+            if keys.has-focus { keys.clear-focus(); }
+        }
+    }
+    pointer-event(e) => {
+        if e.kind == PointerEventKind.cancel {
+            root.armed = false;
+            root.pointer-live = false;
+        } else if e.kind == PointerEventKind.move {
+            root.pointer-live = true;
+        } else if e.button == PointerEventButton.left {
+            if e.kind == PointerEventKind.down {
+                root.key = "";
+                root.keyboard = false;
+                keys.focus();
+                root.pointer-live = true;
+                root.armed = true;
+            } else if e.kind == PointerEventKind.up {
+                root.armed = false;
+            }
+        }
+    }
+    // TouchArea emits clicked only for an inside release, before pointer-event(up).
+    clicked => {
+        if root.enabled && root.armed {
+            root.armed = false;
+            root.activate();
+        }
+    }
+    keys := FocusScope {
+        width: 0; height: 0;
+        enabled: root.enabled;
+        focus-on-tab-navigation: root.tab-stop;
+        focus-gained(reason) => { root.keyboard = reason == FocusReason.tab-navigation; }
+        focus-lost => { root.reset(); }
+        key-pressed(e) => {
+            if e.text == Key.Escape || e.text == Key.Tab {
+                root.key = "";
+                root.armed = false;
+                return reject;
+            }
+            if root.enabled && (e.text == Key.Return || e.text == " ") {
+                if !e.repeat && !root.armed && root.key == "" {
+                    root.keyboard = true;
+                    root.key = e.text;
+                }
+                return accept;
+            }
+            reject
+        }
+        key-released(e) => {
+            if root.enabled && self.has-focus && root.key != "" && root.key == e.text {
+                root.key = "";
+                root.activate();
+                return accept;
+            }
+            reject
+        }
+    }
+}
+
 export component Pressable inherits TouchArea {
+    out property <bool> keyboard-focus: keys.has-focus && keyboard;
+    private property <bool> keyboard: true;
     callback activate();
     callback navigate(int);
     callback accept-key();
@@ -88,12 +178,13 @@ export component Pressable inherits TouchArea {
     accessible-enabled: self.enabled;
     accessible-action-default => { if self.enabled { self.activate(); } }
     forward-focus: keys;
-    clicked => { keys.focus(); root.activate(); }
+    clicked => { root.keyboard = false; keys.focus(); root.activate(); }
     keys := FocusScope {
         // Receive key events without stealing pointer presses from the TouchArea.
         width: 0; height: 0;
         enabled: root.enabled;
         key-pressed(e) => {
+            root.keyboard = true;
             if e.text == Key.Return || e.text == " " {
                 if root.keyboard-select { root.accept-key(); } else { root.activate(); }
                 return accept;
@@ -116,6 +207,7 @@ export component Chevron inherits Path {
 export component NativeToolIcon inherits Rectangle {
     in property <string> icon;
     private property <string> outline:
+        icon == "◇" ? "M12 2L22 12L12 22L2 12Z" :
         icon == "▤" || icon == "file" ? "M5 2H14L20 8V22H5Z M14 2V8H20 M8 12H17 M8 16H15" :
         icon == "↻" || icon == "sync" ? "M20 9C18 3 11 1 6 5C2 8 2 15 6 19C11 23 19 21 21 14 M20 3V9H14" :
         icon == "⌕" || icon == "search" ? "M17 10A7 7 0 1 1 3 10A7 7 0 1 1 17 10Z M15 15L22 22" :

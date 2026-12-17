@@ -1,0 +1,75 @@
+import { View, GeneratedPressable } from "../../ui/base.slint";
+import { GtSwitch, GtCheckbox, GtRadio, SelectionLabel } from "selection.slint";
+import { GtIconButton, GtButton } from "action.slint";
+import { GtSettingRow } from "layout.slint";
+
+component LabelledSelection inherits HorizontalLayout {
+    in property <View> v;
+    callback send(string, string);
+    width: self.preferred-width; height: self.preferred-height;
+    private property <bool> hovered: root.v.hovered || label-tap.native-hovered;
+    private property <bool> pressed: root.v.pressed || label-tap.native-pressed;
+    private property <bool> focused: root.v.focused || label-tap.keyboard-focus;
+    if root.v.kind == "radio": GtRadio {
+        hovered: root.hovered; pressed: root.pressed; focused: root.focused;
+        small: root.v.size == "sm"; checked: root.v.checked; disabled: root.v.disabled;
+        changed(next) => { root.send("change", next ? "true" : "false"); }
+    }
+    if root.v.kind == "checkbox": GtCheckbox {
+        hovered: root.hovered; pressed: root.pressed; focused: root.focused;
+        small: root.v.size == "sm"; checked: root.v.checked; disabled: root.v.disabled;
+        indeterminate: root.v.mixed;
+        changed(next, mixed) => { root.send("change", next ? "true" : "false"); }
+    }
+    Rectangle {
+        preferred-width: root.v.label == "" ? 0px : label.preferred-width + label.gap;
+        preferred-height: root.v.label == "" ? 0px : label.preferred-height;
+        label := SelectionLabel {
+            x: self.gap; width: self.preferred-width;
+            text: root.v.label; kind: root.v.kind; small: root.v.size == "sm"; disabled: root.v.disabled;
+        }
+        label-tap := GeneratedPressable {
+            enabled: !root.v.disabled && root.v.label != "";
+            tab-stop: false;
+            accessible-label: root.v.label;
+            activate => {
+                if root.v.kind != "radio" || !root.v.checked { root.send("activate", ""); }
+            }
+        }
+    }
+}
+
+export component GeneratedPreview inherits Rectangle {
+    in property <View> v;
+    callback send(string, string);
+    if v.kind == "button": GtButton {
+        label: root.v.label; prefix: root.v.prefix; suffix: root.v.suffix;
+        hovered: root.v.hovered; pressed: root.v.pressed;
+        active: root.v.active; disabled: root.v.disabled; variant: root.v.variant; size: root.v.size; focused: root.v.focused;
+        block-width: root.v.block ? parent.width - 48px : 0px;
+        clicked => { root.send("activate", ""); }
+    }
+    if v.kind == "icon-button": GtIconButton {
+        label: root.v.label; prefix: root.v.icon; circle: root.v.state == "circle";
+        hovered: root.v.hovered; pressed: root.v.pressed;
+        active: root.v.active; disabled: root.v.disabled; variant: root.v.variant; size: root.v.size; focused: root.v.focused;
+        clicked => { root.send("activate", ""); }
+    }
+    if v.kind == "switch": GtSwitch {
+        hovered: root.v.hovered; pressed: root.v.pressed; focused: root.v.focused;
+        small: root.v.size == "sm"; checked: root.v.checked; disabled: root.v.disabled;
+        changed(next) => { root.send("change", next ? "true" : "false"); }
+    }
+    if v.kind == "setting-row": GtSettingRow {
+        v: root.v;
+        width: min(440px, max(0px, parent.width - 48px));
+        changed(next) => { root.send("change", next ? "true" : "false"); }
+    }
+    // Separate instances so a captured label cannot activate the replacement mark.
+    if v.kind == "radio": LabelledSelection {
+        v: root.v; send(action, value) => { root.send(action, value); }
+    }
+    if v.kind == "checkbox": LabelledSelection {
+        v: root.v; send(action, value) => { root.send(action, value); }
+    }
+}

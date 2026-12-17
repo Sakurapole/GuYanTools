@@ -1,0 +1,74 @@
+import { GeneratedPressable } from "../../ui/base.slint";
+import { FocusRing } from "foundation.slint";
+import { VectorIcon } from "vectors.slint";
+
+// Both named and default icon slots share the same measured box.
+export component ActionRow {
+    in property <string> label;
+    in property <string> prefix;
+    in property <string> trailing;
+    in property <string> size: "md";
+    in property <string> variant: "secondary";
+    in property <bool> active;
+    in property <bool> disabled;
+    in property <bool> hovered;
+    in property <bool> pressed;
+    in property <bool> focused;
+    out property <bool> effective-hovered: !disabled && (hovered || tap.native-hovered);
+    out property <bool> effective-pressed: !disabled && (pressed || tap.native-pressed);
+    out property <bool> effective-focused: !disabled && (focused || tap.keyboard-focus);
+    in property <length> offset-y;
+    in property <float> content-scale: 1;
+    in property <float> icon-scale: 1;
+    in property <color> background;
+    in property <color> border-color;
+    in property <length> border-radius;
+    in property <length> border-width: 1px;
+    in property <length> label-size;
+    in property <string> label-family;
+    in property <int> label-weight;
+    in property <length> icon-size;
+    in property <length> inset-x;
+    in property <length> spacing;
+    in property <color> ink;
+    callback clicked();
+    out property <bool> has-icon: prefix != "" || trailing != "";
+    private property <length> left: prefix == "" ? 0px : icon-size + spacing;
+    private property <length> right: trailing == "" ? 0px : icon-size + spacing;
+    private property <length> row-width: left + measure.preferred-width + right;
+    out property <length> content-width: row-width + 2 * (inset-x + border-width);
+    private property <length> start: (self.width - row-width * content-scale) / 2;
+    private property <length> slot: icon-size * content-scale;
+    // Measure at rest. Only the painted row moves; the tap area never follows the lift.
+    measure := Text {
+        visible: false; text: root.label;
+        font-size: root.label-size; font-family: root.label-family; font-weight: root.label-weight;
+    }
+    Rectangle {
+        x: 0px; y: root.offset-y; width: root.width; height: root.height;
+        background: root.background; border-color: root.border-color;
+        border-radius: root.border-radius; border-width: root.border-width;
+        if root.prefix != "": VectorIcon {
+            x: root.start + (root.slot - self.width) / 2;
+            name: root.prefix; width: root.slot * root.icon-scale; height: self.width; ink: root.ink;
+        }
+        Text {
+            x: root.start + root.left * root.content-scale;
+            width: measure.preferred-width * root.content-scale; horizontal-alignment: center;
+            text: root.label; color: root.ink;
+            font-size: root.label-size * root.content-scale; font-family: root.label-family; font-weight: root.label-weight;
+        }
+        if root.trailing != "": VectorIcon {
+            x: root.width - root.start - (root.slot + self.width) / 2;
+            name: root.trailing; width: root.slot * root.icon-scale; height: self.width; ink: root.ink;
+        }
+        if root.effective-focused: FocusRing {
+            target-width: root.width; target-height: root.height; radius: root.border-radius;
+        }
+    }
+    tap := GeneratedPressable {
+        enabled: !root.disabled;
+        accessible-label: root.label;
+        activate => { root.clicked(); }
+    }
+}

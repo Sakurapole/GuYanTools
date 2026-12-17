@@ -1,5 +1,6 @@
 import { UiTheme, Surface, NativeText } from "base.slint";
-export { UiTheme }
+import { NativeMenu, MenuPanel, MenuRow } from "menu.slint";
+export { UiTheme, MenuPanel, MenuRow }
 
 component NativeButton inherits Surface {
     in property <string> label;
@@ -188,16 +189,6 @@ component NativeTabs inherits Surface {
             }
         }
     }
-}
-
-component NativeMenu inherits Surface {
-    in property <bool> focused: false;
-    callback closed();
-    width: 240px;
-    height: 120px;
-    visible: root.visible;
-    NativeText { text: "Menu"; x: UiTheme.space-md; y: UiTheme.space-md; }
-    TouchArea { clicked => { root.closed(); } }
 }
 
 component NativeMenuItem inherits NativeButton {

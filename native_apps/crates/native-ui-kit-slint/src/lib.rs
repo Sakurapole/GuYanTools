@@ -1,6 +1,6 @@
 slint::include_modules!();
 mod view;
-pub use view::{component_view, dispatch_value, event_value};
+pub use view::{component_view, dispatch_value, event_value, menu_panels};
 
 pub fn dispatch_gallery(
     window: &GalleryWindow,
@@ -32,6 +32,12 @@ pub fn render_gallery(window: &GalleryWindow, kind: &str, props: &Value, dark: b
         },
     );
     UiTheme::get(window).set_reduced_motion(props["reducedMotion"] == true);
+    if kind == "menu" {
+        let props = props.clone();
+        window.on_layout_menu(move |w, h| menu_panels(&props, w, h));
+    } else if window.get_view().kind == "menu" {
+        window.on_layout_menu(|_, _| Default::default());
+    }
     window.set_view(component_view(kind, props));
 }
 
@@ -169,7 +175,9 @@ pub fn theme_tokens(mode: guyantools_ui_tokens::ThemeMode) -> ThemeTokens {
 macro_rules! apply_ui_theme {
     ($global:expr, $mode:expr) => {{
         let theme = $global;
-        let tokens = $crate::theme_tokens($mode);
+        let mode = $mode;
+        let tokens = $crate::theme_tokens(mode);
+        theme.set_dark(mode == $crate::ThemeMode::Dark);
         theme.set_primary_action_text(tokens.primary_action_text);
         theme.set_background(tokens.background);
         theme.set_surface(tokens.surface);
@@ -220,11 +228,11 @@ pub fn apply_theme(window: &KitPreview, mode: guyantools_ui_tokens::ThemeMode) {
     apply_theme_global(UiTheme::get(window), mode);
 }
 
-fn bool_prop(props: &Map<String, Value>, name: &str, default: bool) -> bool {
+fn bool_prop(props: &Value, name: &str, default: bool) -> bool {
     props.get(name).and_then(Value::as_bool).unwrap_or(default)
 }
 
-fn string_prop(props: &Map<String, Value>, name: &str, default: &str) -> slint::SharedString {
+fn string_prop(props: &Value, name: &str, default: &str) -> slint::SharedString {
     props
         .get(name)
         .and_then(Value::as_str)
@@ -232,7 +240,7 @@ fn string_prop(props: &Map<String, Value>, name: &str, default: &str) -> slint::
         .into()
 }
 
-fn model_prop(props: &Map<String, Value>, name: &str) -> slint::ModelRc<slint::SharedString> {
+fn model_prop(props: &Value, name: &str) -> slint::ModelRc<slint::SharedString> {
     let values: Vec<slint::SharedString> = props
         .get(name)
         .and_then(Value::as_array)
@@ -288,12 +296,37 @@ fn component_accessibility(component: &str) -> Vec<String> {
     .collect()
 }
 
+fn bind_fixture_menu(window: &KitFixtureWindow, props: Rc<RefCell<Value>>) {
+    let layout = Rc::clone(&props);
+    window.on_layout_menu(move |w, h| menu_panels(&layout.borrow(), w, h));
+    let weak = window.as_weak();
+    window.on_menu_action(move |action, text| {
+        let Some(window) = weak.upgrade() else { return };
+        if window.get_view().disabled {
+            return;
+        }
+        let value = event_value("menu", &action, &text);
+        let events =
+            guyantools_native_ui_contract::menu::apply(&mut props.borrow_mut(), &action, value);
+        // Navigation can change the open path without emitting any public events.
+        let view = component_view("menu", &props.borrow());
+        if view.open != window.get_view().open {
+            window.set_state(if view.open { "open" } else { "closed" }.into());
+            window.set_open(view.open);
+        }
+        window.set_view(view);
+        for (name, _) in events {
+            window.invoke_fixture_event(name.into());
+        }
+    });
+}
+
 pub struct SlintKitAdapter {
     component: String,
     case: String,
     state: String,
     theme_mode: guyantools_ui_tokens::ThemeMode,
-    props: Map<String, Value>,
+    props: Rc<RefCell<Value>>,
     events: Rc<RefCell<Vec<String>>>,
     window: Option<KitFixtureWindow>,
 }
@@ -311,7 +344,7 @@ impl SlintKitAdapter {
             case: String::new(),
             state: String::new(),
             theme_mode: guyantools_ui_tokens::ThemeMode::Light,
-            props: Map::new(),
+            props: Rc::new(RefCell::new(json!({}))),
             events: Rc::new(RefCell::new(Vec::new())),
             window: None,
         }
@@ -351,33 +384,35 @@ impl SlintKitAdapter {
 
     fn sync_window(&self) {
         if let Some(window) = self.window.as_ref() {
-            UiTheme::get(window)
-                .set_reduced_motion(self.props.get("reducedMotion") == Some(&Value::Bool(true)));
-            let mut view = component_view(&self.component, &Value::Object(self.props.clone()));
+            let props = self.props.borrow();
+            UiTheme::get(window).set_reduced_motion(props["reducedMotion"] == true);
+            let mut view = component_view(&self.component, &props);
             view.focused |= self.state == "focused" || window.get_focused();
             view.disabled |= self.state == "disabled";
-            view.open |= self.state == "open";
+            if self.component != "menu" {
+                view.open |= self.state == "open";
+            }
             view.checked |= matches!(self.state.as_str(), "checked" | "on");
             window.set_view(view);
             window.set_component(self.component.clone().into());
             window.set_state(self.state.clone().into());
-            window.set_value(string_prop(&self.props, "value", ""));
+            window.set_value(string_prop(&props, "value", ""));
             window.set_selected(string_prop(
-                &self.props,
+                &props,
                 "value",
-                self.props
+                props
                     .get("options")
                     .and_then(Value::as_array)
                     .and_then(|options| options.first())
                     .and_then(Value::as_str)
                     .unwrap_or(""),
             ));
-            window.set_checked(bool_prop(&self.props, "checked", false));
-            window.set_disabled(bool_prop(&self.props, "disabled", false));
-            window.set_open(bool_prop(&self.props, "open", self.state == "open"));
+            window.set_checked(bool_prop(&props, "checked", false));
+            window.set_disabled(bool_prop(&props, "disabled", false));
+            window.set_open(bool_prop(&props, "open", self.state == "open"));
 
             window.set_next_value(string_prop(
-                &self.props,
+                &props,
                 "nextValue",
                 if self.component == "tabs" {
                     "Advanced"
@@ -385,11 +420,11 @@ impl SlintKitAdapter {
                     "fixture"
                 },
             ));
-            window.set_label(string_prop(&self.props, "label", ""));
-            window.set_hint(string_prop(&self.props, "hint", ""));
-            window.set_placeholder(string_prop(&self.props, "placeholder", ""));
-            window.set_aria_label(string_prop(&self.props, "ariaLabel", ""));
-            window.set_options(model_prop(&self.props, "options"));
+            window.set_label(string_prop(&props, "label", ""));
+            window.set_hint(string_prop(&props, "hint", ""));
+            window.set_placeholder(string_prop(&props, "placeholder", ""));
+            window.set_aria_label(string_prop(&props, "ariaLabel", ""));
+            window.set_options(model_prop(&props, "options"));
             window.window().request_redraw();
         }
     }
@@ -405,13 +440,24 @@ impl NativeKitAdapter for SlintKitAdapter {
     fn mount(&mut self, initial: &FixtureInitialState) -> Result<(), Self::Error> {
         ensure_software_platform();
         self.state = initial.state.clone();
-        self.props = initial.props.as_object().cloned().unwrap_or_default();
+        let mut props = Value::Object(initial.props.as_object().cloned().unwrap_or_default());
+        if self.component == "menu"
+            && self.state == "open"
+            && props["open"].is_null()
+            && props["visible"].is_null()
+        {
+            props["open"] = true.into();
+        }
+        self.props = Rc::new(RefCell::new(props));
         self.events.borrow_mut().clear();
         let window = KitFixtureWindow::new().map_err(|error| error.to_string())?;
         apply_theme_global(UiTheme::get(&window), self.theme_mode);
         let events = Rc::clone(&self.events);
         window.on_fixture_event(move |event| events.borrow_mut().push(event.to_string()));
         window.set_component(self.component.clone().into());
+        if self.component == "menu" {
+            bind_fixture_menu(&window, Rc::clone(&self.props));
+        }
         self.window = Some(window);
         self.sync_window();
         Ok(())
@@ -426,20 +472,13 @@ impl NativeKitAdapter for SlintKitAdapter {
         self.state = window.get_state().to_string();
         match self.component.as_str() {
             "checkbox" | "switch" => {
-                self.props
-                    .insert("checked".into(), json!(window.get_checked()));
+                self.props.borrow_mut()["checked"] = json!(window.get_checked())
             }
-            "input" => {
-                self.props
-                    .insert("value".into(), json!(window.get_value().to_string()));
-            }
+            "input" => self.props.borrow_mut()["value"] = json!(window.get_value().to_string()),
             "tabs" | "select" => {
-                self.props
-                    .insert("value".into(), json!(window.get_selected().to_string()));
+                self.props.borrow_mut()["value"] = json!(window.get_selected().to_string())
             }
-            "dialog" => {
-                self.props.insert("open".into(), json!(window.get_open()));
-            }
+            "dialog" => self.props.borrow_mut()["open"] = json!(window.get_open()),
             _ => {}
         }
         window.set_focused(action.action_type == "focus");
@@ -449,8 +488,13 @@ impl NativeKitAdapter for SlintKitAdapter {
 
     fn snapshot_semantics(&self) -> Result<FixtureResult, Self::Error> {
         let mut state = Map::new();
-        state.insert("state".into(), Value::String(self.state.clone()));
-        state.insert("props".into(), Value::Object(self.props.clone()));
+        let current = self
+            .window
+            .as_ref()
+            .map(|window| window.get_state().to_string())
+            .unwrap_or_else(|| self.state.clone());
+        state.insert("state".into(), Value::String(current));
+        state.insert("props".into(), self.props.borrow().clone());
         Ok(FixtureResult {
             component: self.component.clone(),
             case: self.case.clone(),

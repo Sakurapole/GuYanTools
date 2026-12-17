@@ -1,9 +1,46 @@
-use crate::{parse_color, Entry, View};
+use crate::{parse_color, Entry, MenuPanel, MenuRow, View};
 use serde_json::{json, Value};
 use slint::{ModelRc, SharedString, VecModel};
 
 fn model<T: Clone + 'static>(values: Vec<T>) -> ModelRc<T> {
     ModelRc::new(VecModel::from(values))
+}
+
+/// Project the shared open path into a Slint menu viewport (logical pixels).
+pub fn menu_panels(props: &Value, width: f32, height: f32) -> ModelRc<MenuPanel> {
+    let panels = guyantools_native_ui_contract::menu::panels(props, width, height);
+    model(
+        panels
+            .into_iter()
+            .map(|panel| MenuPanel {
+                x: panel.x,
+                y: panel.y,
+                width: panel.width,
+                height: panel.height,
+                has_icons: panel.rows.iter().any(|row| !row.icon.is_empty()),
+                rows: model(
+                    panel
+                        .rows
+                        .into_iter()
+                        .map(|row| MenuRow {
+                            index: row.index as i32,
+                            y: row.y,
+                            height: row.height,
+                            label: row.label.into(),
+                            icon: row.icon.into(),
+                            disabled: row.disabled,
+                            divider: row.divider,
+                            danger: row.danger,
+                            branch: row.branch,
+                            active: row.active,
+                            expanded: row.expanded,
+                            left: row.left,
+                        })
+                        .collect(),
+                ),
+            })
+            .collect(),
+    )
 }
 
 fn text(v: &Value) -> String {
@@ -122,7 +159,11 @@ pub fn component_view(kind: &str, p: &Value) -> View {
         &["label", "title", "heading", "ariaLabel", "aria-label"],
         kind,
     );
-    let open = yes("open") || yes("expanded") || yes("visible");
+    let open = if kind == "menu" {
+        guyantools_native_ui_contract::menu::visible(p)
+    } else {
+        yes("open") || yes("expanded") || yes("visible")
+    };
     let mut entries = Vec::new();
     let mut secondary = Vec::new();
     let list = match kind {
@@ -233,6 +274,8 @@ pub fn component_view(kind: &str, p: &Value) -> View {
         disabled: yes("disabled"),
         checked: yes("checked"),
         mixed: yes("indeterminate"),
+        hovered: yes("hovered"),
+        pressed: yes("pressed"),
         focused: yes("focused"),
         active: yes("active"),
         read_only: yes("readOnly") || yes("readonly"),
@@ -425,6 +468,9 @@ pub fn dispatch_value(kind: &str, p: &Value, action: &str, value: &str) -> Value
 
 pub fn event_value(kind: &str, action: &str, value: &str) -> Value {
     match action {
+        "change" if matches!(kind, "checkbox" | "radio" | "switch" | "setting-row") => {
+            value.parse::<bool>().map_or(Value::Null, Value::Bool)
+        }
         "input" | "change" if matches!(kind, "range" | "slider-field" | "compare-slider") => {
             value.parse::<f64>().map_or(Value::Null, |n| json!(n))
         }

@@ -7,16 +7,14 @@ export component NativeChoices inherits Rectangle {
     private property <bool> command: v.kind == "command-palette";
     private property <bool> font: v.kind == "font-picker";
     private property <bool> suggest: v.kind == "suggest-input";
-    private property <bool> menu: v.kind == "menu";
     private property <bool> shown: v.open || command;
     private property <int> highlight: 0;
     private property <length> pane-height: min(root.height - 72px, 14px + 36px*max(1,min(6,v.entries.length)) + (font ? 42px : 0px));
-    private property <length> pane-width: min(root.width - 36px, command ? 390px : menu ? 240px : 306px);
+    private property <length> pane-width: min(root.width - 36px, command ? 390px : 306px);
     changed shown => { root.highlight = 0; }
     function choose(i: int) {
         if i >= 0 && i < v.entries.length && !v.entries[i].disabled && !v.entries[i].divider {
-            root.send(command || menu ? "activate" : "change", v.entries[i].key);
-            if menu { root.send("close", "item"); }
+            root.send(command ? "activate" : "change", v.entries[i].key);
         }
     }
     function move(n: int) {
@@ -29,11 +27,10 @@ export component NativeChoices inherits Rectangle {
     if shown && !command: TouchArea { clicked => { root.send("close", "outside"); } }
     anchor := Rectangle {
         width: root.pane-width; height: 38px;
-        visible: !root.menu || !root.shown;
         y: (root.height - self.height)/2 - (root.command ? root.pane-height/2 : root.shown ? max(0px, root.pane-height - (root.height - self.height)/2 + 20px) : 0px);
         if !root.command && !root.suggest: NativeButton {
-            label: root.menu ? root.v.label : root.v.display == "" ? root.v.placeholder : root.v.display;
-            align-left: !root.menu; disabled: root.v.disabled; active: root.shown;
+            label: root.v.display == "" ? root.v.placeholder : root.v.display;
+            align-left: true; disabled: root.v.disabled; active: root.shown;
             family: root.font ? root.v.value : UiTheme.font-family;
             keyboard-select: root.shown;
             accept-key => { root.choose(root.highlight); }
@@ -55,7 +52,7 @@ export component NativeChoices inherits Rectangle {
     }
     if shown: Surface {
         width: root.pane-width; height: root.pane-height;
-        y: root.menu ? (parent.height - self.height)/2 : anchor.y + anchor.height + 5px;
+        y: anchor.y + anchor.height + 5px;
         drop-shadow-blur: 12px; drop-shadow-offset-y: 4px; drop-shadow-color: UiTheme.overlay;
         TouchArea {}
         VerticalLayout {

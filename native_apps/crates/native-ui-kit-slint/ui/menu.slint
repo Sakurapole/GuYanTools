@@ -1,0 +1,115 @@
+import { NativeButton, NativeText, NativeToolIcon, Surface, UiTheme } from "base.slint";
+
+export struct MenuRow {
+    index: int, y: length, height: length, label: string, icon: string,
+    disabled: bool, divider: bool, danger: bool, branch: bool, active: bool, expanded: bool, left: bool,
+}
+
+export struct MenuPanel {
+    x: length, y: length, width: length, height: length, has-icons: bool, rows: [MenuRow],
+}
+
+// The host owns the open path and focus. All panels share this viewport and keyboard scope.
+export component NativeMenu inherits Rectangle {
+    in property <[MenuPanel]> panels;
+    in property <bool> open: panels.length > 0;
+    in property <string> label: "Menu";
+    in property <bool> disabled;
+    in property <bool> focused;
+    // Rebuilding a row after a hover can deliver another move at the same address.
+    private property <string> last-hover;
+    callback send(string, string);
+    callback closed();
+    forward-focus: keys;
+
+    changed open => {
+        root.last-hover = "";
+        if root.open { keys.focus(); }
+        else { trigger.focus(); root.closed(); }
+    }
+    trigger := NativeButton {
+        visible: !root.open;
+        width: min(240px, max(0px, parent.width - 36px)); height: 38px;
+        label: root.label; disabled: root.disabled || root.open; focused: root.focused;
+        clicked => { root.send("open", ""); }
+        navigate(n) => { root.send("open", ""); }
+    }
+    keys := FocusScope {
+        width: 0px; height: 0px;
+        enabled: root.open && !root.disabled;
+        init => { if self.enabled { self.focus(); } }
+        key-pressed(e) => {
+            root.last-hover = "";
+            if e.text == Key.DownArrow { root.send("menu-key", "ArrowDown"); return accept; }
+            if e.text == Key.UpArrow { root.send("menu-key", "ArrowUp"); return accept; }
+            if e.text == Key.LeftArrow { root.send("menu-key", "ArrowLeft"); return accept; }
+            if e.text == Key.RightArrow { root.send("menu-key", "ArrowRight"); return accept; }
+            if e.text == Key.Home { root.send("menu-key", "Home"); return accept; }
+            if e.text == Key.End { root.send("menu-key", "End"); return accept; }
+            if e.text == Key.Return { root.send("menu-key", "Enter"); return accept; }
+            if e.text == " " { root.send("menu-key", " "); return accept; }
+            if e.text == Key.Escape { root.send("menu-key", "Escape"); return accept; }
+            reject
+        }
+    }
+    if root.open: Rectangle {
+        TouchArea { clicked => { root.send("close", "outside"); } }
+        for panel[depth] in root.panels: Surface {
+            x: panel.x; y: panel.y; width: panel.width; height: panel.height;
+            drop-shadow-blur: 12px; drop-shadow-offset-y: 4px; drop-shadow-color: UiTheme.overlay;
+            accessible-role: list; accessible-label: root.label;
+            // Padding, dividers and disabled rows must absorb clicks above other panels.
+            TouchArea { clicked => { keys.focus(); } }
+            Rectangle {
+                clip: true;
+                if panel.rows.length == 0: NativeText {
+                    text: "No results"; tone: "muted"; horizontal-alignment: center;
+                }
+                for row in panel.rows: Rectangle {
+                    x: UiTheme.space-xs; y: row.y;
+                    width: max(0px, parent.width - 2 * self.x); height: row.height;
+                    if row.divider: Rectangle { height: 1px; background: UiTheme.border; }
+                    if !row.divider: Rectangle {
+                        private property <bool> blocked: root.disabled || row.disabled;
+                        private property <bool> hot: !self.blocked && (row.active || row.expanded || hit.pressed);
+                        private property <color> ink: self.blocked ? UiTheme.text-muted : row.danger ? UiTheme.danger : UiTheme.text;
+                        border-radius: UiTheme.radius-sm;
+                        background: !self.hot ? transparent : row.danger ? UiTheme.danger-soft : UiTheme.primary.transparentize(0.84);
+                        opacity: self.blocked ? 0.62 : 1;
+                        if row.icon != "": NativeToolIcon { icon: row.icon; x: 10px; width: 18px; height: 18px; }
+                        NativeText {
+                            x: panel.has-icons ? 38px : 10px;
+                            width: max(0px, parent.width - self.x - (row.branch ? 30px : 10px));
+                            text: row.label; color: parent.ink;
+                        }
+                        if row.branch: Path {
+                            x: parent.width - 18px; width: 6px; height: 10px;
+                            commands: row.left ? "M6 0 L1 5 L6 10" : "M0 0 L5 5 L0 10";
+                            stroke: parent.ink; stroke-width: 1.5px;
+                        }
+                        accessible-role: list-item; accessible-label: row.label; accessible-enabled: !self.blocked;
+                        accessible-expandable: row.branch; accessible-expanded: row.expanded;
+                        accessible-action-default => { hit.pick(); }
+                    }
+                    hit := TouchArea {
+                        // Disabled rows and separators may dismiss an old branch but never activate.
+                        enabled: !root.disabled;
+                        private property <bool> selectable: self.enabled && !row.disabled && !row.divider;
+                        private property <string> address: depth + ":" + row.index;
+                        mouse-cursor: self.selectable ? pointer : default;
+                        function pick() {
+                            if self.selectable { keys.focus(); root.send("menu-pick", self.address); }
+                        }
+                        pointer-event(e) => {
+                            if e.kind == PointerEventKind.move && !self.pressed && root.last-hover != self.address {
+                                root.last-hover = self.address;
+                                root.send("menu-hover", self.address);
+                            }
+                        }
+                        clicked => { self.pick(); }
+                    }
+                }
+            }
+        }
+    }
+}
