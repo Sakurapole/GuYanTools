@@ -1,6 +1,7 @@
 import { BrowserWindow, dialog, shell } from 'electron';
 import path from 'node:path';
 import { dbManager } from '../../core/database';
+import type { FileGrant } from '@/contracts/plugin_media';
 import type { PluginCapabilitySummary } from '@/contracts/plugin_host';
 import type { NotificationPayload } from '@/contracts/notification';
 import { showNotification } from '../windows';
@@ -15,57 +16,51 @@ import { PluginQuotaService } from './quota';
 import { PluginCommandRouter } from './command_router';
 import { CapabilityRouter } from './capability_router';
 import { PluginApiError } from './plugin_api_error';
+import { WorkspaceService, type WorkspaceDatabase } from './services/workspace_service';
+import { StorageService, type PluginStateDatabase } from './services/plugin_state';
+import { PluginSettingsService } from './services/plugin_state_settings';
 
-class WorkspaceService {
-  getCurrentWorkspace() {
-    return {
-      workspaceKey: 'default',
-      name: 'Default Workspace',
-    };
-  }
-}
+// JsDatabase exposes the native domain methods through an index signature.
+const getPluginDatabase = () =>
+  dbManager.getDatabase() as unknown as WorkspaceDatabase & PluginStateDatabase;
 
-class DataService {
-  getCapabilities(): PluginCapabilitySummary['data'] {
+export class DataService {
+  getCapabilities(grants?: readonly string[]): PluginCapabilitySummary['data'] {
+    const enabled = (permission: string) => !grants || grants.includes(permission);
     return [
-      'user.read',
-      'project.read',
-      'project.write',
-      'settings.read',
-      'settings.write',
-      'homeLayout.read',
-      'homeLayout.write',
+      ...(enabled('data.user.read') ? ['user.read'] : []),
+      ...(enabled('data.project.read') ? ['project.read'] : []),
+      ...(enabled('data.settings.read') || enabled('settings.self') ? ['settings.read'] : []),
+      ...(enabled('data.settings.write') || enabled('settings.self') ? ['settings.write'] : []),
     ];
   }
-}
 
-class StorageService {
-  async getPluginState(pluginId: string, key: string): Promise<unknown> {
-    const db = dbManager.getDatabase();
-    const raw = await db.getPluginStateValue(pluginId, key);
-    if (raw === null || raw === undefined) {
-      return null;
-    }
-    try {
-      return JSON.parse(raw);
-    } catch {
-      return raw;
+  private checkPage(offset: number, limit: number) {
+    if (
+      !Number.isSafeInteger(offset) ||
+      offset < 0 ||
+      !Number.isInteger(limit) ||
+      limit < 1 ||
+      limit > 100
+    ) {
+      throw new PluginApiError('INVALID_INPUT', 'Invalid plugin data page');
     }
   }
 
-  async setPluginState(pluginId: string, key: string, value: unknown): Promise<void> {
-    const db = dbManager.getDatabase();
-    const serialized = typeof value === 'string' ? value : JSON.stringify(value);
-    await db.setPluginStateValue(pluginId, key, serialized);
+  async listUsers(offset = 0, limit = 20) {
+    this.checkPage(offset, limit);
+    const users: { id: number; name: string }[] = await dbManager
+      .getDatabase()
+      .listUsers(offset, limit);
+    return users.map(({ id, name }) => ({ id, name }));
   }
 
-  async deletePluginState(pluginId: string, key: string): Promise<void> {
-    const db = dbManager.getDatabase();
-    await db.deletePluginStateValue(pluginId, key);
-  }
-
-  getCapabilities(): PluginCapabilitySummary['storage'] {
-    return ['plugin.self.get', 'plugin.self.set'];
+  async listProjects(offset = 0, limit = 20) {
+    this.checkPage(offset, limit);
+    const projects: { id: number; name: string; status: string }[] = await dbManager
+      .getDatabase()
+      .listProjects(offset, limit);
+    return projects.map(({ id, name, status }) => ({ id, name, status }));
   }
 }
 
@@ -154,9 +149,10 @@ class ObservabilityService {
 }
 
 export class HostServiceRegistry {
-  readonly workspace = new WorkspaceService();
+  readonly workspace = new WorkspaceService(getPluginDatabase);
   readonly data = new DataService();
   readonly storage: StorageService;
+  readonly settings = new PluginSettingsService(getPluginDatabase, this.workspace);
   readonly navigation = new NavigationService();
   readonly quota = new PluginQuotaService();
   readonly commandRouter = new PluginCommandRouter();
@@ -175,7 +171,7 @@ export class HostServiceRegistry {
 
   constructor(pluginDataRoot = path.join(process.cwd(), 'guyantools-plugin-data')) {
     this.pluginDataRoot = pluginDataRoot;
-    this.storage = new StorageService();
+    this.storage = new StorageService(getPluginDatabase, this.quota.getLimits().storageBytes);
     this.commands = new CommandService(this.commandRouter);
     this.android = new AndroidHostService();
     this.secrets = new SecretService(() => dbManager.getDatabase() as any);
@@ -230,16 +226,20 @@ export class HostServiceRegistry {
     return grant;
   }
 
-  async pickPluginDirectoryGrant(pluginId: string) {
+  async pickPluginDirectoryGrant(
+    pluginId: string,
+    accessMode: FileGrant['accessMode'] = 'read-write'
+  ) {
+    const readOnly = accessMode === 'read';
     const result = await dialog.showOpenDialog({
-      title: '选择 B 站媒体输出目录',
-      properties: ['openDirectory', 'createDirectory'],
+      title: readOnly ? '选择读取目录' : '选择输出目录',
+      properties: readOnly ? ['openDirectory'] : ['openDirectory', 'createDirectory'],
     });
     if (result.canceled || result.filePaths.length === 0) return null;
     const grant = this.files.create(pluginId, {
-      purpose: 'plugin-output',
+      purpose: readOnly ? 'plugin-input' : 'plugin-output',
       rootPath: result.filePaths[0],
-      accessMode: 'read-write',
+      accessMode,
       expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
       maxBytes: 2 * 1024 * 1024 * 1024,
     });
@@ -274,10 +274,23 @@ export class HostServiceRegistry {
       network: ['network.fetch'],
       downloads: ['downloads.direct'],
       jobs: ['jobs.create', 'jobs.list', 'jobs.update', 'jobs.onEvent'],
-      files: ['files.createGrant', 'files.read', 'files.write', 'files.revoke'],
+      files: [
+        'files.createDataGrant',
+        'files.pickDirectoryGrant',
+        'files.read',
+        'files.write',
+        'files.revoke',
+      ],
       media: ['media.probe', 'media.transcode', 'media.preview', 'media.writeTags'],
-      models: ['models.listPython', 'models.installMiniforge', 'models.createEnvironment',
-        'models.installDependencies', 'models.pickFile', 'models.startInference', 'models.cancel'],
+      models: [
+        'models.listPython',
+        'models.installMiniforge',
+        'models.createEnvironment',
+        'models.installDependencies',
+        'models.pickFile',
+        'models.startInference',
+        'models.cancel',
+      ],
       secrets: ['secrets.get', 'secrets.set', 'secrets.delete'],
       android: this.android.getCapabilities(),
     };
