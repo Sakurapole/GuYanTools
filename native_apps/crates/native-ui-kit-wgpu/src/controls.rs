@@ -71,6 +71,9 @@ impl<'a> Canvas<'a> {
     pub fn rgba(&self) -> &[u8] {
         self.pixels.data()
     }
+    pub(crate) fn pixmap(&self) -> &Pixmap {
+        &self.pixels
+    }
     fn fill(&mut self, path: PathBuilder, color: Color, transform: Transform) {
         if let Some(path) = path.finish() {
             let mut paint = Paint::default();
@@ -80,6 +83,85 @@ impl<'a> Canvas<'a> {
         }
     }
     pub fn rounded_rect(&mut self, bounds: Rect, radius: f32, color: Color) {
+        if color.3 <= 0. || bounds.width <= 0. || bounds.height <= 0. {
+            return;
+        }
+        self.fill(
+            Self::rounded_path(bounds, radius),
+            color,
+            Transform::from_scale(self.scale, self.scale),
+        );
+    }
+    /// A bounded radial falloff for circular thumbs; avoids blurring the full window.
+    pub fn circle_shadow(&mut self, x: f32, y: f32, r: f32, blur: f32, color: Color) {
+        use tiny_skia::{GradientStop, Point, RadialGradient, SpreadMode};
+        if blur <= 0. {
+            self.rounded_rect(Rect::new(x - r, y - r, r * 2., r * 2.), r, color);
+            return;
+        }
+        let end = r + blur;
+        let at = Point::from_xy(x, y);
+        let stops = [(-1., 1.), (-0.5, 0.84), (0., 0.5), (0.5, 0.16), (1., 0.)]
+            .into_iter()
+            .map(|(pos, alpha)| {
+                GradientStop::new(
+                    ((r + blur * pos) / end).clamp(0., 1.),
+                    ink(color.alpha(color.3 * alpha)),
+                )
+            })
+            .collect();
+        let Some(shader) = RadialGradient::new(
+            at,
+            0.,
+            at,
+            end,
+            stops,
+            SpreadMode::Pad,
+            Transform::identity(),
+        ) else {
+            return;
+        };
+        let Some(area) = tiny_skia::Rect::from_xywh(x - end, y - end, end * 2., end * 2.) else {
+            return;
+        };
+        let paint = Paint {
+            shader,
+            ..Default::default()
+        };
+        self.pixels.fill_rect(
+            area,
+            &paint,
+            Transform::from_scale(self.scale, self.scale),
+            None,
+        );
+    }
+    pub fn rounded_border(&mut self, bounds: Rect, radius: f32, width: f32, color: Color) {
+        if width <= 0. || color.3 <= 0. {
+            return;
+        }
+        if bounds.width <= 2. * width || bounds.height <= 2. * width {
+            self.rounded_rect(bounds, radius, color);
+            return;
+        }
+        let mut path = Self::rounded_path(bounds, radius);
+        if let Some(inner) =
+            Self::rounded_path(bounds.inset(width), (radius - width).max(0.)).finish()
+        {
+            path.push_path(&inner);
+        }
+        if let Some(path) = path.finish() {
+            let mut paint = Paint::default();
+            paint.set_color(ink(color));
+            self.pixels.fill_path(
+                &path,
+                &paint,
+                FillRule::EvenOdd,
+                Transform::from_scale(self.scale, self.scale),
+                None,
+            );
+        }
+    }
+    fn rounded_path(bounds: Rect, radius: f32) -> PathBuilder {
         let Rect {
             x,
             y,
@@ -88,18 +170,20 @@ impl<'a> Canvas<'a> {
         } = bounds;
         let (right, bottom) = (x + width, y + height);
         let r = radius.min(width * 0.5).min(height * 0.5);
+        // A quadratic through the corner bulges outward on circular controls.
+        let d = r * (1.0 - 0.552_284_8);
         let mut p = PathBuilder::new();
         p.move_to(x + r, y);
         p.line_to(right - r, y);
-        p.quad_to(right, y, right, y + r);
+        p.cubic_to(right - d, y, right, y + d, right, y + r);
         p.line_to(right, bottom - r);
-        p.quad_to(right, bottom, right - r, bottom);
+        p.cubic_to(right, bottom - d, right - d, bottom, right - r, bottom);
         p.line_to(x + r, bottom);
-        p.quad_to(x, bottom, x, bottom - r);
+        p.cubic_to(x + d, bottom, x, bottom - d, x, bottom - r);
         p.line_to(x, y + r);
-        p.quad_to(x, y, x + r, y);
+        p.cubic_to(x, y + d, x + d, y, x + r, y);
         p.close();
-        self.fill(p, color, Transform::from_scale(self.scale, self.scale));
+        p
     }
     pub fn polygon(&mut self, points: &[(f32, f32)], color: Color) {
         if let Some((&(x, y), rest)) = points.split_first() {
@@ -112,26 +196,125 @@ impl<'a> Canvas<'a> {
             self.fill(p, color, Transform::from_scale(self.scale, self.scale));
         }
     }
-    /// Centers a single line, using actual font advances rather than estimated character counts.
+    pub fn stroke_line(
+        &mut self,
+        points: &[(f32, f32)],
+        origin: (f32, f32),
+        scale: f32,
+        stroke: f32,
+        color: Color,
+    ) {
+        use tiny_skia::{LineCap, LineJoin, Stroke};
+        let Some((&(x, y), rest)) = points.split_first() else {
+            return;
+        };
+        let mut path = PathBuilder::new();
+        path.move_to(x, y);
+        for &(x, y) in rest {
+            path.line_to(x, y);
+        }
+        if let Some(path) = path.finish() {
+            let mut paint = Paint::default();
+            paint.set_color(ink(color));
+            let k = scale * self.scale;
+            let transform =
+                Transform::from_row(k, 0., 0., k, origin.0 * self.scale, origin.1 * self.scale);
+            self.pixels.stroke_path(
+                &path,
+                &paint,
+                &Stroke {
+                    width: stroke,
+                    line_cap: LineCap::Round,
+                    line_join: LineJoin::Round,
+                    ..Default::default()
+                },
+                transform,
+                None,
+            );
+        }
+    }
+    fn glyph_advance(&self, ch: char, size: f32) -> (ttf_parser::GlyphId, f32) {
+        let id = self.face.glyph_index(ch).unwrap_or(ttf_parser::GlyphId(0));
+        let unit = size / f32::from(self.face.units_per_em());
+        (
+            id,
+            f32::from(self.face.glyph_hor_advance(id).unwrap_or(0)) * unit,
+        )
+    }
+    /// Logical width using the same face and advances as `label`, not the editor's fallback font.
+    pub fn label_width(&self, text: &str, size: f32) -> f32 {
+        text.chars().map(|ch| self.glyph_advance(ch, size).1).sum()
+    }
+    pub fn styled_width(&self, text: &str, family: &'static str, weight: u16, size: f32) -> f32 {
+        crate::canvas::styled_width(text, family, weight, size)
+    }
+    pub fn styled_label(
+        &mut self,
+        text: &str,
+        bounds: Rect,
+        family: &'static str,
+        weight: u16,
+        size: f32,
+        color: Color,
+    ) {
+        crate::canvas::styled_line(
+            &mut self.pixels,
+            self.scale,
+            text,
+            bounds,
+            family,
+            weight,
+            size,
+            color,
+        );
+    }
+    /// Flatten only the affected physical pixels once, rather than fading each
+    /// overlapping fill, stroke and glyph separately.
+    pub fn with_opacity(&mut self, bounds: Rect, opacity: f32, paint: impl FnOnce(&mut Self)) {
+        if opacity >= 1. {
+            paint(self);
+            return;
+        }
+        if opacity <= 0. {
+            return;
+        }
+        let left = (bounds.x * self.scale).floor().max(0.) as u32;
+        let top = (bounds.y * self.scale).floor().max(0.) as u32;
+        let right = ((bounds.right() * self.scale).ceil() as u32).min(self.pixels.width());
+        let bottom = ((bounds.bottom() * self.scale).ceil() as u32).min(self.pixels.height());
+        if right <= left || bottom <= top {
+            return;
+        }
+        let area =
+            tiny_skia::IntRect::from_xywh(left as i32, top as i32, right - left, bottom - top)
+                .unwrap();
+        let Some(original) = self.pixels.clone_rect(area) else {
+            return;
+        };
+        paint(self);
+        let opacity = tiny_skia::PixmapPaint {
+            opacity: 1. - opacity,
+            ..Default::default()
+        };
+        self.pixels.draw_pixmap(
+            left as i32,
+            top as i32,
+            original.as_ref(),
+            &opacity,
+            Transform::identity(),
+            None,
+        );
+    }
     pub fn label(&mut self, text: &str, bounds: Rect, size: f32, color: Color) {
         let unit = size / f32::from(self.face.units_per_em());
-        let glyphs: Vec<_> = text
-            .chars()
-            .map(|ch| {
-                let id = self.face.glyph_index(ch).unwrap_or(ttf_parser::GlyphId(0));
-                (
-                    id,
-                    f32::from(self.face.glyph_hor_advance(id).unwrap_or(0)) * unit,
-                )
-            })
-            .collect();
-        let width: f32 = glyphs.iter().map(|(_, w)| w).sum();
+        let width = self.label_width(text, size);
         let mut x = bounds.x + (bounds.width - width).max(0.) * 0.5;
         let baseline = bounds.y
             + (bounds.height + (self.face.ascender() as f32 + self.face.descender() as f32) * unit)
                 * 0.5;
         let s = self.scale;
-        for (id, advance) in glyphs {
+        for ch in text.chars() {
+            let (id, advance) = self.glyph_advance(ch, size);
             if x + advance > bounds.x + bounds.width + 0.01 {
                 break;
             }

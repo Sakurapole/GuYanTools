@@ -8,7 +8,7 @@ pub use controls::{ButtonBar, Canvas, UiFont};
 use gpu::Compositor;
 pub use gpu::WindowRenderer;
 use guyantools_native_ui_contract::adapter::{FixtureResult, KitAvailability, NativeKitAdapter};
-use guyantools_native_ui_contract::{DesignSample, FixtureAction, FixtureInitialState};
+use guyantools_native_ui_contract::{menu, DesignSample, FixtureAction, FixtureInitialState};
 pub use guyantools_ui_tokens::ThemeMode;
 use pollster::block_on;
 use serde::{Deserialize, Serialize};
@@ -442,7 +442,7 @@ pub struct AccessibilitySnapshot {
 #[derive(Debug, Clone)]
 pub struct WidgetModel {
     kind: ComponentKind,
-    props: Map<String, Value>,
+    props: Value,
     state: String,
     focused: bool,
     hovered: bool,
@@ -452,7 +452,7 @@ pub struct WidgetModel {
 }
 impl WidgetModel {
     pub fn new(kind: ComponentKind, props: Value) -> Self {
-        let props = props.as_object().cloned().unwrap_or_default();
+        let props = if props.is_object() { props } else { json!({}) };
         let value = props
             .get("value")
             .and_then(Value::as_str)
@@ -490,21 +490,24 @@ impl WidgetModel {
             WidgetAction::SetValue(value) => {
                 if !self.disabled() && !self.bool_prop("readOnly") {
                     self.input = TextInputState::with_value(value.clone());
-                    self.props.insert("value".into(), Value::String(value));
+                    self.props["value"] = Value::String(value);
                     self.emit("gt-input");
                     self.emit("gt-change");
                 }
             }
             WidgetAction::SetChecked(checked) => {
                 if !self.disabled() {
-                    self.props.insert("checked".into(), Value::Bool(checked));
+                    self.props["checked"] = Value::Bool(checked);
                     self.emit("gt-change");
                 }
             }
             WidgetAction::SetOpen(open) => self.set_open(open),
             WidgetAction::SelectIndex(index) => {
-                if self.kind == ComponentKind::Tabs || self.kind == ComponentKind::Select {
-                    self.props.insert("selectedIndex".into(), json!(index));
+                if self.kind == ComponentKind::Menu {
+                    let depth = self.props["menuPath"].as_array().map_or(0, Vec::len);
+                    self.apply_menu("menu-pick", json!([depth, index]));
+                } else if self.kind == ComponentKind::Tabs || self.kind == ComponentKind::Select {
+                    self.props["selectedIndex"] = json!(index);
                     self.emit("gt-change");
                 }
             }
@@ -521,7 +524,7 @@ impl WidgetModel {
             pressed: self.pressed,
             disabled: self.disabled(),
             events: self.events.clone(),
-            props: Value::Object(self.props.clone()),
+            props: self.props.clone(),
         }
     }
     pub fn accessibility_snapshot(&self) -> AccessibilitySnapshot {
@@ -619,24 +622,27 @@ impl WidgetModel {
             .unwrap_or(false)
     }
     fn is_open(&self) -> bool {
+        if self.kind == ComponentKind::Menu {
+            return menu::visible(&self.props);
+        }
         self.props
             .get("open")
             .or_else(|| self.props.get("visible"))
             .and_then(Value::as_bool)
             .unwrap_or(false)
     }
+    fn apply_menu(&mut self, action: &str, value: Value) {
+        let events = menu::apply(&mut self.props, action, value);
+        self.events.extend(events.into_iter().map(|(name, _)| name));
+    }
     fn set_open(&mut self, open: bool) {
-        let key = if self.kind == ComponentKind::Menu {
-            "visible"
-        } else {
-            "open"
-        };
-        self.props.insert(key.into(), Value::Bool(open));
+        if self.kind == ComponentKind::Menu {
+            self.apply_menu(if open { "open" } else { "close" }, json!("programmatic"));
+            return;
+        }
+        self.props["open"] = Value::Bool(open);
         if self.kind == ComponentKind::Dialog {
             self.emit("gt-open-change");
-        }
-        if self.kind == ComponentKind::Menu && !open {
-            self.emit("gt-close");
         }
     }
     fn emit(&mut self, event: &str) {
@@ -649,7 +655,7 @@ impl WidgetModel {
         match self.kind {
             ComponentKind::Checkbox | ComponentKind::Switch => {
                 let next = !self.bool_prop("checked");
-                self.props.insert("checked".into(), Value::Bool(next));
+                self.props["checked"] = Value::Bool(next);
                 self.emit("gt-change");
             }
             ComponentKind::Tabs => self.emit("gt-change"),
@@ -674,6 +680,12 @@ impl WidgetModel {
     }
     fn handle_key(&mut self, key: winit::keyboard::KeyCode) {
         use winit::keyboard::KeyCode as Key;
+        if self.kind == ComponentKind::Menu {
+            if let Some(action) = widgets::menu::key_action(key, self.is_open()) {
+                self.apply_menu(action.name, action.value);
+            }
+            return;
+        }
         match key {
             Key::Escape
                 if self.kind == ComponentKind::Dialog
@@ -686,11 +698,7 @@ impl WidgetModel {
             {
                 self.set_open(false)
             }
-            Key::Escape
-                if self.kind == ComponentKind::Menu || self.kind == ComponentKind::Select =>
-            {
-                self.set_open(false)
-            }
+            Key::Escape if self.kind == ComponentKind::Select => self.set_open(false),
             Key::Enter | Key::Space => self.activate(),
             Key::ArrowLeft | Key::ArrowUp
                 if self.kind == ComponentKind::Tabs || self.kind == ComponentKind::Select =>
@@ -713,8 +721,7 @@ impl WidgetModel {
                         .set_selection(TextSelection::new(range.start - 1, range.end));
                 }
                 self.input.insert_text("");
-                self.props
-                    .insert("value".into(), Value::String(self.input.value.clone()));
+                self.props["value"] = Value::String(self.input.value.clone());
                 self.emit("gt-input");
             }
             Key::ArrowLeft if self.kind == ComponentKind::Input => {

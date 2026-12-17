@@ -104,6 +104,28 @@ impl WindowRenderer {
         if size.width == 0 || size.height == 0 {
             return;
         }
+        let mut canvas = Canvas::new(
+            size.width,
+            size.height,
+            self.window.scale_factor() as f32,
+            theme,
+        );
+        widget.paint(&mut canvas, None);
+        self.present(&canvas.pixels);
+    }
+    /// Present the kit's public Canvas using the same swapchain as ComponentView.
+    pub fn draw_canvas(&mut self, canvas: &crate::Canvas<'_>) {
+        self.present(canvas.pixmap());
+    }
+    fn present(&mut self, pixels: &tiny_skia::Pixmap) {
+        let size = self.window.inner_size();
+        if size.width == 0 || size.height == 0 {
+            return;
+        }
+        if (pixels.width(), pixels.height()) != (size.width, size.height) {
+            self.window.request_redraw();
+            return;
+        }
         let gpu = &self.compositor;
         if (size.width, size.height) != (self.config.width, self.config.height) {
             self.config.width = size.width;
@@ -123,18 +145,11 @@ impl WindowRenderer {
             }
             _ => return,
         };
-        let mut canvas = Canvas::new(
-            size.width,
-            size.height,
-            self.window.scale_factor() as f32,
-            theme,
-        );
-        widget.paint(&mut canvas, None);
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
         gpu.encode(
             &mut encoder,
             &frame.texture.create_view(&Default::default()),
-            &canvas.pixels,
+            pixels,
         );
         gpu.queue.submit([encoder.finish()]);
         self.window.pre_present_notify();

@@ -5,7 +5,11 @@ impl Ui<'_> {
         let t = self.c.t;
         let heading = text(p, "heading", text(p, "title", ""));
         let description = text(p, "description", "");
-        let visible = open(p);
+        let visible = if self.k == Menu {
+            menu::visible(p)
+        } else {
+            open(p)
+        };
         let title = text(p, "label", heading);
         if matches!(self.k, Menu | Dialog | Drawer | PopupSurface) && !visible {
             let label = if title.is_empty() {
@@ -21,7 +25,7 @@ impl Ui<'_> {
                 self.area(measure(label, 14.) + 40., 36.),
                 label,
                 "secondary",
-                click("activate"),
+                click(if self.k == Menu { "open" } else { "activate" }),
             );
             return;
         }
@@ -137,34 +141,7 @@ impl Ui<'_> {
                         .muted(r.sub(14., 54., r.width - 28., 40.), description)
                 }
             }
-            Menu => {
-                let items = array(p, "items");
-                let r = self.area(212., 12. + items.len() as f32 * 38.);
-                self.popup(r);
-                for (i, item) in items.iter().enumerate() {
-                    let b = r.inset(6.).row(i as f32 * 38., 36.);
-                    if i > 0 {
-                        self.c.round(b.row(-1., 1.), 0., t.border)
-                    }
-                    let disabled = item["disabled"] == true;
-                    if !disabled && self.hit(b, emit("activate", item["id"].clone())) {
-                        self.c.round(b, 6., t.primary.alpha(0.1))
-                    }
-                    self.c.text(
-                        b.inset(10.),
-                        label(item),
-                        14.,
-                        if disabled {
-                            t.text.alpha(0.32)
-                        } else if item["danger"] == true {
-                            t.danger
-                        } else {
-                            t.text
-                        },
-                        false,
-                    )
-                }
-            }
+            Menu => self.menu(),
             MenuItem => {
                 let r = self.area(200., 36.);
                 if self.hit(r, click("activate")) {

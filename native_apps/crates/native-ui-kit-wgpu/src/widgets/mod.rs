@@ -3,6 +3,7 @@ mod colors;
 mod controls;
 mod events;
 mod forms;
+pub(crate) mod menu;
 mod motion;
 mod overlays;
 mod structured;
@@ -27,6 +28,12 @@ fn action(name: &'static str, value: Value) -> Action {
 #[derive(Debug, Clone, PartialEq)]
 enum Intent {
     Emit(Action),
+    MenuPanel,
+    MenuRow {
+        depth: usize,
+        index: usize,
+        disabled: bool,
+    },
     TransferRow(transfer::Row),
     Disabled,
     Node(Value, bool),
@@ -186,13 +193,18 @@ impl ComponentView {
             s.focus_on_open = open(props);
             s.wheel_remainder = 0.;
             s.focus = match kind {
+                Menu => (!menu::visible(props) && menu::visible(&self.props)).then_some(0),
                 _ if !open(props) && open(&self.props) => Some(0),
                 SuggestInput if s.editing() => Some(0),
                 FontPicker if open(props) => Some(1),
                 Select if open(props) => Some(1),
-                Menu | Dialog | Drawer if open(props) => Some(0),
+                Dialog | Drawer if open(props) => Some(0),
                 _ => None,
             };
+            s.pressed = None;
+        }
+        if kind == Menu {
+            // Target indices can change when the shared path or scrolled rows change.
             s.pressed = None;
         }
         if props["disabled"] == true {
@@ -330,7 +342,7 @@ impl ComponentView {
     }
 }
 pub(crate) fn paint_model(c: &mut Canvas, model: &WidgetModel, bounds: Option<Rect>) {
-    let mut view = ComponentView::new(model.kind, &Value::Object(model.props.clone()));
+    let mut view = ComponentView::new(model.kind, &model.props);
     view.state.model_hover = model.hovered;
     view.state.model_pressed = model.pressed;
     view.state.model_focus = model.focused;

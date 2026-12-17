@@ -1,3 +1,5 @@
+#[path = "../gallery/web_port/mod.rs"]
+mod web_port;
 #[cfg(windows)]
 #[path = "gallery/win32.rs"]
 mod win32;
@@ -24,6 +26,7 @@ struct App {
     positions: Option<win32::Positions>,
     gallery: Gallery,
     view: ComponentView,
+    port: web_port::Generated,
     window: Option<Arc<Window>>,
     renderer: Option<WindowRenderer>,
     modifiers: ModifiersState,
@@ -36,8 +39,20 @@ impl App {
             eprintln!("Unknown component {}", self.gallery.component());
             return;
         };
-        self.view.sync(kind, self.gallery.props());
+        self.port.sync(&self.gallery);
+        if !self.gallery.generated() {
+            self.view.sync(kind, self.gallery.props());
+        }
         if let Some(w) = &self.window {
+            w.set_title(if self.gallery.generated() {
+                "GuYanTools Gallery · wgpu · Generated"
+            } else {
+                "GuYanTools Gallery · wgpu"
+            });
+            if self.gallery.generated() && self.ime {
+                self.ime = false;
+                w.set_ime_allowed(false);
+            }
             w.request_redraw()
         }
     }
@@ -76,6 +91,7 @@ impl ApplicationHandler for App {
         self.refresh();
     }
     fn suspended(&mut self, _: &ActiveEventLoop) {
+        self.port.target.blur();
         self.renderer = None;
         self.window = None;
         self.ime = false;
@@ -89,12 +105,87 @@ impl ApplicationHandler for App {
         } else {
             ThemeMode::Light
         };
+        if self.gallery.generated() {
+            let activate = match event {
+                WindowEvent::CloseRequested => {
+                    event_loop.exit();
+                    return;
+                }
+                WindowEvent::RedrawRequested => {
+                    if let Some(renderer) = &mut self.renderer {
+                        self.port.draw(&window, renderer, &self.gallery, theme);
+                    }
+                    return;
+                }
+                WindowEvent::CursorMoved { position, .. } => {
+                    let p = position.to_logical::<f32>(window.scale_factor());
+                    self.port.pointer(&window, Some((p.x, p.y)));
+                    return;
+                }
+                WindowEvent::CursorLeft { .. } => {
+                    self.port.pointer(&window, None);
+                    return;
+                }
+                WindowEvent::Focused(false) | WindowEvent::Occluded(true) => {
+                    self.port.target.blur();
+                    self.modifiers = ModifiersState::empty();
+                    window.set_cursor(winit::window::CursorIcon::Default);
+                    window.request_redraw();
+                    return;
+                }
+                WindowEvent::MouseInput { button, state, .. } => {
+                    #[cfg(windows)]
+                    if let Some(pos) = self
+                        .positions
+                        .as_ref()
+                        .filter(|_| {
+                            button == MouseButton::Left
+                                || (button == MouseButton::Right && state.is_pressed())
+                        })
+                        .and_then(|rx| rx.buttons.try_recv().ok())
+                    {
+                        let p = pos.to_logical::<f32>(window.scale_factor());
+                        self.port.pointer(&window, Some((p.x, p.y)));
+                    }
+                    if button != MouseButton::Left {
+                        return;
+                    }
+                    self.port.target.mouse(state.is_pressed())
+                }
+                WindowEvent::KeyboardInput {
+                    event,
+                    is_synthetic: false,
+                    ..
+                } => {
+                    self.port
+                        .target
+                        .key(event.physical_key, event.state.is_pressed(), event.repeat)
+                }
+                WindowEvent::Resized(_)
+                | WindowEvent::ScaleFactorChanged { .. }
+                | WindowEvent::Occluded(false) => {
+                    self.port.sync(&self.gallery);
+                    window.request_redraw();
+                    return;
+                }
+                _ => return,
+            };
+            if activate {
+                // Use current controlled props, not a value cached by the previous paint.
+                // A local activation must not reset focus or the pointer like a new story.
+                self.gallery.dispatch("activate", serde_json::Value::Null);
+            }
+            window.request_redraw();
+            return;
+        }
         if matches!(
             event,
             WindowEvent::MouseInput { .. }
                 | WindowEvent::KeyboardInput { .. }
                 | WindowEvent::MouseWheel { .. }
-        ) {
+        ) || (matches!(event, WindowEvent::CursorMoved { .. })
+            && self.gallery.component() == "menu")
+        {
             let size = window.inner_size();
             self.view.prepare_input(
                 size.width,
@@ -244,6 +335,15 @@ impl ApplicationHandler for App {
             event_loop.exit();
             return;
         }
+        if self.gallery.generated() {
+            if self.port.animating() {
+                if let Some(w) = &self.window {
+                    w.request_redraw();
+                }
+            }
+            event_loop.set_control_flow(ControlFlow::WaitUntil(self.next_tick));
+            return;
+        }
         let actions = self.view.tick();
         self.dispatch(actions);
         if self.view.animating() {
@@ -262,6 +362,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         positions: None,
         gallery,
         view,
+        port: web_port::Generated::default(),
         window: None,
         renderer: None,
         modifiers: ModifiersState::empty(),

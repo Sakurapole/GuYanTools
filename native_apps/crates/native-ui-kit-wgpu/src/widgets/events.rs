@@ -35,8 +35,10 @@ impl ComponentView {
                 _ => CursorIcon::NsResize,
             },
             Some(Intent::Slider) => CursorIcon::EwResize,
+            Some(Intent::MenuPanel | Intent::MenuRow { disabled: true, .. }) | None => {
+                CursorIcon::Default
+            }
             Some(_) => CursorIcon::Pointer,
-            None => CursorIcon::Default,
         }
     }
     pub fn tick(&mut self) -> Vec<Action> {
@@ -63,6 +65,12 @@ impl ComponentView {
         let old = s.at();
         s.pointer = pos;
         let new = s.at();
+        if self.kind == Menu && old != new && self.props["disabled"] != true {
+            if let Some(Intent::MenuRow { depth, index, .. }) = s.target(new).map(|t| &t.intent) {
+                // The shared state also uses disabled rows to collapse a previous sibling.
+                return vec![action("menu-hover", json!([depth, index]))];
+            }
+        }
         if self.kind == Tooltip && old != new {
             s.hover_since = new.map(|_| Instant::now());
             if new.is_none() && open(&self.props) {
@@ -206,13 +214,18 @@ impl ComponentView {
         let mut out = self.blur();
         self.state.pointer = None;
         self.state.hover_since = None;
+        if self.kind == Menu {
+            if menu::visible(&self.props) {
+                out.push(action("close", json!("outside")))
+            }
+            return out;
+        }
         if open(&self.props)
             && matches!(
                 self.kind,
                 Kind::Select
                     | SuggestInput
                     | FontPicker
-                    | Menu
                     | PopupSurface
                     | Tooltip
                     | RadialMenu
@@ -260,6 +273,17 @@ impl ComponentView {
         }
         let mut out = vec![];
         let at = self.state.at();
+        if self.kind == Menu && down {
+            if self.props["disabled"] == true {
+                return out;
+            }
+            // Row focus belongs to the shared menu path, not the flat target list.
+            self.state.pressed = at;
+            if at.is_none() && menu::visible(&self.props) {
+                out.push(action("close", json!("outside")));
+            }
+            return out;
+        }
         if down {
             if at.is_none() && open(&self.props) && self.state.popup.is_some() {
                 let inside = self
@@ -375,6 +399,13 @@ impl ComponentView {
     fn invoke(&mut self, intent: Intent) -> Vec<Action> {
         let s = &mut self.state;
         match intent {
+            Intent::MenuRow {
+                depth,
+                index,
+                disabled: false,
+            } => {
+                return vec![action("menu-pick", json!([depth, index]))];
+            }
             Intent::TransferRow(row) => {
                 // Selection changes which transfer buttons can receive the next click.
                 s.input_area = None;
@@ -500,6 +531,11 @@ impl ComponentView {
                 s.picker = None;
             }
             return vec![];
+        }
+        if self.kind == Menu && (key != Tab || menu::visible(&self.props)) {
+            return menu::key_action(key, menu::visible(&self.props))
+                .into_iter()
+                .collect();
         }
         if key == Escape {
             if self.kind == CommandPalette && !s.edit.value.is_empty() {

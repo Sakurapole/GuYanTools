@@ -78,6 +78,7 @@ struct Fonts {
     db: fontdb::Database,
     families: Vec<fontdb::ID>,
     cache: HashMap<(Option<fontdb::ID>, char), Glyph>,
+    bindings: HashMap<(&'static str, u16), Option<fontdb::ID>>,
 }
 impl Fonts {
     fn new() -> Self {
@@ -111,7 +112,17 @@ impl Fonts {
             db,
             families,
             cache: HashMap::new(),
+            bindings: HashMap::new(),
         }
+    }
+    fn requested(&mut self, family: &'static str, weight: u16) -> Option<fontdb::ID> {
+        *self.bindings.entry((family, weight)).or_insert_with(|| {
+            self.db.query(&fontdb::Query {
+                families: &[fontdb::Family::Name(family)],
+                weight: fontdb::Weight(weight),
+                ..Default::default()
+            })
+        })
     }
     fn glyph(&mut self, id: Option<fontdb::ID>, ch: char) -> &Glyph {
         if self.cache.len() > 8192 {
@@ -147,6 +158,54 @@ impl Fonts {
 thread_local! {static FONTS:RefCell<Fonts>=RefCell::new(Fonts::new());}
 pub fn measure(s: &str, size: f32) -> f32 {
     FONTS.with_borrow_mut(|f| s.chars().map(|ch| f.glyph(None, ch).width * size).sum())
+}
+
+// Generated controls must use the same resolved face and per-glyph fallbacks for
+// layout and painting. Keep the original kit's system-font API unchanged.
+pub(super) fn styled_width(text: &str, family: &'static str, weight: u16, size: f32) -> f32 {
+    FONTS.with_borrow_mut(|fonts| {
+        let face = fonts.requested(family, weight);
+        text.chars()
+            .map(|ch| fonts.glyph(face, ch).width * size)
+            .sum()
+    })
+}
+pub(super) fn styled_line(
+    pixels: &mut Pixmap,
+    scale: f32,
+    text: &str,
+    bounds: Rect,
+    family: &'static str,
+    weight: u16,
+    size: f32,
+    color: Color,
+) {
+    let width = styled_width(text, family, weight, size);
+    let mut x = bounds.x + (bounds.width - width).max(0.) / 2.;
+    let baseline = ((bounds.cy() + size * 0.35) * scale).round();
+    let mut paint = Paint::default();
+    paint.set_color(color.sk());
+    FONTS.with_borrow_mut(|fonts| {
+        let face = fonts.requested(family, weight);
+        for ch in text.chars() {
+            let glyph = fonts.glyph(face, ch);
+            let advance = glyph.width * size;
+            if x + advance > bounds.right() + 0.01 {
+                break;
+            }
+            if let Some(path) = &glyph.path {
+                let k = size * scale / glyph.units;
+                pixels.fill_path(
+                    path,
+                    &paint,
+                    FillRule::Winding,
+                    Transform::from_row(k, 0., 0., -k, x * scale, baseline),
+                    None,
+                );
+            }
+            x += advance;
+        }
+    });
 }
 
 pub struct Canvas {
