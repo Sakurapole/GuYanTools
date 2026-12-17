@@ -1,0 +1,31 @@
+{
+  "schemaVersion": "1.1",
+  "id": "guyantools.music-player",
+  "name": "guyantools-music-player",
+  "displayName": "潮汐音乐",
+  "version": "0.1.0",
+  "description": "离线音乐播放器，支持切歌、定位、音量调节和收藏。",
+  "pluginApiVersion": "1.0.0",
+  "uiApiVersion": "1.0.0",
+  "hostVersionRange": ">=1.2.0",
+  "trustLevel": "sandboxed",
+  "runtime": "worker",
+  "workerRuntime": "pooled",
+  "executionApiVersion": 1,
+  "ui": { "theme": "guyantools", "components": "@guyantools/plugin-ui" },
+  "entry": { "worker": "dist/worker.js" },
+  "permissions": ["ui.contribute", "storage.self", "commands.execute", "media.playback"],
+  "capabilities": [],
+  "contributes": {
+    "widgets": [{
+      "id": "player", "title": "潮汐音乐", "target": "home",
+      "render": "remote", "remoteUiVersion": 1, "entry": "dist/widgets/player.js",
+      "pageId": "main", "layout": "responsive",
+      "size": { "colSpan": 4, "rowSpan": 2 },
+      "minSize": { "colSpan": 2, "rowSpan": 2 },
+      "maxSize": { "colSpan": 6, "rowSpan": 4 }
+    }],
+    "commands": [{ "id": "guyantools.music-player.control", "title": "音乐播放控制", "visibility": "internal", "resultType": "object" }],
+    "pages": [{ "id": "main", "title": "潮汐音乐", "routePath": "/plugins/guyantools.music-player/main" }]
+  }
+}
