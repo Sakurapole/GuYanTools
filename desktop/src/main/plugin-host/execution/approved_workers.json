@@ -1,0 +1,20 @@
+[
+  {
+    "pluginId": "guyantools.music-player",
+    "sha256": "a8d9b9d66124c2b0add68296b8d7f7831b6670577793690b6df6ac836db830ca",
+    "cohort": "reviewed-examples",
+    "source": "local"
+  },
+  {
+    "pluginId": "guyantools.hello-plugin",
+    "source": "local",
+    "cohort": "reviewed-examples",
+    "sha256": "27f77c8e0805caad6e69c460b49effd76191ee44a924cb17d641f47b96ce2aa2"
+  },
+  {
+    "pluginId": "guyantools.remote-dashboard",
+    "source": "local",
+    "cohort": "reviewed-examples",
+    "sha256": "ff0baf67c3da114b4b8560f84d242a26b3355e36a19cf22b2b52cfd000f036ed"
+  }
+]

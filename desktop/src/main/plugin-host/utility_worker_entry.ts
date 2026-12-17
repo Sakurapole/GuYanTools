@@ -37,6 +37,10 @@ function unwrapMessage(event: { data?: unknown }) {
 
 async function start(port: RuntimePort) {
   const invoke = (channel: string, ...args: unknown[]) => {
+    if (channel === 'plugin-runtime:commands:progress') {
+      port.postMessage({ type: 'command:progress', requestId: args[0], update: args[1] });
+      return Promise.resolve(undefined);
+    }
     if (channel === 'plugin-runtime:commands:respond') {
       port.postMessage({
         type: 'command:result',
@@ -69,6 +73,10 @@ async function start(port: RuntimePort) {
       pending.delete(message.id);
       if (message.ok) call.resolve(message.result);
       else call.reject(message.error);
+      return;
+    }
+    if (message.type === 'command:cancel') {
+      emit('plugin-runtime:command:cancel', message);
       return;
     }
     if (message.type === 'command:invoke') {

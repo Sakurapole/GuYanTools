@@ -1,3 +1,16 @@
+import { resolveWorkerRuntimeKind } from './worker_runtime_kind';
+import {
+  ExecutionRegistry,
+  logicalStart,
+  stale,
+  installationKey,
+  type RuntimePolicy,
+  type ExecutionEndpoint,
+} from './execution/registry';
+import { prepareWorker } from './execution/admission';
+import { BrokerSlot, type WorkerConnection, type RouteWorker } from './pool/broker';
+import { RuntimePool } from './pool/runtime_pool';
+import type { PoolLease, PoolFailure } from './pool/types';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -9,7 +22,6 @@ import type {
   PluginRuntimeContext,
   PluginViewportBounds,
   PluginDevSession,
-  PluginWorkerRuntimeKind,
 } from '@/contracts/plugin_host';
 import { HostServiceRegistry } from './host_services';
 import {
@@ -19,7 +31,12 @@ import {
   securePluginWebContents,
 } from './runtime_security';
 import { PluginDevSessionManager } from './dev_session';
-import { UtilityWorkerHost } from './utility_worker_host';
+import type { PluginCommandExecutionContext } from './command_router';
+import {
+  UtilityWorkerHost,
+  sendRuntimeCommand,
+  type PendingRuntimeCommand,
+} from './utility_worker_host';
 import { PluginApiError, normalizePluginError } from './plugin_api_error';
 import {
   knowledgeEditorSessions,
@@ -27,6 +44,14 @@ import {
   type KnowledgeEditorSessionHandlers,
 } from './knowledge_editor_sessions';
 import { createKnowledgeEditorSession } from '../knowledge/editor_host';
+
+export interface PluginRuntimeInventoryItem {
+  pluginId: string;
+  runtimeId: number;
+  pageId?: string;
+  kind: 'page' | 'widget' | 'worker' | 'utility' | 'pooled';
+  pid?: number;
+}
 
 type MountedPluginView = {
   mainWindow: BrowserWindow;
@@ -65,24 +90,271 @@ type PendingWorkerReady = {
   timer: NodeJS.Timeout;
 };
 
-type PendingCommand = {
-  pluginId: string;
-  runtimeId: number;
-  resolve: (value: unknown) => void;
-  reject: (error: unknown) => void;
-  timer: NodeJS.Timeout;
-};
+export { resolveWorkerRuntimeKind };
 
-export function resolveWorkerRuntimeKind(record: InstalledPluginRecord): PluginWorkerRuntimeKind {
-  const workerEntry = record.resolvedEntryPaths.worker ?? '';
-  if (record.manifest.workerRuntime === 'utility')
-    throw new PluginApiError('INVALID_INPUT', 'PLUGIN_RUNTIME_INVALID: third-party utility worker');
-  if (!/\.html?$/i.test(workerEntry))
-    throw new PluginApiError('INVALID_INPUT', 'PLUGIN_ENTRY_INVALID: worker must be HTML');
-  return 'browser';
+interface PooledBinding {
+  endpoint: WorkerConnection;
+  lease: PoolLease;
+  version: string;
 }
-
+interface RuntimeHostPolicy extends RuntimePolicy {
+  memoryPressure(): void;
+  onLost(pluginId: string): void;
+  onRecovered(pluginId: string): void;
+  onInterrupted(runtimeId: number): void;
+  mayMigrate(pluginId: string): boolean;
+}
 export class PluginRuntimeRouter {
+  private executions?: ExecutionRegistry;
+  private policy?: RuntimeHostPolicy;
+  private pool?: RuntimePool;
+  private readonly pooled = new Map<string, PooledBinding>();
+  private readonly endpoints = new Map<number, WorkerConnection>();
+  private readonly demand = new Map<
+    string,
+    { version: string; workspaceEpoch: number; grants: string }
+  >();
+  private workerDispatch?: RouteWorker;
+
+  configureExecutions(policy: RuntimeHostPolicy) {
+    this.policy = policy;
+    this.executions = new ExecutionRegistry(policy);
+  }
+  setWorkerDispatch(dispatch: RouteWorker) {
+    this.workerDispatch = dispatch;
+  }
+  private endpoint(id: number): ExecutionEndpoint | undefined {
+    return id >= logicalStart ? this.endpoints.get(id) : (webContents.fromId(id) ?? undefined);
+  }
+  sendToRuntime(id: number, channel: string, value: unknown) {
+    const target = this.endpoint(id);
+    if (!target || target.isDestroyed() || !this.getRuntimeContext(id)) return;
+    target.send(channel, value);
+  }
+  private active(pluginId: string, version: string) {
+    const demand = this.demand.get(pluginId),
+      record = this.policy?.record(pluginId);
+    return !!(
+      record &&
+      demand &&
+      demand.version === version &&
+      demand.workspaceEpoch === this.executions?.workspaceEpoch &&
+      installationKey(record) === version &&
+      demand.grants === JSON.stringify(record.approvedPermissions)
+    );
+  }
+  private getPool() {
+    if (this.pool) return this.pool;
+    const pool: RuntimePool = new RuntimePool({
+      createSlot: async (id, _, signal) => {
+        const slot = new BrokerSlot(
+          id,
+          this.preloadPath,
+          () => void pool.slotFailed(id),
+          (key) => {
+            const pluginId = this.executions?.get(key)?.pluginId;
+            const binding = pluginId ? this.pooled.get(pluginId) : undefined;
+            if (pluginId && binding?.endpoint.id === key)
+              void pool.workerFailed(pluginId, binding.lease.generation);
+          }
+        );
+        return slot.open(signal);
+      },
+      close: (slot) => (slot as BrokerSlot).close(),
+      load: (slot) => (slot as BrokerSlot).sample(),
+      health: (slot) => (slot as BrokerSlot).live,
+      workerHealth: async ({ pluginId }, signal) => {
+        const worker = this.pooled.get(pluginId)?.endpoint;
+        if (!worker || this.policy?.mayMigrate(pluginId)) return 'idle';
+        return (await worker.probe(signal)) ? 'healthy' : 'blocked';
+      },
+      onFailure: (event) => this.failed(event),
+      canRecover: ({ pluginId, version }) => this.active(pluginId, version),
+      recover: async (event, lease, signal) => {
+        const record = this.policy?.record(event.pluginId);
+        if (!record || !this.active(event.pluginId, event.version)) throw stale();
+        const prepared = await prepareWorker(
+          record,
+          this.policy!.workspaceKey(),
+          this.executions!.workspaceEpoch
+        );
+        if (event.domain !== prepared.domain) throw stale();
+        await this.bindPooled(record, lease, prepared.source, event.version, signal);
+        this.policy!.onRecovered(event.pluginId);
+      },
+    });
+    return (this.pool = pool);
+  }
+  pooledEndpoints() {
+    return this.endpoints.values();
+  }
+  poolDiagnostics() {
+    const snapshot = this.pool?.diagnostics();
+    if (!snapshot) return;
+    // Match exact install identities in main. The diagnostic contract only needs a public version.
+    snapshot.recovery.failures = snapshot.recovery.failures.flatMap((failure) => {
+      const record = this.policy?.record(failure.pluginId);
+      if (!record || installationKey(record) !== failure.version) return [];
+      return [{ ...failure, version: record.manifest.version }];
+    });
+    return {
+      ...snapshot,
+      slots: snapshot.slots.map((slot) => ({ ...slot, isolation: 'L1' as const })),
+    };
+  }
+  resetQuarantine(pluginId: string) {
+    const record = this.policy?.record(pluginId);
+    if (!record || !this.pool) return false;
+    const version = installationKey(record);
+    if (
+      !this.pool
+        .diagnostics()
+        .recovery.failures.some(
+          (row) => row.pluginId === pluginId && row.version === version && row.quarantined
+        )
+    )
+      return false;
+    return this.pool.manualRetry(pluginId, version);
+  }
+  async memoryPressure() {
+    await this.pool?.rebalance(
+      ({ pluginId }) =>
+        this.pooled.get(pluginId)?.endpoint.busy === false &&
+        this.policy?.mayMigrate(pluginId) === true &&
+        !Array.from(this.pendingCommands.values()).some((v) => v.pluginId === pluginId)
+    );
+    await this.pool?.memoryPressure();
+  }
+  private failed(event: PoolFailure) {
+    const binding = this.pooled.get(event.pluginId);
+    if (binding?.lease.generation !== event.generation) return;
+    if (event.reason !== 'invalidated') this.policy?.onInterrupted(binding.endpoint.id);
+    this.unbindPooled(event.pluginId, binding);
+    if (event.reason !== 'invalidated') this.policy?.onLost(event.pluginId);
+  }
+  private unbindPooled(pluginId: string, binding: PooledBinding) {
+    if (this.pooled.get(pluginId) !== binding) return;
+    const endpoint = binding.endpoint;
+    this.pooled.delete(pluginId);
+    this.endpoints.delete(endpoint.id);
+    this.rejectWorkerStartup(endpoint.id, stale());
+    this.disposeRuntime(endpoint.id);
+    endpoint.close();
+  }
+  invalidateWorkspace() {
+    this.executions?.invalidateWorkspace();
+    const active = [...this.demand.keys()];
+    this.demand.clear();
+    for (const id of active) {
+      this.policy?.onLost(id);
+      void this.stopWorker(id).catch(() => console.warn('Worker shutdown failed'));
+    }
+  }
+  private async startPooled(
+    record: InstalledPluginRecord,
+    signal?: AbortSignal,
+    priority: 'foreground' | 'background' = 'foreground'
+  ) {
+    if (!this.executions || !this.policy || !this.workerDispatch) throw stale();
+    const { id } = record.manifest;
+    const version = installationKey(record);
+    const epoch = this.executions.workspaceEpoch;
+    const prepared = await prepareWorker(record, this.policy.workspaceKey(), epoch);
+    signal?.throwIfAborted();
+    const state = {
+      version,
+      workspaceEpoch: epoch,
+      grants: JSON.stringify(record.approvedPermissions),
+    };
+    this.demand.set(id, state);
+    const isCurrent = () => this.demand.get(id) === state && this.active(id, version);
+    try {
+      if (!isCurrent()) throw stale();
+      const lease = await this.getPool().acquire(id, prepared.domain, {
+        version,
+        signal,
+        priority,
+        isCurrent,
+      });
+      try {
+        await this.bindPooled(record, lease, prepared.source, version, signal);
+      } catch (e) {
+        lease.release();
+        throw e;
+      }
+    } catch (e) {
+      if (this.demand.get(id) === state) this.demand.delete(id);
+      throw e;
+    }
+  }
+  private async bindPooled(
+    record: InstalledPluginRecord,
+    lease: PoolLease,
+    source: string,
+    version: string,
+    signal?: AbortSignal
+  ) {
+    const pluginId = record.manifest.id;
+    if (signal?.aborted || !this.active(pluginId, version) || this.pooled.has(pluginId))
+      throw stale();
+    const context: PluginRuntimeContext = {
+      pluginId,
+      pageId: '__worker__',
+      trustLevel: record.manifest.trustLevel,
+      runtime: record.manifest.runtime,
+      permissions: record.approvedPermissions.filter((p) =>
+        record.manifest.permissions.includes(p)
+      ),
+    };
+    const registry = this.executions!;
+    const identity = registry.issue(record, lease.slot.id, context);
+    const id = identity.id;
+    this.runtimeContextByWebContentsId.set(id, context);
+    this.registeredCommandsByRuntimeId.set(id, new Set());
+    this.registeredCapabilitiesByRuntimeId.set(id, new Set());
+    const onAbort = () => this.rejectWorkerStartup(id, stale());
+    signal?.addEventListener('abort', onAbort, { once: true });
+    let binding: PooledBinding | undefined;
+    try {
+      const endpoint = (lease.slot as BrokerSlot).bind(
+        identity,
+        source,
+        async (sender, channel, args) => {
+          if (this.endpoints.get(id) !== sender) throw stale();
+          registry.validate(identity);
+          const result = await this.workerDispatch!(sender, channel, args);
+          registry.validate(identity);
+          return result;
+        },
+        (reason) => {
+          if (this.pendingWorkerReady.has(id))
+            this.rejectWorkerStartup(id, new PluginApiError('TOOL_FAILED', reason));
+          else void this.pool?.workerFailed(pluginId, lease.generation);
+        }
+      );
+      binding = { lease, endpoint, version };
+      this.pooled.set(pluginId, binding);
+      this.endpoints.set(id, endpoint);
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(
+          () =>
+            this.rejectWorkerStartup(
+              id,
+              new PluginApiError('TOOL_FAILED', 'PLUGIN_WORKER_READY_TIMEOUT')
+            ),
+          10000
+        );
+        this.pendingWorkerReady.set(id, { resolve, reject, timer });
+      });
+      registry.validate(identity);
+    } catch (e) {
+      if (binding) this.unbindPooled(pluginId, binding);
+      else this.disposeRuntime(id);
+      throw e;
+    } finally {
+      signal?.removeEventListener('abort', onAbort);
+    }
+  }
   private readonly runtimeContextByWebContentsId = new Map<number, PluginRuntimeContext>();
   private mountedByWindowId = new Map<number, MountedPluginView>();
   private readonly hostOverlayByWindowId = new Map<number, HostOverlayView>();
@@ -92,7 +364,8 @@ export class PluginRuntimeRouter {
   private readonly pendingWorkerReady = new Map<number, PendingWorkerReady>();
   private readonly registeredCommandsByRuntimeId = new Map<number, Set<string>>();
   private readonly registeredCapabilitiesByRuntimeId = new Map<number, Set<string>>();
-  private readonly pendingCommands = new Map<string, PendingCommand>();
+  private readonly pendingCommands = new Map<string, PendingRuntimeCommand>();
+  private readonly stoppingUtilities = new Set<number>();
   private readonly utilityWorkers: UtilityWorkerHost;
   private readonly idleCheckTimer: NodeJS.Timeout;
 
@@ -103,16 +376,21 @@ export class PluginRuntimeRouter {
     private readonly devSessions: PluginDevSessionManager = new PluginDevSessionManager(),
     private readonly onPluginRuntimeDestroyed: (pluginId: string) => void = () => undefined,
     utilityWorkers: UtilityWorkerHost = new UtilityWorkerHost(hostServices),
-    private readonly hostPreloadPath = path.join(__dirname, 'preload.js')
+    private readonly hostPreloadPath = path.join(__dirname, 'preload.js'),
+    private readonly onRuntimeDisposed?: (runtimeId: number) => void,
+    private readonly onWorkerReload?: (pluginId: string) => void
   ) {
     this.utilityWorkers = utilityWorkers;
     this.utilityWorkers.setOnWorkerExit((pluginId, runtimeId) => {
-      this.runtimeContextByWebContentsId.delete(runtimeId);
-      this.registeredCommandsByRuntimeId.delete(runtimeId);
-      this.registeredCapabilitiesByRuntimeId.delete(runtimeId);
+      if (this.stoppingUtilities.delete(runtimeId)) return;
+      this.disposeRuntime(runtimeId);
       this.onPluginRuntimeDestroyed(pluginId);
     });
     this.idleCheckTimer = setInterval(() => {
+      if (this.pool && process.getSystemMemoryInfo) {
+        const { free, total } = process.getSystemMemoryInfo();
+        if (free < Math.min(total * 0.05, 512 * 1024)) this.policy?.memoryPressure();
+      }
       void this.cleanupIdleMountedViews().catch((error) => {
         this.hostServices.observability.error('Plugin idle cleanup failed', error);
       });
@@ -122,11 +400,120 @@ export class PluginRuntimeRouter {
 
   getRuntimeContext(webContentsId: number) {
     const direct = this.runtimeContextByWebContentsId.get(webContentsId);
-    if (direct) return direct;
+    if (direct) {
+      const entry = this.executions?.get(webContentsId);
+      if (entry) {
+        try {
+          this.executions!.validate(entry);
+        } catch {
+          return null;
+        }
+      } else if (this.executions || webContentsId >= logicalStart) return null;
+      return direct;
+    }
     for (const handle of this.utilityWorkers.list()) {
       if (handle.runtimeId === webContentsId) return handle.context;
     }
     return null;
+  }
+
+  /** PIDs can be shared. Consumers should deduplicate them before summing process metrics. */
+  listRuntimeInventory(pluginId?: string): PluginRuntimeInventoryItem[] {
+    const items: PluginRuntimeInventoryItem[] = [];
+    for (const [runtimeId, context] of this.runtimeContextByWebContentsId) {
+      if (pluginId !== undefined && context.pluginId !== pluginId) continue;
+      const contents = this.endpoint(runtimeId);
+      if (!contents || contents.isDestroyed()) continue;
+      const { pageId, widget } = context;
+      const kind =
+        runtimeId >= logicalStart
+          ? 'pooled'
+          : widget
+            ? 'widget'
+            : pageId === '__worker__'
+              ? 'worker'
+              : 'page';
+      const item: PluginRuntimeInventoryItem = {
+        pluginId: context.pluginId,
+        runtimeId,
+        pageId,
+        kind,
+      };
+      try {
+        const pid = contents.getOSProcessId();
+        if (pid > 0) item.pid = pid;
+      } catch {
+        // Process lookup can race with navigation or renderer shutdown.
+      }
+      items.push(item);
+    }
+    for (const handle of this.utilityWorkers.list()) {
+      if (pluginId !== undefined && handle.pluginId !== pluginId) continue;
+      items.push({
+        pluginId: handle.pluginId,
+        runtimeId: handle.runtimeId,
+        pageId: handle.context.pageId,
+        kind: 'utility',
+        pid: handle.process.pid,
+      });
+    }
+    return items;
+  }
+
+  getRemoteWorker(pluginId: string) {
+    const worker =
+      this.pooled.get(pluginId)?.endpoint ??
+      this.workerViewsByPluginId.get(pluginId)?.view.webContents;
+    if (!worker || worker.isDestroyed() || this.pendingWorkerReady.has(worker.id)) return;
+    const context = this.getRuntimeContext(worker.id);
+    if (
+      context?.pluginId === pluginId &&
+      context.pageId === '__worker__' &&
+      context.permissions.includes('ui.contribute')
+    )
+      return worker;
+  }
+
+  isWorkerLoaded(pluginId: string): boolean {
+    const worker =
+      this.pooled.get(pluginId)?.endpoint ??
+      this.workerViewsByPluginId.get(pluginId)?.view.webContents;
+    if (!worker) return this.utilityWorkers.isRunning(pluginId);
+    return (
+      !worker.isDestroyed() &&
+      this.runtimeContextByWebContentsId.has(worker.id) &&
+      !this.pendingWorkerReady.has(worker.id)
+    );
+  }
+
+  hasActivePages(pluginId: string): boolean {
+    for (const [runtimeId, context] of this.runtimeContextByWebContentsId) {
+      if (context.pluginId !== pluginId || context.pageId === '__worker__') continue;
+      const contents = this.endpoint(runtimeId);
+      if (contents && !contents.isDestroyed()) return true;
+    }
+    return false;
+  }
+
+  suspendWorker(pluginId: string): Promise<void> {
+    return this.stopWorker(pluginId);
+  }
+
+  registerWidgetRuntime(runtimeId: number, context: PluginRuntimeContext) {
+    if (this.runtimeContextByWebContentsId.has(runtimeId))
+      throw new Error('PLUGIN_RUNTIME_DUPLICATE');
+    if (this.executions) {
+      const record = this.policy?.record(context.pluginId);
+      if (!record) throw stale();
+      this.executions.issue(record, 'physical', context, runtimeId);
+    }
+    this.runtimeContextByWebContentsId.set(runtimeId, context);
+    this.registeredCommandsByRuntimeId.set(runtimeId, new Set());
+    this.registeredCapabilitiesByRuntimeId.set(runtimeId, new Set());
+  }
+
+  unregisterWidgetRuntime(runtimeId: number) {
+    this.disposeRuntime(runtimeId);
   }
 
   getUtilityWorkerHost() {
@@ -140,6 +527,7 @@ export class PluginRuntimeRouter {
     bounds: PluginViewportBounds,
     knowledgeEditor?: { pageId: string; assetId: string; editorId: string; formatId: string }
   ) {
+    this.assertLegacyTransport();
     if (!['ui', 'hybrid'].includes(record.manifest.runtime)) {
       throw new Error(`Plugin ${record.manifest.id} does not support UI runtime`);
     }
@@ -172,66 +560,79 @@ export class PluginRuntimeRouter {
     this.registeredCommandsByRuntimeId.set(runtimeId, new Set());
     this.registeredCapabilitiesByRuntimeId.set(runtimeId, new Set());
 
-    if (knowledgeEditor) {
-      const session = await createKnowledgeEditorSession({
-        pluginId: record.manifest.id,
-        editorId: knowledgeEditor.editorId,
-        formatId: knowledgeEditor.formatId,
-        pageId: knowledgeEditor.pageId,
-        assetId: knowledgeEditor.assetId,
-        readOnly: !record.manifest.contributes.knowledgeEditors?.find((item) => item.id === knowledgeEditor.editorId)?.capabilities.includes('save'),
-        capabilities: record.manifest.contributes.knowledgeEditors?.find((item) => item.id === knowledgeEditor.editorId)?.capabilities,
-      });
-      knowledgeEditorSessions.bind(runtimeId, session.context, session.handlers);
-    }
-
-    pluginView.webContents.on('destroyed', () => {
+    const dispose = () => {
       knowledgeEditorSessions.revoke(runtimeId);
-      this.runtimeContextByWebContentsId.delete(runtimeId);
-      this.registeredCommandsByRuntimeId.delete(runtimeId);
-      this.registeredCapabilitiesByRuntimeId.delete(runtimeId);
-      this.rejectPendingCommandsForRuntime(runtimeId);
-    });
+      this.disposeRuntime(runtimeId);
+    };
+    pluginView.webContents.once('destroyed', dispose);
+    try {
+      if (knowledgeEditor) {
+        const session = await createKnowledgeEditorSession({
+          pluginId: record.manifest.id,
+          editorId: knowledgeEditor.editorId,
+          formatId: knowledgeEditor.formatId,
+          pageId: knowledgeEditor.pageId,
+          assetId: knowledgeEditor.assetId,
+          readOnly: !record.manifest.contributes.knowledgeEditors
+            ?.find((item) => item.id === knowledgeEditor.editorId)
+            ?.capabilities.includes('save'),
+          capabilities: record.manifest.contributes.knowledgeEditors?.find(
+            (item) => item.id === knowledgeEditor.editorId
+          )?.capabilities,
+        });
+        knowledgeEditorSessions.bind(runtimeId, session.context, session.handlers);
+      }
 
-    pluginView.webContents.on('console-message', ({ message, lineNumber: line, sourceId }) => {
-      this.hostServices.observability.info(
-        record.manifest.id,
-        `Plugin console ${record.manifest.id}: ${message}`,
-        {
-          line,
-          sourceId,
-        }
+      pluginView.webContents.on('console-message', ({ message, lineNumber: line, sourceId }) => {
+        this.hostServices.observability.info(
+          record.manifest.id,
+          `Plugin console ${record.manifest.id}: ${message}`,
+          {
+            line,
+            sourceId,
+          }
+        );
+      });
+
+      const entryPath = record.resolvedEntryPaths.ui;
+      if (!entryPath) {
+        throw new Error(`Plugin ${record.manifest.id} does not declare a UI entry`);
+      }
+
+      await pluginView.webContents.loadURL(
+        resolvePluginRuntimeUrl(record, this.devSessions.get(record.manifest.id), 'ui')
       );
-    });
+      pluginView.setBounds(bounds);
 
-    const entryPath = record.resolvedEntryPaths.ui;
-    if (!entryPath) {
-      throw new Error(`Plugin ${record.manifest.id} does not declare a UI entry`);
+      mainWindow.contentView.addChildView(pluginView);
+      this.bringHostOverlayToFront(mainWindow);
+      this.mountedByWindowId.set(mainWindow.id, {
+        mainWindow,
+        view: pluginView,
+        pluginId: record.manifest.id,
+        pageId,
+        lastActivityAt: Date.now(),
+      });
+    } catch (error) {
+      dispose();
+      if (!pluginView.webContents.isDestroyed()) pluginView.webContents.close();
+      throw error;
     }
-
-    await pluginView.webContents.loadURL(
-      resolvePluginRuntimeUrl(record, this.devSessions.get(record.manifest.id), 'ui')
-    );
-    pluginView.setBounds(bounds);
-
-    mainWindow.contentView.addChildView(pluginView);
-    this.bringHostOverlayToFront(mainWindow);
-    this.mountedByWindowId.set(mainWindow.id, {
-      mainWindow,
-      view: pluginView,
-      pluginId: record.manifest.id,
-      pageId,
-      lastActivityAt: Date.now(),
-    });
   }
 
-  async startWorker(record: InstalledPluginRecord) {
+  async startWorker(
+    record: InstalledPluginRecord,
+    signal?: AbortSignal,
+    priority: 'foreground' | 'background' = 'foreground'
+  ) {
     if (!['worker', 'hybrid', 'native-hybrid'].includes(record.manifest.runtime)) return;
     const entryPath = record.resolvedEntryPaths.worker;
     if (!entryPath) throw new Error(`Plugin ${record.manifest.id} does not declare a worker entry`);
     await this.stopWorker(record.manifest.id);
 
-    resolveWorkerRuntimeKind(record);
+    if (resolveWorkerRuntimeKind(record) === 'pooled')
+      return this.startPooled(record, signal, priority);
+    this.assertLegacyTransport();
 
     const view = new WebContentsView({
       webPreferences: getSandboxedPluginWebPreferences(
@@ -268,6 +669,10 @@ export class PluginRuntimeRouter {
       pluginId: record.manifest.id,
       kind: 'browser',
     });
+    // A renderer crash may leave its WebContents alive. Retire that generation immediately.
+    view.webContents.once('render-process-gone', () => {
+      if (!view.webContents.isDestroyed()) view.webContents.close();
+    });
     view.webContents.once('destroyed', () => {
       const pending = this.pendingWorkerReady.get(runtimeId);
       if (pending) {
@@ -275,10 +680,7 @@ export class PluginRuntimeRouter {
         this.pendingWorkerReady.delete(runtimeId);
         pending.reject(new PluginApiError('TOOL_UNAVAILABLE', 'PLUGIN_RUNTIME_UNAVAILABLE'));
       }
-      this.runtimeContextByWebContentsId.delete(runtimeId);
-      this.registeredCommandsByRuntimeId.delete(runtimeId);
-      this.registeredCapabilitiesByRuntimeId.delete(runtimeId);
-      this.rejectPendingCommandsForRuntime(runtimeId);
+      this.disposeRuntime(runtimeId);
       if (this.workerViewsByPluginId.get(record.manifest.id)?.view === view) {
         this.workerViewsByPluginId.delete(record.manifest.id);
         this.onPluginRuntimeDestroyed(record.manifest.id);
@@ -291,14 +693,31 @@ export class PluginRuntimeRouter {
         ),
         ready,
       ]);
+      // A full development reload replaces the worker document but keeps its WebContents ID.
+      view.webContents.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => {
+        if (
+          mainFrame &&
+          !inPlace &&
+          this.workerViewsByPluginId.get(record.manifest.id)?.view === view
+        )
+          this.onWorkerReload?.(record.manifest.id);
+      });
     } catch (error) {
       await this.stopWorker(record.manifest.id);
       throw error;
     }
   }
 
+  rejectWorkerStartup(runtimeId: number, error: Error) {
+    const pending = this.pendingWorkerReady.get(runtimeId);
+    if (!pending) return;
+    clearTimeout(pending.timer);
+    this.pendingWorkerReady.delete(runtimeId);
+    pending.reject(error);
+  }
+
   markWorkerReady(runtimeId: number) {
-    const context = this.runtimeContextByWebContentsId.get(runtimeId);
+    const context = this.getRuntimeContext(runtimeId);
     const pending = this.pendingWorkerReady.get(runtimeId);
     if (!context || context.pageId !== '__worker__' || !pending) {
       throw new PluginApiError('INVALID_INPUT', 'PLUGIN_WORKER_READY_INVALID');
@@ -309,12 +728,21 @@ export class PluginRuntimeRouter {
   }
 
   async stopWorker(pluginId: string) {
+    this.demand.delete(pluginId);
+    const pooled = this.pooled.get(pluginId);
+    if (pooled) {
+      this.unbindPooled(pluginId, pooled);
+      pooled.lease.release();
+    }
+    if (this.pool) await this.pool.invalidate(pluginId);
     const utility = this.utilityWorkers.getHandle(pluginId);
     if (utility) {
-      this.runtimeContextByWebContentsId.delete(utility.runtimeId);
-      this.registeredCommandsByRuntimeId.delete(utility.runtimeId);
+      this.stoppingUtilities.add(utility.runtimeId);
+      for (const pending of utility.pendingCommands.values()) {
+        pending.reject(new PluginApiError('TOOL_UNAVAILABLE', 'PLUGIN_RUNTIME_UNAVAILABLE'));
+      }
+      this.disposeRuntime(utility.runtimeId);
       await this.utilityWorkers.stop(pluginId);
-      this.rejectPendingCommandsForRuntime(utility.runtimeId);
       this.onPluginRuntimeDestroyed(pluginId);
     }
     const worker = this.workerViewsByPluginId.get(pluginId);
@@ -326,14 +754,17 @@ export class PluginRuntimeRouter {
       this.pendingWorkerReady.delete(worker.view.webContents.id);
       pending.reject(new PluginApiError('TOOL_UNAVAILABLE', 'PLUGIN_RUNTIME_UNAVAILABLE'));
     }
-    this.runtimeContextByWebContentsId.delete(worker.view.webContents.id);
-    this.registeredCommandsByRuntimeId.delete(worker.view.webContents.id);
-    this.registeredCapabilitiesByRuntimeId.delete(worker.view.webContents.id);
+    this.disposeRuntime(worker.view.webContents.id);
     if (!worker.view.webContents.isDestroyed()) worker.view.webContents.close();
   }
 
   async stopAll() {
     clearInterval(this.idleCheckTimer);
+    await Promise.all([...this.demand.keys()].map((id) => this.stopWorker(id)));
+    await this.pool?.dispose();
+    for (const mounted of [...this.mountedByWindowId.values()]) {
+      await this.unmountUiPage(mounted.mainWindow, mounted.pluginId);
+    }
     for (const overlay of [...this.hostOverlayByWindowId.values()]) {
       this.disposeHostOverlayForWindow(overlay.mainWindow);
     }
@@ -344,8 +775,10 @@ export class PluginRuntimeRouter {
     );
     await Promise.all([
       ...[...this.workerViewsByPluginId.keys()].map((pluginId) => this.stopWorker(pluginId)),
-      this.utilityWorkers.stopAll(),
+      ...this.utilityWorkers.list().map(({ pluginId }) => this.stopWorker(pluginId)),
     ]);
+    for (const runtimeId of this.runtimeContextByWebContentsId.keys())
+      this.disposeRuntime(runtimeId);
     this.pendingWorkerReady.clear();
     for (const [requestId, pending] of this.pendingCommands) {
       clearTimeout(pending.timer);
@@ -354,12 +787,22 @@ export class PluginRuntimeRouter {
     }
   }
 
+  // Only the pre-cutover transport harness runs without an execution policy.
+  // A configured host never falls back to a plugin-specific WebContentsView.
+  assertLegacyTransport() {
+    if (this.policy)
+      throw new PluginApiError(
+        'RUNTIME_INCOMPATIBLE',
+        'RUNTIME_INCOMPATIBLE: 此版本使用旧的 HTML 运行时，请升级到共享运行时版本。'
+      );
+  }
   async mountKnowledgeEditor(
     mainWindow: BrowserWindow,
     record: InstalledPluginRecord,
     input: PluginKnowledgeEditorViewInput,
     session: { context: KnowledgeEditorSessionContext; handlers: KnowledgeEditorSessionHandlers }
   ) {
+    this.assertLegacyTransport();
     const entryPath = resolvePluginEntryPath(record, 'ui');
     const mountId = crypto.randomUUID();
     const pluginView = new WebContentsView({
@@ -420,12 +863,9 @@ export class PluginRuntimeRouter {
     views.set(mountId, mounted);
     pluginView.webContents.on('destroyed', () => {
       knowledgeEditorSessions.revoke(runtimeId);
-      this.runtimeContextByWebContentsId.delete(runtimeId);
-      this.registeredCommandsByRuntimeId.delete(runtimeId);
-      this.registeredCapabilitiesByRuntimeId.delete(runtimeId);
+      this.disposeRuntime(runtimeId);
       views?.delete(mountId);
       if (views?.size === 0) this.knowledgeMountedByWindowId.delete(mainWindow.id);
-      this.rejectPendingCommandsForRuntime(runtimeId);
     });
     try {
       await pluginView.webContents.loadURL(
@@ -437,11 +877,9 @@ export class PluginRuntimeRouter {
       return { mountId };
     } catch (error) {
       views.delete(mountId);
-      this.runtimeContextByWebContentsId.delete(runtimeId);
-      this.registeredCommandsByRuntimeId.delete(runtimeId);
-      this.registeredCapabilitiesByRuntimeId.delete(runtimeId);
+      this.disposeRuntime(runtimeId);
       knowledgeEditorSessions.revoke(runtimeId);
-      if (pluginView.webContents && !pluginView.webContents.isDestroyed()) pluginView.webContents.close();
+      if (!pluginView.webContents.isDestroyed()) pluginView.webContents.close();
       throw error;
     }
   }
@@ -514,6 +952,7 @@ export class PluginRuntimeRouter {
       this.activeKnowledgeMountByWindowId?.delete(mounted.mainWindow.id);
     }
     if (views?.size === 0) this.knowledgeMountedByWindowId.delete(mounted.mainWindow.id);
+    this.disposeRuntime(mounted.view.webContents.id);
     knowledgeEditorSessions.revoke(mounted.view.webContents.id);
     if (!mounted.view.webContents.isDestroyed()) {
       if (!mounted.mainWindow.isDestroyed()) {
@@ -593,8 +1032,8 @@ export class PluginRuntimeRouter {
     if (runtimeId === undefined) {
       throw new PluginApiError('TOOL_UNAVAILABLE', 'PLUGIN_CAPABILITY_RUNTIME_UNAVAILABLE');
     }
-    const targetContents = webContents.fromId(runtimeId);
-    if (!targetContents || targetContents.isDestroyed()) {
+    const targetContents = this.endpoint(runtimeId);
+    if (!targetContents || targetContents.isDestroyed() || !this.getRuntimeContext(runtimeId)) {
       throw new PluginApiError('TOOL_UNAVAILABLE', 'PLUGIN_RUNTIME_UNAVAILABLE');
     }
     const requestId = crypto.randomUUID();
@@ -619,37 +1058,44 @@ export class PluginRuntimeRouter {
     return !!worker && !!this.registeredCommandsByRuntimeId.get(worker.view.webContents.id)?.has(commandId);
   }
 
-  async invokeCommand(pluginId: string, commandId: string, payload?: unknown) {
+  async invokeCommand(
+    pluginId: string,
+    commandId: string,
+    payload?: unknown,
+    execution?: PluginCommandExecutionContext
+  ) {
     const target = [...this.runtimeContextByWebContentsId.entries()].find(
-      ([runtimeId, context]) => {
-        if (context.pluginId !== pluginId) return false;
-        return (
-          this.registeredCommandsByRuntimeId.get(runtimeId)?.has(commandId) ??
-          (this.utilityWorkers.getRuntimeId(pluginId) === runtimeId &&
-            this.utilityWorkers.hasCommand(pluginId, commandId))
-        );
-      }
+      ([id, context]) =>
+        id >= 0 &&
+        context.pluginId === pluginId &&
+        this.registeredCommandsByRuntimeId.get(id)?.has(commandId)
     );
-    if (!target) throw new PluginApiError('TOOL_UNAVAILABLE', 'PLUGIN_RUNTIME_UNAVAILABLE');
-
-    const [runtimeId] = target;
-    if (runtimeId < 0) {
-      return this.utilityWorkers.invokeCommand(pluginId, commandId, payload);
-    }
-    const targetContents = webContents.fromId(runtimeId);
-    if (!targetContents || targetContents.isDestroyed()) {
+    if (!target) {
+      if (this.utilityWorkers.hasCommand(pluginId, commandId)) {
+        return this.utilityWorkers.invokeCommand(pluginId, commandId, payload, execution);
+      }
       throw new PluginApiError('TOOL_UNAVAILABLE', 'PLUGIN_RUNTIME_UNAVAILABLE');
     }
+    const [runtimeId] = target;
+    const targetContents = this.endpoint(runtimeId);
+    if (!targetContents || targetContents.isDestroyed() || !this.getRuntimeContext(runtimeId)) {
+      this.disposeRuntime(runtimeId);
+      throw new PluginApiError('TOOL_UNAVAILABLE', 'PLUGIN_RUNTIME_UNAVAILABLE');
+    }
+    return sendRuntimeCommand(
+      this.pendingCommands,
+      { pluginId, runtimeId },
+      commandId,
+      payload,
+      execution,
+      (type, body) => targetContents.send('plugin-runtime:' + type, body)
+    );
+  }
 
-    const requestId = crypto.randomUUID();
-    targetContents.send('plugin-runtime:command:invoke', { requestId, commandId, payload });
-    return new Promise<unknown>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.pendingCommands.delete(requestId);
-        reject(new PluginApiError('TOOL_FAILED', `PLUGIN_COMMAND_TIMEOUT: ${commandId}`));
-      }, 10_000);
-      this.pendingCommands.set(requestId, { pluginId, runtimeId, resolve, reject, timer });
-    });
+  reportCommandProgress(runtimeId: number, requestId: string, update: unknown): void {
+    const pending = this.pendingCommands.get(requestId);
+    if (!pending || pending.runtimeId !== runtimeId) return;
+    pending.reportProgress?.(update);
   }
 
   resolveCommandResult(
@@ -672,26 +1118,34 @@ export class PluginRuntimeRouter {
 
   broadcastJobEvent(pluginId: string, job: unknown) {
     this.utilityWorkers.broadcast(pluginId, 'plugin-runtime:jobs:event', job);
+    const pooled = this.pooled.get(pluginId);
+    if (pooled) this.sendToRuntime(pooled.endpoint.id, 'plugin-runtime:jobs:event', job);
   }
 
-  private rejectPendingCommandsForRuntime(runtimeId: number) {
+  private disposeRuntime(runtimeId: number) {
+    this.executions?.retire(runtimeId);
+    const removed = this.runtimeContextByWebContentsId.delete(runtimeId);
+    if (!removed && runtimeId >= 0) return;
+    this.registeredCommandsByRuntimeId.delete(runtimeId);
+    this.registeredCapabilitiesByRuntimeId.delete(runtimeId);
     for (const [requestId, pending] of this.pendingCommands) {
       if (pending.runtimeId !== runtimeId) continue;
       clearTimeout(pending.timer);
       this.pendingCommands.delete(requestId);
       pending.reject(new PluginApiError('TOOL_UNAVAILABLE', 'PLUGIN_RUNTIME_UNAVAILABLE'));
     }
+    this.onRuntimeDisposed?.(runtimeId);
   }
 
   broadcastTheme(theme: unknown) {
     for (const [webContentsId, context] of this.runtimeContextByWebContentsId) {
-      const target = webContents.fromId(webContentsId);
+      const target = this.endpoint(webContentsId);
       if (!target || target.isDestroyed()) {
-        this.runtimeContextByWebContentsId.delete(webContentsId);
+        this.disposeRuntime(webContentsId);
         continue;
       }
-      target.send('plugin-runtime:ui:theme-changed', theme);
-      void context;
+      if (this.getRuntimeContext(webContentsId) === context)
+        target.send('plugin-runtime:ui:theme-changed', theme);
     }
   }
 
@@ -774,7 +1228,8 @@ export class PluginRuntimeRouter {
     } catch (error) {
       mainWindow.removeListener('resize', resizeListener);
       this.hostOverlayByWindowId.delete(mainWindow.id);
-      if (mounted.attached && !mainWindow.isDestroyed()) mainWindow.contentView.removeChildView(view);
+      if (mounted.attached && !mainWindow.isDestroyed())
+        mainWindow.contentView.removeChildView(view);
       if (!view.webContents.isDestroyed()) view.webContents.close();
       throw error;
     }
@@ -890,7 +1345,11 @@ export class PluginRuntimeRouter {
     }
   }
 
-  dispatchHostOverlayAction(mainWindow: BrowserWindow, senderId: number, action: HostOverlayAction) {
+  dispatchHostOverlayAction(
+    mainWindow: BrowserWindow,
+    senderId: number,
+    action: HostOverlayAction
+  ) {
     const mounted = this.hostOverlayByWindowId.get(mainWindow.id);
     if (!mounted || mounted.view.webContents.id !== senderId || !mounted.state) {
       throw new PluginApiError('PERMISSION_DENIED', 'HOST_OVERLAY_ONLY');
@@ -930,10 +1389,13 @@ export class PluginRuntimeRouter {
       return;
     }
 
-    mainWindow.contentView.removeChildView(mounted.view);
+    this.mountedByWindowId.delete(mainWindow.id);
+    this.disposeRuntime(mounted.view.webContents.id);
+    if (mounted.view.webContents.isDestroyed()) return;
+    // A WebContentsView may outlive its BrowserWindow during shutdown.
+    if (!mainWindow.isDestroyed()) mainWindow.contentView.removeChildView(mounted.view);
     knowledgeEditorSessions.revoke(mounted.view.webContents.id);
     mounted.view.webContents.close();
-    this.mountedByWindowId.delete(mainWindow.id);
   }
 
   private async cleanupIdleMountedViews() {
@@ -947,7 +1409,7 @@ export class PluginRuntimeRouter {
 
     for (const mounted of this.mountedByWindowId.values()) {
       if (mounted.mainWindow.isDestroyed()) {
-        this.mountedByWindowId.delete(mounted.mainWindow.id);
+        await this.unmountUiPage(mounted.mainWindow, mounted.pluginId);
         continue;
       }
 

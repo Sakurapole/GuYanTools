@@ -1,0 +1,81 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import os from 'node:os';
+import { afterEach, beforeEach, it, expect, vi } from 'vitest';
+import type { InstalledPluginRecord } from '@/contracts/plugin_host';
+import { prepareWorker } from './admission';
+import { digest } from './registry';
+import approvals from './approved_workers.json';
+
+vi.mock('electron', () => ({ app: { isPackaged: true } }));
+vi.mock('./approved_workers.json', () => ({ default: [] as unknown[] }));
+let root: string, record: InstalledPluginRecord;
+const source = 'export function activate(){}';
+beforeEach(async () => {
+  root = await fs.mkdtemp(path.join(os.tmpdir(), 'gt-admission-'));
+  const worker = path.join(root, 'dist', 'worker.js');
+  await fs.mkdir(path.dirname(worker));
+  await fs.writeFile(worker, source);
+  record = {
+    manifest: {
+      id: 'test.local',
+      version: '1.0.0',
+      entry: { worker: 'dist/worker.js' },
+      workerRuntime: 'pooled',
+      executionApiVersion: 1,
+    },
+    resolvedEntryPaths: { worker },
+    installSource: { type: 'local', value: root },
+  } as InstalledPluginRecord;
+  approvals.push({
+    pluginId: 'test.local',
+    source: 'local',
+    sha256: digest(source),
+    cohort: 'unit',
+  });
+});
+afterEach(async () => {
+  vi.unstubAllEnvs();
+  approvals.splice(0);
+  expect(path.dirname(root)).toBe(os.tmpdir());
+  expect(path.basename(root)).toMatch(/^gt-admission-[a-zA-Z0-9]+$/);
+  await fs.rm(root, { recursive: true, force: true });
+});
+it('uses only the approved bytes and changes isolation domains on workspace rotation', async () => {
+  const a = await prepareWorker(record, 'a', 1);
+  expect(a.source).toEqual(source);
+  expect(a.domain.startsWith('L1:')).toBe(true);
+  expect((await prepareWorker(record, 'a', 2)).domain).not.toBe(a.domain);
+  expect((await prepareWorker(record, 'b', 1)).domain).not.toBe(a.domain);
+});
+it.each(['id', 'digest', 'source', 'signed', 'empty'])(
+  'refuses unmatched %s without another backend',
+  async (reason) => {
+    if (reason === 'id') record.manifest.id = 'test.copy';
+    if (reason === 'digest') await fs.appendFile(record.resolvedEntryPaths.worker!, '//changed');
+    if (reason === 'source') record.installSource.type = 'marketplace';
+    if (reason === 'signed') {
+      approvals.splice(0);
+      record.signatureVerified = true;
+    }
+    if (reason === 'empty') approvals.splice(0);
+    await expect(prepareWorker(record, 'a', 0)).rejects.toMatchObject({
+      code: 'ISOLATION_UNAVAILABLE',
+    });
+  }
+);
+it('the emergency switch denies even pinned bytes before evaluating a module', async () => {
+  vi.stubEnv('GUYANTOOLS_DISABLE_PLUGIN_POOL', '1');
+  await expect(prepareWorker(record, 'a', 0)).rejects.toThrow('PLUGIN_POOL_DISABLED');
+});
+it('does not substitute an HTML entry or accept an unsupported protocol', async () => {
+  record.manifest.executionApiVersion = undefined;
+  await expect(prepareWorker(record, 'a', 0)).rejects.toMatchObject({
+    code: 'RUNTIME_INCOMPATIBLE',
+  });
+  record.manifest.executionApiVersion = 1;
+  record.manifest.entry.worker = 'dist/worker.html';
+  await expect(prepareWorker(record, 'a', 0)).rejects.toMatchObject({
+    code: 'RUNTIME_INCOMPATIBLE',
+  });
+});

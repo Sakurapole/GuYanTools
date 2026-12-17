@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { resolveWorkerRuntimeKind } from './runtime_router';
+import { resolveWorkerRuntimeKind } from './worker_runtime_kind';
 import type { InstalledPluginRecord } from '@/contracts/plugin_host';
 
 function record(
-  workerRuntime?: 'browser' | 'utility',
+  workerRuntime?: 'browser' | 'utility' | 'pooled',
   workerEntry = 'worker.js'
 ): InstalledPluginRecord {
   return {
@@ -35,13 +35,25 @@ function record(
 }
 
 describe('resolveWorkerRuntimeKind', () => {
-  it('uses only browser workers for third-party plugins', () => {
+  it('dispatches only negotiated, canonical module entries to the pool', () => {
+    const pooled = record('pooled', 'dist/worker.js');
+    Object.assign(pooled.manifest, { executionApiVersion: 1, hostVersionRange: '>=1.2.0' });
+    expect(resolveWorkerRuntimeKind(pooled)).toBe('pooled');
+    pooled.resolvedEntryPaths.worker = '/tmp/demo/dist/worker.html';
+    expect(() => resolveWorkerRuntimeKind(pooled)).toThrow('PLUGIN_ENTRY_INVALID');
+  });
+
+  it('uses only browser workers for legacy third-party plugins', () => {
     expect(resolveWorkerRuntimeKind(record('browser', 'worker.html'))).toBe('browser');
-    expect(() => resolveWorkerRuntimeKind(record('utility', 'worker.html'))).toThrow('PLUGIN_RUNTIME_INVALID');
+    expect(() => resolveWorkerRuntimeKind(record('utility', 'worker.html'))).toThrow(
+      'PLUGIN_RUNTIME_INVALID'
+    );
   });
 
   it('rejects bare JavaScript worker entries', () => {
-    expect(() => resolveWorkerRuntimeKind(record(undefined, 'worker.js'))).toThrow('PLUGIN_ENTRY_INVALID');
+    expect(() => resolveWorkerRuntimeKind(record(undefined, 'worker.js'))).toThrow(
+      'PLUGIN_ENTRY_INVALID'
+    );
     expect(resolveWorkerRuntimeKind(record(undefined, 'worker.html'))).toBe('browser');
   });
 

@@ -1,3 +1,4 @@
+import { runtimeExtensionChannels, type PluginRuntimeExtensions } from './runtime_extensions';
 import {
   utilityProcess,
   MessageChannelMain,
@@ -12,6 +13,86 @@ import type { HostServiceRegistry } from './host_services';
 import type { JobService } from './services/job_service';
 import { PluginApiError, normalizePluginError, toPluginApiErrorPayload } from './plugin_api_error';
 
+import type { PluginCommandExecutionContext } from './command_router';
+import { validateCommandProgress } from '@guyantools/plugin-sdk';
+
+export interface PendingRuntimeCommand {
+  pluginId: string;
+  runtimeId: number;
+  resolve: (value: unknown) => void;
+  reject: (error: unknown) => void;
+  timer?: NodeJS.Timeout;
+  reportProgress?: (update: unknown) => void;
+}
+
+/** Browser and utility transports share a request lifetime and a single deadline. */
+export function sendRuntimeCommand(
+  pending: Map<string, PendingRuntimeCommand>,
+  target: { pluginId: string; runtimeId: number },
+  commandId: string,
+  payload: unknown,
+  execution: PluginCommandExecutionContext | undefined,
+  send: (
+    type: 'command:invoke' | 'command:cancel',
+    body: { requestId: string; commandId?: string; payload?: unknown }
+  ) => void
+) {
+  const signal = execution?.signal;
+  const requestId = crypto.randomUUID();
+  return new Promise<unknown>((resolve, reject) => {
+    const cancelled = () =>
+      new PluginApiError('JOB_CANCELLED', 'PLUGIN_COMMAND_CANCELLED: ' + commandId);
+    if (signal?.aborted) return reject(cancelled());
+    const cleanup = () => {
+      clearTimeout(request.timer);
+      signal?.removeEventListener('abort', abort);
+      pending.delete(requestId);
+    };
+    const cancel = (reason: PluginApiError) => {
+      request.reject(reason);
+      try {
+        send('command:cancel', { requestId });
+      } catch {
+        // The runtime may already have closed its port.
+      }
+    };
+    const abort = () =>
+      cancel(signal?.reason instanceof PluginApiError ? signal.reason : cancelled());
+    const request: PendingRuntimeCommand = {
+      runtimeId: target.runtimeId,
+      pluginId: target.pluginId,
+      resolve(value) {
+        cleanup();
+        resolve(value);
+      },
+      reject(error) {
+        cleanup();
+        reject(error);
+      },
+      reportProgress(update) {
+        if (!execution) return;
+        try {
+          validateCommandProgress(update);
+        } catch {
+          return;
+        }
+        execution.reportProgress(update);
+      },
+    };
+    pending.set(requestId, request);
+    if (signal) signal.addEventListener('abort', abort, { once: true });
+    else
+      request.timer = setTimeout(() => {
+        cancel(new PluginApiError('TOOL_FAILED', 'PLUGIN_COMMAND_TIMEOUT: ' + commandId));
+      }, 10_000);
+    try {
+      send('command:invoke', { requestId, commandId, payload });
+    } catch (error) {
+      request.reject(error);
+    }
+  });
+}
+
 export interface UtilityWorkerHandle {
   pluginId: string;
   process: UtilityProcess;
@@ -20,7 +101,7 @@ export interface UtilityWorkerHandle {
   runtimeId: number;
   port: MessagePortMain;
   commands: Set<string>;
-  pendingCommands: Map<string, { resolve: (value: unknown) => void; reject: (error: unknown) => void; timer: NodeJS.Timeout }>;
+  pendingCommands: Map<string, PendingRuntimeCommand>;
 }
 
 let nextRuntimeId = -1;
@@ -42,7 +123,8 @@ export class UtilityWorkerHost {
     private readonly getJobService: () => JobService = () => {
       throw new PluginApiError('INTERNAL', 'PLUGIN_JOB_SERVICE_UNAVAILABLE');
     },
-    private onWorkerExit: (pluginId: string, runtimeId: number) => void = () => undefined
+    private onWorkerExit: (pluginId: string, runtimeId: number) => void = () => undefined,
+    private readonly extensions?: PluginRuntimeExtensions
   ) {}
 
   setOnWorkerExit(listener: (pluginId: string, runtimeId: number) => void) {
@@ -154,20 +236,24 @@ export class UtilityWorkerHost {
     return this.workers.get(pluginId)?.commands.has(commandId) ?? false;
   }
 
-  invokeCommand(pluginId: string, commandId: string, payload?: unknown) {
+  invokeCommand(
+    pluginId: string,
+    commandId: string,
+    payload?: unknown,
+    execution?: PluginCommandExecutionContext
+  ) {
     const handle = this.workers.get(pluginId);
     if (!handle || !handle.commands.has(commandId)) {
       return Promise.reject(new PluginApiError('TOOL_UNAVAILABLE', 'PLUGIN_RUNTIME_UNAVAILABLE'));
     }
-    const requestId = crypto.randomUUID();
-    handle.port.postMessage({ type: 'command:invoke', requestId, commandId, payload });
-    return new Promise<unknown>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        handle.pendingCommands.delete(requestId);
-        reject(new PluginApiError('TOOL_FAILED', `PLUGIN_COMMAND_TIMEOUT: ${commandId}`));
-      }, 10_000);
-      handle.pendingCommands.set(requestId, { resolve, reject, timer });
-    });
+    return sendRuntimeCommand(
+      handle.pendingCommands,
+      handle,
+      commandId,
+      payload,
+      execution,
+      (type, body) => handle.port.postMessage({ type, ...body })
+    );
   }
 
   broadcast(pluginId: string, channel: string, payload: unknown) {
@@ -188,17 +274,19 @@ export class UtilityWorkerHost {
       args?: unknown[];
       type?: string;
       requestId?: string;
+      update?: unknown;
       ok?: boolean;
       result?: unknown;
       error?: unknown;
     } | null;
     if (!payload) return;
-    if (payload.type === 'command:result' && payload.requestId) {
-      const pending = this.workers.get(context.pluginId)?.pendingCommands.get(payload.requestId);
+    if (payload.type === 'command:result' || payload.type === 'command:progress') {
+      const handle = this.workers.get(context.pluginId);
+      if (!payload.requestId || !handle || handle.port !== port) return;
+      const pending = handle.pendingCommands.get(payload.requestId);
       if (!pending) return;
-      clearTimeout(pending.timer);
-      this.workers.get(context.pluginId)?.pendingCommands.delete(payload.requestId);
-      if (payload.ok) pending.resolve(payload.result);
+      if (payload.type === 'command:progress') pending.reportProgress?.(payload.update);
+      else if (payload.ok) pending.resolve(payload.result);
       else pending.reject(normalizePluginError(payload.error));
       return;
     }
@@ -217,6 +305,11 @@ export class UtilityWorkerHost {
     const require = (permission: Parameters<typeof requirePermission>[1]) =>
       requirePermission(context, permission);
 
+    if (this.extensions && runtimeExtensionChannels.some(name => channel === name)) {
+      const handle = this.workers.get(pluginId);
+      if (!handle || handle.context !== context) throw new PluginApiError('PLUGIN_DISABLED', 'Runtime unavailable');
+      return this.extensions.dispatch(handle.runtimeId, context, channel, args);
+    }
     switch (channel) {
       case 'plugin-runtime:get-context':
         return context;
@@ -229,6 +322,7 @@ export class UtilityWorkerHost {
       case 'plugin-runtime:storage:set':
         require('storage.self');
         await host.storage.setPluginState(pluginId, String(args[0]), args[1]);
+        this.extensions?.events.publish('plugin.stateChanged', {}, {pluginId});
         return undefined;
       case 'plugin-runtime:logger:info':
         require('observability.logs');
@@ -276,7 +370,7 @@ export class UtilityWorkerHost {
         return undefined;
       case 'plugin-runtime:commands:execute':
         require('commands.execute');
-        return host.commands.execute(pluginId, String(args[0]), args[1]);
+        return host.commandRouter.execute(pluginId, String(args[0]), args[1], { source: 'internal' });
       default:
         throw new PluginApiError('INVALID_INPUT', `PLUGIN_UTILITY_CHANNEL_UNSUPPORTED: ${channel}`);
     }

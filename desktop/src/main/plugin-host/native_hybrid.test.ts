@@ -7,6 +7,7 @@ const contents = vi.hoisted(() => ({
   id: 43,
   loadURL: vi.fn(),
   send: vi.fn(),
+  on: vi.fn(),
   once: vi.fn(),
   isDestroyed: () => false,
   close: vi.fn(),
