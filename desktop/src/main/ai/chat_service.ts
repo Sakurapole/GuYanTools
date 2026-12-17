@@ -1,3 +1,4 @@
+import type { PluginAiToolBridge } from '../plugin-host/ai_tools';
 import { randomUUID } from 'node:crypto';
 import { generateText, stepCountIs, streamText, type JSONValue, type ModelMessage } from 'ai';
 import { dbManager, JsDatabase } from '@/core/database';
@@ -76,6 +77,12 @@ type UserModelContent = Extract<ModelMessage, { role: 'user' }>['content'];
 const MAX_CHAT_ATTACHMENTS = 8;
 
 class AiChatService {
+  private pluginAiTools?: PluginAiToolBridge;
+
+  setPluginAiTools(bridge?: PluginAiToolBridge) {
+    this.pluginAiTools = bridge;
+  }
+
   private readonly runs = new Map<string, AbortController>();
   private readonly listeners = new Set<AiStreamListener>();
 
@@ -516,7 +523,12 @@ class AiChatService {
               emit: (event) => this.emit(event),
             })
           : undefined;
+      const pluginTools = toolCallMode === 'none' ? undefined : this.pluginAiTools?.createChatTools(
+        { conversationId: context.conversation.id, providerId: context.providerId, modelId: context.modelId },
+        context.controller.signal
+      );
       const tools = {
+        ...(pluginTools ?? {}),
         ...(canvasTools ?? {}),
         ...(mcpTools ?? {}),
       };

@@ -1,0 +1,125 @@
+{
+  "version": 1,
+  "id": "download-video",
+  "enabled": false,
+  "name": "下载视频转码与缩略图",
+  "trigger": {
+    "type": "event",
+    "event": "downloads.completed",
+    "inputs": {
+      "downloadId": {
+        "ref": "event.data.downloadId",
+        "type": "string"
+      }
+    }
+  },
+  "inputs": [
+    {
+      "name": "downloadId",
+      "type": "string",
+      "required": true
+    }
+  ],
+  "nodes": [
+    {
+      "id": "inspect",
+      "type": "command",
+      "pluginId": "sample.downloads",
+      "commandId": "sample.downloads.inspect",
+      "inputs": {
+        "downloadId": {
+          "ref": "input.downloadId"
+        }
+      }
+    },
+    {
+      "id": "video",
+      "type": "condition",
+      "when": {
+        "left": {
+          "ref": "nodes.inspect.mimeType",
+          "type": "string"
+        },
+        "op": "startsWith",
+        "right": {
+          "value": "video/"
+        }
+      }
+    },
+    {
+      "id": "transcode",
+      "type": "capability",
+      "pluginId": "sample.media",
+      "capabilityId": "video",
+      "operation": "transcode",
+      "inputs": {
+        "source": {
+          "ref": "nodes.inspect.grantId",
+          "type": "string"
+        },
+        "format": {
+          "value": "mp4"
+        }
+      },
+      "dependsOn": [
+        "video"
+      ],
+      "retries": 1,
+      "timeoutMs": 45000
+    },
+    {
+      "id": "thumbnail",
+      "type": "capability",
+      "pluginId": "sample.media",
+      "capabilityId": "video",
+      "operation": "thumbnail",
+      "inputs": {
+        "source": {
+          "ref": "nodes.transcode.grantId",
+          "type": "string"
+        }
+      }
+    },
+    {
+      "id": "save",
+      "type": "command",
+      "pluginId": "sample.downloads",
+      "commandId": "sample.downloads.save",
+      "inputs": {
+        "video": {
+          "ref": "nodes.transcode.grantId"
+        },
+        "thumbnail": {
+          "ref": "nodes.thumbnail.grantId"
+        }
+      },
+      "write": {
+        "target": {
+          "ref": "nodes.inspect.destinationGrant",
+          "type": "string"
+        },
+        "conflict": "rename"
+      }
+    },
+    {
+      "id": "notify",
+      "type": "command",
+      "pluginId": "sample.notifications",
+      "commandId": "sample.notifications.notify",
+      "inputs": {
+        "savedId": {
+          "ref": "nodes.save.id",
+          "type": "string"
+        }
+      }
+    }
+  ],
+  "outputs": {
+    "isVideo": {
+      "ref": "nodes.video"
+    },
+    "savedId": {
+      "ref": "nodes.save.id"
+    }
+  }
+}

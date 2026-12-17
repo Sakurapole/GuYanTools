@@ -1,0 +1,91 @@
+{
+  "version": 1,
+  "id": "screenshot-knowledge",
+  "enabled": false,
+  "name": "截图识别、翻译并保存至知识库",
+  "trigger": {
+    "type": "manual"
+  },
+  "inputs": [
+    {
+      "name": "screenshotGrant",
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "notebookId",
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "language",
+      "type": "string",
+      "default": "zh-CN"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "ocr",
+      "type": "capability",
+      "pluginId": "sample.vision",
+      "capabilityId": "text",
+      "operation": "ocr",
+      "inputs": {
+        "image": {
+          "ref": "input.screenshotGrant"
+        }
+      }
+    },
+    {
+      "id": "translate",
+      "type": "command",
+      "pluginId": "sample.language",
+      "commandId": "sample.language.translate",
+      "inputs": {
+        "text": {
+          "ref": "nodes.ocr.text",
+          "type": "string"
+        },
+        "language": {
+          "ref": "input.language"
+        }
+      },
+      "retries": 1
+    },
+    {
+      "id": "document",
+      "type": "map",
+      "inputs": {
+        "title": {
+          "value": "截图翻译"
+        },
+        "body": {
+          "ref": "nodes.translate.text",
+          "type": "string"
+        }
+      }
+    },
+    {
+      "id": "save",
+      "type": "command",
+      "pluginId": "sample.knowledge",
+      "commandId": "sample.knowledge.save",
+      "inputs": {
+        "document": {
+          "ref": "nodes.document"
+        }
+      },
+      "write": {
+        "target": {
+          "ref": "input.notebookId"
+        },
+        "conflict": "rename"
+      }
+    }
+  ],
+  "outputs": {
+    "documentId": {
+      "ref": "nodes.save.id"
+    }
+  }
+}

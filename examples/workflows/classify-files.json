@@ -1,0 +1,71 @@
+{
+  "version": 1,
+  "id": "classify-files",
+  "enabled": false,
+  "name": "授权目录文件分类与移动",
+  "trigger": {
+    "type": "manual"
+  },
+  "inputs": [
+    {
+      "name": "directoryGrant",
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "destinationGrant",
+      "type": "string",
+      "required": true
+    }
+  ],
+  "nodes": [
+    {
+      "id": "classify",
+      "type": "capability",
+      "pluginId": "sample.organizer",
+      "capabilityId": "files",
+      "operation": "classify",
+      "inputs": {
+        "directory": {
+          "ref": "input.directoryGrant"
+        }
+      }
+    },
+    {
+      "id": "move",
+      "type": "command",
+      "pluginId": "sample.organizer",
+      "commandId": "sample.organizer.move",
+      "inputs": {
+        "source": {
+          "ref": "input.directoryGrant"
+        },
+        "plan": {
+          "ref": "nodes.classify.plan",
+          "type": "array"
+        }
+      },
+      "when": {
+        "left": {
+          "ref": "nodes.classify.count",
+          "type": "number"
+        },
+        "op": "gt",
+        "right": {
+          "value": 0
+        }
+      },
+      "write": {
+        "target": {
+          "ref": "input.destinationGrant"
+        },
+        "conflict": "skip"
+      }
+    }
+  ],
+  "outputs": {
+    "moved": {
+      "ref": "nodes.move.count"
+    }
+  }
+}
