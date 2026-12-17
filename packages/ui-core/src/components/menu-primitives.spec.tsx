@@ -68,6 +68,116 @@ describe('menu primitives', () => {
     expect(document.body.querySelector('[data-gt-overlay="menu"]')).toBeNull();
   });
 
+  it('keeps a single branch open across portals and closes all levels from outside', async () => {
+    const { root, waitForChanges } = await render(
+      <gt-menu visible>
+        <gt-menu-item>
+          其他
+          <gt-menu slot="submenu">
+            <gt-menu-item>
+              更多
+              <gt-menu slot="submenu">
+                <gt-menu-item>叶子</gt-menu-item>
+              </gt-menu>
+            </gt-menu-item>
+          </gt-menu>
+        </gt-menu-item>
+        <gt-menu-item disabled>
+          禁用
+          <gt-menu slot="submenu">
+            <gt-menu-item>不可达</gt-menu-item>
+          </gt-menu>
+        </gt-menu-item>
+      </gt-menu>
+    );
+    await waitForChanges();
+    const panels = () => document.body.querySelectorAll<HTMLElement>('[role="menu"]');
+    const trigger = panels()[0].querySelector('gt-menu-item')!;
+    const button = trigger.shadowRoot!.querySelector('button')!;
+    expect(button.getAttribute('aria-haspopup')).toBe('menu');
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    trigger.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    await waitForChanges();
+    expect(panels()).toHaveLength(2);
+    expect(button.getAttribute('aria-expanded')).toBe('true');
+    const next = panels()[1].querySelector('gt-menu-item')!;
+    next.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    next.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    await waitForChanges();
+    expect(panels()).toHaveLength(3);
+    expect(panels()[2].textContent).toContain('叶子');
+
+    const disabled = panels()[0].querySelector('gt-menu-item[disabled]')!;
+    disabled.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    await waitForChanges();
+    expect(panels()).toHaveLength(1);
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    expect(disabled.shadowRoot!.querySelector('[part="arrow"]')).not.toBeNull();
+    trigger.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    await waitForChanges();
+    expect(panels()).toHaveLength(2);
+    document.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    await waitForChanges();
+    expect(panels()).toHaveLength(0);
+    expect(root.querySelectorAll('gt-menu-item')).toHaveLength(5);
+  });
+
+  it('uses a parent click for expansion only, then closes once after a leaf action', async () => {
+    const { root, waitForChanges } = await render(
+      <gt-menu visible>
+        <gt-menu-item>
+          其他
+          <gt-menu slot="submenu">
+            <gt-menu-item>打开</gt-menu-item>
+          </gt-menu>
+        </gt-menu-item>
+      </gt-menu>
+    );
+    await waitForChanges();
+    const parent = document.body.querySelector('[role="menu"] gt-menu-item')!;
+    const leaf = parent.querySelector('gt-menu-item')!;
+    const action = vi.fn();
+    const close = vi.fn();
+    parent.addEventListener('gt-click', action);
+    leaf.addEventListener('gt-click', action);
+    root.addEventListener('gt-close', close);
+    parent.shadowRoot!.querySelector('button')!.click();
+    await waitForChanges();
+    expect(action).not.toHaveBeenCalled();
+    expect(document.body.querySelectorAll('[role="menu"]')).toHaveLength(2);
+    leaf.shadowRoot!.querySelector('button')!.click();
+    await waitForChanges();
+    expect(action).toHaveBeenCalledTimes(1);
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(document.body.querySelectorAll('[role="menu"]')).toHaveLength(0);
+  });
+
+  it('enters and exits submenus with the keyboard before Escape dismisses the root', async () => {
+    const { waitForChanges } = await render(
+      <gt-menu visible>
+        <gt-menu-item>
+          工具
+          <gt-menu slot="submenu">
+            <gt-menu-item disabled>不可用</gt-menu-item>
+            <gt-menu-item>打开</gt-menu-item>
+          </gt-menu>
+        </gt-menu-item>
+      </gt-menu>
+    );
+    await waitForChanges();
+    const trigger = document.body.querySelector('[role="menu"] gt-menu-item')!;
+    const press = async (key: string) => {
+      trigger.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+      await waitForChanges();
+      return document.body.querySelectorAll('[role="menu"]').length;
+    };
+    expect(await press('ArrowRight')).toBe(2);
+    expect(await press('ArrowLeft')).toBe(1);
+    expect(await press('ArrowRight')).toBe(2);
+    expect(await press('Escape')).toBe(1);
+    expect(await press('Escape')).toBe(0);
+  });
+
   it('keeps the menu instance context in resize and portal reposition callbacks', async () => {
     let resizeCallback: (() => void) | undefined;
     class ResizeObserverStub {

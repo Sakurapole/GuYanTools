@@ -22,6 +22,34 @@ describe('computeMenuPosition', () => {
     ).toEqual({ x: 12, y: 16, horizontal: 'right', vertical: 'bottom' });
   });
 
+  it('aligns side menus with their row, flipping at the right and bottom edges', () => {
+    const size = { width: 120, height: 90 };
+    const viewport = { width: 400, height: 300 };
+    const row = { left: 40, right: 160, top: 30, bottom: 60 };
+    expect(computeMenuPosition(row, size, viewport, { alignToRow: true })).toEqual({
+      x: 160,
+      y: 30,
+      horizontal: 'right',
+      vertical: 'bottom',
+    });
+    expect(
+      computeMenuPosition({ left: 240, right: 360, top: 250, bottom: 280 }, size, viewport, {
+        alignToRow: true,
+      })
+    ).toEqual({ x: 120, y: 190, horizontal: 'left', vertical: 'top' });
+  });
+
+  it('continues on the left when a deeper branch has space on both sides', () => {
+    expect(
+      computeMenuPosition(
+        { left: 240, right: 340, top: 100, bottom: 130 },
+        { width: 90, height: 70 },
+        { width: 480, height: 320 },
+        { alignToRow: true, horizontal: 'left' }
+      )
+    ).toEqual({ x: 150, y: 100, horizontal: 'left', vertical: 'bottom' });
+  });
+
   it('clamps oversized menus inside the viewport margin', () => {
     expect(
       computeMenuPosition(

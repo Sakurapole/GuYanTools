@@ -496,9 +496,9 @@ Variables: `--gt-color-border`.
 | Prop | `disabled` | `inferred` | `false` |  |
 | Event | `gt-click` | `EventEmitter<GtMenuItemClickDetail>` | `—` |  |
 
-Slots: `icon`, `default`, `suffix`.
+Slots: `icon`, `default`, `suffix`, `submenu`.
 
-Parts: `base`, `icon`, `label`, `suffix`.
+Parts: `base`, `icon`, `label`, `suffix`, `arrow`.
 
 Variables: `--gt-font-family`, `--gt-radius-xs`, `--gt-color-text`, `--gt-color-surface-muted`, `--gt-color-danger`.
 

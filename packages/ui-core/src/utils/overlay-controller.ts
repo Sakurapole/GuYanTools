@@ -70,6 +70,7 @@ export function computeMenuPosition(
   options: {
     horizontal?: 'left' | 'right';
     vertical?: 'top' | 'bottom';
+    alignToRow?: boolean;
     gap?: number;
     margin?: number;
   } = {}
@@ -82,10 +83,9 @@ export function computeMenuPosition(
     right: anchor.right + gap,
     left: anchor.left - menu.width - gap,
   };
-  const verticalPositions = {
-    bottom: anchor.bottom + gap,
-    top: anchor.top - menu.height - gap,
-  };
+  const verticalPositions = options.alignToRow
+    ? { bottom: anchor.top, top: anchor.bottom - menu.height }
+    : { bottom: anchor.bottom + gap, top: anchor.top - menu.height - gap };
   const fitsX = (x: number) => x >= margin && x + menu.width <= viewport.width - margin;
   const fitsY = (y: number) => y >= margin && y + menu.height <= viewport.height - margin;
   const otherHorizontal = preferredHorizontal === 'right' ? 'left' : 'right';

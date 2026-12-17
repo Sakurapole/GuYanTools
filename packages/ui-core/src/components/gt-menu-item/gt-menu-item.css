@@ -25,7 +25,8 @@ button {
     background-color 0.15s ease,
     color 0.15s ease;
 }
-button:hover:not(:disabled) {
+button:hover:not(:disabled),
+button[aria-expanded='true']:not(:disabled) {
   background: var(
     --ui-menu-item-hover-bg,
     var(--ui-surface-panel-muted, var(--gt-color-surface-muted))
@@ -41,7 +42,8 @@ button:disabled {
 :host([danger]) button {
   color: var(--ui-menu-danger-text, var(--gt-color-danger));
 }
-:host([danger]) button:hover:not(:disabled) {
+:host([danger]) button:hover:not(:disabled),
+:host([danger]) button[aria-expanded='true']:not(:disabled) {
   background: var(
     --ui-menu-danger-hover-bg,
     color-mix(in srgb, var(--gt-color-danger) 12%, transparent)
@@ -76,6 +78,14 @@ button:disabled {
 [part='icon'] ::slotted(*),
 [part='suffix'] ::slotted(*) {
   display: block;
+}
+[part='arrow'] {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+}
+[part='arrow'][data-side='left'] {
+  transform: rotate(180deg);
 }
 [hidden] {
   display: none;

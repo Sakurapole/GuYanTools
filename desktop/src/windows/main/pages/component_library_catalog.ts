@@ -583,12 +583,24 @@ export const COMPONENT_CATALOG: ComponentCatalogEntry[] = [
     tag: 'gt-menu',
     name: 'Menu',
     group: 'overlays',
-    summary: '定位到指定坐标的右键/浮动上下文菜单，支持边缘自动防裁切。',
+    summary:
+      '定位到指定坐标的浮动菜单。悬停或点击带箭头的菜单项可逐级展开，靠近窗口边缘时自动翻转。',
     demo: {
       props: { visible: false, x: 24, y: 24 },
       children: [
         node('gt-menu-item', '打开所在目录'),
-        node('gt-menu-item', '复制路径'),
+        node('gt-menu-item', '复制为', undefined, undefined, [
+          node('gt-menu', undefined, undefined, { slot: 'submenu' }, [
+            node('gt-menu-item', '完整路径'),
+            node('gt-menu-item', '文件名'),
+            node('gt-menu-item', '链接', undefined, undefined, [
+              node('gt-menu', undefined, undefined, { slot: 'submenu' }, [
+                node('gt-menu-item', 'Markdown'),
+                node('gt-menu-item', 'HTML'),
+              ]),
+            ]),
+          ]),
+        ]),
         node('gt-menu-divider'),
         node('gt-menu-item', '移除条目', undefined, { disabled: true }),
       ],
@@ -601,7 +613,7 @@ export const COMPONENT_CATALOG: ComponentCatalogEntry[] = [
     tag: 'gt-menu-item',
     name: 'Menu Item',
     group: 'overlays',
-    summary: '上下文菜单中的单个可执行条目，支持禁用态与危险样式。',
+    summary: '菜单条目支持禁用态与危险样式。在 submenu 插槽放入 gt-menu 可展开子菜单。',
     demo: {
       props: { disabled: false },
       children: [node('span', '在终端中打开')],

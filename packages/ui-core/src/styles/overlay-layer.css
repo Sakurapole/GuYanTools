@@ -666,6 +666,11 @@
   width: 0;
   height: 0;
 }
+[data-gt-overlay='menu']
+  [part='body']:has(> gt-menu-item > [slot='icon'])
+  > gt-menu-item::part(icon) {
+  display: inline-flex;
+}
 [data-gt-overlay='popup'] [part='mask'] {
   position: absolute;
   inset: 0;
@@ -880,6 +885,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  [data-gt-overlay='menu'] [part='panel'],
   [data-gt-overlay='dialog'] [part='mask'],
   [data-gt-overlay='dialog'] [part='panel'],
   [data-gt-overlay='popup'][data-variant='dialog'] [part='mask'],

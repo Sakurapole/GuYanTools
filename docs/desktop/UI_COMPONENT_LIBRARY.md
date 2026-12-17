@@ -56,6 +56,25 @@ registerGuYanReactElements();
 
 输入类元素通过 `gt-input` / `gt-change` 发出 `{ value }`，选择控件通过 `gt-change` 发出 `{ checked }` 或 `{ value }`。Dialog 和 Drawer 通过 `gt-open-change` 发出 `{ open, reason }`，其中 reason 为 `escape`、`mask` 或 `programmatic`。`gt-input` 和 `gt-textarea` 支持宿主 `focus()` 与 `select()`。
 
+### 多级菜单
+
+在 `gt-menu-item` 内放入一个 `<gt-menu slot="submenu">` 即可继续嵌套。只需要控制根菜单的 `visible`、`x` 和 `y`。子菜单默认贴着父项向右展开，空间不足时自动翻转。禁用的父项保留箭头，但不会展开。
+
+```html
+<gt-menu visible x="24" y="48" aria-label="文件操作">
+  <gt-menu-item>打开</gt-menu-item>
+  <gt-menu-item>
+    复制为
+    <gt-menu slot="submenu">
+      <gt-menu-item>完整路径</gt-menu-item>
+      <gt-menu-item>文件名</gt-menu-item>
+    </gt-menu>
+  </gt-menu-item>
+</gt-menu>
+```
+
+悬停、点击或按 → 打开子菜单。↑ 和 ↓ 跳过禁用项，← 或 Esc 逐层返回。点击外部会关闭所有层。父项只展开，叶子项发出 `gt-click`。多级菜单选中叶子项后，根菜单发出 `gt-close`，原因是 `select`。单层菜单仍由调用方处理选择后的关闭。
+
 ## Tokens 和浮层
 
 只使用公开的 `--gt-*` CSS Custom Properties。组件通过 Shadow DOM 隔离内部样式并继承 tokens，不依赖 Electron、Node.js、Pinia、Router、preload 或插件 SDK。
