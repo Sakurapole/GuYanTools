@@ -2,7 +2,14 @@ import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
 import { readdirSync } from 'node:fs';
 import { once } from 'node:events';
-import { validControl, stories, updateProps } from './catalog.mjs';
+import {
+  validControl,
+  stories,
+  updateProps,
+  generatedStories,
+  implementationFor,
+} from './catalog.mjs';
+import { profiles } from '../../ui-core/scripts/native-port/matrix.mjs';
 import { webLink } from './native.mjs';
 import { start } from './serve.mjs';
 
@@ -16,6 +23,19 @@ test('Gallery covers the full custom element catalog plus native Text', () => {
     assert.deepEqual(JSON.parse(JSON.stringify(story.props)), story.props);
   }
 });
+test('only compiled stories can switch to generated controls', () => {
+  assert.deepEqual(
+    generatedStories,
+    Object.keys(profiles).map((tag) => tag.slice(3))
+  );
+  for (const { id } of stories) {
+    assert.equal(
+      implementationFor(id, 'generated'),
+      generatedStories.includes(id) ? 'generated' : 'manual'
+    );
+    assert.equal(implementationFor(id), 'manual');
+  }
+});
 test('controlled popup state matches the Web API', () => {
   for (const [component, prop] of [
     ['menu', 'visible'],
@@ -25,6 +45,21 @@ test('controlled popup state matches the Web API', () => {
     updateProps(component, props, 'open', false);
     assert.equal(props[prop], false);
   }
+});
+
+test('multilevel menus accept nested branches and reject malformed children', () => {
+  const story = stories.find((s) => s.id === 'menu');
+  const valid = (items) => validControl(story, 'items', items);
+  const branch = (children) => [{ id: 'other', label: '其他', children }];
+  const leaf = { id: 'leaf', label: '叶子' };
+  assert.equal(valid(story.props.items), true);
+  assert.equal(valid(branch(branch([leaf, { divider: true }]))), true);
+  assert.equal(valid(branch({})), false);
+  assert.equal(valid(branch([leaf, leaf])), false);
+  assert.equal(valid(branch([{ ...leaf, disabled: 'false' }])), false);
+  const props = { menuPath: [1], menuFocus: 2 };
+  updateProps('menu', props, 'items', [leaf]);
+  assert.deepEqual(props, { items: [leaf] });
 });
 
 test('localhost session accepts only known renderers and stories, cleans up on disconnect', async (t) => {
@@ -60,6 +95,20 @@ test('localhost session accepts only known renderers and stories, cleans up on d
     ).status;
   assert.equal(await post({ type: 'open', kit: 'gpui' }, 'bad'), 403);
   assert.equal(await post({ type: 'open', kit: 'unknown' }), 400);
+  const input = {
+    type: 'story',
+    component: 'checkbox',
+    props: {},
+    revision: 1,
+    dark: false,
+    implementation: 'generated',
+  };
+  assert.equal(await post(input), 204);
+  assert.equal(await post({ ...input, component: 'input' }), 400);
+  assert.equal(await post({ ...input, implementation: 'arbitrary' }), 400);
+  assert.equal(await post({ type: 'compare', revision: 1 }), 409);
+  assert.equal(await post({ type: 'compare', revision: 1, pid: 1 }), 400);
+  assert.equal((await fetch(base + '/compare-windows.ps1')).status, 404);
   assert.equal(
     await post({ type: 'story', component: 'other', revision: 4, dark: false, props: {} }),
     400

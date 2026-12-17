@@ -37,12 +37,17 @@
         <div class="stage">
           <div class="bar">
             <strong id="reference">Web Components</strong><span class="muted" id="tag"></span
+            ><button id="compare" hidden disabled>四端对照</button
             ><button id="grid" aria-pressed="true">网格</button>
           </div>
           <iframe title="组件预览" id="canvas" src="/canvas.html"></iframe>
         </div>
         <section class="native">
           <div class="bar"><strong>Rust 原生窗口</strong><button id="all">全部打开</button></div>
+          <div id="implementation" role="group" aria-label="Rust 组件实现" hidden>
+            <button type="button" data-impl="manual" aria-pressed="true">手写实现</button>
+            <button type="button" data-impl="generated" aria-pressed="false">自动生成</button>
+          </div>
           <div id="launchers"></div>
           <p id="connection" role="status">正在连接本机服务…</p>
         </section>
@@ -59,6 +64,16 @@
         <pre id="source" role="tabpanel" hidden></pre>
       </div>
     </main>
+    <dialog id="comparison" aria-labelledby="comparison-title">
+      <div class="bar">
+        <strong id="comparison-title">四端对照</strong>
+        <button id="dismiss" type="button">关闭</button>
+      </div>
+      <div id="panes"></div>
+      <p>
+        Web 为当前示例，原生画面取自三个窗口的内容区。按逻辑像素展示，关闭后可调整参数重新对照。
+      </p>
+    </dialog>
     <script type="module" src="/app.mjs"></script>
   </body>
 </html>

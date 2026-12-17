@@ -1,4 +1,13 @@
-import { validControl, kits, stories, options, updateProps } from './catalog.mjs';
+import {
+  validControl,
+  kits,
+  stories,
+  options,
+  updateProps,
+  generatedStories,
+  implementationFor,
+} from './catalog.mjs';
+import { icons } from './vectors.mjs';
 const $ = (selector) => document.querySelector(selector);
 const create = (tag, text, cls) => {
   const el = document.createElement(tag);
@@ -10,6 +19,11 @@ const canvas = $('#canvas'),
   log = $('#events'),
   nav = $('#catalog'),
   search = $('#search');
+// Keep arbitrary text fallback while offering exactly the compiled icon keys.
+const iconOptions = create('datalist');
+iconOptions.id = 'vector-keys';
+for (const key of Object.keys(icons)) iconOptions.append(new Option(key, key));
+document.body.append(iconOptions);
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 const motion = $('#motion');
 function updateMotion() {
@@ -33,6 +47,102 @@ let story,
   session,
   queue = Promise.resolve();
 const windows = new Map();
+const compare = $('#compare'),
+  comparison = $('#comparison'),
+  panes = $('#panes');
+let comparisonAvailable = false,
+  capturing = false;
+function updateComparison() {
+  compare.hidden = !comparisonAvailable || !generatedStories.includes(story?.id);
+  const ready = [...windows.values()].every(
+    (row) => row.dataset.state === 'ready' && Number(row.dataset.revision) === revision
+  );
+  compare.disabled = !ready || capturing;
+  compare.title = ready ? '读取当前三个 Gallery 窗口的画面' : '请先打开并连接三个原生窗口';
+  compare.textContent = capturing ? '读取中…' : '四端对照';
+}
+$('#dismiss').onclick = () => comparison.close();
+comparison.onclose = () => panes.replaceChildren();
+compare.onclick = async () => {
+  const current = revision,
+    token = session,
+    original = props;
+  capturing = true;
+  updateComparison();
+  try {
+    const reply = await fetch('/control', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Gallery-Session': token },
+      body: JSON.stringify({ type: 'compare', revision: current }),
+    });
+    if (!reply.ok) throw Error('无法读取画面，请恢复三个原生窗口并重试。');
+    const frames = await reply.json();
+    if (current !== revision || session !== token || original !== props) return;
+    $('#comparison-title').textContent =
+      `${story.title} · ${titleFor(implementation())} · ${dark ? '深色' : '浅色'}`;
+    const pane = (name, content, width) => {
+      const item = create('figure'),
+        frame = create('div');
+      content.style.width = width + 'px';
+      frame.append(content);
+      item.append(create('figcaption', name), frame);
+      panes.append(item);
+    };
+    const web = create('iframe');
+    web.title = 'Web Components 对照';
+    web.inert = true;
+    web.onload = () =>
+      web.contentWindow.postMessage(
+        { component: story.id, props, dark, reset: true },
+        location.origin
+      );
+    web.src = '/canvas.html';
+    pane('Web Components', web, frames.slint.width);
+    for (const [kit, name] of Object.entries(kits)) {
+      const frame = frames[kit],
+        image = create('img');
+      image.src = 'data:image/png;base64,' + frame.png;
+      image.alt = name + ' 当前窗口';
+      pane(`${name} · ${Math.round((frame.dpi / 96) * 100)}%`, image, frame.width);
+    }
+    comparison.showModal();
+  } catch (error) {
+    if (current === revision) $('#connection').textContent = error.message;
+  } finally {
+    capturing = false;
+    updateComparison();
+  }
+};
+let requested = 'manual';
+const implementation = () => implementationFor(story.id, requested);
+const titleFor = (mode) => (mode === 'generated' ? '自动生成' : '手写实现');
+function storyData() {
+  return {
+    type: 'story',
+    component: story.id,
+    implementation: implementation(),
+    props,
+    dark,
+    revision,
+  };
+}
+function showImplementation() {
+  const group = $('#implementation');
+  group.hidden = !generatedStories.includes(story.id);
+  for (const button of group.children)
+    button.setAttribute('aria-pressed', button.dataset.impl === implementation());
+  for (const row of windows.values()) {
+    if (row.dataset.state === 'ready') row.querySelector('small').textContent = '同步中…';
+  }
+}
+for (const button of $('#implementation').children) {
+  button.onclick = () => {
+    if (button.dataset.impl === requested) return;
+    requested = button.dataset.impl;
+    showImplementation();
+    sync(false, false);
+  };
+}
 function record(kit, name, detail) {
   const li = create('li');
   li.append(
@@ -67,7 +177,10 @@ function showCanvas(reset = false) {
   canvas.contentWindow.postMessage({ component: story.id, props, dark, reset }, location.origin);
 }
 function sync(reset = false, web = true) {
-  const data = { type: 'story', component: story.id, props, dark, revision: ++revision };
+  ++revision;
+  if (comparison.open) comparison.close();
+  updateComparison();
+  const data = storyData();
   $('#source').textContent = JSON.stringify(data, null, 2);
   if (web) showCanvas(reset);
   post(data);
@@ -84,9 +197,11 @@ $('#theme').onclick = () => {
 };
 $('#grid').onclick = () => $('#grid').setAttribute('aria-pressed', canvas.classList.toggle('dots'));
 canvas.classList.add('dots');
-function state(kit, status, message) {
+function state(kit, status, message, mode) {
   const item = windows.get(kit);
   item.dataset.state = status;
+  item.dataset.revision = status === 'ready' ? revision : -1;
+  updateComparison();
   const on = ['building', 'opening', 'ready'].includes(status);
   const button = item.querySelector('button');
   button.textContent = on ? '关闭' : '打开';
@@ -94,7 +209,7 @@ function state(kit, status, message) {
   button.onclick = () => post({ type: on ? 'close' : 'open', kit });
   item.querySelector('small').textContent = {
     closed: '未打开',
-    ready: '已连接',
+    ready: '已连接 · ' + titleFor(mode),
     building: '编译中…',
     opening: '启动中…',
     error: '启动失败',
@@ -139,6 +254,7 @@ function catalog() {
     a.href = '#' + s.id;
     a.title = s.tag;
     a.dataset.id = s.id;
+    if (generatedStories.includes(s.id)) a.dataset.port = '';
     if (story === s) a.setAttribute('aria-current', 'page');
     group.append(a);
     group.querySelector('span').textContent = group.childElementCount - 1;
@@ -172,6 +288,12 @@ function controls() {
     const choices = options[story.id + '.' + key] ?? (type === 'string' ? options[key] : null);
     const input = create(choices ? 'select' : type === 'object' ? 'textarea' : 'input');
     input.name = key;
+    if (
+      (story.id === 'button' && ['prefix', 'suffix'].includes(key)) ||
+      (story.id === 'icon-button' && key === 'icon')
+    ) {
+      input.setAttribute('list', iconOptions.id);
+    }
     if (choices) {
       for (const item of choices) input.append(new Option(item, item));
       input.value = value;
@@ -239,6 +361,7 @@ function select() {
     'status-beacon',
   ].includes(story.id);
   props = structuredClone(story.props);
+  showImplementation();
   props.reducedMotion = motion.getAttribute('aria-pressed') === 'true';
   $('#clear').click();
   controls();
@@ -356,20 +479,24 @@ events.onmessage = (e) => {
   const msg = JSON.parse(e.data);
   if (msg.type === 'session') {
     session = msg.session;
+    comparisonAvailable = msg.comparison;
     sync();
-    $('#connection').textContent = '原生窗口跟随组件、参数和主题。首次打开会调用 Cargo 编译。';
-  } else if (msg.type === 'status') state(msg.kit, msg.state, msg.message);
-  else if (msg.type === 'event' && msg.revision === revision && msg.component === story.id) {
+    $('#connection').textContent =
+      '首次打开会调用 Cargo 编译。' +
+      (comparisonAvailable
+        ? '三个窗口连接后，可在标有「生成」的示例中打开四端对照。'
+        : '原生窗口跟随组件、参数和主题。');
+  } else if (msg.type === 'status') {
+    if (msg.state !== 'ready' || msg.revision === revision)
+      state(msg.kit, msg.state, msg.message, msg.implementation);
+  } else if (msg.type === 'event' && msg.revision === revision && msg.component === story.id) {
     record(kits[msg.kit], msg.name, msg.detail);
+    log.firstElementChild.title = titleFor(msg.implementation);
     if (JSON.stringify(props) !== JSON.stringify(msg.props)) {
       props = msg.props;
       controls();
       showCanvas();
-      $('#source').textContent = JSON.stringify(
-        { type: 'story', component: story.id, props, dark, revision },
-        null,
-        2
-      );
+      $('#source').textContent = JSON.stringify(storyData(), null, 2);
     }
   }
 };

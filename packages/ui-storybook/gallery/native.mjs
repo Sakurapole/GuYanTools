@@ -1,8 +1,9 @@
 import { join } from 'node:path';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { promisify } from 'node:util';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { kits } from './catalog.mjs';
+import { generatedStories, kits } from './catalog.mjs';
 
 export function webLink(href) {
   try {
@@ -81,6 +82,7 @@ export class NativeWindows {
   #notify;
   #compile;
   #story;
+  #capturing;
   constructor(notify, build = compile) {
     this.#notify = notify;
     this.#compile = build;
@@ -94,12 +96,54 @@ export class NativeWindows {
   action(name, value) {
     for (const session of this.#windows.values()) session.send?.({ type: 'action', name, value });
   }
+  async compare(revision) {
+    const story = this.#story;
+    if (
+      process.platform !== 'win32' ||
+      this.#capturing ||
+      !story ||
+      story.revision !== revision ||
+      !generatedStories.includes(story.component)
+    )
+      return;
+    const sessions = ['slint', 'gpui', 'wgpu'].map((kit) => this.#windows.get(kit));
+    const ready = () =>
+      this.#story === story &&
+      sessions.every((s) => s?.revision === revision && s.live() && s.pid > 0);
+    if (!ready()) return;
+    const controller = new AbortController();
+    this.#capturing = controller;
+    try {
+      const { stdout } = await promisify(execFile)(
+        join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe'),
+        [
+          '-NoProfile',
+          '-NonInteractive',
+          '-File',
+          fileURLToPath(new URL('./compare-windows.ps1', import.meta.url)),
+          ...sessions.map((s) => String(s.pid)),
+        ],
+        { windowsHide: true, signal: controller.signal, timeout: 8000, maxBuffer: 2097152 }
+      );
+      if (ready()) return JSON.parse(stdout);
+    } finally {
+      this.#capturing = undefined;
+    }
+  }
   async open(kit) {
     if (this.#windows.has(kit)) return;
     const session = {};
     this.#windows.set(kit, session);
     const live = () => this.#windows.get(kit) === session;
-    const status = (state, message) => this.#notify({ type: 'status', kit, state, message });
+    const status = (state, message, implementation) =>
+      this.#notify({
+        type: 'status',
+        kit,
+        state,
+        message,
+        implementation,
+        revision: this.#story?.revision,
+      });
     const fail = (error) => {
       if (live()) {
         this.#windows.delete(kit);
@@ -113,6 +157,8 @@ export class NativeWindows {
       if (!live()) return;
       status('opening');
       const proc = spawn(exe, ['--stdio'], { stdio: ['pipe', 'pipe', 'pipe'] });
+      session.pid = proc.pid;
+      session.live = live;
       let log = '',
         timeout;
       session.stop = () => {
@@ -148,7 +194,14 @@ export class NativeWindows {
           msg.component !== this.#story.component
         )
           return;
-        if (msg.type === 'loaded') status('ready');
+        if (msg.implementation !== this.#story.implementation) {
+          fail(Error('原生窗口未加载所选实现，请检查 Gallery 版本。'));
+          return;
+        }
+        if (msg.type === 'loaded') {
+          session.revision = msg.revision;
+          status('ready', undefined, msg.implementation);
+        }
         if (msg.type === 'event') {
           if (msg.component === 'link' && msg.name === 'gt-click') {
             openDocumentation(this.#story.props.href, (detail) =>
@@ -166,6 +219,7 @@ export class NativeWindows {
     }
   }
   close(kit) {
+    this.#capturing?.abort();
     const w = this.#windows.get(kit);
     this.#windows.delete(kit);
     w?.stop?.();

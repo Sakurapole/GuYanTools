@@ -20,6 +20,23 @@ main > * {
   max-width: 100%;
   min-width: 0;
 }
+main > gt-button[block] {
+  width: 100%;
+}
+/* Preview the keyboard ring without moving focus out of the property editor. */
+:is(gt-button, gt-icon-button)[data-preview-focus],
+gt-switch[data-preview-focus]::part(base),
+:is(gt-checkbox, gt-radio)[data-preview-focus]::part(control) {
+  box-shadow: var(--gt-focus-ring);
+}
+gt-icon-button > .preview-icon {
+  width: 16px;
+  height: 16px;
+  font:
+    16px/16px 'Segoe UI',
+    sans-serif;
+  text-align: center;
+}
 main
   > :is(
     gt-field,

@@ -40,6 +40,7 @@
         "gallery:dev": "node packages/ui-storybook/gallery/serve.mjs",
         "gallery:test": "node --test packages/ui-storybook/gallery/*.test.mjs && cargo test --manifest-path native_apps/Cargo.toml -p guyantools-native-ui-contract --locked",
         "gallery:verify": "pnpm run gallery:test && node packages/ui-storybook/gallery/verify.mjs",
+        "gallery:compare": "pnpm run native-components:port --check && node packages/ui-storybook/gallery/compare.cjs",
         "storybook": "pnpm --dir packages/ui-storybook run storybook",
         "build:storybook": "pnpm run build:ui-core && pnpm --dir packages/ui-storybook run build-storybook",
         "verify:storybook": "pnpm run build:ui-core && pnpm --dir packages/ui-storybook run test:catalog && pnpm --dir packages/ui-storybook run build-storybook",

@@ -20,8 +20,9 @@ const range = { value: 40, min: 0, max: 100, step: 5, disabled: false, ariaLabel
 const overlay = { open: true, closeOnMask: true, closeOnEsc: true, persistent: false };
 const input = { value: 'Workbench', placeholder: 'Type here', disabled: false, readOnly: false };
 const picker = { size: 'md', disabled: false, closeOnOutside: true };
-const selection = { checked: true, disabled: false, size: 'md' };
-const button = { variant: 'primary', size: 'md', disabled: false, active: false };
+const interaction = { disabled: false, focused: false, hovered: false, pressed: false };
+const selection = { checked: true, size: 'md', ...interaction };
+const button = { variant: 'primary', size: 'md', active: false, ...interaction };
 const modes = [
   { value: 'standard', label: 'Standard' },
   { value: 'compact', label: 'Compact' },
@@ -29,7 +30,7 @@ const modes = [
 ];
 const groups = {
   操作与反馈: {
-    button: ['按钮', { label: 'Save changes', ...button, block: false }],
+    button: ['按钮', { label: 'Save changes', ...button, block: false, prefix: '', suffix: '' }],
     'icon-button': [
       '图标按钮',
       { label: 'Add item', icon: '+', ...button, variant: 'ghost', shape: 'square' },
@@ -207,14 +208,34 @@ const groups = {
     menu: [
       '菜单',
       {
+        label: '人物和食物',
         open: true,
         visible: true,
         x: 12,
         y: 12,
         closeOnClickOutside: true,
         items: [
-          { id: 'open', label: 'Open' },
-          { id: 'delete', label: 'Delete', disabled: true },
+          { id: 'gatsby', label: '杰·盖茨比' },
+          { id: 'daisy', label: '黛西·布坎南', icon: '◇' },
+          { divider: true },
+          { id: 'nick', label: '尼克·卡拉威' },
+          {
+            id: 'other',
+            label: '其他',
+            children: [
+              { id: 'jordan', label: '乔丹·贝克' },
+              { id: 'tom', label: '汤姆·布坎南' },
+              {
+                id: 'food',
+                label: '食物',
+                children: [
+                  { id: 'pie', label: '苹果派' },
+                  { id: 'sandwich', label: '三明治' },
+                ],
+              },
+              { id: 'more', label: '其他', disabled: true, children: [{ id: 'tea', label: '茶' }] },
+            ],
+          },
         ],
       },
     ],
@@ -258,6 +279,7 @@ const groups = {
         hint: 'Sync recent configuration',
         value: 'Enabled',
         checked: true,
+        ...interaction,
         bordered: true,
       },
     ],
@@ -390,6 +412,17 @@ export const stories = Object.entries(groups).flatMap(([group, entries]) =>
   }))
 );
 export const kits = { slint: 'Slint', gpui: 'GPUI', wgpu: 'wgpu' };
+export const generatedStories = [
+  'switch',
+  'radio',
+  'checkbox',
+  'button',
+  'icon-button',
+  'setting-row',
+];
+export function implementationFor(component, requested) {
+  return requested === 'generated' && generatedStories.includes(component) ? 'generated' : 'manual';
+}
 export const options = {
   'toolbar.align': ['start', 'center', 'end', 'between'],
   'select.animation': ['fade', 'slide', 'scale', 'slideScale'],
@@ -419,7 +452,11 @@ export const options = {
 };
 export function updateProps(id, props, key, value) {
   props[key] = value;
-  if (key === 'open' && id === 'menu') props.visible = value;
+  if (id === 'menu' && (key === 'open' || key === 'items')) {
+    if (key === 'open') props.visible = value;
+    delete props.menuPath;
+    delete props.menuFocus;
+  }
   if (key === 'open' && id === 'popup-surface') props.modelValue = value;
 }
 
@@ -456,6 +493,13 @@ export function validControl(story, key, value) {
     const textField = story.id === 'toast-stack' ? 'message' : 'label';
     const ids = new Set();
     return value.every((item) => {
+      if (story.id === 'menu') {
+        if (item?.divider === true) return item.children === undefined;
+        if (item?.children !== undefined && !validControl(story, key, item.children)) return false;
+        if (item?.icon !== undefined && typeof item.icon !== 'string') return false;
+        if (item?.disabled !== undefined && typeof item.disabled !== 'boolean') return false;
+        if (item?.danger !== undefined && typeof item.danger !== 'boolean') return false;
+      }
       if (
         !item ||
         !['string', 'number'].includes(typeof item[idField]) ||

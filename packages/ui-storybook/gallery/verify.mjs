@@ -1,6 +1,6 @@
 // Exercise each real native process, including switching stories without reopening its window.
 import { compile } from './native.mjs';
-import { kits, stories } from './catalog.mjs';
+import { generatedStories, kits, stories } from './catalog.mjs';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { once } from 'node:events';
@@ -9,8 +9,10 @@ import { strict as assert } from 'node:assert';
 // These checks cover the transport and shared reducer. Per-kit tests exercise hit targets and rendering.
 const checks = {
   button: ['activate', null, 'gt-click', { disabled: false }],
+  'icon-button': ['activate', null, 'gt-click', { disabled: false }],
   checkbox: ['activate', null, 'gt-change', { checked: false, indeterminate: false }],
   switch: ['activate', null, 'gt-change', { checked: false }],
+  'setting-row': ['activate', null, 'gt-change', { checked: false }],
   radio: ['activate', null, 'gt-change', { checked: true, value: 'standard' }],
   input: ['input', '工作区', 'gt-input', { value: '工作区' }],
   textarea: ['change', 'one\ntwo', 'gt-change', { value: 'one\ntwo' }],
@@ -66,6 +68,22 @@ for (const kit of selected.length ? selected : Object.keys(kits)) {
         await expect('loaded', story.id);
         // Wait a frame so switching stories does not skip the render loop entirely.
         await new Promise((resolve) => setTimeout(resolve, 48));
+        if (story.id === 'menu') {
+          // These actions must not emit a leaf click until the final selection.
+          const more = story.props.items.findIndex((row) => row.id === 'other');
+          const food = story.props.items[more].children.findIndex((row) => row.id === 'food');
+          send({ type: 'action', name: 'menu-hover', value: [0, more] });
+          await new Promise((resolve) => setTimeout(resolve, 48));
+          send({ type: 'action', name: 'menu-pick', value: [1, food] });
+          await new Promise((resolve) => setTimeout(resolve, 48));
+          send({ type: 'action', name: 'menu-key', value: 'Enter' });
+          const picked = await expect('gt-click', story.id);
+          assert.deepEqual(picked.detail, { id: 'pie', disabled: false }, kit + ' / menu');
+          const closed = await expect('gt-close', story.id);
+          assert.deepEqual(closed.detail, { reason: 'select' });
+          assert.equal(closed.props.visible, false);
+          assert.deepEqual(closed.props.menuPath, []);
+        }
         if (checks[story.id]) {
           const [name, value, expected, detail] = checks[story.id];
           send({ type: 'action', name, value });
@@ -74,6 +92,27 @@ for (const kit of selected.length ? selected : Object.keys(kits)) {
           if (story.id === 'switch') assert.equal(msg.props.checked, false);
         }
       }
+    for (const dark of [false, true]) {
+      for (const component of generatedStories) {
+        const props = stories.find((s) => s.id === component).props;
+        send({ component, props, dark, implementation: 'generated', revision: ++revision });
+        assert.equal((await expect('loaded', component)).implementation, 'generated');
+        await new Promise((resolve) => setTimeout(resolve, 64));
+        const [name, value, expected, detail] = checks[component];
+        send({ type: 'action', name, value });
+        const event = await expect(expected, component);
+        assert.equal(event.implementation, 'generated');
+        assert.deepEqual(event.detail, detail);
+        send({
+          component,
+          props: event.props,
+          dark,
+          implementation: 'manual',
+          revision: ++revision,
+        });
+        assert.equal((await expect('loaded', component)).implementation, 'manual');
+      }
+    }
     child.stdin.end();
     const timeout = setTimeout(() => child.kill(), 5000);
     const [code] = await exit;
@@ -83,7 +122,7 @@ for (const kit of selected.length ? selected : Object.keys(kits)) {
       kit,
       revision,
       'story loads,',
-      Object.keys(checks).length * 2,
+      (Object.keys(checks).length + 2 + generatedStories.length) * 2,
       'events and stdin EOF passed'
     );
   } finally {

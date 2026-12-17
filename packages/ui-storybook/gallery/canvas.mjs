@@ -1,9 +1,33 @@
 import { defineCustomElements } from '/core/loader.js';
-import { stories } from './catalog.mjs';
+import { generatedStories, stories } from './catalog.mjs';
+import { iconElement } from './vectors.mjs';
+import { installInteractionProbe } from './interaction-browser.mjs';
 
 defineCustomElements();
 const stage = document.querySelector('main');
-let current, root;
+let current, root, preview;
+let revision = 0;
+
+// Never replace real pointer input with a preview state. A late Stencil render
+// from a previous story must not install overrides on the current control.
+async function previewInteraction(story, props) {
+  const token = ++revision;
+  preview?.dispose();
+  preview = null;
+  if (
+    !generatedStories.includes(story.id) ||
+    props.disabled ||
+    !(props.hovered || props.pressed || props.reducedMotion)
+  )
+    return;
+  const host = story.id === 'setting-row' ? root.querySelector('gt-switch') : root;
+  await customElements.whenDefined(host.localName);
+  await host.componentOnReady?.();
+  await new Promise(requestAnimationFrame);
+  if (token !== revision || !host.isConnected) return;
+  preview = installInteractionProbe(host, { preservePointer: true });
+  preview.set(props);
+}
 const emit = (name, detail) =>
   parent.postMessage({ type: 'web', name, detail, component: current.id }, location.origin);
 function element(tag, text, slot) {
@@ -13,12 +37,15 @@ function element(tag, text, slot) {
   return child;
 }
 function configure(story, p) {
+  root.toggleAttribute('data-preview-focus', !!p.focused && !p.disabled);
   root.toggleAttribute('data-reduced-motion', !!p.reducedMotion);
   for (const token of ['normal', 'fast', 'press', 'duration']) {
     if (p.reducedMotion) root.style.setProperty('--gt-motion-' + token, '0ms');
     else root.style.removeProperty('--gt-motion-' + token);
   }
   for (const [key, value] of Object.entries(p)) {
+    // prefix/suffix are slot content; Element.prefix is a read-only namespace property.
+    if (story.id === 'button' && (key === 'prefix' || key === 'suffix')) continue;
     if (key === 'href' && !/^https?:\/\//i.test(value)) continue;
     if (key === 'ariaLabel') {
       root.setAttribute('aria-label', value);
@@ -29,6 +56,29 @@ function configure(story, p) {
       root[key] = value;
   }
   if ('open' in p && 'open' in root && typeof root.open !== 'function') root.open = p.open;
+}
+function appendMenu(menu, items) {
+  for (const item of items) {
+    if (item.divider) {
+      menu.append(element('gt-menu-divider'));
+      continue;
+    }
+    const row = element('gt-menu-item', item.label);
+    row.disabled = item.disabled === true;
+    row.danger = item.danger === true;
+    row.menuItemId = item.id;
+    if (item.icon) {
+      const icon = element('span', item.icon, 'icon');
+      icon.setAttribute('aria-hidden', 'true');
+      row.append(icon);
+    }
+    if (item.children?.length) {
+      const submenu = element('gt-menu', null, 'submenu');
+      appendMenu(submenu, item.children);
+      row.append(submenu);
+    }
+    menu.append(row);
+  }
 }
 function mount(story, p) {
   current = story;
@@ -45,18 +95,29 @@ function mount(story, p) {
     b.size = 'sm';
     return b;
   };
+  const icon = (name, slot) => {
+    if (!name) return;
+    const node = iconElement(name) ?? element('span', name);
+    if (slot) node.setAttribute('slot', slot);
+    else node.classList.add('preview-icon');
+    root.append(node);
+  };
   switch (story.id) {
     case 'text':
       root.textContent = p.value;
       break;
     case 'button':
+      icon(p.prefix, 'prefix');
+      root.append(p.label);
+      icon(p.suffix, 'suffix');
+      break;
     case 'link':
     case 'radio':
     case 'menu-item':
       root.textContent = p.label;
       break;
     case 'icon-button':
-      root.textContent = p.icon;
+      icon(p.icon);
       break;
     case 'card':
       add('strong', p.heading, 'header');
@@ -89,10 +150,18 @@ function mount(story, p) {
       });
       break;
     case 'menu':
-      p.items.forEach((item, i) => {
-        if (i) add('gt-menu-divider');
-        add('gt-menu-item', item.label).disabled = item.disabled === true;
-      });
+      root.setAttribute('aria-label', p.label);
+      if (!p.visible) {
+        const trigger = element('gt-button', p.label);
+        trigger.addEventListener('gt-click', (e) => {
+          e.stopPropagation();
+          trigger.remove();
+          root.visible = true;
+          emit('gt-open-change', { open: true, reason: 'button' });
+        });
+        stage.append(trigger);
+      }
+      appendMenu(root, p.items);
       break;
     case 'popup-surface':
     case 'disclosure':
@@ -105,9 +174,15 @@ function mount(story, p) {
     case 'toolbar':
       p.items.forEach((item, i) => button(item.label, i ? 'trailing' : 'leading'));
       break;
-    case 'setting-row':
-      add('gt-switch', null, 'control').checked = p.checked;
+    case 'setting-row': {
+      // The control part wraps a default slot, not a slot named "control".
+      const control = add('gt-switch');
+      control.checked = p.checked;
+      control.disabled = p.disabled;
+      control.setAttribute('aria-label', p.label);
+      control.toggleAttribute('data-preview-focus', !!p.focused && !p.disabled);
       break;
+    }
     case 'scrollbar':
       for (let i = 1; i <= 40; i++) add('p', 'Workspace / ' + i);
       break;
@@ -169,6 +244,10 @@ for (const event of [
   document.addEventListener('gt-' + event, (e) => {
     if (!current) return;
     const data = e.detail;
+    if (current.id === 'menu' && e.type === 'gt-click' && e.target.localName === 'gt-menu-item') {
+      emit(e.type, { ...data, id: e.target.menuItemId });
+      return;
+    }
     if (data instanceof Event) {
       emit(e.type, { scrollTop: data.target?.scrollTop });
       return;
@@ -232,5 +311,6 @@ window.addEventListener('message', async (e) => {
     configure(story, props);
     if (component === 'completion-burst' && props.iteration) root.celebrate();
   }
+  await previewInteraction(story, props);
 });
 parent.postMessage({ type: 'ready' }, location.origin);

@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { extname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { randomUUID } from 'node:crypto';
-import { kits, stories } from './catalog.mjs';
+import { implementationFor, kits, stories } from './catalog.mjs';
 import { NativeWindows } from './native.mjs';
 
 const types = {
@@ -13,6 +13,10 @@ const types = {
   '.css': 'text/css',
 };
 function asset(path) {
+  if (path === '/interaction-browser.mjs')
+    return new URL('../../ui-core/scripts/native-port/interaction-browser.mjs', import.meta.url);
+  if (path === '/vectors.mjs')
+    return new URL('../../ui-core/scripts/native-port/vectors.mjs', import.meta.url);
   if (path === '/') path = '/index.html';
   if (/^\/((?:index|canvas)\.html|(?:gallery|canvas)\.css|(?:app|canvas|catalog)\.mjs)$/.test(path))
     return new URL('.' + path, import.meta.url);
@@ -56,7 +60,7 @@ export function start(port = 6010, build) {
         sessions.delete(session);
         windows.dispose();
       });
-      notify({ type: 'session', session });
+      notify({ type: 'session', session, comparison: process.platform === 'win32' });
       return;
     }
     if (req.method === 'POST' && path === '/control') {
@@ -71,8 +75,20 @@ export function start(port = 6010, build) {
         }
         const data = JSON.parse(body);
         if (
+          data.type === 'compare' &&
+          Number.isSafeInteger(data.revision) &&
+          Object.keys(data).length === 2
+        ) {
+          const images = await windows.compare(data.revision).catch(() => null);
+          if (!images) return end(409);
+          res.setHeader('Content-Type', 'application/json');
+          return end(200, JSON.stringify(images));
+        }
+        if (
           data.type === 'story' &&
           stories.some((s) => s.id === data.component) &&
+          (data.implementation === undefined ||
+            data.implementation === implementationFor(data.component, data.implementation)) &&
           Number.isSafeInteger(data.revision) &&
           data.revision >= 0 &&
           typeof data.dark === 'boolean' &&
@@ -82,6 +98,7 @@ export function start(port = 6010, build) {
         ) {
           windows.update({
             component: data.component,
+            implementation: data.implementation ?? 'manual',
             revision: data.revision,
             dark: data.dark,
             props: data.props,
