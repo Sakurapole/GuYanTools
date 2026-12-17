@@ -1,4 +1,4 @@
-//! Controlled state for the component examples. Frameworks own hit testing, layout and focus.
+//! Controlled state for the component examples. Frameworks own native rendering and hit testing.
 use serde_json::{json, Value};
 
 type Events = Vec<(String, Value)>;
@@ -41,14 +41,10 @@ fn overlay(kind: &str, p: &mut Value, open: bool, reason: &Value) -> Events {
         return vec![];
     }
     p["open"] = open.into();
-    if kind == "menu" {
-        p["visible"] = open.into();
-    }
     if kind == "popup-surface" {
         p["modelValue"] = open.into();
     }
     match kind {
-        "menu" if !open => event("close", json!({"reason":reason})),
         "select" => event(if open { "focus" } else { "blur" }, Value::Null),
         "command-palette" if !open => event("close", Value::Null),
         "disclosure" => event("open-change", json!({"open":open})),
@@ -129,6 +125,9 @@ fn update_value(kind: &str, p: &mut Value, action: &str, mut value: Value) -> Ev
 }
 
 pub(super) fn apply(kind: &str, p: &mut Value, action: &str, value: Value) -> Events {
+    if kind == "menu" {
+        return crate::menu::apply(p, action, value);
+    }
     if p["disabled"] == true {
         return vec![];
     }
@@ -173,7 +172,6 @@ pub(super) fn apply(kind: &str, p: &mut Value, action: &str, value: Value) -> Ev
                 kind,
                 "select"
                     | "font-picker"
-                    | "menu"
                     | "dialog"
                     | "drawer"
                     | "popup-surface"
