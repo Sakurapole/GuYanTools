@@ -1,0 +1,33 @@
+@import '../../styles/motion.css';
+ol {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 4px;
+}
+li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  background: var(--gt-color-surface);
+  border: 1px solid var(--gt-color-border);
+  border-radius: var(--gt-radius-md);
+  transition: border-color var(--timing);
+}
+li.target {
+  border-color: var(--accent);
+}
+span {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+[part='handle'] {
+  cursor: grab;
+  font-size: 18px;
+}
+small {
+  display: block;
+  min-height: 1.6em;
+}

@@ -15,7 +15,7 @@ const storyTags = readdirSync(stories)
   .filter((entry) => entry.endsWith('.stories.ts'))
   .flatMap((file) => {
     const source = readFileSync(resolve(stories, file), 'utf8');
-    return [...source.matchAll(/renderElement\(['"](gt-[a-z0-9-]+)/g)].map((match) => match[1]);
+    return [...source.matchAll(/renderElement\(\s*['"](gt-[a-z0-9-]+)/g)].map((match) => match[1]);
   })
   .sort();
 

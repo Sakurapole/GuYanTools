@@ -6,6 +6,7 @@ use russh::{Channel, ChannelMsg, Disconnect};
 use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, RwLock};
+use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
 
@@ -61,6 +62,7 @@ impl super::SshConnectionManager {
             status: Some("connecting".to_string()),
             message: Some("connecting".to_string()),
             exit_code: None,
+            buffer_generation: None,
         });
 
         let password = self.resolve_password(&profile, input.password.as_deref())?;
@@ -109,6 +111,7 @@ impl super::SshConnectionManager {
                 ..descriptor.clone()
             }),
             channel_tx,
+            output_generation: std::sync::atomic::AtomicU64::new(0),
             ssh_handle,
             active_forwards: Arc::new(RwLock::new(HashMap::<String, PortForwardHandle>::new())),
             remote_forward_map,
@@ -127,6 +130,7 @@ impl super::SshConnectionManager {
             status: Some("connected".to_string()),
             message: Some("connected".to_string()),
             exit_code: None,
+            buffer_generation: None,
         });
 
         self.spawn_session_task(session_id.clone(), session, channel, channel_rx);
@@ -157,6 +161,7 @@ impl super::SshConnectionManager {
             status: Some("disconnecting".to_string()),
             message: Some("disconnect requested".to_string()),
             exit_code: None,
+            buffer_generation: None,
         });
         Ok(())
     }
@@ -184,6 +189,19 @@ impl super::SshConnectionManager {
                     e
                 )
             })
+    }
+
+    pub fn set_output_paused(&self, session_id: &str, paused: bool) -> Result<()> {
+        let session = self.get_session(session_id)?;
+        session
+            .channel_tx
+            .try_send(SshChannelCommand::SetOutputPaused(paused))
+            .map_err(|e| anyhow!("failed to update SSH output flow control for '{}': {}", session_id, e))
+    }
+
+    pub fn clear_output(&self, session_id: &str) -> Result<u64> {
+        let session = self.get_session(session_id)?;
+        Ok(session.output_generation.fetch_add(1, Ordering::AcqRel) + 1)
     }
 
     pub(super) fn get_session(&self, session_id: &str) -> Result<Arc<SshSession>> {
@@ -244,6 +262,7 @@ impl super::SshConnectionManager {
                     status: Some("error".to_string()),
                     message: Some(format!("SSH session error: {}", error)),
                     exit_code: None,
+                    buffer_generation: None,
                 });
                 manager.remove_session_local(&session_id);
             }
@@ -259,6 +278,7 @@ impl super::SshConnectionManager {
     ) -> Result<()> {
         let mut final_status = "disconnected".to_string();
         let mut exit_code = None;
+        let mut output_paused = false;
 
         loop {
             tokio::select! {
@@ -281,13 +301,16 @@ impl super::SshConnectionManager {
                                 .await
                                 .map_err(|e| anyhow!("failed to resize SSH PTY: {}", e))?;
                         }
+                        Some(SshChannelCommand::SetOutputPaused(paused)) => {
+                            output_paused = paused;
+                        }
                         Some(SshChannelCommand::Close) | None => {
                             let _ = channel.eof().await;
                             break;
                         }
                     }
                 }
-                message = channel.wait() => {
+                message = channel.wait(), if !output_paused => {
                     match message {
                         Some(ChannelMsg::Data { ref data }) => {
                             self.emit_event(SshEventEnvelope {
@@ -297,6 +320,7 @@ impl super::SshConnectionManager {
                                 status: None,
                                 message: None,
                                 exit_code: None,
+                                buffer_generation: Some(session.output_generation.load(Ordering::Acquire)),
                             });
                         }
                         Some(ChannelMsg::ExtendedData { ref data, .. }) => {
@@ -307,6 +331,7 @@ impl super::SshConnectionManager {
                                 status: None,
                                 message: None,
                                 exit_code: None,
+                                buffer_generation: Some(session.output_generation.load(Ordering::Acquire)),
                             });
                         }
                         Some(ChannelMsg::ExitStatus { exit_status }) => {
@@ -353,6 +378,7 @@ impl super::SshConnectionManager {
                 None => "SSH session closed".to_string(),
             }),
             exit_code,
+            buffer_generation: Some(session.output_generation.load(Ordering::Acquire)),
         });
 
         Ok(())
@@ -381,7 +407,10 @@ impl super::SshConnectionManager {
         let tcp = TcpStream::connect(&addr)
             .await
             .with_context(|| format!("failed to connect to {}", addr))?;
-        let config = Arc::new(client::Config::default());
+        let mut client_config = client::Config::default();
+        client_config.keepalive_interval = Some(Duration::from_secs(30));
+        client_config.keepalive_max = 3;
+        let config = Arc::new(client_config);
         let (handler, algorithm_ref, fingerprint_ref, server_key_bytes_ref) =
             SshClientHandler::new(remote_forward_map);
         let mut ssh =

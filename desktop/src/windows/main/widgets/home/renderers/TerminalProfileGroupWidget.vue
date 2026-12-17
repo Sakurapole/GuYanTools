@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type { SshProfile, SshProfileFolder } from '@/contracts/ssh';
+import { resolveWidgetSizeTier } from '../widget_size';
 import type { GridItem, TerminalProfileGroupWidgetConfig } from '../../../types/grid';
 import { useSshStore } from '../../../stores/ssh_store';
 import { normalizeWidgetConfig } from '../registry';
@@ -58,7 +59,9 @@ const profiles = computed(() => {
       left.sortOrder - right.sortOrder || left.label.localeCompare(right.label, 'zh-CN')
   );
 });
-const isCompact = computed(() => props.item.rowSpan <= 2);
+const sizeTier = computed(() => resolveWidgetSizeTier(props.item.colSpan, props.item.rowSpan));
+const isCompact = computed(() => sizeTier.value === 'compact');
+const isExpanded = computed(() => sizeTier.value === 'expanded');
 
 const tabsRef = ref<HTMLElement | null>(null);
 const hasTabOverflow = ref(false);
@@ -145,10 +148,19 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="terminal-group-widget" :class="{ 'terminal-group-widget--compact': isCompact }">
+  <div
+    class="terminal-group-widget"
+    :class="{
+      'terminal-group-widget--compact': isCompact,
+      'terminal-group-widget--expanded': isExpanded,
+    }"
+  >
     <header class="terminal-group-widget__header">
       <div class="terminal-group-widget__header-main">
-        <div class="terminal-group-widget__eyebrow">SSH 分组</div>
+        <div class="terminal-group-widget__title-row">
+          <div class="terminal-group-widget__eyebrow">SSH 分组</div>
+          <span class="terminal-group-widget__count">{{ profiles.length }}</span>
+        </div>
         <div v-if="groupTabs.length" class="terminal-group-widget__tab-strip">
           <UiIconButton
             v-if="hasTabOverflow"
@@ -200,7 +212,6 @@ onBeforeUnmount(() => {
           </UiIconButton>
         </div>
       </div>
-      <span class="terminal-group-widget__count">{{ profiles.length }}</span>
     </header>
 
     <div v-if="loading && !profiles.length" class="terminal-group-widget__state">读取配置中...</div>
@@ -265,10 +276,18 @@ onBeforeUnmount(() => {
   min-width: 0;
 }
 
+.terminal-group-widget__title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
 .terminal-group-widget__tab-strip {
   display: flex;
   align-items: center;
   gap: 2px;
+  width: 100%;
   max-width: 100%;
   min-width: 0;
   margin-top: 5px;
@@ -433,5 +452,10 @@ onBeforeUnmount(() => {
 .terminal-group-widget--compact .terminal-group-widget__item {
   min-height: 32px;
   padding-block: 5px;
+}
+
+.terminal-group-widget--expanded .terminal-group-widget__item {
+  min-height: 46px;
+  padding-block: 9px;
 }
 </style>

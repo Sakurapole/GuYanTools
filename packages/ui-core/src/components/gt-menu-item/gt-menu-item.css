@@ -80,3 +80,13 @@ button:disabled {
 [hidden] {
   display: none;
 }
+
+@media (prefers-reduced-motion: reduce) {
+  :host,
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}

@@ -157,3 +157,7 @@ export function schedulePageSnapshot(route: string, delay: number, isCurrent: Is
 export function getSnapshot(route: string): string | null {
   return snapshots[snapshotKey(route)] ?? null;
 }
+
+export function getSnapshotsForOverlay(): Record<string, string> {
+  return { ...snapshots };
+}

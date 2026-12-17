@@ -4,6 +4,7 @@ import type {
   HomeWidgetType,
   WidgetAction,
   WidgetConfig,
+  ResponsiveWidgetSizes,
   WidgetSizePreset,
 } from './home_widget';
 
@@ -18,6 +19,7 @@ export interface HomeWidgetDto {
   widgetType: HomeWidgetType;
   sizePreset?: WidgetSizePreset;
   widgetConfig?: WidgetConfig;
+  responsiveSizes?: ResponsiveWidgetSizes;
   col: number;
   row: number;
   colSpan: number;
@@ -83,6 +85,7 @@ export interface CreateHomeWidgetPayload {
   widgetType: HomeWidgetType;
   sizePreset?: WidgetSizePreset;
   widgetConfig?: WidgetConfig;
+  responsiveSizes?: ResponsiveWidgetSizes;
   col: number;
   row: number;
   colSpan: number;
@@ -106,6 +109,7 @@ export interface UpdateHomeWidgetPayload {
   widgetType?: HomeWidgetType;
   sizePreset?: WidgetSizePreset;
   widgetConfig?: WidgetConfig;
+  responsiveSizes?: ResponsiveWidgetSizes;
   col?: number;
   row?: number;
   colSpan?: number;
@@ -129,6 +133,7 @@ export interface ImportHomeWidgetPayload {
   widgetType?: HomeWidgetType;
   sizePreset?: WidgetSizePreset;
   widgetConfig?: WidgetConfig;
+  responsiveSizes?: ResponsiveWidgetSizes;
   col: number;
   row: number;
   colSpan: number;

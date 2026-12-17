@@ -7,10 +7,11 @@ import { FusesPlugin } from '@electron-forge/plugin-fuses';
 import { VitePlugin } from '@electron-forge/plugin-vite';
 import type { ForgeConfig } from '@electron-forge/shared-types';
 import { FuseV1Options, FuseVersion } from '@electron/fuses';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-async function copyNativeCorePackageFiles(buildPath: string) {
+async function copyNativeCorePackage({ buildPath }: { buildPath: string }) {
   const coreRoot = path.resolve(__dirname, '..', 'multi_platform_core');
   const packageRoot = path.join(buildPath, 'node_modules', '@guyantools', 'core');
   const files = [
@@ -41,28 +42,36 @@ async function copyNativeCorePackageFiles(buildPath: string) {
   }
 }
 
-function copyNativeCorePackage(
-  buildPath: string,
-  _electronVersion: string,
-  _platform: string,
-  _arch: string,
-  callback: (error?: Error | null) => void,
-) {
-  copyNativeCorePackageFiles(buildPath).then(() => callback()).catch(callback);
+// Packager preserves the source basename for extraResource, but this directory
+// is named "resources" in the source tree and "android-tools" at runtime.
+async function copyAndroidTools({ buildPath }: { buildPath: string }) {
+  await fs.cp(
+    path.resolve(__dirname, 'src', 'main', 'android-tools', 'resources'),
+    path.join(path.dirname(buildPath), 'android-tools'),
+    { recursive: true },
+  );
 }
 
 const config: ForgeConfig = {
   outDir: process.env.FORGE_OUT_DIR || undefined,
+  hooks: {
+    prePackage: async (_config, platform) => {
+      if (platform === 'win32') {
+        execFileSync(process.execPath, [path.resolve(__dirname, '../scripts/native-app.cjs'), 'build-all', '--release'], { stdio: 'inherit' });
+      }
+    },
+  },
   packagerConfig: {
     asar: true,
     extraResource: [
       path.resolve(__dirname, 'src', 'assets', 'icons'),
-      path.resolve(__dirname, 'src', 'main', 'android-tools', 'resources'),
+      ...(process.platform === 'win32' ? [path.resolve(__dirname, '../native_apps/target/package/native-plugins')] : []),
       path.resolve(__dirname, 'resources', 'model-plugins'),
       path.resolve(__dirname, 'resources', 'knowledge-plugins'),
+      path.resolve(__dirname, 'resources', 'plugin-development-demo'),
       ...(process.platform === 'win32' ? [path.resolve(__dirname, 'resources', 'guyantools-terminal-broker.exe')] : []),
     ],
-    afterCopy: [copyNativeCorePackage],
+    afterCopy: [copyNativeCorePackage, copyAndroidTools],
   },
   rebuildConfig: {},
   makers: [

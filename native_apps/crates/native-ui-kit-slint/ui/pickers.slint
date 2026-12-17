@@ -1,0 +1,124 @@
+import { Chevron, UiTheme, Surface, View, NativeText, NativeInput, NativeButton } from "base.slint";
+
+component TimeUnit inherits HorizontalLayout {
+    in property <int> value;
+    callback adjust(int);
+    NativeButton { label: "−"; variant: "ghost"; width: 34px; clicked => { root.adjust(-1); } }
+    NativeText { text: (root.value < 10 ? "0" : "") + root.value; horizontal-alignment: center; }
+    NativeButton { label: "+"; variant: "ghost"; width: 34px; clicked => { root.adjust(1); } }
+}
+
+export component Calendar inherits Surface {
+    in property <View> v;
+    callback change(string);
+    private property <int> offset;
+    private property <int> year: v.year + floor((v.month + offset - 1)/12);
+    private property <int> month: v.month + offset - (year - v.year)*12;
+    private property <int> day: v.day;
+    private property <int> hour: v.hour;
+    private property <int> minute: v.minute;
+    private property <bool> date: v.kind != "time-picker";
+    private property <bool> leap: mod(year,4)==0 && (mod(year,100)!=0 || mod(year,400)==0);
+    private property <int> days: [31, leap ? 29 : 28,31,30,31,30,31,31,30,31,30,31][month - 1];
+    // Gregorian weekday of the first day, Sunday = 0.
+    private property <int> y0: year - (month < 3 ? 1 : 0);
+    private property <int> start: mod(y0 + floor(y0/4) - floor(y0/100) + floor(y0/400) + [0,3,2,5,0,3,5,1,4,6,2,4][month - 1] + 1, 7);
+    pure function pad(n: int) -> string { (n < 10 ? "0" : "") + n }
+    function submit() {
+        root.change((date ? year + "-" + pad(month) + "-" + pad(min(day, days)) : "") + (v.with-time ? (date ? "T" : "") + pad(hour) + ":" + pad(minute) : ""));
+    }
+    TouchArea {}
+    VerticalLayout {
+        padding: 10px; spacing: 4px;
+        if root.date: HorizontalLayout {
+            height: 30px;
+            NativeButton { width: 32px; variant: "ghost"; label: "‹"; clicked => { root.offset -= 1; } }
+            NativeText { text: root.year + " / " + root.pad(root.month); horizontal-alignment: center; font-weight: 600; }
+            NativeButton { width: 32px; variant: "ghost"; label: "›"; clicked => { root.offset += 1; } }
+        }
+        if root.date: HorizontalLayout {
+            height: 20px;
+            for name in ["Su","Mo","Tu","We","Th","Fr","Sa"]: NativeText {
+                width: parent.width / 7; text: name; tone: "muted"; horizontal-alignment: center; font-size: 12px;
+            }
+        }
+        if root.date: Rectangle {
+            for i in 42: NativeButton {
+                private property <int> d: i - root.start + 1;
+                width: parent.width/7; height: parent.height/6; x: mod(i,7)*self.width; y: floor(i/7)*self.height;
+                visible: self.d > 0 && self.d <= root.days; label: "" + self.d; size: "sm";
+                variant: self.d == min(root.day,root.days) ? "primary" : "ghost";
+                clicked => { root.day = self.d; if !root.v.with-time { root.submit(); } }
+            }
+        }
+        if root.v.with-time: HorizontalLayout {
+            height: 32px;
+            TimeUnit { value: root.hour; adjust(n) => { root.hour = mod(root.hour+n+24,24); } }
+            NativeText { text: ":"; width: 12px; horizontal-alignment: center; }
+            TimeUnit { value: root.minute; adjust(n) => { root.minute = mod(root.minute+n*root.v.minute-step+60,60); } }
+        }
+        if root.v.with-time: NativeButton { label: "OK"; height: 30px; variant: "primary"; clicked => { root.submit(); } }
+    }
+}
+
+export component NativePicker inherits Rectangle {
+    in property <View> v;
+    callback send(string, string);
+    private property <bool> color-mode: v.kind == "color-picker";
+    private property <length> pane: min(root.height - 64px, color-mode ? 154px : v.kind == "time-picker" ? 88px : v.with-time ? 324px : 256px);
+    if v.open: TouchArea { clicked => { root.send("close", "outside"); } }
+    anchor := HorizontalLayout {
+        height: root.v.size == "sm" ? 30px : root.v.size == "lg" ? 42px : 36px;
+        width: 292px; y: (parent.height - self.height)/2 - (root.v.open ? max(0px,root.pane - (root.height - self.height)/2 + 16px) : 0px);
+        spacing: 6px;
+        if root.color-mode: NativeText { text: root.v.label; }
+        NativeButton {
+            horizontal-stretch: 1; disabled: root.v.disabled; active: root.v.open;
+            label: root.v.value == "" ? root.v.placeholder : root.v.value;
+            clicked => { root.send("activate", ""); }
+            if root.color-mode: Rectangle { x: 8px; width: 18px; height: 18px; border-radius: 4px; background: root.v.tint; border-width: 1px; border-color: UiTheme.border; }
+            Chevron { x: parent.width - 24px; up: root.v.open; }
+        }
+        if root.v.clearable && root.v.value != "": NativeButton { width: 32px; disabled: root.v.disabled; label: "×"; clicked => { root.send("clear", ""); } }
+    }
+    if root.v.open && !root.color-mode: Calendar {
+        v: root.v; width: anchor.width; height: root.pane; y: anchor.y + anchor.height + 6px;
+        change(t) => { root.send("change",t); }
+    }
+    if root.v.open && root.color-mode: Surface {
+        width: anchor.width; height: root.pane; y: anchor.y + anchor.height + 6px;
+        TouchArea {}
+        VerticalLayout {
+            padding: 10px; spacing: 8px;
+            HorizontalLayout {
+                spacing: 6px;
+                for swatch in root.v.entries: NativeButton {
+                    background: swatch.tint; active: swatch.selected; focused: swatch.selected; aria-label: swatch.key;
+                    clicked => { root.send("change", swatch.key); }
+                }
+                if root.v.transparent: NativeButton { label: "∅"; clicked => { root.send("change", "transparent"); } }
+            }
+            HorizontalLayout {
+                height: 34px; spacing: 6px;
+                if UiTheme.native-color-tools: NativeButton {
+                    label: "更多颜色…"; size: "sm";
+                    clicked => { root.send("choose-color", ""); }
+                }
+                if UiTheme.native-color-tools: Surface {
+                    NativeText { text: hit.pressed ? "松开取色" : "拖动取色"; font-size: UiTheme.font-size-sm; }
+                    hit := TouchArea {
+                        mouse-cursor: crosshair;
+                        pointer-event(event) => {
+                            if event.kind == PointerEventKind.up && event.button == PointerEventButton.left { root.send("sample-color", ""); }
+                        }
+                    }
+                }
+            }
+            if root.v.show-input: NativeInput {
+                height: 34px; value: root.v.value; placeholder: root.v.placeholder == "" ? "#RRGGBB" : root.v.placeholder;
+                accepted(t) => { root.send("change", t); }
+                send(a,b) => { if a == "change" && b != root.v.value { root.send(a,b); } }
+            }
+        }
+    }
+}

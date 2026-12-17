@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import { computed, onMounted, ref, watch } from 'vue';
 import type { GridItem, TodoWidgetConfig } from '../../../types/grid';
+import { resolveWidgetSizeTier } from '../widget_size';
 import { normalizeWidgetConfig } from '../registry';
 import type { Todo, TodoList } from '@/contracts/todo';
 import { useTodoEvents } from '../../../composables/useTodoEvents';
@@ -24,8 +25,9 @@ const props = withDefaults(
 );
 
 // ── 尺寸分档 ──────────────────────────────────────────
-const isCompact = computed(() => props.item.colSpan <= 2 && props.item.rowSpan <= 2);
-const isLarge = computed(() => props.item.colSpan >= 4 && props.item.rowSpan >= 3);
+const sizeTier = computed(() => resolveWidgetSizeTier(props.item.colSpan, props.item.rowSpan));
+const isCompact = computed(() => sizeTier.value === 'compact');
+const isLarge = computed(() => sizeTier.value === 'expanded');
 
 // ── 配置 ──────────────────────────────────────────────
 const config = computed(

@@ -1,5 +1,6 @@
 import {
   getPluginPageRoutePath,
+  isEmbeddedOnlyPluginPage,
   type InstalledPluginRecord,
   type PluginPageDescriptor,
 } from '../../../../contracts/plugin_host';
@@ -8,12 +9,14 @@ export function getPluginPageDescriptors(
   plugin: InstalledPluginRecord,
   registeredPages: readonly PluginPageDescriptor[]
 ): PluginPageDescriptor[] {
-  const registered = registeredPages.filter((page) => page.pluginId === plugin.manifest.id);
+  const registered = registeredPages.filter(
+    (page) => page.pluginId === plugin.manifest.id && !isEmbeddedOnlyPluginPage(plugin, page.pageId)
+  );
   const declaredPages = plugin.manifest.contributes.pages ?? [];
   if (declaredPages.length === 0) return registered;
 
   const registeredById = new Map(registered.map((page) => [page.pageId, page]));
-  return declaredPages.map((page) => {
+  return declaredPages.filter((page) => !isEmbeddedOnlyPluginPage(plugin, page.id)).map((page) => {
     const assembled = registeredById.get(page.id);
     if (assembled) return assembled;
     return {

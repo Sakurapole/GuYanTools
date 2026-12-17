@@ -1,0 +1,25 @@
+@import '../../styles/motion.css';
+div {
+  overflow: auto;
+  max-height: var(--gt-stream-text-height, 15em);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.65;
+}
+i {
+  display: inline-block;
+  width: 2px;
+  height: 1em;
+  vertical-align: -0.12em;
+  background: var(--accent);
+  margin-left: 2px;
+  animation: blink 1.2s ease-in-out infinite;
+}
+:host([data-paused]) i {
+  animation-play-state: paused;
+}
+@keyframes blink {
+  50% {
+    opacity: 0.15;
+  }
+}

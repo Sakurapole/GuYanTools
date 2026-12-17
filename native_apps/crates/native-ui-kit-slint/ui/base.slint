@@ -1,0 +1,236 @@
+export global UiTheme {
+    in property <bool> reduced-motion;
+    in property <bool> native-color-tools;
+    out property <duration> motion-time: reduced-motion ? 0ms : animation-tick();
+    in property <color> background: #f7fbff;
+    in property <color> surface: #ffffff;
+    in property <color> surface-muted: #f7fafe;
+    in property <color> text: #1e465a;
+    in property <color> text-muted: #648099;
+    in property <color> primary: #5c9ded;
+    in property <color> primary-action: #66ccff;
+    in property <color> primary-action-hover: #8ad9ff;
+    in property <color> border: #d8e2ea;
+    in property <color> primary-action-text: #1e465a;
+    in property <color> action-text: primary-action-text;
+    in property <color> overlay: #10203033;
+    in property <color> danger-soft: #ef44441f;
+    in property <length> control-height-sm: 30px;
+    in property <color> danger: #dc2626;
+    in property <length> space-xs: 4px;
+    in property <length> space-sm: 8px;
+    in property <length> space-md: 12px;
+    in property <length> space-lg: 16px;
+    in property <length> space-xl: 24px;
+    in property <length> radius-sm: 6px;
+    in property <length> radius-md: 8px;
+    in property <length> radius-lg: 14px;
+    in property <length> control-height-md: 36px;
+    in property <length> control-height-lg: 42px;
+    in property <length> font-size-sm: 13px;
+    in property <length> font-size-md: 14px;
+    in property <length> font-size-lg: 16px;
+    in property <string> font-family: "Inter";
+}
+
+export component Surface inherits Rectangle {
+    background: UiTheme.surface;
+    border-color: UiTheme.border;
+    border-width: 1px;
+    border-radius: UiTheme.radius-md;
+}
+
+export component NativeText inherits Text {
+    in property <string> tone: "default";
+    color: tone == "muted" ? UiTheme.text-muted : tone == "danger" ? UiTheme.danger : UiTheme.text;
+    overflow: elide;
+    vertical-alignment: center;
+    font-size: UiTheme.font-size-md;
+    font-family: UiTheme.font-family;
+}
+
+
+export struct Entry {
+    key: string, label: string, icon: string, detail: string, disabled: bool,
+    selectable: bool, locked: bool, selected: bool, expanded: bool, branch: bool, depth: int, position: int, divider: bool, tint: color,
+}
+
+// Controlled values live in the host. Editors only own transient interaction state.
+export struct View {
+    kind: string, label: string, heading: string, description: string, hint: string,
+    placeholder: string, value: string, display: string, query: string, icon: string,
+    action-label: string, aria-label: string, size: string, variant: string, position: string,
+    state: string, prefix: string, suffix: string, error: string, input-type: string,
+    disabled: bool, checked: bool, mixed: bool, focused: bool, active: bool, open: bool,
+    read-only: bool, required: bool, clearable: bool, transparent: bool, bordered: bool,
+    interactive: bool, hoverable: bool, block: bool, removable: bool, close-mask: bool,
+    close-esc: bool, loading: bool, failed: bool, streaming: bool, show-on-hover: bool,
+    number: float, lower: float, upper: float, step: float, rows: int, count: int,
+    precision: int, delay: int, minute-step: int, tint: color, offset: float,
+    footer: string, source-title: string, target-title: string, empty-text: string,
+    horizontal: bool, compact: bool, modal: bool, directory: bool, subtle: bool, danger: bool,
+    padding: float, radius: float, indent: float, extent: float, show-input: bool,
+    year: int, month: int, day: int, hour: int, minute: int, with-time: bool,
+    can-add-all: bool, can-remove-all: bool, source-empty: string, target-empty: string,
+    resize-mode: string, smooth-wheel: bool, scroll-y: bool, always-visible: bool,
+    stretch: bool, first-tab: int, last-tab: int, next-tab: int, prev-tab: int, active-tab: int,
+    entries: [Entry], secondary: [Entry], samples: [float],
+}
+
+export component Pressable inherits TouchArea {
+    callback activate();
+    callback navigate(int);
+    callback accept-key();
+    in property <bool> keyboard-select;
+    out property <bool> focused: keys.has-focus;
+    mouse-cursor: self.enabled ? pointer : default;
+    accessible-role: button;
+    accessible-enabled: self.enabled;
+    accessible-action-default => { if self.enabled { self.activate(); } }
+    forward-focus: keys;
+    clicked => { keys.focus(); root.activate(); }
+    keys := FocusScope {
+        // Receive key events without stealing pointer presses from the TouchArea.
+        width: 0; height: 0;
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if e.text == Key.Return || e.text == " " {
+                if root.keyboard-select { root.accept-key(); } else { root.activate(); }
+                return accept;
+            }
+            if e.text == Key.UpArrow || e.text == Key.LeftArrow { root.navigate(-1); return accept; }
+            if e.text == Key.DownArrow || e.text == Key.RightArrow { root.navigate(1); return accept; }
+            reject
+        }
+    }
+}
+
+export component Chevron inherits Path {
+    in property <bool> up;
+    width: 10px; height: 6px;
+    commands: up ? "M0 6 L5 0 L10 6" : "M0 0 L5 6 L10 0";
+    stroke-width: 1.6px; stroke: UiTheme.text-muted;
+}
+
+// Keep the catalog symbols independent of the system font fallback chain.
+export component NativeToolIcon inherits Rectangle {
+    in property <string> icon;
+    private property <string> outline:
+        icon == "▤" || icon == "file" ? "M5 2H14L20 8V22H5Z M14 2V8H20 M8 12H17 M8 16H15" :
+        icon == "↻" || icon == "sync" ? "M20 9C18 3 11 1 6 5C2 8 2 15 6 19C11 23 19 21 21 14 M20 3V9H14" :
+        icon == "⌕" || icon == "search" ? "M17 10A7 7 0 1 1 3 10A7 7 0 1 1 17 10Z M15 15L22 22" :
+        icon == "+" || icon == "add" ? "M12 3V21 M3 12H21" :
+        icon == "☆" || icon == "star" ? "M12 2L15 9L22 10L17 15L18 22L12 18L6 22L7 15L2 10L9 9Z" : "";
+    if root.outline != "": Path {
+        width: parent.width; height: parent.height;
+        viewbox-width: 24; viewbox-height: 24;
+        commands: root.outline; stroke: UiTheme.text; stroke-width: max(1.5px, parent.width/12);
+    }
+    if root.outline == "": NativeText {
+        text: root.icon; font-size: parent.height; horizontal-alignment: center;
+    }
+}
+
+export component NativeButton inherits Surface {
+    in property <string> label;
+    in property <string> icon;
+    in property <string> aria-label: label;
+    in property <string> variant: "secondary";
+    in property <string> size: "md";
+    in property <string> family: UiTheme.font-family;
+    in property <bool> disabled;
+    in property <bool> active;
+    in property <bool> focused;
+    in property <bool> align-left;
+    callback clicked();
+    callback navigate(int);
+    callback accept-key();
+    in property <bool> keyboard-select;
+    out property <bool> hovered: tap.has-hover;
+    out property <bool> has-key-focus: tap.focused;
+    forward-focus: tap;
+    private property <bool> hot: !disabled && (hovered || tap.pressed || active);
+    private property <bool> primary: variant == "primary";
+    private property <bool> danger: variant == "danger";
+    private property <bool> flat: variant == "ghost" || variant == "link";
+    preferred-height: size == "sm" ? UiTheme.control-height-sm : size == "lg" ? UiTheme.control-height-lg : UiTheme.control-height-md;
+    preferred-width: max(self.preferred-height, caption.preferred-width + (size == "sm" ? 20px : size == "lg" ? 36px : 28px));
+    opacity: disabled ? 0.48 : 1;
+    background: primary ? (hot ? UiTheme.primary-action-hover : UiTheme.primary-action) : danger ? (hot ? UiTheme.danger.brighter(12%) : UiTheme.danger) : hot ? UiTheme.primary.transparentize(0.84) : flat ? transparent : UiTheme.surface;
+    border-color: focused || tap.focused ? UiTheme.primary : flat || primary || danger ? transparent : UiTheme.border;
+    border-width: focused || tap.focused ? 2px : 1px;
+    animate background { duration: UiTheme.reduced-motion ? 0ms : 110ms; }
+    private property <bool> leading-icon: align-left && icon != "";
+    if root.leading-icon: NativeToolIcon { icon: root.icon; x: 10px; width: 18px; height: 18px; }
+    caption := NativeText {
+        x: root.leading-icon ? 38px : root.align-left ? 10px : 3px;
+        width: parent.width - self.x - (root.align-left ? 10px : 3px);
+        text: root.leading-icon ? root.label : root.icon + (root.icon != "" && root.label != "" ? "  " : "") + root.label;
+        color: root.primary ? UiTheme.action-text : root.danger ? white : root.variant == "link" ? UiTheme.primary : UiTheme.text;
+        font-family: root.family;
+        font-size: root.size == "sm" ? UiTheme.font-size-sm : root.size == "lg" ? UiTheme.font-size-lg : UiTheme.font-size-md;
+        font-weight: 550;
+        horizontal-alignment: root.align-left ? left : center;
+        y: tap.pressed ? (parent.height - self.height) / 2 + 1px : (parent.height - self.height) / 2;
+    }
+    tap := Pressable {
+        enabled: !root.disabled;
+        accessible-label: root.aria-label;
+        keyboard-select: root.keyboard-select;
+        accept-key => { root.accept-key(); }
+        activate => { root.clicked(); }
+        navigate(n) => { root.navigate(n); }
+    }
+}
+
+export component NativeInput inherits Surface {
+    in property <string> value;
+    in property <string> placeholder;
+    in property <string> label;
+    in property <bool> disabled;
+    in property <bool> read-only;
+    in property <bool> multiline;
+    in property <bool> invalid;
+    in property <bool> focused;
+    in property <bool> password;
+    in property <bool> numeric;
+    callback send(string, string);
+    callback navigate(int);
+    callback accepted(string);
+    private property <bool> dirty;
+    forward-focus: editor;
+    preferred-height: UiTheme.control-height-md;
+    border-color: invalid ? UiTheme.danger : editor.has-focus || focused ? UiTheme.primary : UiTheme.border;
+    border-width: editor.has-focus || focused ? 2px : 1px;
+    opacity: disabled ? 0.55 : 1;
+    if editor.text == "": NativeText { x: 12px; width: parent.width - 24px; text: root.placeholder; tone: "muted"; }
+    changed value => { if root.value != editor.text { editor.text = root.value; } }
+    editor := TextInput {
+        x: 12px; y: 6px; width: parent.width - 24px; height: parent.height - 12px;
+        text: root.value;
+        accessible-label: root.label;
+        enabled: !root.disabled;
+        read-only: root.read-only;
+        input-type: root.password ? InputType.password : root.numeric ? InputType.number : InputType.text;
+        single-line: !root.multiline;
+        wrap: root.multiline ? word-wrap : no-wrap;
+        vertical-alignment: root.multiline ? top : center;
+        color: UiTheme.text;
+        font-size: UiTheme.font-size-md;
+        font-family: UiTheme.font-family;
+        selection-background-color: UiTheme.primary-action;
+        selection-foreground-color: UiTheme.action-text;
+        edited => { root.dirty = true; root.send("input", self.text); }
+        accepted => { root.dirty = false; root.accepted(self.text); }
+        changed has-focus => {
+            if !self.has-focus && root.dirty { root.dirty = false; root.send("change", self.text); }
+            root.send(self.has-focus ? "focus" : "blur", "");
+        }
+        key-pressed(e) => {
+            if !root.multiline && (e.text == Key.UpArrow || e.text == Key.DownArrow) {
+                root.navigate(e.text == Key.UpArrow ? -1 : 1); return accept;
+            }
+            reject
+        }
+    }
+}

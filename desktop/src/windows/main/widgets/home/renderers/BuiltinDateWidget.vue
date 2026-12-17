@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import type { DateWidgetConfig, GridItem } from '../../../types/grid';
+import { resolveWidgetSizeTier } from '../widget_size';
 import { normalizeWidgetConfig } from '../registry';
 
 const props = defineProps<{
@@ -13,8 +14,9 @@ const timer = ref<number | null>(null);
 const config = computed(
   () => normalizeWidgetConfig('date', props.item.widgetConfig) as DateWidgetConfig
 );
-const isCompact = computed(() => props.item.colSpan <= 2 && props.item.rowSpan <= 2);
-const isLarge = computed(() => props.item.colSpan >= 4 && props.item.rowSpan >= 3);
+const sizeTier = computed(() => resolveWidgetSizeTier(props.item.colSpan, props.item.rowSpan));
+const isCompact = computed(() => sizeTier.value === 'compact');
+const isLarge = computed(() => sizeTier.value === 'expanded');
 
 const dateFormatter = computed(
   () =>

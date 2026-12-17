@@ -1,0 +1,19 @@
+@import '../../styles/motion.css';
+:host {
+  display: inline-flex;
+  width: var(--gt-morph-icon-size, 24px);
+  aspect-ratio: 1;
+}
+svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+path {
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2.4;
+  transition: d var(--timing);
+}

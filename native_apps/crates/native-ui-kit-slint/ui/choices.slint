@@ -1,0 +1,89 @@
+import { Chevron, View, UiTheme, NativeButton, NativeInput, NativeText, Surface } from "base.slint";
+import { ScrollView } from "std-widgets.slint";
+
+export component NativeChoices inherits Rectangle {
+    in property <View> v;
+    callback send(string, string);
+    private property <bool> command: v.kind == "command-palette";
+    private property <bool> font: v.kind == "font-picker";
+    private property <bool> suggest: v.kind == "suggest-input";
+    private property <bool> menu: v.kind == "menu";
+    private property <bool> shown: v.open || command;
+    private property <int> highlight: 0;
+    private property <length> pane-height: min(root.height - 72px, 14px + 36px*max(1,min(6,v.entries.length)) + (font ? 42px : 0px));
+    private property <length> pane-width: min(root.width - 36px, command ? 390px : menu ? 240px : 306px);
+    changed shown => { root.highlight = 0; }
+    function choose(i: int) {
+        if i >= 0 && i < v.entries.length && !v.entries[i].disabled && !v.entries[i].divider {
+            root.send(command || menu ? "activate" : "change", v.entries[i].key);
+            if menu { root.send("close", "item"); }
+        }
+    }
+    function move(n: int) {
+        if !shown { root.send("open", ""); }
+        root.highlight = clamp(root.highlight+n,0,max(0,v.entries.length - 1));
+        if root.highlight < v.entries.length && v.entries[root.highlight].disabled {
+            root.highlight = clamp(root.highlight+n,0,max(0,v.entries.length - 1));
+        }
+    }
+    if shown && !command: TouchArea { clicked => { root.send("close", "outside"); } }
+    anchor := Rectangle {
+        width: root.pane-width; height: 38px;
+        visible: !root.menu || !root.shown;
+        y: (root.height - self.height)/2 - (root.command ? root.pane-height/2 : root.shown ? max(0px, root.pane-height - (root.height - self.height)/2 + 20px) : 0px);
+        if !root.command && !root.suggest: NativeButton {
+            label: root.menu ? root.v.label : root.v.display == "" ? root.v.placeholder : root.v.display;
+            align-left: !root.menu; disabled: root.v.disabled; active: root.shown;
+            family: root.font ? root.v.value : UiTheme.font-family;
+            keyboard-select: root.shown;
+            accept-key => { root.choose(root.highlight); }
+            clicked => { root.send("activate", ""); }
+            navigate(n) => { root.move(n); }
+            Chevron { x: parent.width - 24px; up: root.shown; }
+        }
+        if root.command || root.suggest: NativeInput {
+            value: root.command ? root.v.query : root.v.value;
+            placeholder: root.v.placeholder; disabled: root.v.disabled;
+            send(a,b) => {
+                if a == "input" { root.highlight = 0; root.send(root.command ? "query" : "input",b); }
+                if a == "focus" || a == "blur" { root.send(a,b); }
+                if root.suggest && (a == "input" || a == "focus") && !root.shown { root.send("open", ""); }
+            }
+            navigate(n) => { root.move(n); }
+            accepted(t) => { if root.v.entries.length > 0 { root.choose(root.highlight); } else if root.suggest { root.send("change", t); } }
+        }
+    }
+    if shown: Surface {
+        width: root.pane-width; height: root.pane-height;
+        y: root.menu ? (parent.height - self.height)/2 : anchor.y + anchor.height + 5px;
+        drop-shadow-blur: 12px; drop-shadow-offset-y: 4px; drop-shadow-color: UiTheme.overlay;
+        TouchArea {}
+        VerticalLayout {
+            padding: 7px; spacing: 6px;
+            if root.font: NativeInput {
+                height: 36px; value: root.v.query; placeholder: "Search fonts";
+                init => { self.focus(); }
+                send(a,b) => { if a == "input" { root.highlight = 0; root.send("query", b); } }
+                navigate(n) => { root.move(n); }
+                accepted(t) => { root.choose(root.highlight); }
+            }
+            if root.v.entries.length == 0: NativeText { text: "No results"; tone: "muted"; horizontal-alignment: center; }
+            if root.v.entries.length > 0: ScrollView {
+                content-height: 36px * root.v.entries.length;
+                content-y: min(0px, self.visible-height - (root.highlight + 1)*36px);
+                for row[i] in root.v.entries: Rectangle {
+                    y: i*36px; height: 36px;
+                    if row.divider: Rectangle { height: 1px; background: UiTheme.border; }
+                    if !row.divider: NativeButton {
+                        variant: "ghost"; disabled: row.disabled || root.v.disabled;
+                        align-left: true; active: row.selected || root.highlight == i;
+                        label: row.label; icon: row.icon; family: root.font ? row.key : UiTheme.font-family;
+                        clicked => { root.choose(i); }
+                        navigate(n) => { root.move(n); }
+                        if row.selected: Path { width: 12px; height: 9px; stroke: UiTheme.primary; stroke-width: 2px; commands: "M0 4L4 8L12 0"; x: parent.width - 28px; }
+                    }
+                }
+            }
+        }
+    }
+}

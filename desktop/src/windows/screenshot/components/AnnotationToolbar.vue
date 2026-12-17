@@ -166,7 +166,7 @@ const tools: ToolDef[] = [
   gap: 4px;
   padding: 6px 10px;
   border-radius: 10px;
-  background: rgba(15, 23, 42, 0.94);
+  background: var(--ui-surface-glass-strong, rgba(15, 23, 42, 0.94));
   backdrop-filter: blur(8px);
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
   user-select: none;
@@ -200,7 +200,7 @@ const tools: ToolDef[] = [
   border: 1px solid transparent;
   border-radius: 6px;
   background: transparent;
-  color: #e2e8f0;
+  color: var(--ui-text-primary, #e2e8f0);
   cursor: pointer;
   transition:
     background 0.15s,
@@ -212,8 +212,8 @@ const tools: ToolDef[] = [
 }
 
 .annotation-toolbar__tool-btn--active {
-  background: rgba(56, 189, 248, 0.2);
-  border-color: #38bdf8;
+  background: color-mix(in srgb, var(--primary-color, #38bdf8) 20%, transparent);
+  border-color: var(--primary-color, #38bdf8);
 }
 
 .annotation-toolbar__tool-icon {
@@ -268,7 +268,7 @@ const tools: ToolDef[] = [
 .annotation-toolbar__width-dot {
   display: block;
   border-radius: 50%;
-  background: #e2e8f0;
+  background: var(--ui-text-primary, #e2e8f0);
 }
 
 .annotation-toolbar__action-btn {
@@ -320,11 +320,11 @@ const tools: ToolDef[] = [
 }
 
 .annotation-toolbar__confirm-btn--ok {
-  background: #38bdf8;
-  color: #0f172a;
+  background: var(--primary-color, #38bdf8);
+  color: var(--gt-color-primary-action-text, #0f172a);
 }
 
 .annotation-toolbar__confirm-btn--ok:hover {
-  background: #7dd3fc;
+  background: var(--gt-color-primary-action-hover, #7dd3fc);
 }
 </style>

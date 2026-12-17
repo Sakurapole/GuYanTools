@@ -19,6 +19,7 @@ import type {
 } from '@/contracts/workspace_window';
 import type { AiApi, AiCanvasPreviewPayload, AiResearchEvent, AiStreamEvent } from '@/contracts/ai';
 import type { PluginHostApi } from '@/contracts/plugin_host';
+import type { HostOverlayApi, HostOverlayAction, HostOverlayState } from '@/contracts/host_overlay';
 import type { NotificationApi, NotificationPayload } from '@/contracts/notification';
 import type { SaveFileOptions, SelectFileOptions, ShellApi } from '@/contracts/shell';
 import type { TabPreviewApi } from '@/contracts/tab_preview';
@@ -128,6 +129,7 @@ const homeProfileApi: HomeProfileApi = {
 contextBridge.exposeInMainWorld('homeProfileApi', homeProfileApi);
 
 const pluginHostApi: PluginHostApi = {
+  prepareDevelopmentDemo: () => ipcRenderer.invoke('plugin-host:prepare-development-demo'),
   getHostSummary: () => ipcRenderer.invoke('plugin-host:get-summary'),
   listPlugins: () => ipcRenderer.invoke('plugin-host:list-plugins'),
   listPages: () => ipcRenderer.invoke('plugin-host:list-pages'),
@@ -142,6 +144,14 @@ const pluginHostApi: PluginHostApi = {
   setPluginSetting: (pluginId: string, key: string, value: unknown) =>
     ipcRenderer.invoke('plugin-host:set-plugin-setting', pluginId, key, value),
   listPluginJobs: (pluginId) => ipcRenderer.invoke('plugin-host:list-jobs', pluginId),
+  listNativeRuntimes: () => ipcRenderer.invoke('plugin-host:list-native-runtimes'),
+  controlNativeWindow: (pluginId, action) => ipcRenderer.invoke('plugin-host:control-native-window', pluginId, action),
+  onNativeRuntimesChanged: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, summaries: Parameters<typeof listener>[0]) => listener(summaries);
+    ipcRenderer.on('plugin-host:native-runtimes-changed', handler);
+    return () => ipcRenderer.removeListener('plugin-host:native-runtimes-changed', handler);
+  },
+  stopNativeRuntime: (pluginId) => ipcRenderer.invoke('plugin-host:stop-native-runtime', pluginId),
   executePluginCommand: (pluginId, commandId, payload) =>
     ipcRenderer.invoke('plugin-host:execute-command', pluginId, commandId, payload),
   installPluginFromPackage: (
@@ -424,6 +434,12 @@ const screenshotApi: ScreenshotApi = {
     ipcRenderer.invoke('screenshot:capture-region', region, displayId),
   completeOverlayCapture: (result) => ipcRenderer.invoke('screenshot-overlay:complete', result),
   closeOverlay: () => ipcRenderer.invoke('screenshot-overlay:close'),
+  getCaptureOptions: () => ipcRenderer.invoke('screenshot-overlay:get-options'),
+  onCaptureClosed: (listener) => {
+    const wrappedListener = () => listener();
+    ipcRenderer.on('screenshot:capture-closed', wrappedListener);
+    return () => ipcRenderer.removeListener('screenshot:capture-closed', wrappedListener);
+  },
   onCaptureOptions: (listener) => {
     const wrappedListener = (
       _event: Electron.IpcRendererEvent,
@@ -439,6 +455,11 @@ const screenshotApi: ScreenshotApi = {
     ) => listener(payload);
     ipcRenderer.on('screenshot:capture-result', wrappedListener);
     return () => ipcRenderer.removeListener('screenshot:capture-result', wrappedListener);
+  },
+  onNativeAiRequest: (listener) => {
+    const wrappedListener = () => listener();
+    ipcRenderer.on('screenshot:native-ai-request', wrappedListener);
+    return () => ipcRenderer.removeListener('screenshot:native-ai-request', wrappedListener);
   },
   saveToClipboard: (pngBase64) => ipcRenderer.invoke('screenshot:save-to-clipboard', pngBase64),
   saveToFile: (pngBase64, defaultName) =>
@@ -710,7 +731,7 @@ const webviewApi = {
     ipcRenderer.invoke('webview:get-injected-scripts', domain),
   openNewWindow: (url: string) => ipcRenderer.invoke('webview:open-new-window', url),
   clearSession: () => ipcRenderer.invoke('webview:clear-session'),
-  // Chrome æ‰©å±•ç®¡ç†
+  // Chrome À©Õ¹¹ÜÀí
   installExtension: (sourcePath: string) =>
     ipcRenderer.invoke('webview:install-extension', sourcePath),
   removeExtension: (id: string) => ipcRenderer.invoke('webview:remove-extension', id),
@@ -807,7 +828,7 @@ const androidApi: AndroidToolsApi = {
 };
 contextBridge.exposeInMainWorld('androidApi', androidApi);
 
-// â”€â”€ SSH API â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ©¤©¤ SSH API ©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤
 
 const sshApi: SshApi = {
   // Profile CRUD
@@ -829,7 +850,11 @@ const sshApi: SshApi = {
   detachToWindow: (sessionId: string, label?: string) =>
     ipcRenderer.invoke('terminal:detach-to-window', sessionId, 'ssh', label ?? ''),
   getBuffer: (sessionId: string) => ipcRenderer.invoke('ssh:get-buffer', sessionId),
+  getBufferSnapshot: (sessionId: string) =>
+    ipcRenderer.invoke('ssh:get-buffer-snapshot', sessionId),
   clearBuffer: (sessionId: string) => ipcRenderer.invoke('ssh:clear-buffer', sessionId),
+  setOutputPaused: (sessionId: string, paused: boolean) =>
+    ipcRenderer.invoke('ssh:set-output-paused', sessionId, paused),
 
   // I/O
   write: (sessionId: string, data: string) => ipcRenderer.invoke('ssh:write', sessionId, data),
@@ -1014,6 +1039,28 @@ contextBridge.exposeInMainWorld('ftpApi', ftpApi);
 
 import type { TrayApi } from '@/contracts/tray';
 import type { ProcessManagerApi } from '@/contracts/process_manager';
+import type { SplashApi, SplashStartupProgressPayload } from '@/contracts/splash';
+
+const splashApi: SplashApi = {
+  getProgress: () => ipcRenderer.invoke('splash:get-progress'),
+  onProgress: (listener: (payload: SplashStartupProgressPayload) => void) => {
+    const wrapped = (_event: Electron.IpcRendererEvent, payload: SplashStartupProgressPayload) =>
+      listener(payload);
+    ipcRenderer.on('splash:progress', wrapped);
+    return () => ipcRenderer.removeListener('splash:progress', wrapped);
+  },
+  enterApp: () => ipcRenderer.send('splash:enter-app'),
+  onStartExit: (listener: () => void) => {
+    const wrapped = () => listener();
+    ipcRenderer.on('splash:start-exit', wrapped);
+    return () => ipcRenderer.removeListener('splash:start-exit', wrapped);
+  },
+  notifyExitFinished: () => ipcRenderer.send('splash:exit-finished'),
+  reportMainRendererProgress: (percent: number) =>
+    ipcRenderer.send('splash:main-renderer-progress', percent),
+  notifyMainRendererReady: () => ipcRenderer.send('splash:main-renderer-ready'),
+};
+contextBridge.exposeInMainWorld('splashApi', splashApi);
 
 const trayApi: TrayApi = {
   quit: () => ipcRenderer.send('tray:quit'),
@@ -1032,3 +1079,22 @@ const processManagerApi: ProcessManagerApi = {
   killProcess: (pid: number) => ipcRenderer.invoke('process-manager:kill', pid),
 };
 contextBridge.exposeInMainWorld('processManagerApi', processManagerApi);
+
+const hostOverlayApi: HostOverlayApi = {
+  present: (state) => ipcRenderer.invoke('host-overlay:present', state),
+  publish: (state) => ipcRenderer.invoke('host-overlay:publish', state),
+  ready: () => ipcRenderer.invoke('host-overlay:ready'),
+  finish: () => ipcRenderer.invoke('host-overlay:finish'),
+  dispatch: (action) => ipcRenderer.invoke('host-overlay:dispatch', action),
+  onState: (listener) => {
+    const wrapped = (_event: Electron.IpcRendererEvent, state: HostOverlayState | null) => listener(state);
+    ipcRenderer.on('host-overlay:state', wrapped);
+    return () => ipcRenderer.removeListener('host-overlay:state', wrapped);
+  },
+  onAction: (listener) => {
+    const wrapped = (_event: Electron.IpcRendererEvent, action: HostOverlayAction) => listener(action);
+    ipcRenderer.on('host-overlay:action', wrapped);
+    return () => ipcRenderer.removeListener('host-overlay:action', wrapped);
+  },
+};
+contextBridge.exposeInMainWorld('hostOverlayApi', hostOverlayApi);

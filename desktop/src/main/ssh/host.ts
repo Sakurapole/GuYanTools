@@ -48,6 +48,8 @@ type JsSshHostConstructor = new (db: unknown) => {
   disconnect(sessionId: string): void;
   write(sessionId: string, data: string): void;
   resizeSession(input: unknown): void;
+  setOutputPaused(sessionId: string, paused: boolean): void;
+  clearOutput(sessionId: string): number;
   listKnownHosts(): Promise<SshKnownHost[]>;
   verifyHostFingerprint(
     host: string,
@@ -82,11 +84,15 @@ type JsSshHostInstance = InstanceType<JsSshHostConstructor>;
 
 class SshHost {
   private static readonly MAX_SESSION_BUFFER_CHARS = 2_000_000;
+  private static readonly DATA_BROADCAST_BATCH_MS = 16;
 
   private host!: JsSshHostInstance;
   private readonly emitter = new EventEmitter();
   private readonly sessionBuffers = new Map<string, string>();
+  private readonly bufferGenerations = new Map<string, number>();
   private readonly attachedTargets = new Map<string, string>();
+  private readonly pendingDataBroadcasts = new Map<string, SshEventEnvelope>();
+  private dataBroadcastTimer: ReturnType<typeof setTimeout> | null = null;
   private initialized = false;
 
   /** Lazy initialization — call after dbManager.initialize() */
@@ -97,10 +103,19 @@ class SshHost {
     this.host.registerEventSink((payload: string) => {
       try {
         const rawEvent = JSON.parse(payload) as SshEventEnvelope;
+        const currentGeneration = this.bufferGenerations.get(rawEvent.sessionId) ?? 0;
+        const eventGeneration = rawEvent.bufferGeneration ?? currentGeneration;
+        if (eventGeneration < currentGeneration) return;
+        this.bufferGenerations.set(rawEvent.sessionId, eventGeneration);
         this.updateSessionBuffer(rawEvent);
-        const event = this.withAttachedTarget(rawEvent);
+        const event = this.withAttachedTarget({ ...rawEvent, bufferGeneration: eventGeneration });
         this.emitter.emit('event', event);
-        this.broadcast(event);
+        if (event.eventType === 'data') {
+          this.queueDataBroadcast(event);
+        } else {
+          this.flushDataBroadcasts();
+          this.broadcast(event);
+        }
       } catch (err) {
         console.error('[SshHost] Failed to parse SSH event payload:', err);
       }
@@ -184,12 +199,28 @@ class SshHost {
     this.host.resizeSession(input);
   }
 
+  setOutputPaused(sessionId: string, paused: boolean) {
+    this.host.setOutputPaused(sessionId, paused);
+  }
+
   getBuffer(sessionId: string) {
     return this.sessionBuffers.get(sessionId) ?? '';
   }
 
+  getBufferSnapshot(sessionId: string) {
+    return {
+      buffer: this.getBuffer(sessionId),
+      bufferGeneration: this.bufferGenerations.get(sessionId) ?? 0,
+    };
+  }
+
   clearBuffer(sessionId: string) {
+    const generation = this.host.clearOutput(sessionId);
+    this.bufferGenerations.set(sessionId, generation);
     this.sessionBuffers.set(sessionId, '');
+    this.pendingDataBroadcasts.delete(sessionId);
+    this.broadcast({ eventType: 'buffer-clear', sessionId, bufferGeneration: generation });
+    return generation;
   }
 
   attachSession(sessionId: string, target: string) {
@@ -363,6 +394,7 @@ class SshHost {
     };
 
     this.emitter.emit('event', event);
+    this.flushDataBroadcasts();
     this.broadcast(event);
   }
 
@@ -398,6 +430,31 @@ class SshHost {
         win.webContents.send('ssh:event', event);
       }
     }
+  }
+
+  private queueDataBroadcast(event: SshEventEnvelope) {
+    const previous = this.pendingDataBroadcasts.get(event.sessionId);
+    this.pendingDataBroadcasts.set(event.sessionId, {
+      ...event,
+      data: `${previous?.data ?? ''}${event.data ?? ''}`,
+    });
+
+    if (this.dataBroadcastTimer !== null) return;
+    this.dataBroadcastTimer = setTimeout(() => {
+      this.dataBroadcastTimer = null;
+      this.flushDataBroadcasts();
+    }, SshHost.DATA_BROADCAST_BATCH_MS);
+  }
+
+  private flushDataBroadcasts() {
+    if (this.dataBroadcastTimer !== null) {
+      clearTimeout(this.dataBroadcastTimer);
+      this.dataBroadcastTimer = null;
+    }
+
+    const events = [...this.pendingDataBroadcasts.values()];
+    this.pendingDataBroadcasts.clear();
+    for (const event of events) this.broadcast(event);
   }
 }
 

@@ -22,4 +22,20 @@ describe('home grouped connection widget tab scrolling', () => {
     expect(source).toContain('scrollBy({');
     expect(source).toContain('direction * Math.max');
   });
+
+  it.each(componentPaths)('keeps the tab rail full width beside the card title in %s', (path) => {
+    const source = readFileSync(path, 'utf8');
+    const widgetPrefix = path.includes('Ftp') ? 'ftp' : 'terminal';
+    const headerMain = source.indexOf(`class="${widgetPrefix}-group-widget__header-main"`);
+    const titleRow = source.indexOf(`class="${widgetPrefix}-group-widget__title-row"`);
+    const count = source.indexOf(`class="${widgetPrefix}-group-widget__count"`);
+    const tabStrip = source.indexOf(`class="${widgetPrefix}-group-widget__tab-strip"`);
+
+    expect(headerMain).toBeGreaterThan(-1);
+    expect(titleRow).toBeGreaterThan(headerMain);
+    expect(count).toBeGreaterThan(titleRow);
+    expect(tabStrip).toBeGreaterThan(headerMain);
+    expect(source).toContain(`.${widgetPrefix}-group-widget__title-row`);
+    expect(source).toContain(`.${widgetPrefix}-group-widget__tab-strip`);
+  });
 });

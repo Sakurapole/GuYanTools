@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import type { ConnectionLayoutWidgetConfig, GridItem } from '../../../types/grid';
+import { resolveWidgetSizeTier } from '../widget_size';
 import {
   CONNECTION_LAYOUTS_CHANGED_EVENT,
   describeConnectionLayoutConfig,
@@ -34,8 +35,9 @@ const layout = computed<ConnectionLayoutConfig | null>(() => {
   void refreshTick.value;
   return config.value.layoutId ? getConnectionLayoutConfig(config.value.layoutId) : null;
 });
-const isWide = computed(() => props.item.colSpan >= 4);
-const isTall = computed(() => props.item.rowSpan >= 3);
+const sizeTier = computed(() => resolveWidgetSizeTier(props.item.colSpan, props.item.rowSpan));
+const isWide = computed(() => sizeTier.value === 'expanded');
+const isTall = computed(() => sizeTier.value === 'expanded');
 const title = computed(() => layout.value?.name || props.item.label || '连接布局');
 const meta = computed(() =>
   layout.value ? describeConnectionLayoutConfig(layout.value) : '选择布局后可快速打开多连接工作区'

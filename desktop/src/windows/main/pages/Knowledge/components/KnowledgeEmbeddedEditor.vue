@@ -98,7 +98,11 @@ onBeforeUnmount(() => {
   disposed = true;
   resizeObserver?.disconnect();
   resizeObserver = null;
-  if (mountId) void window.pluginHostApi?.unmountKnowledgeEditor(mountId);
+  if (mountId) {
+    void window.pluginHostApi?.unmountKnowledgeEditor(mountId).catch((error: unknown) => {
+      console.error('释放知识库编辑器失败', error);
+    });
+  }
   mountId = '';
 });
 </script>

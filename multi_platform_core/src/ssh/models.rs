@@ -295,6 +295,8 @@ pub struct SshEventEnvelope {
     pub status: Option<String>,
     pub message: Option<String>,
     pub exit_code: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub buffer_generation: Option<u64>,
 }
 
 // ============================================================

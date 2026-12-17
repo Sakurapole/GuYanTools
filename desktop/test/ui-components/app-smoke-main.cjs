@@ -25,9 +25,9 @@ app.on('browser-window-created', (_event, window) => {
   window.show = () => {};
   window.focus = () => {};
   window.webContents.setBackgroundThrottling(false);
-  window.webContents.on('console-message', (_consoleEvent, level, message) => {
+  window.webContents.on('console-message', ({ level, message }) => {
     if (/\[Vue warn\]|Failed to resolve component|Extraneous non-props/.test(message)) rendererWarnings.push(message);
-    if (level === 3 && /TypeError|ReferenceError|SyntaxError|Unhandled.*error/i.test(message)) rendererErrors.push(message);
+    if (level === 'error' && /TypeError|ReferenceError|SyntaxError|Unhandled.*error/i.test(message)) rendererErrors.push(message);
   });
 });
 require(path.resolve(__dirname, '../../.vite/build/index.js'));

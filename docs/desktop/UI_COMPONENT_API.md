@@ -6,6 +6,62 @@ Complex properties are JavaScript properties, not JSON HTML attributes. Vue plug
 
 Parts rendered in a body portal cannot be styled with `host::part(...)`. Use the documented variables on the host; the shared overlay stylesheet receives them. Tree parts are forwarded with `exportparts`.
 
+## gt-action-confirm
+
+| Kind | Name | Type | Default | HTML attribute override |
+| --- | --- | --- | --- | --- |
+| Prop | `label` | `inferred` | `'长按确认'` |  |
+| Prop | `holdMs` | `inferred` | `900` |  |
+| Prop | `disabled` | `inferred` | `false` |  |
+| Event | `gt-confirm` | `EventEmitter<void>` | `—` |  |
+
+Slots: none.
+
+Parts: `button`, `fill`.
+
+Variables: `--gt-motion-accent`, `--gt-motion-press`.
+
+## gt-activity-wave
+
+| Kind | Name | Type | Default | HTML attribute override |
+| --- | --- | --- | --- | --- |
+| Prop | `samples` | `number[]` | `[]` |  |
+| Prop | `label` | `inferred` | `'活动强度'` |  |
+
+Slots: none.
+
+Parts: `wave`, `bar`.
+
+Variables: `--gt-motion-accent`, `--gt-motion-duration`, `--gt-motion-curve`, `--gt-activity-wave-height`.
+
+## gt-animated-number
+
+| Kind | Name | Type | Default | HTML attribute override |
+| --- | --- | --- | --- | --- |
+| Prop | `value` | `inferred` | `0` |  |
+| Prop | `precision` | `inferred` | `0` |  |
+| Prop | `suffix` | `inferred` | `''` |  |
+
+Slots: none.
+
+Parts: `value`.
+
+Variables: `--gt-motion-accent`, `--gt-motion-duration`, `--gt-motion-curve`.
+
+## gt-animated-timeline
+
+| Kind | Name | Type | Default | HTML attribute override |
+| --- | --- | --- | --- | --- |
+| Prop | `steps` | `string[]` | `[]` |  |
+| Prop | `current` | `inferred` | `0` |  |
+| Prop | `failed` | `inferred` | `false` |  |
+
+Slots: none.
+
+Parts: `track`, `step`, `marker`.
+
+Variables: `--gt-motion-accent`, `--gt-motion-duration`, `--gt-motion-curve`.
+
 ## gt-button
 
 | Kind | Name | Type | Default | HTML attribute override |
@@ -80,6 +136,49 @@ Slots: none.
 Parts: `base`, `label`, `body`, `swatches`, `swatch`, `custom`, `native`, `input`, `eyedropper`, `reset`.
 
 Variables: `--gt-color-picker-swatch`.
+
+## gt-command-palette
+
+| Kind | Name | Type | Default | HTML attribute override |
+| --- | --- | --- | --- | --- |
+| Prop | `items` | `{ id: string; label: string; keywords?: string }[]` | `[]` |  |
+| Prop | `placeholder` | `inferred` | `'搜索命令'` |  |
+| Event | `gt-activate` | `EventEmitter<{ id: string }>` | `—` |  |
+| Event | `gt-close` | `EventEmitter<void>` | `—` |  |
+
+Slots: none.
+
+Parts: `panel`, `search`, `list`, `indicator`, `command`.
+
+Variables: `--gt-motion-accent`, `--gt-motion-duration`, `--gt-motion-curve`.
+
+## gt-compare-slider
+
+| Kind | Name | Type | Default | HTML attribute override |
+| --- | --- | --- | --- | --- |
+| Prop | `value` | `inferred` | `50` |  |
+| Prop | `label` | `inferred` | `'对比位置'` |  |
+| Event | `gt-change` | `EventEmitter<{ value: number }>` | `—` |  |
+
+Slots: `after`, `before`.
+
+Parts: `frame`, `after`, `before`, `divider`, `range`.
+
+Variables: `--gt-motion-accent`, `--gt-motion-duration`, `--gt-motion-curve`, `--gt-compare-slider-ratio`.
+
+## gt-completion-burst
+
+| Kind | Name | Type | Default | HTML attribute override |
+| --- | --- | --- | --- | --- |
+| Prop | `count` | `inferred` | `16` |  |
+| Prop | `label` | `inferred` | `'已完成'` |  |
+| Method | `celebrate` | `inferred` | `—` |  |
+
+Slots: `default`.
+
+Parts: `base`, `message`, `spark`.
+
+Variables: `--gt-motion-accent`, `--gt-motion-duration`, `--gt-motion-curve`.
 
 ## gt-date-picker
 
@@ -195,6 +294,20 @@ Slots: `icon`, `actions`, `default`.
 Parts: `base`, `icon`, `title`, `description`, `actions`.
 
 Variables: `--gt-empty-state-color`.
+
+## gt-expandable-card
+
+| Kind | Name | Type | Default | HTML attribute override |
+| --- | --- | --- | --- | --- |
+| Prop | `expanded` | `inferred` | `false` |  |
+| Prop | `heading` | `inferred` | `'详情'` |  |
+| Event | `gt-expanded-change` | `EventEmitter<{ expanded: boolean }>` | `—` |  |
+
+Slots: `heading`, `default`.
+
+Parts: `card`, `trigger`, `body`.
+
+Variables: `--gt-motion-accent`, `--gt-motion-duration`, `--gt-motion-curve`.
 
 ## gt-field
 
@@ -319,6 +432,33 @@ Parts: `base`.
 
 Variables: .
 
+## gt-liquid-progress
+
+| Kind | Name | Type | Default | HTML attribute override |
+| --- | --- | --- | --- | --- |
+| Prop | `value` | `inferred` | `0` |  |
+| Prop | `label` | `inferred` | `'容量'` |  |
+
+Slots: none.
+
+Parts: `vessel`, `water`, `label`.
+
+Variables: `--gt-motion-accent`, `--gt-motion-duration`, `--gt-motion-curve`, `--gt-liquid-progress-size`.
+
+## gt-magnetic-dock
+
+| Kind | Name | Type | Default | HTML attribute override |
+| --- | --- | --- | --- | --- |
+| Prop | `items` | `{ id: string; label: string; icon?: string }[]` | `[]` |  |
+| Prop | `label` | `inferred` | `'快捷工具'` |  |
+| Event | `gt-activate` | `EventEmitter<{ id: string }>` | `—` |  |
+
+Slots: none.
+
+Parts: `dock`, `item`, `icon`.
+
+Variables: `--gt-motion-accent`, `--gt-motion-duration`, `--gt-motion-curve`.
+
 ## gt-menu
 
 | Kind | Name | Type | Default | HTML attribute override |
@@ -361,6 +501,19 @@ Slots: `icon`, `default`, `suffix`.
 Parts: `base`, `icon`, `label`, `suffix`.
 
 Variables: `--gt-font-family`, `--gt-radius-xs`, `--gt-color-text`, `--gt-color-surface-muted`, `--gt-color-danger`.
+
+## gt-morph-icon
+
+| Kind | Name | Type | Default | HTML attribute override |
+| --- | --- | --- | --- | --- |
+| Prop | `shape` | `'play' \| 'pause' \| 'check' \| 'close' \| 'plus'` | `'play'` |  |
+| Prop | `label` | `inferred` | `''` |  |
+
+Slots: none.
+
+Parts: `icon`, `stroke`.
+
+Variables: `--gt-motion-accent`, `--gt-motion-duration`, `--gt-motion-curve`, `--gt-morph-icon-size`.
 
 ## gt-panel-header
 
@@ -413,6 +566,35 @@ Parts: `panel`.
 
 Variables: .
 
+## gt-progress-ring
+
+| Kind | Name | Type | Default | HTML attribute override |
+| --- | --- | --- | --- | --- |
+| Prop | `value` | `inferred` | `0` |  |
+| Prop | `label` | `inferred` | `'任务进度'` |  |
+| Prop | `failed` | `inferred` | `false` |  |
+
+Slots: none.
+
+Parts: `base`, `arc`, `label`.
+
+Variables: `--gt-motion-accent`, `--gt-motion-duration`, `--gt-motion-curve`, `--gt-progress-ring-size`.
+
+## gt-radial-menu
+
+| Kind | Name | Type | Default | HTML attribute override |
+| --- | --- | --- | --- | --- |
+| Prop | `label` | `inferred` | `'工具'` |  |
+| Prop | `items` | `{ id: string; label: string; icon?: string }[]` | `[]` |  |
+| Prop | `open` | `inferred` | `false` |  |
+| Event | `gt-activate` | `EventEmitter<{ id: string }>` | `—` |  |
+
+Slots: none.
+
+Parts: `stage`, `trigger`, `item`.
+
+Variables: `--gt-motion-accent`, `--gt-motion-duration`, `--gt-motion-curve`.
+
 ## gt-radio
 
 | Kind | Name | Type | Default | HTML attribute override |
@@ -448,6 +630,20 @@ Slots: none.
 Parts: `base`, `track`, `fill`, `input`, `thumb`.
 
 Variables: `--gt-font-family`, `--gt-range-track-background`, `--gt-color-border`, `--gt-range-progress`, `--gt-range-fill-background`, `--gt-color-primary`, `--gt-range-thumb-size`, `--gt-range-thumb-border-color`, `--gt-color-surface`, `--gt-range-thumb-background`, `--gt-range-thumb-shadow`, `--gt-focus-ring`.
+
+## gt-reorder-list
+
+| Kind | Name | Type | Default | HTML attribute override |
+| --- | --- | --- | --- | --- |
+| Prop | `items` | `{ id: string; label: string }[]` | `[]` |  |
+| Prop | `label` | `inferred` | `'调整顺序'` |  |
+| Event | `gt-reorder` | `EventEmitter<{ id: string; from: number; to: number; order: string[]; }>` | `—` |  |
+
+Slots: none.
+
+Parts: `list`, `row`, `handle`.
+
+Variables: `--gt-motion-accent`, `--gt-motion-duration`, `--gt-motion-curve`.
 
 ## gt-scrollbar
 
@@ -510,6 +706,32 @@ Parts: `base`, `main`, `label`, `hint`, `value`, `control`.
 
 Variables: .
 
+## gt-shared-layout
+
+| Kind | Name | Type | Default | HTML attribute override |
+| --- | --- | --- | --- | --- |
+| Method | `capture` | `inferred` | `—` |  |
+| Method | `play` | `inferred` | `—` |  |
+
+Slots: `default`.
+
+Parts: `stage`.
+
+Variables: `--gt-motion-duration`, `--gt-motion-curve`.
+
+## gt-skeleton-morph
+
+| Kind | Name | Type | Default | HTML attribute override |
+| --- | --- | --- | --- | --- |
+| Prop | `loading` | `inferred` | `false` |  |
+| Prop | `lines` | `inferred` | `3` |  |
+
+Slots: `default`.
+
+Parts: `base`, `content`, `placeholder`.
+
+Variables: `--gt-motion-accent`, `--gt-motion-duration`, `--gt-motion-curve`.
+
 ## gt-slider-field
 
 | Kind | Name | Type | Default | HTML attribute override |
@@ -531,6 +753,17 @@ Parts: `base`, `label`, `control`, `value`, `track`, `fill`, `input`, `thumb`.
 
 Variables: `--gt-color-text`, `--gt-font-family`, `--gt-radius-xs`, `--gt-color-surface`, `--gt-color-text-muted`.
 
+## gt-spotlight
+
+| Kind | Name | Type | Default | HTML attribute override |
+| --- | --- | --- | --- | --- |
+
+Slots: `default`.
+
+Parts: `surface`.
+
+Variables: `--gt-motion-accent`, `--gt-motion-duration`, `--gt-motion-curve`, `--gt-spotlight-radius`.
+
 ## gt-state-card
 
 | Kind | Name | Type | Default | HTML attribute override |
@@ -544,6 +777,34 @@ Slots: `icon`, `actions`.
 Parts: `base`, `icon`, `label`, `title`, `description`, `actions`.
 
 Variables: `--gt-state-card-background`, `--gt-state-card-border-color`, `--gt-state-card-min-width`, `--gt-state-card-compact-min-width`, `--gt-state-card-gap`, `--gt-state-card-padding`, `--gt-state-card-compact-padding-inline`, `--gt-state-card-radius`, `--gt-state-card-shadow`, `--gt-state-card-title-color`, `--gt-state-card-title-font-weight`, `--gt-state-card-error-title-color`, `--gt-state-card-description-color`, `--gt-state-card-description-max-width`, `--gt-state-card-eyebrow-color`, `--gt-state-card-actions-gap`.
+
+## gt-status-beacon
+
+| Kind | Name | Type | Default | HTML attribute override |
+| --- | --- | --- | --- | --- |
+| Prop | `status` | `'online' \| 'connecting' \| 'offline' \| 'error'` | `'offline'` |  |
+| Prop | `label` | `inferred` | `''` |  |
+
+Slots: none.
+
+Parts: `base`, `dot`.
+
+Variables: `--gt-motion-accent`, `--gt-motion-duration`, `--gt-motion-curve`.
+
+## gt-stream-text
+
+| Kind | Name | Type | Default | HTML attribute override |
+| --- | --- | --- | --- | --- |
+| Prop | `text` | `inferred` | `''` |  |
+| Prop | `streaming` | `inferred` | `false` |  |
+| Prop | `follow` | `inferred` | `true` |  |
+| Prop | `label` | `inferred` | `'输出'` |  |
+
+Slots: none.
+
+Parts: `viewport`, `caret`.
+
+Variables: `--gt-motion-accent`, `--gt-motion-duration`, `--gt-motion-curve`, `--gt-stream-text-height`.
 
 ## gt-suggest-input
 
@@ -658,6 +919,20 @@ Slots: none.
 Parts: `base`, `trigger`, `icon`, `label`, `arrow`, `columns`, `column`, `column-header`, `list`, `item`, `separator`, `footer-actions`, `now`, `confirm`.
 
 Variables: `--ui-control-height-md`, `--ui-input-border`, `--ui-input-bg`, `--ui-input-focus-border`, `--ui-menu-shadow`.
+
+## gt-toast-stack
+
+| Kind | Name | Type | Default | HTML attribute override |
+| --- | --- | --- | --- | --- |
+| Prop | `items` | `{ id: string; message: string; undoLabel?: string }[]` | `[]` |  |
+| Prop | `expanded` | `inferred` | `false` |  |
+| Event | `gt-dismiss` | `EventEmitter<{ id: string; undo: boolean }>` | `—` |  |
+
+Slots: none.
+
+Parts: `stack`, `toggle`, `toast`.
+
+Variables: `--gt-motion-accent`, `--gt-motion-duration`, `--gt-motion-curve`.
 
 ## gt-toolbar
 

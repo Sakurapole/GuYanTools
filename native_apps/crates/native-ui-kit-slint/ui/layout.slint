@@ -1,0 +1,152 @@
+import { UiTheme, View, Surface, NativeText, NativeButton, Pressable } from "base.slint";
+import { NativeToggle } from "forms.slint";
+import { ScrollView } from "std-widgets.slint";
+
+export component NativeCard inherits Surface {
+    in property <View> v;
+    callback clicked();
+    private property <bool> empty: v.kind == "empty-state" || v.kind == "state-card";
+    background: v.variant == "muted" ? UiTheme.surface-muted : UiTheme.surface;
+    border-radius: v.radius * 1px;
+    border-width: v.bordered ? 1px : 0px;
+    border-color: ((v.hoverable || v.interactive) && tap.has-hover) || tap.focused ? UiTheme.primary : UiTheme.border;
+    drop-shadow-blur: v.variant == "elevated" || (v.hoverable && tap.has-hover) ? 18px : 0px;
+    drop-shadow-color: UiTheme.overlay;
+    tap := Pressable {
+        enabled: root.v.interactive || root.v.hoverable; accessible-label: root.v.heading;
+        activate => { if root.v.interactive { root.clicked(); } }
+    }
+    VerticalLayout {
+        padding: root.v.padding * 1px; spacing: 8px; alignment: center;
+        if root.empty: NativeText {
+            text: root.v.loading ? "◌" : root.v.failed ? "!" : root.v.state == "info" ? "ⓘ" : "◇";
+            font-size: root.v.compact ? 22px : 34px; horizontal-alignment: center;
+            color: root.v.failed ? UiTheme.danger : UiTheme.primary;
+            opacity: root.v.loading ? 0.65 + 0.35*sin(UiTheme.motion-time/1s*360deg) : 1;
+        }
+        NativeText { text: root.v.heading; font-weight: 650; font-size: UiTheme.font-size-lg; horizontal-alignment: root.empty ? center : left; }
+        NativeText { text: root.v.description; tone: "muted"; wrap: word-wrap; horizontal-alignment: root.empty ? center : left; }
+        if root.v.footer != "": Rectangle { height: 1px; background: UiTheme.border; }
+        if root.v.footer != "": NativeText { text: root.v.footer; tone: "muted"; font-size: UiTheme.font-size-sm; }
+        if root.v.action-label != "": HorizontalLayout {
+            alignment: center;
+            NativeButton { label: root.v.action-label; variant: "primary"; clicked => { root.clicked(); } }
+        }
+    }
+}
+
+export component NativePanel inherits Surface {
+    in property <View> v;
+    callback action(string);
+    border-width: root.v.bordered ? 1px : 0px;
+    HorizontalLayout {
+        padding: 14px; spacing: 10px;
+        VerticalLayout {
+            horizontal-stretch: 1; spacing: 4px;
+            NativeText { text: root.v.heading; font-weight: 600; font-size: UiTheme.font-size-lg; }
+            NativeText { text: root.v.description; tone: "muted"; font-size: UiTheme.font-size-sm; }
+        }
+        if root.v.kind == "setting-row": NativeText { text: root.v.value; tone: "muted"; }
+        if root.v.kind == "setting-row": NativeToggle { v: root.v; label: ""; width: 44px; clicked => { root.action(""); } }
+        if root.v.action-label != "": NativeButton {
+            label: root.v.action-label; size: "sm"; height: 32px; clicked => { root.action(""); }
+        }
+    }
+}
+
+export component NativeToolbar inherits Surface {
+    in property <View> v;
+    callback action(string);
+    HorizontalLayout {
+        padding: root.v.compact ? 7px : 12px; alignment: space-between; spacing: 6px;
+        for row in root.v.entries: NativeButton {
+            label: row.label; disabled: row.disabled; icon: row.icon; size: root.v.compact ? "sm" : "md";
+            clicked => { root.action(row.key); }
+        }
+    }
+}
+
+export component NativeScrollbar inherits Surface {
+    in property <View> v;
+    callback scroll(string);
+    in property <length> content-height: 680px;
+    private property <length> limit: max(0px,content-height - self.height);
+    private property <length> offset: clamp(v.offset*1px,0px,limit);
+    private property <length> start;
+    private property <length> destination;
+    private property <duration> started;
+    private property <bool> easing;
+    private property <bool> scrolling;
+    private property <float> external: root.v.offset;
+    changed external => {
+        if abs(root.offset/1px - root.external) > 0.1 {
+            root.easing = false;
+            root.offset = clamp(root.external*1px,0px,root.limit);
+            root.reveal();
+        }
+    }
+    function reveal() {
+        root.scrolling = true;
+        hide.restart();
+    }
+    function update(value:length) {
+        let next = clamp(value,0px,root.limit);
+        if root.offset != next {
+            root.offset = next;
+            root.reveal();
+            root.scroll("" + next/1px);
+        }
+    }
+    function wheel(delta:length) {
+        let next = clamp((root.easing ? root.destination : root.offset) + delta,0px,root.limit);
+        if !v.smooth-wheel || UiTheme.reduced-motion {
+            root.easing = false;
+            root.update(next);
+            return;
+        }
+        root.start = root.offset;
+        root.destination = next;
+        root.started = animation-tick();
+        root.easing = true;
+    }
+    Timer {
+        running: root.easing; interval: 16ms;
+        triggered => {
+            let t = UiTheme.reduced-motion ? 1 : clamp((animation-tick() - root.started)/180ms,0,1);
+            root.update(root.start + (root.destination - root.start)*(1 - pow(1 - t,3)));
+            if t >= 1 { root.easing = false; }
+        }
+    }
+    hide := Timer { interval: 500ms; running: root.scrolling; triggered => { root.scrolling = false; } }
+    Rectangle {
+        clip: true;
+        for i in 20: NativeText {
+            y: 34px*i - root.offset; x: 16px; height: 34px; text: "Scrollable content   ·   " + (i+1);
+            tone: mod(i,2)==0 ? "default" : "muted";
+        }
+    }
+    area := TouchArea {
+        enabled: root.v.scroll-y;
+        scroll-event(e) => {
+            if e.modifiers.control || abs(e.delta-x) > abs(e.delta-y) || e.delta-y == 0 { return reject; }
+            root.wheel(-e.delta-y);
+            return accept;
+        }
+    }
+    rail := Rectangle {
+        width: clamp(root.v.size.to-float()*1px,4px,16px); x: parent.width - self.width - 3px;
+        background: UiTheme.border; border-radius: self.width/2;
+        visible: root.v.scroll-y && root.limit > 0px;
+        opacity: root.v.always-visible || root.scrolling || drag.pressed || (root.v.show-on-hover && (area.has-hover || drag.has-hover)) ? 1 : 0;
+        animate opacity { duration: UiTheme.reduced-motion ? 0ms : 120ms; }
+        Rectangle {
+            height: parent.height*parent.height/root.content-height; y: root.offset*parent.height/root.content-height;
+            background: drag.has-hover || drag.pressed ? UiTheme.primary : UiTheme.text-muted;
+            border-radius: self.width/2;
+            drag := TouchArea {
+                pointer-event(e) => { if e.kind == PointerEventKind.down { root.easing = false; } }
+                moved => { if self.pressed { root.update(root.offset + (self.mouse-y - self.pressed-y)*root.content-height/root.height); } }
+            }
+        }
+    }
+}

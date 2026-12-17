@@ -1,0 +1,45 @@
+{
+  "schemaVersion": "1.1",
+  "id": "guyantools.desktop-lyrics",
+  "name": "guyantools.desktop-lyrics",
+  "version": "0.1.0",
+  "displayName": "桌面歌词",
+  "description": "在置顶窗口中载入 LRC 歌词，跟随系统媒体播放进度逐行显示。",
+  "pluginApiVersion": "1.0.0",
+  "hostVersionRange": ">=1.1.0",
+  "trustLevel": "trusted",
+  "runtime": "native-ui",
+  "entry": {},
+  "permissions": [
+    "ui.native-window",
+    "media.preview",
+    "system.dialog",
+    "files.read"
+  ],
+  "capabilities": [],
+  "contributes": {
+    "commands": [
+      {
+        "id": "guyantools.desktop-lyrics.open",
+        "title": "打开桌面歌词"
+      }
+    ]
+  },
+  "nativeUi": {
+    "backend": "slint",
+    "protocolVersion": 1,
+    "tokensVersion": "1.0.0",
+    "entry": {
+      "win32": "bin/desktop-lyrics.exe"
+    },
+    "windows": [
+      {
+        "id": "lyrics",
+        "role": "desktop-widget",
+        "alwaysOnTop": true,
+        "frameless": true,
+        "transparent": true
+      }
+    ]
+  }
+}

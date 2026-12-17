@@ -100,3 +100,16 @@ header:not(:empty) {
 footer:not(:empty) {
   border-top-width: 1px;
 }
+
+@media (prefers-reduced-motion: reduce) {
+  :host,
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+  :host(:hover) {
+    transform: none !important;
+  }
+}

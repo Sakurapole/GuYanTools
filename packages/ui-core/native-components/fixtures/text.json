@@ -1,0 +1,26 @@
+{
+  "component": "text",
+  "version": "1.0.0",
+  "samples": [
+    {
+      "name": "light-normal",
+      "theme": "light",
+      "visualState": "normal",
+      "tokenRefs": [
+        "font-family",
+        "font-size-md",
+        "color-text"
+      ]
+    },
+    {
+      "name": "dark-normal",
+      "theme": "dark",
+      "visualState": "normal",
+      "tokenRefs": [
+        "font-family",
+        "font-size-md",
+        "color-text"
+      ]
+    }
+  ]
+}

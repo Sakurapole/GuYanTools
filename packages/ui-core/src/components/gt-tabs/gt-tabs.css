@@ -97,6 +97,7 @@ button:disabled {
   opacity: 0.5;
 }
 .indicator {
+  pointer-events: none;
   position: absolute;
   bottom: -1px;
   left: 0;
@@ -106,13 +107,14 @@ button:disabled {
     --gt-tabs-indicator-color,
     var(--ui-tabs-active-indicator, var(--gt-color-primary))
   );
+  transform-origin: left center;
   transform: translate3d(0, 0, 0);
   transition:
-    transform var(--gt-motion-normal) var(--gt-motion-ease),
-    width var(--gt-motion-normal) var(--gt-motion-ease),
+    transform var(--gt-motion-normal) var(--gt-motion-settle),
     opacity var(--gt-motion-normal) var(--gt-motion-ease);
 }
 :host([variant='segmented']) .indicator {
+  transition-property: transform, opacity, width;
   top: calc(var(--gt-tabs-segmented-padding) + var(--gt-tabs-segmented-border-width));
   bottom: calc(var(--gt-tabs-segmented-padding) + var(--gt-tabs-segmented-border-width));
   height: auto;

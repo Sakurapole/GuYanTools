@@ -2930,6 +2930,21 @@ impl JsSshHost {
             .map_err(|e| Error::from_reason(format!("ssh resize failed: {}", e)))
     }
 
+    #[napi(js_name = "setOutputPaused")]
+    pub fn set_output_paused(&self, session_id: String, paused: bool) -> Result<()> {
+        self.inner
+            .set_output_paused(&session_id, paused)
+            .map_err(|e| Error::from_reason(format!("ssh output flow-control update failed: {}", e)))
+    }
+
+    #[napi(js_name = "clearOutput")]
+    pub fn clear_output(&self, session_id: String) -> Result<u32> {
+        self.inner
+            .clear_output(&session_id)
+            .map(|generation| generation as u32)
+            .map_err(|e| Error::from_reason(format!("ssh output clear failed: {}", e)))
+    }
+
     // ── Known hosts ───────────────────────────────────────────
 
     /// List all stored known host fingerprints.

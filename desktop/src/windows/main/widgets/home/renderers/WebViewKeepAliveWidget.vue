@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import { computed } from 'vue';
 import type { GridItem } from '../../../types/grid';
+import { resolveWidgetSizeTier } from '../widget_size';
 import WebViewKeepAliveList from '../../../components/webview/WebViewKeepAliveList.vue';
 import { useWebviewStore } from '../../../stores/webview_store';
 
@@ -15,7 +16,8 @@ const props = withDefaults(
 );
 
 const webviewStore = useWebviewStore();
-const isCompact = computed(() => props.item.rowSpan <= 2);
+const sizeTier = computed(() => resolveWidgetSizeTier(props.item.colSpan, props.item.rowSpan));
+const isCompact = computed(() => sizeTier.value === 'compact');
 const countLabel = computed(() => `${webviewStore.instances.length} 个页面`);
 </script>
 

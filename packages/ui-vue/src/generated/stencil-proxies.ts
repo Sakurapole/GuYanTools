@@ -5,16 +5,24 @@ import { defineContainer, type StencilVueComponent } from '@stencil/vue-output-t
 
 import type { JSX } from '@guyantools/ui-core/dist/custom-elements';
 
+import { defineCustomElement as defineGtActionConfirm } from '@guyantools/ui-core/dist/custom-elements/gt-action-confirm.js';
+import { defineCustomElement as defineGtActivityWave } from '@guyantools/ui-core/dist/custom-elements/gt-activity-wave.js';
+import { defineCustomElement as defineGtAnimatedNumber } from '@guyantools/ui-core/dist/custom-elements/gt-animated-number.js';
+import { defineCustomElement as defineGtAnimatedTimeline } from '@guyantools/ui-core/dist/custom-elements/gt-animated-timeline.js';
 import { defineCustomElement as defineGtButton } from '@guyantools/ui-core/dist/custom-elements/gt-button.js';
 import { defineCustomElement as defineGtCard } from '@guyantools/ui-core/dist/custom-elements/gt-card.js';
 import { defineCustomElement as defineGtCheckbox } from '@guyantools/ui-core/dist/custom-elements/gt-checkbox.js';
 import { defineCustomElement as defineGtColorPicker } from '@guyantools/ui-core/dist/custom-elements/gt-color-picker.js';
+import { defineCustomElement as defineGtCommandPalette } from '@guyantools/ui-core/dist/custom-elements/gt-command-palette.js';
+import { defineCustomElement as defineGtCompareSlider } from '@guyantools/ui-core/dist/custom-elements/gt-compare-slider.js';
+import { defineCustomElement as defineGtCompletionBurst } from '@guyantools/ui-core/dist/custom-elements/gt-completion-burst.js';
 import { defineCustomElement as defineGtDatePicker } from '@guyantools/ui-core/dist/custom-elements/gt-date-picker.js';
 import { defineCustomElement as defineGtDateTimePicker } from '@guyantools/ui-core/dist/custom-elements/gt-date-time-picker.js';
 import { defineCustomElement as defineGtDialog } from '@guyantools/ui-core/dist/custom-elements/gt-dialog.js';
 import { defineCustomElement as defineGtDisclosure } from '@guyantools/ui-core/dist/custom-elements/gt-disclosure.js';
 import { defineCustomElement as defineGtDrawer } from '@guyantools/ui-core/dist/custom-elements/gt-drawer.js';
 import { defineCustomElement as defineGtEmptyState } from '@guyantools/ui-core/dist/custom-elements/gt-empty-state.js';
+import { defineCustomElement as defineGtExpandableCard } from '@guyantools/ui-core/dist/custom-elements/gt-expandable-card.js';
 import { defineCustomElement as defineGtField } from '@guyantools/ui-core/dist/custom-elements/gt-field.js';
 import { defineCustomElement as defineGtFileIcon } from '@guyantools/ui-core/dist/custom-elements/gt-file-icon.js';
 import { defineCustomElement as defineGtFileInput } from '@guyantools/ui-core/dist/custom-elements/gt-file-input.js';
@@ -22,30 +30,72 @@ import { defineCustomElement as defineGtFontPicker } from '@guyantools/ui-core/d
 import { defineCustomElement as defineGtIconButton } from '@guyantools/ui-core/dist/custom-elements/gt-icon-button.js';
 import { defineCustomElement as defineGtInput } from '@guyantools/ui-core/dist/custom-elements/gt-input.js';
 import { defineCustomElement as defineGtLink } from '@guyantools/ui-core/dist/custom-elements/gt-link.js';
+import { defineCustomElement as defineGtLiquidProgress } from '@guyantools/ui-core/dist/custom-elements/gt-liquid-progress.js';
+import { defineCustomElement as defineGtMagneticDock } from '@guyantools/ui-core/dist/custom-elements/gt-magnetic-dock.js';
 import { defineCustomElement as defineGtMenu } from '@guyantools/ui-core/dist/custom-elements/gt-menu.js';
 import { defineCustomElement as defineGtMenuDivider } from '@guyantools/ui-core/dist/custom-elements/gt-menu-divider.js';
 import { defineCustomElement as defineGtMenuItem } from '@guyantools/ui-core/dist/custom-elements/gt-menu-item.js';
+import { defineCustomElement as defineGtMorphIcon } from '@guyantools/ui-core/dist/custom-elements/gt-morph-icon.js';
 import { defineCustomElement as defineGtPanelHeader } from '@guyantools/ui-core/dist/custom-elements/gt-panel-header.js';
 import { defineCustomElement as defineGtPopupSurface } from '@guyantools/ui-core/dist/custom-elements/gt-popup-surface.js';
+import { defineCustomElement as defineGtProgressRing } from '@guyantools/ui-core/dist/custom-elements/gt-progress-ring.js';
+import { defineCustomElement as defineGtRadialMenu } from '@guyantools/ui-core/dist/custom-elements/gt-radial-menu.js';
 import { defineCustomElement as defineGtRadio } from '@guyantools/ui-core/dist/custom-elements/gt-radio.js';
 import { defineCustomElement as defineGtRange } from '@guyantools/ui-core/dist/custom-elements/gt-range.js';
+import { defineCustomElement as defineGtReorderList } from '@guyantools/ui-core/dist/custom-elements/gt-reorder-list.js';
 import { defineCustomElement as defineGtScrollbar } from '@guyantools/ui-core/dist/custom-elements/gt-scrollbar.js';
 import { defineCustomElement as defineGtSelect } from '@guyantools/ui-core/dist/custom-elements/gt-select.js';
 import { defineCustomElement as defineGtSettingRow } from '@guyantools/ui-core/dist/custom-elements/gt-setting-row.js';
+import { defineCustomElement as defineGtSharedLayout } from '@guyantools/ui-core/dist/custom-elements/gt-shared-layout.js';
+import { defineCustomElement as defineGtSkeletonMorph } from '@guyantools/ui-core/dist/custom-elements/gt-skeleton-morph.js';
 import { defineCustomElement as defineGtSliderField } from '@guyantools/ui-core/dist/custom-elements/gt-slider-field.js';
+import { defineCustomElement as defineGtSpotlight } from '@guyantools/ui-core/dist/custom-elements/gt-spotlight.js';
 import { defineCustomElement as defineGtStateCard } from '@guyantools/ui-core/dist/custom-elements/gt-state-card.js';
+import { defineCustomElement as defineGtStatusBeacon } from '@guyantools/ui-core/dist/custom-elements/gt-status-beacon.js';
+import { defineCustomElement as defineGtStreamText } from '@guyantools/ui-core/dist/custom-elements/gt-stream-text.js';
 import { defineCustomElement as defineGtSuggestInput } from '@guyantools/ui-core/dist/custom-elements/gt-suggest-input.js';
 import { defineCustomElement as defineGtSwitch } from '@guyantools/ui-core/dist/custom-elements/gt-switch.js';
 import { defineCustomElement as defineGtTabs } from '@guyantools/ui-core/dist/custom-elements/gt-tabs.js';
 import { defineCustomElement as defineGtTagChip } from '@guyantools/ui-core/dist/custom-elements/gt-tag-chip.js';
 import { defineCustomElement as defineGtTextarea } from '@guyantools/ui-core/dist/custom-elements/gt-textarea.js';
 import { defineCustomElement as defineGtTimePicker } from '@guyantools/ui-core/dist/custom-elements/gt-time-picker.js';
+import { defineCustomElement as defineGtToastStack } from '@guyantools/ui-core/dist/custom-elements/gt-toast-stack.js';
 import { defineCustomElement as defineGtToolbar } from '@guyantools/ui-core/dist/custom-elements/gt-toolbar.js';
 import { defineCustomElement as defineGtTooltip } from '@guyantools/ui-core/dist/custom-elements/gt-tooltip.js';
 import { defineCustomElement as defineGtTransferBox } from '@guyantools/ui-core/dist/custom-elements/gt-transfer-box.js';
 import { defineCustomElement as defineGtTree } from '@guyantools/ui-core/dist/custom-elements/gt-tree.js';
 import { defineCustomElement as defineGtTreeNodeItem } from '@guyantools/ui-core/dist/custom-elements/gt-tree-node-item.js';
 
+
+
+export const GtActionConfirm: StencilVueComponent<JSX.GtActionConfirm> = /*@__PURE__*/ defineContainer<JSX.GtActionConfirm>('gt-action-confirm', defineGtActionConfirm, [
+  'label',
+  'holdMs',
+  'disabled',
+  'gt-confirm'
+], [
+  'gt-confirm'
+]);
+
+
+export const GtActivityWave: StencilVueComponent<JSX.GtActivityWave> = /*@__PURE__*/ defineContainer<JSX.GtActivityWave>('gt-activity-wave', defineGtActivityWave, [
+  'samples',
+  'label'
+]);
+
+
+export const GtAnimatedNumber: StencilVueComponent<JSX.GtAnimatedNumber> = /*@__PURE__*/ defineContainer<JSX.GtAnimatedNumber>('gt-animated-number', defineGtAnimatedNumber, [
+  'value',
+  'precision',
+  'suffix'
+]);
+
+
+export const GtAnimatedTimeline: StencilVueComponent<JSX.GtAnimatedTimeline> = /*@__PURE__*/ defineContainer<JSX.GtAnimatedTimeline>('gt-animated-timeline', defineGtAnimatedTimeline, [
+  'steps',
+  'current',
+  'failed'
+]);
 
 
 export const GtButton: StencilVueComponent<JSX.GtButton> = /*@__PURE__*/ defineContainer<JSX.GtButton>('gt-button', defineGtButton, [
@@ -98,6 +148,32 @@ export const GtColorPicker: StencilVueComponent<JSX.GtColorPicker> = /*@__PURE__
   'gt-change'
 ], [
   'gt-change'
+]);
+
+
+export const GtCommandPalette: StencilVueComponent<JSX.GtCommandPalette> = /*@__PURE__*/ defineContainer<JSX.GtCommandPalette>('gt-command-palette', defineGtCommandPalette, [
+  'items',
+  'placeholder',
+  'gt-activate',
+  'gt-close'
+], [
+  'gt-activate',
+  'gt-close'
+]);
+
+
+export const GtCompareSlider: StencilVueComponent<JSX.GtCompareSlider> = /*@__PURE__*/ defineContainer<JSX.GtCompareSlider>('gt-compare-slider', defineGtCompareSlider, [
+  'value',
+  'label',
+  'gt-change'
+], [
+  'gt-change'
+]);
+
+
+export const GtCompletionBurst: StencilVueComponent<JSX.GtCompletionBurst> = /*@__PURE__*/ defineContainer<JSX.GtCompletionBurst>('gt-completion-burst', defineGtCompletionBurst, [
+  'count',
+  'label'
 ]);
 
 
@@ -182,6 +258,15 @@ export const GtEmptyState: StencilVueComponent<JSX.GtEmptyState> = /*@__PURE__*/
 ]);
 
 
+export const GtExpandableCard: StencilVueComponent<JSX.GtExpandableCard> = /*@__PURE__*/ defineContainer<JSX.GtExpandableCard>('gt-expandable-card', defineGtExpandableCard, [
+  'expanded',
+  'heading',
+  'gt-expanded-change'
+], [
+  'gt-expanded-change'
+]);
+
+
 export const GtField: StencilVueComponent<JSX.GtField> = /*@__PURE__*/ defineContainer<JSX.GtField>('gt-field', defineGtField, [
   'label',
   'hint',
@@ -261,6 +346,21 @@ export const GtLink: StencilVueComponent<JSX.GtLink> = /*@__PURE__*/ defineConta
 ]);
 
 
+export const GtLiquidProgress: StencilVueComponent<JSX.GtLiquidProgress> = /*@__PURE__*/ defineContainer<JSX.GtLiquidProgress>('gt-liquid-progress', defineGtLiquidProgress, [
+  'value',
+  'label'
+]);
+
+
+export const GtMagneticDock: StencilVueComponent<JSX.GtMagneticDock> = /*@__PURE__*/ defineContainer<JSX.GtMagneticDock>('gt-magnetic-dock', defineGtMagneticDock, [
+  'items',
+  'label',
+  'gt-activate'
+], [
+  'gt-activate'
+]);
+
+
 export const GtMenu: StencilVueComponent<JSX.GtMenu> = /*@__PURE__*/ defineContainer<JSX.GtMenu>('gt-menu', defineGtMenu, [
   'visible',
   'x',
@@ -283,6 +383,12 @@ export const GtMenuItem: StencilVueComponent<JSX.GtMenuItem> = /*@__PURE__*/ def
   'gt-click'
 ], [
   'gt-click'
+]);
+
+
+export const GtMorphIcon: StencilVueComponent<JSX.GtMorphIcon> = /*@__PURE__*/ defineContainer<JSX.GtMorphIcon>('gt-morph-icon', defineGtMorphIcon, [
+  'shape',
+  'label'
 ]);
 
 
@@ -329,6 +435,23 @@ export const GtPopupSurface: StencilVueComponent<JSX.GtPopupSurface> = /*@__PURE
 ]);
 
 
+export const GtProgressRing: StencilVueComponent<JSX.GtProgressRing> = /*@__PURE__*/ defineContainer<JSX.GtProgressRing>('gt-progress-ring', defineGtProgressRing, [
+  'value',
+  'label',
+  'failed'
+]);
+
+
+export const GtRadialMenu: StencilVueComponent<JSX.GtRadialMenu> = /*@__PURE__*/ defineContainer<JSX.GtRadialMenu>('gt-radial-menu', defineGtRadialMenu, [
+  'label',
+  'items',
+  'open',
+  'gt-activate'
+], [
+  'gt-activate'
+]);
+
+
 export const GtRadio: StencilVueComponent<JSX.GtRadio> = /*@__PURE__*/ defineContainer<JSX.GtRadio>('gt-radio', defineGtRadio, [
   'checked',
   'disabled',
@@ -352,6 +475,15 @@ export const GtRange: StencilVueComponent<JSX.GtRange> = /*@__PURE__*/ defineCon
   'gt-change'
 ], [
   'gt-change'
+]);
+
+
+export const GtReorderList: StencilVueComponent<JSX.GtReorderList> = /*@__PURE__*/ defineContainer<JSX.GtReorderList>('gt-reorder-list', defineGtReorderList, [
+  'items',
+  'label',
+  'gt-reorder'
+], [
+  'gt-reorder'
 ]);
 
 
@@ -397,6 +529,15 @@ export const GtSettingRow: StencilVueComponent<JSX.GtSettingRow> = /*@__PURE__*/
 ]);
 
 
+export const GtSharedLayout: StencilVueComponent<JSX.GtSharedLayout> = /*@__PURE__*/ defineContainer<JSX.GtSharedLayout>('gt-shared-layout', defineGtSharedLayout);
+
+
+export const GtSkeletonMorph: StencilVueComponent<JSX.GtSkeletonMorph> = /*@__PURE__*/ defineContainer<JSX.GtSkeletonMorph>('gt-skeleton-morph', defineGtSkeletonMorph, [
+  'loading',
+  'lines'
+]);
+
+
 export const GtSliderField: StencilVueComponent<JSX.GtSliderField> = /*@__PURE__*/ defineContainer<JSX.GtSliderField>('gt-slider-field', defineGtSliderField, [
   'value',
   'min',
@@ -413,10 +554,27 @@ export const GtSliderField: StencilVueComponent<JSX.GtSliderField> = /*@__PURE__
 ]);
 
 
+export const GtSpotlight: StencilVueComponent<JSX.GtSpotlight> = /*@__PURE__*/ defineContainer<JSX.GtSpotlight>('gt-spotlight', defineGtSpotlight);
+
+
 export const GtStateCard: StencilVueComponent<JSX.GtStateCard> = /*@__PURE__*/ defineContainer<JSX.GtStateCard>('gt-state-card', defineGtStateCard, [
   'state',
   'description',
   'compact'
+]);
+
+
+export const GtStatusBeacon: StencilVueComponent<JSX.GtStatusBeacon> = /*@__PURE__*/ defineContainer<JSX.GtStatusBeacon>('gt-status-beacon', defineGtStatusBeacon, [
+  'status',
+  'label'
+]);
+
+
+export const GtStreamText: StencilVueComponent<JSX.GtStreamText> = /*@__PURE__*/ defineContainer<JSX.GtStreamText>('gt-stream-text', defineGtStreamText, [
+  'text',
+  'streaming',
+  'follow',
+  'label'
 ]);
 
 
@@ -506,6 +664,15 @@ export const GtTimePicker: StencilVueComponent<JSX.GtTimePicker> = /*@__PURE__*/
   'gt-change'
 ], [
   'gt-change'
+]);
+
+
+export const GtToastStack: StencilVueComponent<JSX.GtToastStack> = /*@__PURE__*/ defineContainer<JSX.GtToastStack>('gt-toast-stack', defineGtToastStack, [
+  'items',
+  'expanded',
+  'gt-dismiss'
+], [
+  'gt-dismiss'
 ]);
 
 

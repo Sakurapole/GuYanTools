@@ -39,3 +39,25 @@ details[open] [part='summary']::after {
 [hidden] {
   display: none;
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  details[open] [part='body'] {
+    animation: reveal var(--gt-motion-fast) var(--gt-motion-settle);
+  }
+  @keyframes reveal {
+    from {
+      opacity: 0;
+      transform: translateY(-3px);
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :host,
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}

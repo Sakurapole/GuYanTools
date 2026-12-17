@@ -101,7 +101,7 @@ global.LOCAL_PLUGINS = {
     );
 
     // 监听控制台消息
-    webContentsView.webContents.on('console-message', (event, level, message, line, sourceId) => {
+    webContentsView.webContents.on('console-message', ({ level, message, lineNumber: line, sourceId }) => {
       console.log(`Plugin console [${level}]:`, message, `at ${sourceId}:${line}`);
     });
 

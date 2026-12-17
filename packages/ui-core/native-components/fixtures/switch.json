@@ -1,0 +1,78 @@
+{
+  "component": "switch",
+  "version": "1.0.0",
+  "samples": [
+    {
+      "name": "light-off",
+      "theme": "light",
+      "visualState": "off",
+      "tokenRefs": [
+        "focus-ring",
+        "color-primary"
+      ]
+    },
+    {
+      "name": "dark-off",
+      "theme": "dark",
+      "visualState": "off",
+      "tokenRefs": [
+        "focus-ring",
+        "color-primary"
+      ]
+    },
+    {
+      "name": "light-on",
+      "theme": "light",
+      "visualState": "on",
+      "tokenRefs": [
+        "focus-ring",
+        "color-primary"
+      ]
+    },
+    {
+      "name": "dark-on",
+      "theme": "dark",
+      "visualState": "on",
+      "tokenRefs": [
+        "focus-ring",
+        "color-primary"
+      ]
+    },
+    {
+      "name": "light-focused",
+      "theme": "light",
+      "visualState": "focused",
+      "tokenRefs": [
+        "focus-ring",
+        "color-primary"
+      ]
+    },
+    {
+      "name": "dark-focused",
+      "theme": "dark",
+      "visualState": "focused",
+      "tokenRefs": [
+        "focus-ring",
+        "color-primary"
+      ]
+    },
+    {
+      "name": "light-disabled",
+      "theme": "light",
+      "visualState": "disabled",
+      "tokenRefs": [
+        "focus-ring",
+        "color-primary"
+      ]
+    },
+    {
+      "name": "dark-disabled",
+      "theme": "dark",
+      "visualState": "disabled",
+      "tokenRefs": [
+        "focus-ring",
+        "color-primary"
+      ]
+    }
+  ]
+}

@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { nativeWindowActions } from './native_window_actions';
+import type { NativeRuntimeHandleSummary, NativeWindowAction } from '@/contracts/native_runtime';
 import { useRouter } from 'vue-router';
 import { registerPluginRoutes } from '../../routes/router';
 import { useGlobalStore } from '../../stores/global_store';
-import { bottombarHeight, topbarHeight } from '../../constants/layout';
+import { topbarHeight } from '../../constants/layout';
 import type {
   InstalledPluginRecord,
   MarketplaceCacheRecord,
@@ -30,7 +32,7 @@ import { useConfirmDialog } from '../../composables/useConfirmDialog';
 import PluginPermissionDialog from './PluginPermissionDialog.vue';
 import { getPluginPageDescriptors } from './plugin_page_links';
 import { useBarStore } from '../../stores/bar_store';
-import { syncRouteToBottomBar } from '../../route_tab_sync';
+import { syncRouteToPageTabs } from '../../route_tab_sync';
 import PluginJobPanel from './PluginJobPanel.vue';
 import PluginDebugPanel from './PluginDebugPanel.vue';
 import { serializeApprovedPermissions } from './plugin_install_serialization';
@@ -61,7 +63,7 @@ const marketplacePage = ref(1);
 const marketplacePageSize = ref(12);
 const drawerOffsetStyle = {
   '--gt-drawer-top-offset': `${topbarHeight}px`,
-  '--gt-drawer-bottom-offset': `${bottombarHeight}px`,
+  '--gt-drawer-bottom-offset': '0px',
 };
 const statusFilter = ref<PluginStatusFilter>('all');
 const categoryFilter = ref<PluginCategory>('all');
@@ -336,6 +338,14 @@ const installPhaseLabels: Record<PluginInstallPhase, string> = {
   failed: '插件安装失败',
 };
 
+const nativeRuntimes = ref<NativeRuntimeHandleSummary[]>([]);
+let removeNativeListener: (() => void) | undefined;
+
+async function controlNativeWindow(pluginId: string, action: NativeWindowAction) {
+  if (!window.pluginHostApi) return;
+  await runMutation(() => window.pluginHostApi!.controlNativeWindow(pluginId, action));
+}
+
 async function refresh() {
   if (!window.pluginHostApi) {
     errorMessage.value = '插件服务不可用，请重启应用后重试';
@@ -343,6 +353,7 @@ async function refresh() {
   }
 
   plugins.value = await window.pluginHostApi.listPlugins();
+  nativeRuntimes.value = await window.pluginHostApi.listNativeRuntimes();
   const registeredPages = await window.pluginHostApi.listPages();
   pages.value = plugins.value.flatMap((plugin) =>
     getPluginPageDescriptors(plugin, registeredPages)
@@ -425,7 +436,7 @@ async function runInstall(task: () => Promise<void>, pluginId?: string) {
 }
 
 function openPluginPage(page: PluginPageDescriptor) {
-  syncRouteToBottomBar(
+  syncRouteToPageTabs(
     {
       fullPath: page.routePath,
       meta: { pluginId: page.pluginId, pageId: page.pageId, title: page.title, icon: page.icon },
@@ -627,6 +638,9 @@ watch(activeTab, (tab) => {
 
 onMounted(() => {
   globalStore.setTopbarColor('');
+  removeNativeListener = window.pluginHostApi?.onNativeRuntimesChanged((summaries) => {
+    nativeRuntimes.value = summaries;
+  });
   removeInstallProgressListener = window.pluginHostApi?.onInstallProgress((progress) => {
     installProgress.value = progress;
   });
@@ -641,7 +655,10 @@ onMounted(() => {
     });
 });
 
-onBeforeUnmount(() => removeInstallProgressListener?.());
+onBeforeUnmount(() => {
+  removeInstallProgressListener?.();
+  removeNativeListener?.();
+});
 </script>
 
 <template>
@@ -672,6 +689,15 @@ onBeforeUnmount(() => removeInstallProgressListener?.());
         />
       </div>
       <div class="plugins-commandbar__actions">
+        <UiButton variant="secondary" size="sm" @click="router.push('/plugins/docs')">
+          插件开发文档
+        </UiButton>
+        <UiButton
+          size="sm"
+          variant="secondary"
+          @click="router.push('/components/gt-button?version=web-component')"
+          >组件库</UiButton
+        >
         <UiButton
           variant="secondary"
           size="sm"
@@ -871,10 +897,18 @@ onBeforeUnmount(() => removeInstallProgressListener?.());
               {{ plugin.manifest.description || '暂无插件说明' }}
             </p>
             <div
-              v-if="pagesForPlugin(plugin.manifest.id).length"
+              v-if="pagesForPlugin(plugin.manifest.id).length || nativeWindowActions(plugin, nativeRuntimes).length"
               class="plugin-page-links"
               aria-label="插件页面"
             >
+              <UiButton
+                v-for="item in nativeWindowActions(plugin, nativeRuntimes)"
+                :key="item.action"
+                variant="secondary"
+                size="sm"
+                :disabled="isBusy"
+                @click="controlNativeWindow(plugin.manifest.id, item.action)"
+              >{{ item.label }}</UiButton>
               <UiButton
                 v-for="page in pagesForPlugin(plugin.manifest.id)"
                 :key="page.pageId"
@@ -959,9 +993,17 @@ onBeforeUnmount(() => removeInstallProgressListener?.());
                         subtle
                       />
                       <div
-                        v-if="pagesForPlugin(plugin.manifest.id).length"
+                        v-if="pagesForPlugin(plugin.manifest.id).length || nativeWindowActions(plugin, nativeRuntimes).length"
                         class="plugin-page-links"
                       >
+                        <UiButton
+                          v-for="item in nativeWindowActions(plugin, nativeRuntimes)"
+                          :key="item.action"
+                          variant="secondary"
+                          size="sm"
+                          :disabled="isBusy"
+                          @click="controlNativeWindow(plugin.manifest.id, item.action)"
+                        >{{ item.label }}</UiButton>
                         <UiButton
                           v-for="page in pagesForPlugin(plugin.manifest.id)"
                           :key="page.pageId"
@@ -1384,9 +1426,17 @@ onBeforeUnmount(() => removeInstallProgressListener?.());
               <dd>{{ selectedPlugin.installSource.resolvedCommit }}</dd>
             </div>
           </dl>
-          <div v-if="pagesForPlugin(selectedPlugin.manifest.id).length" class="detail-section">
-            <h3>插件页面</h3>
+          <div v-if="pagesForPlugin(selectedPlugin.manifest.id).length || nativeWindowActions(selectedPlugin, nativeRuntimes).length" class="detail-section">
+            <h3>{{ selectedPlugin.manifest.nativeUi ? '应用窗口' : '插件页面' }}</h3>
             <div class="plugin-page-links">
+              <UiButton
+                v-for="item in nativeWindowActions(selectedPlugin, nativeRuntimes)"
+                :key="item.action"
+                variant="secondary"
+                size="sm"
+                :disabled="isBusy"
+                @click="controlNativeWindow(selectedPlugin.manifest.id, item.action)"
+              >{{ item.label }}</UiButton>
               <UiButton
                 v-for="page in pagesForPlugin(selectedPlugin.manifest.id)"
                 :key="page.pageId"
@@ -1497,6 +1547,7 @@ onBeforeUnmount(() => removeInstallProgressListener?.());
       :plugin="pendingMarketplacePlugin"
       :visible="Boolean(pendingMarketplacePlugin)"
       mode="install"
+      remote
       @cancel="pendingMarketplacePlugin = null"
       @confirm="confirmMarketplaceInstall"
     />
@@ -1504,6 +1555,7 @@ onBeforeUnmount(() => removeInstallProgressListener?.());
       :plugin="pendingPermissionPlugin"
       :visible="Boolean(pendingPermissionPlugin)"
       mode="approve"
+      :remote="pendingPermissionPlugin?.installSource.type === 'npm' || pendingPermissionPlugin?.installSource.type === 'git' || pendingPermissionPlugin?.installSource.type === 'marketplace'"
       @cancel="pendingPermissionPlugin = null"
       @confirm="confirmApprovePermissions"
     />

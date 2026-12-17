@@ -11,7 +11,7 @@ import { useBarStore } from '../stores/bar_store';
 import { useGlobalStore } from '../stores/global_store';
 import { useWebviewStore } from '../stores/webview_store';
 import { router } from '../routes/router';
-import { notifyError, notifySuccess } from '../composables/useInAppNotification';
+import { notifyError } from '../composables/useInAppNotification';
 
 const route = useRoute();
 const barStore = useBarStore();
@@ -95,9 +95,6 @@ const canKeepAliveTemporarily = computed(
     (pageState.value === 'loaded' || pageState.value === 'loading') &&
     !webviewStore.isManagedKeepAliveUrl(currentKeepAliveTargetUrl.value)
 );
-const isCurrentWebviewPinned = computed(
-  () => Boolean(targetUrl.value) && barStore.isWebviewPinned(targetUrl.value)
-);
 
 function openGoogleLoginTab() {
   // 在应用内新 tab 打开 Google 登录（共享同一 partition，登录态自动互通）
@@ -112,13 +109,6 @@ function dismissGoogleLoginHint() {
   showGoogleLoginHint.value = false;
 }
 
-async function pinCurrentWebviewToBottomBar() {
-  if (!targetUrl.value) return;
-
-  const title = navState.value.title || lastSyncedTitle || domain.value || targetUrl.value;
-  await barStore.pinWebviewTab(targetUrl.value, title, currentFaviconUrl.value);
-  notifySuccess('已固定到应用底栏');
-}
 
 let navPollTimer: ReturnType<typeof setInterval> | null = null;
 let lastSyncedTitle = '';
@@ -130,7 +120,7 @@ function syncPageTitle(wvEl: any) {
 
   lastSyncedTitle = title;
 
-  // 1. 更新底栏 Tab 名称（使用完整路由路径精确匹配当前 tab）
+  // 1. 更新页面切换器中的网页标题
   barStore.updateTabName(route.fullPath, title);
 
   // 2. 更新路由 meta.title（影响弹窗标题栏 & document.title）
@@ -502,23 +492,6 @@ watch(targetUrl, () => {
               stroke="currentColor"
               stroke-width="1.3"
               stroke-linecap="round"
-              stroke-linejoin="round"
-            />
-          </svg>
-        </UiIconButton>
-        <UiIconButton
-          variant="ghost"
-          size="sm"
-          shape="square"
-          :disabled="isCurrentWebviewPinned"
-          :title="isCurrentWebviewPinned ? '已固定到底栏' : '固定到底栏'"
-          @click="pinCurrentWebviewToBottomBar"
-        >
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
-            <path
-              d="M5 2.5h6l-.8 4.2 2.3 2.3v1H8.7V14H7.3v-4H3.5V9l2.3-2.3L5 2.5z"
-              stroke="currentColor"
-              stroke-width="1.35"
               stroke-linejoin="round"
             />
           </svg>

@@ -7,10 +7,19 @@ import {
   defaultShapeUtils,
   Tldraw,
   createTLStore,
+  useEditor,
+  useValue,
+  type TLShapePartial,
+  type TLAnyShapeUtilConstructor,
   type Editor,
   type TLStoreSnapshot,
 } from 'tldraw';
 import 'tldraw/tldraw.css';
+import {
+  knowledgeNativeTextShapeUtils,
+  mergeKnowledgeShapeUtils,
+} from './knowledge_native_text_shapes';
+import { CANVAS_FONT_SIZE_MAX, CANVAS_FONT_SIZE_MIN, parseCanvasFontSize, readCanvasFontSize, supportsCanvasFontSize } from './knowledge_font_size';
 import { knowledgeShapeUtils } from './knowledge_content_shapes';
 import { alignBounds, distributeBounds, type CanvasBounds } from './knowledge_canvas_geometry';
 import { knowledgeTldrawAssetUrls } from './knowledge_tldraw_assets';
@@ -43,9 +52,13 @@ import {
   saveKnowledgeCanvasToolOrder,
 } from './knowledge_canvas_tool_order';
 
+const CANVAS_SHAPES = [...knowledgeShapeUtils, ...knowledgeNativeTextShapeUtils];
+const CANVAS_STORE_SHAPES = mergeKnowledgeShapeUtils(
+  defaultShapeUtils as any,
+  CANVAS_SHAPES as any
+) as TLAnyShapeUtilConstructor[];
+
 const CANVAS_COMPONENTS: { StylePanel: null } = { StylePanel: null };
-const KNOWLEDGE_TLDRAW_LICENSE_KEY =
-  'tldraw-2026-12-16/WyJ4dFFBYzJOViIsWyIqIl0sMTYsIjIwMjYtMTItMTYiXQ.Gf+yYmiSRJ1MDcPOum5gW28HY4RYZTdFIzrMZZHC3822I+LHcvTPX53mC9qbOLOLvB1qco1mXvil4YuN1sLP/A';
 
 const KNOWLEDGE_STYLE_COLORS = [
   ['black', '#1f2937'],
@@ -128,6 +141,9 @@ export interface KnowledgeTldrawAppProps {
   snapshot: TLStoreSnapshot;
   readonly: boolean;
   onDocumentChange: (snapshot: TLStoreSnapshot) => void;
+  zoom?: number;
+  onZoomChange?: (zoom: number) => void;
+  licenseKey?: string;
 }
 
 type ToolDragState = {
@@ -143,6 +159,84 @@ function KnowledgeToolPreview({ kind }: { kind: string }) {
     <span className={`knowledge-tldraw-tool__preview knowledge-tldraw-tool__preview--${kind}`}>
       <KnowledgeToolThumbnailSvg kind={kind} />
     </span>
+  );
+}
+
+function KnowledgeFontSizeField() {
+  const editor = useEditor();
+  const selection = useValue('canvas text selection', () => editor.getSelectedShapes().filter(
+    (shape) => supportsCanvasFontSize(shape.type) && !editor.isShapeOrAncestorLocked(shape)
+  ), [editor]);
+  const themeFontSize = useValue('theme font size', () => editor.getCurrentTheme().fontSize, [editor]);
+  const first = selection[0];
+  const size = first ? readCanvasFontSize(first, themeFontSize) : 0;
+  const value = first && selection.every((shape) => readCanvasFontSize(shape, themeFontSize) === size)
+    ? String(size) : '';
+  const selectionKey = selection.map((shape) => shape.id).join(',');
+  const styledFrameIds = useRef(new Set<string>());
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value, selectionKey]);
+  useEffect(() => {
+    const container = editor.getContainer();
+    for (const id of styledFrameIds.current) {
+      container
+        .querySelector<HTMLElement>(`[data-shape-id="${id}"]`)
+        ?.style.removeProperty('--knowledge-content-font-size');
+    }
+    const nextFrameIds = new Set<string>();
+    for (const shape of editor.getSelectedShapes()) {
+      if (shape.type !== 'frame') continue;
+      const element = container.querySelector<HTMLElement>(`[data-shape-id="${shape.id}"]`);
+      if (!element) continue;
+      element.style.setProperty('--knowledge-content-font-size', `${size}px`);
+      nextFrameIds.add(shape.id);
+    }
+    styledFrameIds.current = nextFrameIds;
+  }, [editor, selectionKey, size]);
+  if (!first) return null;
+
+  function commit() {
+    const next = parseCanvasFontSize(draft);
+    if (next === undefined) {
+      setDraft(value);
+      return;
+    }
+    if (draft === value) return;
+    editor.markHistoryStoppingPoint('change canvas font size');
+    editor.updateShapes(
+      selection.map(
+        (shape) =>
+          ({
+            id: shape.id,
+            type: shape.type,
+            ...(shape.type === 'frame'
+              ? { meta: { fontSize: next } }
+              : { props: { fontSize: next } }),
+          }) as TLShapePartial
+      )
+    );
+    setDraft(String(next));
+  }
+
+  return (
+    <label className="knowledge-tldraw-font-size">
+      <span>字号</span>
+      <input
+        aria-label="字号（px）"
+        type="number"
+        min={CANVAS_FONT_SIZE_MIN}
+        max={CANVAS_FONT_SIZE_MAX}
+        step={1}
+        placeholder="混合"
+        value={draft}
+        onChange={(event) => setDraft(event.currentTarget.value)}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') event.currentTarget.blur();
+        }}
+      />
+      <span>px</span>
+    </label>
   );
 }
 
@@ -205,6 +299,7 @@ function KnowledgeStylePanel({
               <DefaultStylePanel />
             </KnowledgeCanvasScrollbar>
           </div>
+          <KnowledgeFontSizeField />
           <div
             className={`knowledge-tldraw-rich-text-dock${selectedRichTextShape ? '' : ' knowledge-tldraw-rich-text-dock--inactive'}`}
             aria-hidden={!selectedRichTextShape}
@@ -552,6 +647,9 @@ function KnowledgeTldrawAppContent({
   snapshot,
   readonly,
   onDocumentChange,
+  zoom = 1,
+  onZoomChange,
+  licenseKey,
 }: KnowledgeTldrawAppProps) {
   const { setSelectedShapeId } = useKnowledgeRichTextContext();
   const editorRef = useRef<Editor | null>(null);
@@ -582,7 +680,7 @@ function KnowledgeTldrawAppContent({
     () =>
       createTLStore({
         snapshot,
-        shapeUtils: [...defaultShapeUtils, ...knowledgeShapeUtils],
+        shapeUtils: CANVAS_STORE_SHAPES,
         collaboration: { mode: collaborationMode, status: collaborationStatus },
       }),
     [collaborationMode, collaborationStatus]
@@ -590,9 +688,16 @@ function KnowledgeTldrawAppContent({
   const emitRef = useRef(onDocumentChange);
   emitRef.current = onDocumentChange;
 
+  useEffect(() => {
+    const editor = editorRef.current;
+    if (!editor || Math.abs(editor.getCamera().z - zoom) < 0.001) return;
+    editor.setCamera({ ...editor.getCamera(), z: zoom });
+  }, [zoom]);
+
   const onMount = useCallback(
     (editor: Editor) => {
       editorRef.current = editor;
+      editor.setCamera({ ...editor.getCamera(), z: zoom });
       enableKnowledgeCanvasSnapping(editor);
       let timer: ReturnType<typeof setTimeout> | undefined;
       const documentDispose = editor.store.listen(
@@ -620,10 +725,21 @@ function KnowledgeTldrawAppContent({
         source: 'all',
         scope: 'all',
       });
+      let lastZoom = zoom;
+      const zoomDispose = editor.store.listen(
+        () => {
+          const nextZoom = editor.getCamera().z;
+          if (Math.abs(nextZoom - lastZoom) < 0.001) return;
+          lastZoom = nextZoom;
+          onZoomChange?.(nextZoom);
+        },
+        { source: 'all', scope: 'all' }
+      );
       updateSelection();
       return () => {
         documentDispose();
         selectionDispose();
+        zoomDispose();
         if (timer) clearTimeout(timer);
         setSelectedShapeCount(0);
         setSelectedKnowledgeShapeCount(0);
@@ -947,11 +1063,11 @@ function KnowledgeTldrawAppContent({
       <Tldraw
         store={store}
         onMount={onMount}
-        shapeUtils={knowledgeShapeUtils}
+        shapeUtils={CANVAS_SHAPES}
         locale="zh-cn"
         assetUrls={knowledgeTldrawAssetUrls}
         components={CANVAS_COMPONENTS}
-        licenseKey={KNOWLEDGE_TLDRAW_LICENSE_KEY}
+        licenseKey={licenseKey?.trim() || undefined}
       >
         {!readonly && (
           <KnowledgeStylePanel

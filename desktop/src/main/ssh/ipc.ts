@@ -71,8 +71,16 @@ export function registerSshIpcHandlers() {
     return sshHost.getBuffer(sessionId);
   });
 
+  ipcMain.handle('ssh:get-buffer-snapshot', async (_event, sessionId: string) => {
+    return sshHost.getBufferSnapshot(sessionId);
+  });
+
   ipcMain.handle('ssh:clear-buffer', async (_event, sessionId: string) => {
-    sshHost.clearBuffer(sessionId);
+    return sshHost.clearBuffer(sessionId);
+  });
+
+  ipcMain.handle('ssh:set-output-paused', async (_event, sessionId: string, paused: boolean) => {
+    sshHost.setOutputPaused(sessionId, paused);
   });
 
   // ── I/O ──────────────────────────────────────────────────────

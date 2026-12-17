@@ -1,0 +1,61 @@
+@import '../../styles/motion.css';
+:host {
+  display: inline-block;
+}
+div {
+  width: 268px;
+  height: 268px;
+  display: grid;
+  place-items: center;
+  position: relative;
+}
+button {
+  position: absolute;
+  width: 60px;
+  height: 60px;
+  padding: 4px;
+  border-radius: 50%;
+  background: var(--gt-color-surface);
+  border: 1px solid var(--gt-color-border);
+  box-shadow: var(--gt-shadow-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[part='trigger'] {
+  z-index: 1;
+  background: var(--gt-color-primary-action);
+  color: var(--gt-color-primary-action-text);
+}
+[part='item'] {
+  transform: scale(0.6);
+  transition:
+    transform var(--timing),
+    opacity var(--timing);
+}
+[part='item']:disabled {
+  opacity: 0;
+  pointer-events: none;
+}
+:host([open]) [part='item'] {
+  transform: translate(var(--dx), var(--dy));
+}
+
+/* After nine sectors a 60px target no longer fits the 94px radius. */
+.dense {
+  height: auto;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.dense button {
+  position: static;
+}
+.dense [part='trigger'] {
+  grid-column: 1/-1;
+}
+.dense [part='item']:disabled {
+  display: none;
+}
+:host([open]) .dense [part='item'] {
+  transform: none;
+}

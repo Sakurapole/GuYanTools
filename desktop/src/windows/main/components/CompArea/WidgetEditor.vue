@@ -4,6 +4,8 @@ import type {
   GridItem,
   WidgetConfig,
   WidgetEditPayload,
+  ResponsiveWidgetBreakpoint,
+  ResponsiveWidgetSizes,
   BackgroundStyleConfig,
   WidgetAction,
   WidgetActionType,
@@ -37,6 +39,11 @@ import {
 } from '../../widgets/home/registry';
 import { buildBackgroundTextVars } from '../../utils/backgroundTextColor';
 import { notifyWarning } from '../../composables/useInAppNotification';
+import { normalizeWidgetSpan } from '../../widgets/home/widget_size';
+import {
+  normalizeResponsiveWidgetSizes,
+  resolveResponsiveWidgetBreakpoint,
+} from '../../widgets/home/responsive_widget_size';
 import {
   formatMediaBytes,
   isInlineVideoWithinLimit,
@@ -89,6 +96,12 @@ const pluginCommandList = ref<PluginCommandContribution[]>([]);
 // ─── 尺寸 ───
 const editColSpan = ref(1);
 const editRowSpan = ref(1);
+const activeResponsiveBreakpoint = ref<ResponsiveWidgetBreakpoint>(
+  resolveResponsiveWidgetBreakpoint(window.innerWidth)
+);
+const editResponsiveSizes = ref<ResponsiveWidgetSizes>(
+  normalizeResponsiveWidgetSizes(props.item.responsiveSizes, props.item)
+);
 const editSizePreset = ref<'2x2' | '4x2' | '4x3' | 'custom'>('custom');
 const editWidgetConfig = ref<WidgetConfig | undefined>(undefined);
 
@@ -193,6 +206,11 @@ const hasWidgetConfig = computed(
   () => !isShortcutWidget.value && props.item.widgetType !== 'webview_keepalive'
 );
 const sizePresetOptions = computed(() => widgetDefinition.value.supportedSizes);
+const responsiveBreakpointOptions = [
+  { key: 'narrow', label: '窄窗 ≤1024' },
+  { key: 'standard', label: '标准窗 1025–1599' },
+  { key: 'wide', label: '宽窗 ≥1600' },
+] satisfies Array<{ key: ResponsiveWidgetBreakpoint; label: string }>;
 
 const actionTypeOptions = [
   { label: '无动作', value: 'none' },
@@ -250,6 +268,10 @@ watch(editActionPluginId, (pluginId) => {
 
 watch([editColSpan, editRowSpan], ([colSpan, rowSpan]) => {
   editSizePreset.value = findWidgetSizePreset(props.item.widgetType, colSpan, rowSpan);
+  editResponsiveSizes.value = {
+    ...editResponsiveSizes.value,
+    [activeResponsiveBreakpoint.value]: normalizeWidgetSpan(colSpan, rowSpan),
+  };
 });
 
 async function handleBrowseExecutable() {
@@ -265,14 +287,25 @@ async function handleBrowseExecutable() {
   }
 }
 
-const spanOptions = [
-  { label: '1 格', value: 1 },
-  { label: '2 格', value: 2 },
-  { label: '3 格', value: 3 },
-  { label: '4 格', value: 4 },
-  { label: '5 格', value: 5 },
-  { label: '6 格', value: 6 },
-];
+function handleResponsiveBreakpointChange(value: string | number) {
+  const breakpoint = String(value) as ResponsiveWidgetBreakpoint;
+  if (!['narrow', 'standard', 'wide'].includes(breakpoint)) return;
+
+  activeResponsiveBreakpoint.value = breakpoint;
+  const size = editResponsiveSizes.value[breakpoint];
+  editColSpan.value = size.colSpan;
+  editRowSpan.value = size.rowSpan;
+  editSizePreset.value = findWidgetSizePreset(props.item.widgetType, size.colSpan, size.rowSpan);
+}
+
+function updateWidgetSpan(axis: 'column' | 'row', value: string) {
+  const normalized = normalizeWidgetSpan(
+    axis === 'column' ? value : editColSpan.value,
+    axis === 'row' ? value : editRowSpan.value
+  );
+  editColSpan.value = normalized.colSpan;
+  editRowSpan.value = normalized.rowSpan;
+}
 
 watch(editSizePreset, (preset) => {
   if (preset === 'custom') {
@@ -552,13 +585,19 @@ function handleConfirm() {
     }
   );
 
+  const responsiveSizes = normalizeResponsiveWidgetSizes(editResponsiveSizes.value, {
+    colSpan: editColSpan.value,
+    rowSpan: editRowSpan.value,
+  });
+  const activeSize = responsiveSizes[resolveResponsiveWidgetBreakpoint(window.innerWidth)];
   const payload: WidgetEditPayload = {
     label: editLabel.value,
     icon: isShortcutWidget.value ? editIcon.value || undefined : props.item.icon,
     action: isShortcutWidget.value ? buildAction() : props.item.action,
-    colSpan: editColSpan.value,
-    rowSpan: editRowSpan.value,
-    sizePreset: editSizePreset.value === 'custom' ? undefined : editSizePreset.value,
+    colSpan: activeSize.colSpan,
+    rowSpan: activeSize.rowSpan,
+    responsiveSizes,
+    sizePreset: findWidgetSizePreset(props.item.widgetType, activeSize.colSpan, activeSize.rowSpan),
     widgetConfig: normalizeWidgetConfig(props.item.widgetType, editWidgetConfig.value),
     color: scopedBackground.color,
     backgroundImage: scopedBackground.image || undefined,
@@ -600,11 +639,16 @@ watch(
       editActionOpenMode.value = action?.openMode || 'main_window';
 
       // 尺寸
-      editColSpan.value = props.item.colSpan || 1;
-      editRowSpan.value = props.item.rowSpan || 1;
-      editSizePreset.value =
-        props.item.sizePreset ||
-        findWidgetSizePreset(props.item.widgetType, props.item.colSpan, props.item.rowSpan);
+      editResponsiveSizes.value = normalizeResponsiveWidgetSizes(
+        props.item.responsiveSizes,
+        props.item
+      );
+      handleResponsiveBreakpointChange(resolveResponsiveWidgetBreakpoint(window.innerWidth));
+      editSizePreset.value = findWidgetSizePreset(
+        props.item.widgetType,
+        editColSpan.value,
+        editRowSpan.value
+      );
       editWidgetConfig.value = normalizeWidgetConfig(
         props.item.widgetType,
         props.item.widgetConfig
@@ -784,6 +828,15 @@ watch(
 
         <!-- ═══ 尺寸配置 ═══ -->
         <div v-else-if="activeTab === 'size'" class="widget-editor__section">
+          <UiTabs
+            :model-value="activeResponsiveBreakpoint"
+            :items="responsiveBreakpointOptions"
+            variant="segmented"
+            size="sm"
+            stretch
+            @update:modelValue="handleResponsiveBreakpointChange"
+          />
+
           <div v-if="sizePresetOptions.length" class="widget-editor__size-preset-grid">
             <UiButton
               v-for="size in sizePresetOptions"
@@ -799,12 +852,26 @@ watch(
             </UiButton>
           </div>
 
-          <div v-if="isShortcutWidget" class="widget-editor__size-fields">
-            <UiField label="宽度 (列数)">
-              <UiSelect v-model="editColSpan" :options="spanOptions" size="md" />
+          <div class="widget-editor__size-fields">
+            <UiField label="宽度 (列数，1–12)">
+              <UiInput
+                :model-value="String(editColSpan)"
+                type="number"
+                :min="1"
+                :max="12"
+                size="md"
+                @update:modelValue="(value) => updateWidgetSpan('column', String(value))"
+              />
             </UiField>
-            <UiField label="高度 (行数)">
-              <UiSelect v-model="editRowSpan" :options="spanOptions" size="md" />
+            <UiField label="高度 (行数，1–12)">
+              <UiInput
+                :model-value="String(editRowSpan)"
+                type="number"
+                :min="1"
+                :max="12"
+                size="md"
+                @update:modelValue="(value) => updateWidgetSpan('row', String(value))"
+              />
             </UiField>
           </div>
 
@@ -812,9 +879,9 @@ watch(
             <div class="widget-editor__section-title">预览</div>
             <div class="widget-editor__size-preview-area">
               <div class="widget-editor__size-preview-grid">
-                <template v-for="r in 6" :key="r">
+                <template v-for="r in 12" :key="r">
                   <div
-                    v-for="c in 6"
+                    v-for="c in 12"
                     :key="`${r}-${c}`"
                     class="widget-editor__size-preview-cell"
                     :class="{
@@ -1245,8 +1312,8 @@ export default {
 
 .widget-editor__size-preview-grid {
   display: grid;
-  grid-template-columns: repeat(6, 40px);
-  grid-template-rows: repeat(6, 40px);
+  grid-template-columns: repeat(12, 18px);
+  grid-template-rows: repeat(12, 18px);
   gap: 4px;
 }
 

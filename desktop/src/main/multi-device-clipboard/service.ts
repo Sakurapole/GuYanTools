@@ -1,4 +1,5 @@
 import { app, BrowserWindow, Notification, clipboard, nativeImage } from 'electron';
+import { readClipboardImage, readClipboardMimeText } from '@/main/clipboard/clipboard_api';
 import { JsMultiDeviceClipboardHost } from '@guyantools/core';
 import { createHash, randomInt, randomUUID } from 'node:crypto';
 import http from 'node:http';
@@ -389,12 +390,12 @@ class MultiDeviceClipboardService {
 
   private async readCurrentClipboard(): Promise<CaptureResult | null> {
     const localDevice = await this.ensureLocalDevice();
-    const formats = clipboard.availableFormats();
+    const clipboardItems = await clipboard.read();
     const maxSyncBytes =
       this.config?.features.multiDeviceClipboard.maxSyncBytes ?? 100 * 1024 * 1024;
     const boundedMaxSyncBytes = Math.min(MAX_SYNC_BYTES, Math.max(1, maxSyncBytes));
 
-    const paths = await clipboardPlatformAdapter.readFilePaths(formats);
+    const paths = await clipboardPlatformAdapter.readFilePaths(clipboardItems);
     if (paths.length) {
       const fileCapture = await this.captureFile(localDevice, paths, boundedMaxSyncBytes).catch(
         (error: unknown): null => {
@@ -407,8 +408,8 @@ class MultiDeviceClipboardService {
       }
     }
 
-    const image = clipboard.readImage();
-    if (!image.isEmpty()) {
+    const image = await readClipboardImage(clipboardItems);
+    if (image) {
       const png = image.toPNG();
       if (png.length > 0) {
         const hash = hashBufferParts(['image'], png);
@@ -427,7 +428,10 @@ class MultiDeviceClipboardService {
           }
         }
 
-        const fileName = inferClipboardImageFileName(formats, hash);
+        const html = (await readClipboardMimeText(clipboardItems, 'text/html')) ?? '';
+        const clipboardText =
+          (await readClipboardMimeText(clipboardItems, 'text/plain')) ?? '';
+        const fileName = inferClipboardImageFileName(html, clipboardText, hash);
         const assetPath = await this.writeAsset(`${hash}.png`, png);
         return {
           itemInput: {
@@ -448,7 +452,7 @@ class MultiDeviceClipboardService {
       }
     }
 
-    const text = clipboard.readText();
+    const text = await readClipboardMimeText(clipboardItems, 'text/plain');
     if (!text) return null;
     const hash = this.requireHost().computeContentHash(['text', text]);
     return {
@@ -663,7 +667,7 @@ class MultiDeviceClipboardService {
   private async writeItemToClipboard(item: MultiDeviceClipboardItem) {
     this.suppressNextHash = item.contentHash;
     if (item.contentType === 'text') {
-      clipboard.writeText(item.text ?? '');
+      await clipboard.writeText(item.text ?? '');
       return;
     }
 
@@ -684,7 +688,7 @@ class MultiDeviceClipboardService {
   private async writeFilePathsToClipboard(paths: string[], imagePath?: string) {
     const existingPaths = uniqueExistingPaths(paths);
     if (!existingPaths.length) {
-      clipboard.writeText(paths.join('\n'));
+      await clipboard.writeText(paths.join('\n'));
       return;
     }
 
@@ -923,13 +927,11 @@ function classifyText(text: string) {
   return tags;
 }
 
-function inferClipboardImageFileName(formats: string[], contentHash: string) {
-  const htmlName = formats.includes('text/html')
-    ? inferImageFileNameFromText(clipboard.readHTML())
-    : '';
+function inferClipboardImageFileName(html: string, text: string, contentHash: string) {
+  const htmlName = inferImageFileNameFromText(html);
   if (htmlName) return htmlName;
 
-  const textName = inferImageFileNameFromText(clipboard.readText());
+  const textName = inferImageFileNameFromText(text);
   if (textName) return textName;
 
   return `clipboard-${contentHash.slice(0, 8)}.png`;

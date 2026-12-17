@@ -72,6 +72,7 @@ export interface ScreenshotRecognitionResult {
   blocks: ScreenshotUiBlock[];
   elapsedMs: number;
   warnings: string[];
+  annotations?: ScreenshotAnnotationElement[];
 }
 
 export interface ScreenshotOverlayPayload {
@@ -95,8 +96,11 @@ export interface ScreenshotApi {
   captureRegion: (region: ScreenshotRect, displayId: number) => Promise<ScreenshotCaptureImage>;
   completeOverlayCapture: (result: ScreenshotRecognitionResult) => Promise<void>;
   closeOverlay: () => Promise<void>;
+  getCaptureOptions: () => Promise<ScreenshotOverlayPayload | null>;
   onCaptureOptions: (listener: (payload: ScreenshotOverlayPayload) => void) => () => void;
+  onCaptureClosed: (listener: () => void) => () => void;
   onCaptureResult: (listener: (result: ScreenshotRecognitionResult) => void) => () => void;
+  onNativeAiRequest: (listener: () => void) => () => void;
 
   // Phase 1: 剪贴板/文件/窗口检测
   saveToClipboard?: (pngBase64: string) => Promise<void>;
@@ -139,6 +143,8 @@ export interface ScreenshotDetectedWindow {
   id: string;
   title: string;
   bounds: ScreenshotRect;
+  displayId?: number;
+  boundsExact?: boolean;
   processName?: string;
 }
 

@@ -2,6 +2,7 @@ import type { BackgroundStyleConfig } from '@/contracts/background';
 import type {
   HomeWidgetSourceType,
   HomeWidgetType,
+  ResponsiveWidgetSizes,
   WidgetAction,
   WidgetConfig,
   WidgetSizePreset,
@@ -16,6 +17,9 @@ export type {
   FtpProfileWidgetConfig,
   HomeWidgetSourceType,
   HomeWidgetType,
+  ResponsiveWidgetBreakpoint,
+  ResponsiveWidgetSizes,
+  WidgetSpan,
   PomodoroWidgetConfig,
   TerminalProfileGroupWidgetConfig,
   TerminalProfileWidgetConfig,
@@ -37,6 +41,7 @@ export type GridItem = {
   widgetType: HomeWidgetType;
   sizePreset?: WidgetSizePreset;
   widgetConfig?: WidgetConfig;
+  responsiveSizes?: ResponsiveWidgetSizes;
   col: number;
   row: number;
   colSpan: number;
@@ -92,6 +97,7 @@ export type WidgetEditPayload = {
   rowSpan: number;
   sizePreset?: WidgetSizePreset;
   widgetConfig?: WidgetConfig;
+  responsiveSizes?: ResponsiveWidgetSizes;
   color: string;
   backgroundImage?: string;
   backgroundVideo?: string;
@@ -106,6 +112,7 @@ export type WidgetCreatePayload = {
   widgetType: HomeWidgetType;
   sizePreset?: WidgetSizePreset;
   widgetConfig?: WidgetConfig;
+  responsiveSizes?: ResponsiveWidgetSizes;
   colSpan: number;
   rowSpan: number;
   color: string;

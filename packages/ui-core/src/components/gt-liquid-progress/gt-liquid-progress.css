@@ -1,0 +1,41 @@
+@import '../../styles/motion.css';
+:host {
+  display: inline-block;
+  width: var(--gt-liquid-progress-size, 94px);
+}
+[part='vessel'] {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 1px solid var(--gt-color-border);
+  background: var(--gt-color-surface-muted);
+}
+[part='water'] {
+  position: absolute;
+  inset: 0;
+  background: var(--accent);
+  opacity: 0.42;
+  z-index: -1;
+  transition: transform var(--timing);
+}
+svg {
+  position: absolute;
+  width: 200%;
+  height: 10px;
+  top: -9px;
+  left: 0;
+  fill: var(--accent);
+  animation: tide 3s linear infinite;
+}
+:host([data-paused]) svg {
+  animation-play-state: paused;
+}
+@keyframes tide {
+  to {
+    transform: translateX(-50%);
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "component": "tabs",
+  "version": "1.0.0",
+  "samples": [
+    {
+      "name": "light-selected",
+      "theme": "light",
+      "visualState": "selected",
+      "tokenRefs": [
+        "color-primary",
+        "focus-ring"
+      ]
+    },
+    {
+      "name": "dark-selected",
+      "theme": "dark",
+      "visualState": "selected",
+      "tokenRefs": [
+        "color-primary",
+        "focus-ring"
+      ]
+    },
+    {
+      "name": "light-focused",
+      "theme": "light",
+      "visualState": "focused",
+      "tokenRefs": [
+        "color-primary",
+        "focus-ring"
+      ]
+    },
+    {
+      "name": "dark-focused",
+      "theme": "dark",
+      "visualState": "focused",
+      "tokenRefs": [
+        "color-primary",
+        "focus-ring"
+      ]
+    }
+  ]
+}

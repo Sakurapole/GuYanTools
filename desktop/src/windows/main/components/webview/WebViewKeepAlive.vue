@@ -9,7 +9,7 @@ import { useBarStore } from '../../stores/bar_store';
 import { useGlobalStore } from '../../stores/global_store';
 import { useWebviewStore } from '../../stores/webview_store';
 import { router } from '../../routes/router';
-import { notifyError, notifySuccess } from '../../composables/useInAppNotification';
+import { notifyError } from '../../composables/useInAppNotification';
 
 const route = useRoute();
 const barStore = useBarStore();
@@ -151,11 +151,6 @@ function syncPageFavicon(instanceUrl: string, favicons: string[] | undefined) {
   barStore.updateTabIcon(`/webview?url=${encodeURIComponent(instanceUrl)}`, faviconUrl);
 }
 
-async function pinWebviewInstance(instanceUrl: string) {
-  const title = navStates.value[instanceUrl]?.title || instanceUrl;
-  await barStore.pinWebviewTab(instanceUrl, title, faviconUrls.value[instanceUrl] ?? '');
-  notifySuccess('已固定到应用底栏');
-}
 
 function startPolling(instanceUrl: string) {
   stopPolling(instanceUrl);
@@ -546,23 +541,6 @@ function setWebviewRef(url: string, el: any) {
                   stroke="currentColor"
                   stroke-width="1.3"
                   stroke-linecap="round"
-                  stroke-linejoin="round"
-                />
-              </svg>
-            </UiIconButton>
-            <UiIconButton
-              variant="ghost"
-              size="sm"
-              shape="square"
-              :disabled="barStore.isWebviewPinned(inst.url)"
-              :title="barStore.isWebviewPinned(inst.url) ? '已固定到底栏' : '固定到底栏'"
-              @click="pinWebviewInstance(inst.url)"
-            >
-              <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
-                <path
-                  d="M5 2.5h6l-.8 4.2 2.3 2.3v1H8.7V14H7.3v-4H3.5V9l2.3-2.3L5 2.5z"
-                  stroke="currentColor"
-                  stroke-width="1.35"
                   stroke-linejoin="round"
                 />
               </svg>

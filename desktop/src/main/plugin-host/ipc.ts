@@ -583,6 +583,12 @@ export function registerPluginHostIpcHandlers(getMainWindow: () => BrowserWindow
   }
 
   ipcMain.handle('plugin-host:get-summary', async () => pluginHost.getHostSummary());
+  ipcMain.handle('plugin-host:prepare-development-demo', async (event) => {
+    const mainWindow = getMainWindow();
+    if (!mainWindow || event.sender.id !== mainWindow.webContents.id)
+      throw new PluginApiError('PERMISSION_DENIED', 'PLUGIN_DEVELOPMENT_DEMO_HOST_ONLY');
+    return pluginHost.prepareDevelopmentDemo();
+  });
   ipcMain.handle('plugin-host:list-plugins', async () => pluginHost.listPlugins());
   ipcMain.handle('plugin-host:list-pages', async () => pluginHost.listPages());
   ipcMain.handle('plugin-host:list-contributions', async () => pluginHost.listContributions());
@@ -603,6 +609,13 @@ export function registerPluginHostIpcHandlers(getMainWindow: () => BrowserWindow
   ipcMain.handle('plugin-host:get-permission-copy', async () => pluginHost.getPermissionCopy());
   ipcMain.handle('plugin-host:list-jobs', async (_event, pluginId: string) =>
     pluginHost.listPluginJobs(pluginId)
+  );
+  ipcMain.handle('plugin-host:list-native-runtimes', async () => pluginHost.listNativeRuntimes());
+  ipcMain.handle('plugin-host:control-native-window', async (event, pluginId: string, action: import('@/contracts/native_runtime').NativeWindowAction) =>
+    pluginHost.controlNativeWindow(event.sender.id, pluginId, action)
+  );
+  ipcMain.handle('plugin-host:stop-native-runtime', async (_event, pluginId: string) =>
+    pluginHost.stopNativeRuntime(pluginId)
   );
   ipcMain.handle(
     'plugin-host:execute-command',
@@ -701,6 +714,17 @@ export function registerPluginHostIpcHandlers(getMainWindow: () => BrowserWindow
   });
   ipcMain.handle('plugin-host:update-page-bounds', async (_event, bounds) =>
     pluginHost.updateMountedPageBounds(bounds)
+  );
+  ipcMain.handle('host-overlay:present', (event, state) =>
+    pluginHost.presentHostOverlay(event.sender.id, state)
+  );
+  ipcMain.handle('host-overlay:publish', (event, state) =>
+    pluginHost.publishHostOverlayState(event.sender.id, state)
+  );
+  ipcMain.handle('host-overlay:ready', (event) => pluginHost.hostOverlayReady(event.sender.id));
+  ipcMain.handle('host-overlay:finish', (event) => pluginHost.finishHostOverlay(event.sender.id));
+  ipcMain.handle('host-overlay:dispatch', (event, action) =>
+    pluginHost.dispatchHostOverlayAction(event.sender.id, action)
   );
   ipcMain.handle('plugin-host:unmount-page', async (_event, pluginId?: string) =>
     pluginHost.unmountPage(pluginId)

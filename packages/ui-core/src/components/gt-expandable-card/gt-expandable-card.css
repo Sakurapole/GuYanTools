@@ -1,0 +1,44 @@
+@import '../../styles/motion.css';
+article {
+  border-radius: var(--gt-radius-lg);
+  background: var(--gt-color-surface);
+  border: 1px solid var(--gt-color-border);
+  transition: box-shadow var(--timing);
+}
+button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 14px;
+  font-weight: 600;
+}
+i {
+  font: 20px sans-serif;
+  transition: transform var(--timing);
+}
+[part='body'] {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows var(--timing),
+    opacity var(--timing);
+}
+section {
+  min-height: 0;
+  overflow: hidden;
+}
+section div {
+  padding: 4px 14px 14px;
+}
+:host([expanded]) article {
+  box-shadow: var(--gt-shadow-md);
+}
+:host([expanded]) i {
+  transform: rotate(90deg);
+}
+:host([expanded]) [part='body'] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}

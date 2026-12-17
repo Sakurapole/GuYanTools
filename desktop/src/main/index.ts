@@ -28,10 +28,10 @@ import {
 } from './multi-device-clipboard/window';
 import { registerNotificationIpcHandlers } from './notification/ipc';
 import { registerShellIpcHandlers } from './shell/ipc';
-import { registerScreenshotIpcHandlers } from './screenshot/ipc';
+import { registerScreenshotIpcHandlers, startScreenshotCaptureFromHost } from './screenshot/ipc';
+import { prepareScreenshotWindow } from './screenshot/window';
 import { registerTabPreviewIpcHandlers } from './tab_preview/ipc';
 import { registerPinImageIpcHandlers } from './screenshot/pin_window';
-import { showScreenshotWindow } from './screenshot/window';
 import { registerShortcutIpcHandlers } from './shortcuts/ipc';
 import { shortcutService } from './shortcuts/service';
 import { registerSyncIpcHandlers } from './sync/ipc';
@@ -60,6 +60,7 @@ import {
 } from './ftp/integration';
 import { ftpSchedulerService } from './ftp/scheduler';
 import { main_window, splash_window } from './windows';
+import { finishSplashHandoff } from './windows/startup_visibility';
 import { initializeTray, destroyTray } from './tray';
 import { registerTrayIpcHandlers } from './tray/ipc';
 import { registerTrayMenuWindowHandlers } from './tray/tray_menu_window';
@@ -100,15 +101,28 @@ type FtpCliRelayResponse = {
 
 class App {
   public mainWindowCreator: {
-    init: () => Promise<void>;
+    createShell: (theme?: import('@/contracts/app_config').AppTheme) => Promise<BrowserWindow>;
+    loadContent: (theme?: import('@/contracts/app_config').AppTheme) => Promise<void>;
+    init: (theme?: import('@/contracts/app_config').AppTheme) => Promise<void>;
     getWindow: () => BrowserWindow;
     showWindow: () => void;
     navigateToHash: (hashPath: string) => Promise<void>;
     prepareForQuit: () => void;
   };
   private splashWindowCreator: {
-    create: () => Promise<BrowserWindow>;
-    close: () => void;
+    create: (
+      themeOrOptions:
+        | import('@/contracts/app_config').AppTheme
+        | import('@/contracts/splash').SplashCreateOptions,
+      parentWindow: BrowserWindow
+    ) => Promise<BrowserWindow>;
+    updateProgress: (
+      stage: import('@/contracts/splash').SplashStartupStageId,
+      percent?: number
+    ) => void;
+    getProgress: () => import('@/contracts/splash').SplashStartupProgressPayload;
+    startExit: () => void;
+    close: () => Promise<void>;
   };
   private pluginQuitCleanupStarted = false;
   private systemPlugins: any;
@@ -200,9 +214,9 @@ class App {
     }
   }
 
-  // Lifecycle Funcs
+  // Lifecycle hooks
   beforeReady() {
-    // 禁用自动化检测标志，避免 Google 等第三方服务识别为嵌入式浏览器
+    // Disable automation control flag so third-party sites do not block embedded WebViews
     app.commandLine.appendSwitch('disable-blink-features', 'AutomationControlled');
   }
 
@@ -210,10 +224,36 @@ class App {
     const readyFunc = async () => {
       try {
         this.registerAppProtocolHandlers();
+        const screenshotPreparePromise = prepareScreenshotWindow().catch((error) => {
+          console.warn('[screenshot] failed to prewarm capture window:', error);
+        });
         if (!dbManager.isInitialized()) {
           await dbManager.initialize();
         }
         await appConfigManager.initialize();
+        void screenshotPreparePromise;
+
+        const { theme: startupTheme, language: startupLanguage } =
+          appConfigManager.getCachedConfig().appearance;
+        const enterAppPromise = new Promise<void>((resolve) => {
+          const onEnter = () => {
+            ipcMain.removeListener('splash:enter-app', onEnter);
+            ipcMain.removeListener('splash-enter-app', onEnter);
+            resolve();
+          };
+          ipcMain.on('splash:enter-app', onEnter);
+          ipcMain.on('splash-enter-app', onEnter);
+        });
+
+        // Create hidden main window shell and present splash immediately before running host initialization stages.
+        const mainWindow = await this.mainWindowCreator.createShell(startupTheme);
+        await this.splashWindowCreator.create(
+          { theme: startupTheme, language: startupLanguage },
+          mainWindow
+        );
+
+        // Stage 2: Android toolchain and window manager bindings
+        this.splashWindowCreator.updateProgress('android-toolchain');
         setAndroidToolchainConfiguredPath(
           appConfigManager.getCachedConfig().tools.androidToolchainPath
         );
@@ -243,14 +283,14 @@ class App {
             try {
               this.mainWindowCreator.showWindow();
             } catch {
-              // main window may still be loading during early global shortcut use
+              // Main window may still be loading during early global shortcut use
             }
           },
           navigateToHash: async (hashPath: string) => {
             try {
               await this.mainWindowCreator.navigateToHash(hashPath);
             } catch {
-              // main window may still be loading during early global shortcut use
+              // Main window may still be loading during early global shortcut use
             }
           },
         });
@@ -266,24 +306,31 @@ class App {
             try {
               this.mainWindowCreator.showWindow();
             } catch {
-              // main window may not exist during early shortcut use
+              // Main window may not exist during early shortcut use
             }
           },
           navigateToHash: async (hashPath: string) => {
             try {
               await this.mainWindowCreator.navigateToHash(hashPath);
             } catch {
-              // main window may not exist during early shortcut use
+              // Main window may not exist during early shortcut use
             }
           },
         });
-        // 数据库就绪后，初始化 Todo 系统数据（确保 default-tasks 列表存在）
+
+        // Stage 3: Todo system data, SSH host, and FTP host/scheduler
+        this.splashWindowCreator.updateProgress('core-services');
         await initializeTodoData();
-        // 初始化 SSH 宿主（依赖数据库）
         sshHost.initialize();
         ftpHost.initialize();
         await ftpSchedulerService.initialize();
+
+        // Stage 4: Plugin host discovery and extension manifests
+        this.splashWindowCreator.updateProgress('plugin-host');
         await pluginHost.initialize();
+
+        // Stage 5: Multi-device clipboard, global shortcuts, and quick launch prewarm
+        this.splashWindowCreator.updateProgress('clipboard-shortcuts');
         await multiDeviceClipboardService.initialize();
         await shortcutService.initialize(
           () => {
@@ -298,14 +345,18 @@ class App {
           captureClipboardToQuickNoteWindow,
           toggleQuickLaunchWindow,
           () => {
-            void showScreenshotWindow({ mode: 'region', recognize: true }).catch((error) => {
-              console.error('[screenshot] Failed to open capture window:', error);
-            });
+            void startScreenshotCaptureFromHost({ mode: 'region', recognize: true }).catch(
+              (error) => {
+                console.error('[screenshot] Failed to open capture window:', error);
+              }
+            );
           },
           () => {
-            void showScreenshotWindow({ mode: 'region', recognize: false }).catch((error) => {
-              console.error('[screenshot] Failed to open annotation window:', error);
-            });
+            void startScreenshotCaptureFromHost({ mode: 'region', recognize: false }).catch(
+              (error) => {
+                console.error('[screenshot] Failed to open annotation window:', error);
+              }
+            );
           },
           (key) => {
             void workspaceWindowManager.openDetached(key).catch((error) => {
@@ -319,8 +370,8 @@ class App {
         await shortcutService.syncPluginShortcuts(pluginHost.listContributions().shortcuts);
         void preloadQuickLaunchWindow();
 
-        // ─── 初始化共享 webview session ───
-        // 集中管理 UA 清洗、请求头改写等，避免 Google 等第三方服务拦截嵌入式 WebView
+        // Stage 6: Shared WebView session and auto-updater setup
+        this.splashWindowCreator.updateProgress('webview-updater');
         await webViewManager.initSharedSession();
 
         setupAutoUpdater({
@@ -336,20 +387,46 @@ class App {
           },
         });
 
-        // 显示开屏窗口
-        await this.splashWindowCreator.create();
-
-        // 主窗口在 splash 动画期间后台加载，避免切换时卡住
-        const mainWindowInitPromise = this.mainWindowCreator.init();
-        const splashDonePromise = new Promise<void>((resolve) => {
-          ipcMain.once('splash-animation-finished', () => resolve());
-        });
-
         try {
-          await Promise.race([splashDonePromise, delay(4000)]);
-          await mainWindowInitPromise;
+          // Stage 7: Load main window renderer bundle behind the splash window
+          this.splashWindowCreator.updateProgress('main-window-load');
+          let removeMainRendererReadyListener: (() => void) | undefined;
+          const onMainRendererProgress = (event: Electron.IpcMainEvent, value: unknown) => {
+            if (event.sender !== mainWindow.webContents) return;
+            if (typeof value !== 'number' || !Number.isFinite(value)) return;
+            const percent = 89 + Math.round(Math.max(0, Math.min(100, value)) * 0.06);
+            this.splashWindowCreator.updateProgress('main-renderer-mount', percent);
+          };
+          ipcMain.on('splash:main-renderer-progress', onMainRendererProgress);
 
-          const mainWindow = this.mainWindowCreator.getWindow();
+          const mainRendererReadyPromise = new Promise<void>((resolve) => {
+            const onReady = () => {
+              ipcMain.removeListener('splash:main-renderer-ready', onReady);
+              resolve();
+            };
+            removeMainRendererReadyListener = () => {
+              ipcMain.removeListener('splash:main-renderer-ready', onReady);
+            };
+            ipcMain.on('splash:main-renderer-ready', onReady);
+          });
+
+          await this.mainWindowCreator.loadContent(startupTheme);
+
+          // Stage 8: Wait for Vue router, stores, and root component mount
+          this.splashWindowCreator.updateProgress('main-renderer-mount', 89);
+          void mainRendererReadyPromise.then(() => {
+            removeMainRendererReadyListener?.();
+            ipcMain.removeListener('splash:main-renderer-progress', onMainRendererProgress);
+            this.splashWindowCreator.updateProgress('ready');
+          });
+          const rendererReadyInTime = await Promise.race([
+            mainRendererReadyPromise.then(() => true),
+            delay(2500).then(() => false),
+          ]);
+          if (!rendererReadyInTime) {
+            console.error('[startup] Main renderer has not become ready within 2500ms');
+          }
+
           pluginHost.bindMainWindow(mainWindow);
           mainWindow.webContents.on(
             'did-start-navigation',
@@ -359,7 +436,7 @@ class App {
             }
           );
           if (!mainWindow.isVisible()) {
-            mainWindow.show();
+            mainWindow.showInactive();
           }
 
           // Initialize system tray after main window is ready
@@ -371,21 +448,33 @@ class App {
             }
           });
 
-          setTimeout(() => {
-            this.splashWindowCreator.close();
-          }, 300);
+          // Wait for the user to enter after the renderer reports successful readiness.
+          await enterAppPromise;
+
+          const splashExitPromise = new Promise<void>((resolve) => {
+            const onExitFinished = () => {
+              ipcMain.removeListener('splash:exit-finished', onExitFinished);
+              ipcMain.removeListener('splash-exit-finished', onExitFinished);
+              resolve();
+            };
+            ipcMain.on('splash:exit-finished', onExitFinished);
+            ipcMain.on('splash-exit-finished', onExitFinished);
+          });
+          this.splashWindowCreator.startExit();
+          await Promise.race([splashExitPromise, delay(1800)]);
+          await finishSplashHandoff(this.splashWindowCreator, this.mainWindowCreator);
 
           // Start Todo reminder scheduler
           startTodoScheduler();
           await this.processLaunchArgs(process.argv, { printOutput: true });
         } catch (error) {
           console.error('Failed to initialize main window after splash:', error);
-          this.splashWindowCreator.close();
+          void this.splashWindowCreator.close();
           app.quit();
         }
       } catch (error) {
         console.error('Failed during app ready sequence:', error);
-        this.splashWindowCreator.close();
+        void this.splashWindowCreator.close();
         app.quit();
       }
     };

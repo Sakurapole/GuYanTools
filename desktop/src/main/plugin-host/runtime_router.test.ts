@@ -78,6 +78,7 @@ describe('plugin runtime URL routing', () => {
     const router = Object.assign(Object.create(PluginRuntimeRouter.prototype), {
       knowledgeMountedByWindowId: new Map([[mainWindow.id, views]]),
       activeKnowledgeMountByWindowId: new Map(),
+      hostOverlayByWindowId: new Map(),
     }) as PluginRuntimeRouter;
     const context = {
       pageHandle: 'page-a', assetHandle: 'asset-a', pluginId: 'example.plugin', editorId: 'e',
@@ -112,6 +113,100 @@ describe('plugin runtime URL routing', () => {
     expect(() => knowledgeEditorSessions.isDirty(firstView.webContents.id)).toThrow('KNOWLEDGE_EDITOR_SESSION_REQUIRED');
     expect(knowledgeEditorSessions.getContext(secondView.webContents.id).assetHandle).toBe('asset-b');
     knowledgeEditorSessions.revoke(secondView.webContents.id);
+  });
+
+  it('detaches a host overlay while retaining its warmed renderer', () => {
+    const contentView = { removeChildView: vi.fn() };
+    const mainWindow = {
+      id: 25,
+      isDestroyed: () => false,
+      contentView,
+      focus: vi.fn(),
+      removeListener: vi.fn(),
+      webContents: {
+        id: 803,
+        isDestroyed: () => false,
+        send: vi.fn(),
+        focus: vi.fn(),
+      },
+    } as any;
+    const view = {
+      setVisible: vi.fn(),
+      webContents: {
+        id: 804,
+        isDestroyed: () => false,
+        send: vi.fn(),
+        close: vi.fn(),
+      },
+    };
+    const mounted = {
+      mainWindow,
+      view,
+      state: {
+        kind: 'task-manager',
+        panelStyle: {},
+        appearance: {
+          theme: 'light',
+          fontFamily: 'system-default',
+          codeFontFamily: 'system-default',
+          baseFontSize: 16,
+        },
+      },
+      ready: true,
+      attached: true,
+      resizeListener: vi.fn(),
+    } as any;
+    const hostOverlayByWindowId = new Map([[mainWindow.id, mounted]]);
+    const router = Object.assign(Object.create(PluginRuntimeRouter.prototype), {
+      hostOverlayByWindowId,
+    }) as PluginRuntimeRouter;
+
+    router.finishHostOverlay(mainWindow, view.webContents.id);
+
+    expect(contentView.removeChildView).toHaveBeenCalledWith(view);
+    expect(view.setVisible).toHaveBeenCalledWith(false);
+    expect(mainWindow.webContents.send).toHaveBeenCalledWith('host-overlay:state', null);
+    expect(view.webContents.close).not.toHaveBeenCalled();
+
+    expect(hostOverlayByWindowId.has(mainWindow.id)).toBe(true);
+    expect(view.webContents.close).not.toHaveBeenCalled();
+  });
+
+  it('closes the warmed host overlay when its main window is disposed', () => {
+    const contentView = { removeChildView: vi.fn() };
+    const mainWindow = {
+      id: 26,
+      isDestroyed: () => false,
+      contentView,
+      removeListener: vi.fn(),
+    } as any;
+    const view = {
+      setVisible: vi.fn(),
+      webContents: { isDestroyed: () => false, close: vi.fn() },
+    };
+    const mounted = {
+      mainWindow,
+      view,
+      state: null,
+      ready: true,
+      attached: true,
+      loading: null,
+      readyPromise: Promise.resolve(),
+      resolveReady: vi.fn(),
+      resizeListener: vi.fn(),
+    } as any;
+    const hostOverlayByWindowId = new Map([[mainWindow.id, mounted]]);
+    const router = Object.assign(Object.create(PluginRuntimeRouter.prototype), {
+      hostOverlayByWindowId,
+    }) as PluginRuntimeRouter;
+
+    router.disposeHostOverlayForWindow(mainWindow);
+
+    expect(hostOverlayByWindowId.has(mainWindow.id)).toBe(false);
+    expect(contentView.removeChildView).toHaveBeenCalledWith(view);
+    expect(view.setVisible).toHaveBeenCalledWith(false);
+    expect(mainWindow.removeListener).toHaveBeenCalledWith('resize', mounted.resizeListener);
+    expect(view.webContents.close).toHaveBeenCalledOnce();
   });
 
   it('returns dirty state only from the host-bound view mount id', () => {

@@ -21,6 +21,7 @@ import {
   closeKnowledgeTab,
   openKnowledgeTab,
   setKnowledgeTabDirty,
+  setKnowledgeTabZoom,
   type KnowledgeTab,
 } from './knowledge_tabs';
 import { useContextMenu } from '@/windows/main/composables/useContextMenu';
@@ -217,6 +218,19 @@ const knowledgePersonalizationActiveRegion = ref<KnowledgePersonalizationRegion>
 const knowledgeBlockStylePanelOpen = ref(false);
 const knowledgeTabs = ref<KnowledgeTab[]>([]);
 const activeKnowledgeTabId = ref<string | null>(null);
+watch(
+  activeKnowledgeTabId,
+  (tabId) => {
+    knowledgeImageZoom.value = knowledgeTabs.value.find((tab) => tab.id === tabId)?.imageZoom ?? 1;
+  },
+  { immediate: true }
+);
+watch(knowledgeImageZoom, (value) => {
+  const tabId = activeKnowledgeTabId.value;
+  if (tabId) {
+    knowledgeTabs.value = setKnowledgeTabZoom(knowledgeTabs.value, tabId, { imageZoom: value });
+  }
+});
 let autosaveTimer: number | undefined;
 let searchTimer: number | undefined;
 let activeResize: { side: 'left' | 'right'; startX: number; startWidth: number } | null = null;
@@ -459,7 +473,6 @@ const documentIsMarkdown = computed(() =>
 );
 watch(documentPreviewUrl, () => {
   knowledgeImageNaturalSize.value = { width: 0, height: 0 };
-  knowledgeImageZoom.value = 1;
 });
 
 watch(knowledgeImageStage, (stage) => {
@@ -636,6 +649,8 @@ async function openKnowledgeEditor(editor: PluginKnowledgeEditorDescriptor) {
     title: page.node.title,
     pageType: page.page.pageType,
     dirty: false,
+    imageZoom: 1,
+    canvasZoom: 1,
   });
   knowledgeTabs.value = result.tabs.map((tab) =>
     tab.id === page.node.id
@@ -738,21 +753,23 @@ watch(
 );
 
 watch(
-  [() => store.selectedNodeId, () => store.selectedPage],
-  ([nodeId, page]) => {
-    if (!nodeId || !page || (page.node.nodeType !== 'page' && page.node.nodeType !== 'document'))
-      return;
+  () => store.selectedPage?.node.id,
+  (nodeId) => {
+    const page = store.selectedPage;
+    if (!nodeId || !page || nodeId !== store.selectedNodeId) return;
+    if (page.node.nodeType !== 'page' && page.node.nodeType !== 'document') return;
     const result = openKnowledgeTab(knowledgeTabs.value, {
       id: nodeId,
       nodeId,
       title: page.node.title,
       pageType: page.page.pageType,
       dirty: false,
+      imageZoom: 1,
+      canvasZoom: 1,
     });
     knowledgeTabs.value = result.tabs;
     activeKnowledgeTabId.value = nodeId;
-  },
-  { deep: false }
+  }
 );
 
 watch(
@@ -2086,6 +2103,8 @@ async function selectNode(node: KnowledgeNode) {
     title: node.title,
     pageType: store.selectedPage.page.pageType,
     dirty: false,
+    imageZoom: 1,
+    canvasZoom: 1,
   });
   knowledgeTabs.value = result.tabs;
   activeKnowledgeTabId.value = result.activeTabId;
@@ -2101,7 +2120,6 @@ async function activateKnowledgeTab(tab: KnowledgeTab) {
 async function closeKnowledgeTabById(tabId: string) {
   const tab = knowledgeTabs.value.find((item) => item.id === tabId);
   if (!tab) return;
-  const closingActiveTab = activeKnowledgeTabId.value === tabId;
   const editorDirty = tab.editorMountId
     ? await window.pluginHostApi?.getKnowledgeEditorDirty(tab.editorMountId).catch(() => false)
     : false;
@@ -2119,16 +2137,16 @@ async function closeKnowledgeTabById(tabId: string) {
       if (hasUnsavedDraft()) return;
     }
   }
-  if (tab.editorMountId) {
-    await window.pluginHostApi?.unmountKnowledgeEditor(tab.editorMountId);
-  }
+  const closingActiveTab = activeKnowledgeTabId.value === tabId;
   const result = closeKnowledgeTab(knowledgeTabs.value, activeKnowledgeTabId.value, tabId);
   knowledgeTabs.value = result.tabs;
   activeKnowledgeTabId.value = result.activeTabId;
+  // Removing the tab unmounts its embedded editor, including a mount still in flight.
+  if (!closingActiveTab) return;
   if (result.activeTabId) {
     const next = result.tabs.find((item) => item.id === result.activeTabId);
     if (next) await store.selectNode(next.nodeId);
-  } else if (closingActiveTab && store.selectedNodeId === tab.nodeId) {
+  } else if (store.selectedNodeId === tab.nodeId) {
     store.clearSelection();
   }
 }
@@ -3504,6 +3522,7 @@ function formatFileSize(value?: number) {
             <KnowledgeTldrawCanvas
               :page-id="store.selectedPage?.page.id || store.selectedPage?.node.id || ''"
               :model-value="store.canvasDraft"
+              :zoom="knowledgeTabs.find((tab) => tab.id === activeKnowledgeTabId)?.canvasZoom ?? 1"
               :dirty="store.canvasDirty"
               :saving="store.saving"
               :page-suggestions="pageSuggestions"
@@ -3511,6 +3530,14 @@ function formatFileSize(value?: number) {
                 '--knowledge-selection-bg': knowledgePersonalization.selectionBackgroundColor,
               }"
               @update:model-value="updateCanvasDocument"
+              @zoom-change="
+                (value) => {
+                  const tabId = activeKnowledgeTabId;
+                  if (tabId) {
+                    knowledgeTabs = setKnowledgeTabZoom(knowledgeTabs, tabId, { canvasZoom: value });
+                  }
+                }
+              "
               @save="saveCanvasDocument"
             />
           </div>

@@ -1,0 +1,284 @@
+import { UiTheme, Surface, NativeText } from "base.slint";
+export { UiTheme }
+
+component NativeButton inherits Surface {
+    in property <string> label;
+    in property <string> aria-label: label;
+    in property <string> variant: "primary";
+    in property <string> size: "md";
+    in property <bool> disabled: false;
+    in property <bool> active: false;
+    in property <bool> focused: false;
+    in property <image> icon;
+    callback clicked();
+    private property <bool> highlighted: !disabled && (active || touch.has-hover || touch.pressed);
+    private property <bool> ring: !disabled && (focused || keys.has-focus);
+    private property <color> ink: disabled ? UiTheme.text-muted : variant == "primary" ? UiTheme.primary-action-text : UiTheme.text;
+    accessible-role: button;
+    accessible-label: aria-label;
+    accessible-enabled: !disabled;
+    accessible-action-default => { if (!root.disabled) { root.clicked(); } }
+    forward-focus: keys;
+    height: size == "sm" ? 30px : size == "lg" ? UiTheme.control-height-lg : UiTheme.control-height-md;
+    background: variant == "ghost" ? (highlighted ? UiTheme.border : transparent)
+        : disabled ? UiTheme.surface-muted : (highlighted ? UiTheme.primary-action-hover : UiTheme.primary-action);
+    border-color: ring ? UiTheme.primary : variant == "ghost" ? transparent : UiTheme.border;
+    border-width: ring ? 2px : 1px;
+    animate background { duration: 120ms; }
+    HorizontalLayout {
+        alignment: center;
+        spacing: UiTheme.space-xs;
+        if root.icon.width > 0 : Image {
+            source: root.icon;
+            width: 18px;
+            image-fit: contain;
+            colorize: root.ink;
+        }
+        if root.label != "" : NativeText {
+            text: root.label;
+            color: root.ink;
+            font-size: root.size == "sm" ? UiTheme.font-size-sm : UiTheme.font-size-md;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+    keys := FocusScope {
+        enabled: !root.disabled;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") {
+                if (!event.repeat) { root.clicked(); }
+                return accept;
+            }
+            return reject;
+        }
+    }
+    touch := TouchArea {
+        enabled: !root.disabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component NativeIconButton inherits NativeButton {
+    width: self.size == "sm" ? 30px : 40px;
+    variant: "ghost";
+}
+
+component NativeCard inherits Surface {
+    in property <string> variant: "default";
+    in property <bool> hoverable: false;
+    in property <bool> interactive: false;
+    in property <bool> bordered: true;
+    in property <bool> focused: false;
+    height: 80px;
+    border-width: bordered ? (focused ? 2px : 1px) : 0px;
+}
+
+component NativePanelHeader inherits Rectangle {
+    in property <string> heading;
+    in property <string> subtitle;
+    height: 56px;
+    background: transparent;
+    VerticalLayout {
+        spacing: UiTheme.space-xs;
+        NativeText { text: root.heading; font-size: UiTheme.font-size-lg; }
+        NativeText { text: root.subtitle; tone: "muted"; font-size: UiTheme.font-size-sm; }
+    }
+}
+
+component NativeInput inherits Surface {
+    in-out property <string> value;
+    in property <string> placeholder;
+    in property <bool> disabled: false;
+    in property <bool> read-only: false;
+    in property <bool> focused: false;
+    callback input(string);
+    callback changed(string);
+    height: UiTheme.control-height-md;
+    border-color: focused ? UiTheme.primary : UiTheme.border;
+    border-width: focused ? 2px : 1px;
+    TextInput {
+        text: root.value;
+        enabled: !root.disabled;
+        read-only: root.read-only;
+        color: UiTheme.text;
+        font-size: UiTheme.font-size-md;
+        font-family: UiTheme.font-family;
+        edited => {
+            root.value = self.text;
+            root.input(self.text);
+        }
+    }
+    if root.value == "" : NativeText { text: root.placeholder; tone: "muted"; x: UiTheme.space-md; y: UiTheme.space-xs; }
+}
+
+component NativeCheckbox inherits Rectangle {
+    in-out property <bool> checked: false;
+    in property <bool> indeterminate: false;
+    in property <bool> disabled: false;
+    in property <bool> focused: false;
+    in property <string> label;
+    callback changed(bool);
+    height: 28px;
+    background: transparent;
+    HorizontalLayout {
+        spacing: UiTheme.space-sm;
+        Rectangle {
+            width: 20px;
+            height: 20px;
+            border-radius: UiTheme.radius-sm;
+            border-width: focused ? 2px : 1px;
+            border-color: focused ? UiTheme.primary : UiTheme.border;
+            background: root.checked ? UiTheme.primary : UiTheme.surface;
+            Text {
+                text: root.indeterminate ? "-" : (root.checked ? "✓" : "");
+                color: #ffffff;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+        NativeText { text: root.label; vertical-alignment: center; }
+    }
+    TouchArea {
+        clicked => { if (!root.disabled) { root.checked = !root.checked; root.changed(root.checked); } }
+    }
+}
+
+component NativeSwitch inherits Rectangle {
+    in-out property <bool> checked: false;
+    in property <bool> disabled: false;
+    in property <bool> focused: false;
+    in property <string> aria-label;
+    callback changed(bool);
+    width: 48px;
+    height: 26px;
+    border-radius: 13px;
+    background: root.checked ? UiTheme.primary : UiTheme.border;
+    border-width: focused ? 2px : 0px;
+    border-color: UiTheme.primary;
+    Rectangle {
+        x: root.checked ? 24px : 2px;
+        y: 2px;
+        width: 22px;
+        height: 22px;
+        border-radius: 11px;
+        background: #ffffff;
+    }
+    TouchArea {
+        clicked => { if (!root.disabled) { root.checked = !root.checked; root.changed(root.checked); } }
+    }
+}
+
+component NativeTabs inherits Surface {
+    in-out property <string> value;
+    in property <[string]> items;
+    in property <string> variant: "default";
+    in property <bool> focused: false;
+    callback changed(string);
+    height: UiTheme.control-height-md;
+    HorizontalLayout {
+        padding: UiTheme.space-xs;
+        spacing: UiTheme.space-xs;
+        for item[index] in root.items : Rectangle {
+            background: item == root.value ? UiTheme.primary-action : transparent;
+            border-radius: UiTheme.radius-sm;
+            Text { text: item; color: UiTheme.text; horizontal-alignment: center; vertical-alignment: center; }
+            TouchArea {
+                clicked => { root.value = item; root.changed(item); }
+            }
+        }
+    }
+}
+
+component NativeMenu inherits Surface {
+    in property <bool> focused: false;
+    callback closed();
+    width: 240px;
+    height: 120px;
+    visible: root.visible;
+    NativeText { text: "Menu"; x: UiTheme.space-md; y: UiTheme.space-md; }
+    TouchArea { clicked => { root.closed(); } }
+}
+
+component NativeMenuItem inherits NativeButton {
+    in property <bool> danger: false;
+}
+
+component NativeTooltip inherits Surface {
+    in property <bool> open: false;
+    in property <string> content;
+    in property <string> placement: "top";
+    in property <bool> disabled: false;
+    width: 180px;
+    height: 32px;
+    visible: root.open && !root.disabled;
+    NativeText { text: root.content; x: UiTheme.space-sm; y: UiTheme.space-xs; font-size: UiTheme.font-size-sm; }
+}
+
+component NativeDialog inherits Rectangle {
+    in-out property <bool> open: false;
+    in property <bool> modal: true;
+    in property <bool> close-on-mask: true;
+    in property <bool> close-on-esc: true;
+    in property <bool> focused: false;
+    in property <string> aria-label;
+    callback open-changed(bool);
+    width: 360px;
+    height: 220px;
+    visible: root.open;
+    background: UiTheme.surface;
+    border-radius: UiTheme.radius-lg;
+    border-color: focused ? UiTheme.primary : UiTheme.border;
+    border-width: focused ? 2px : 1px;
+    NativeText { text: root.aria-label; x: UiTheme.space-lg; y: UiTheme.space-lg; font-size: UiTheme.font-size-lg; }
+    TouchArea {
+        clicked => { if (root.close-on-mask) { root.open = false; root.open-changed(root.open); } }
+    }
+}
+
+component NativeSelect inherits Surface {
+    in-out property <string> value;
+    in property <[string]> options;
+    in property <bool> disabled: false;
+    in-out property <bool> open: false;
+    in-out property <bool> focused: false;
+    in property <string> placeholder;
+    callback changed(string);
+    callback focus-requested();
+    callback blur-requested();
+    height: UiTheme.control-height-md;
+    border-color: focused ? UiTheme.primary : UiTheme.border;
+    Text { text: root.value == "" ? root.placeholder : root.value; color: UiTheme.text; x: UiTheme.space-md; vertical-alignment: center; }
+    TouchArea {
+        clicked => {
+            if (!root.disabled) {
+                root.open = !root.open;
+                root.focused = true;
+                if (root.open && root.options.length > 0) { root.value = root.options[0]; root.changed(root.value); }
+                root.focus-requested();
+                root.blur-requested();
+            }
+        }
+    }
+}
+
+component NativeSettingRow inherits Rectangle {
+    in property <string> label;
+    in property <string> hint;
+    in property <string> value;
+    in property <bool> bordered: true;
+    height: 56px;
+    border-color: UiTheme.border;
+    border-width: bordered ? 1px : 0px;
+    VerticalLayout {
+        padding: UiTheme.space-sm;
+        spacing: UiTheme.space-xs;
+        NativeText { text: root.label; }
+        NativeText { text: root.hint; tone: "muted"; font-size: UiTheme.font-size-sm; }
+    }
+}
+
+// Applications import these primitives directly and re-export UiTheme to Rust.
+export { Surface, NativeText, NativeButton, NativeIconButton, NativeCard, NativePanelHeader,
+    NativeInput, NativeCheckbox, NativeSwitch, NativeTabs, NativeMenu, NativeMenuItem,
+    NativeTooltip, NativeDialog, NativeSelect, NativeSettingRow }

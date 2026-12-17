@@ -1,0 +1,48 @@
+@import '../../styles/motion.css';
+section {
+  display: grid;
+  gap: 4px;
+  padding-bottom: 16px;
+}
+[part='toggle'] {
+  justify-self: end;
+}
+div {
+  position: relative;
+  display: grid;
+  gap: 8px;
+  isolation: isolate;
+}
+article {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  border: 1px solid var(--gt-color-border);
+  box-shadow: var(--gt-shadow-md);
+  padding: 10px 12px;
+  background: var(--gt-color-surface);
+  border-radius: var(--gt-radius-md);
+  animation: arrive var(--timing);
+}
+span {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+:host(:not([expanded])) article:not(:first-child) {
+  position: absolute;
+  bottom: calc(-6px * var(--depth));
+  left: calc(3% * var(--depth));
+  right: calc(3% * var(--depth));
+  height: 100%;
+  overflow: hidden;
+  z-index: calc(-1 * var(--depth));
+}
+:host(:not([expanded])) article:not(:first-child) > * {
+  visibility: hidden;
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    translate: 0 -6px;
+  }
+}

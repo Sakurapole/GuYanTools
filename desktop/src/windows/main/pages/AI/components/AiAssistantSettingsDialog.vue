@@ -37,7 +37,12 @@ type SettingsTab = 'model' | 'prompt' | 'knowledge' | 'mcp' | 'phrases' | 'memor
 
 const activeTab = ref<SettingsTab>('model');
 const phrasesText = ref('');
-const form = reactive<AiAssistantConfig>(createAiAssistantConfig());
+function createAssistantForm(assistant?: AiAssistantConfig | null) {
+  const config = createAiAssistantConfig(assistant ? { ...assistant } : {});
+  return { ...config, providerId: config.providerId ?? '', modelId: config.modelId ?? '' };
+}
+
+const form = reactive<AiAssistantConfig>(createAssistantForm());
 const contextStore = useAiContextStore();
 
 const tabs: Array<{ id: SettingsTab; label: string }> = [
@@ -102,7 +107,7 @@ watch(
       return;
     }
     activeTab.value = 'model';
-    Object.assign(form, createAiAssistantConfig(assistant ? { ...assistant } : {}));
+    Object.assign(form, createAssistantForm(assistant));
     phrasesText.value = form.commonPhrases.join('\n');
   },
   { immediate: true }
@@ -137,8 +142,8 @@ function removeCustomParameter(parameterId: string) {
 
 function chooseFirstModel() {
   const provider = selectedProvider.value;
-  form.providerId = provider?.id;
-  form.modelId = provider?.models[0]?.id;
+  form.providerId = provider?.id ?? '';
+  form.modelId = provider?.models[0]?.id ?? '';
 }
 
 function saveAssistant() {

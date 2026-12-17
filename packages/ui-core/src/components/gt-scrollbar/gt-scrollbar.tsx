@@ -197,7 +197,7 @@ export class GtScrollbar {
     const start = performance.now();
     this.wheelTarget = target;
     const step = (now: number): void => {
-      const progress = Math.min(1, (now - start) / 180);
+      const progress = Math.max(0, Math.min(1, (now - start) / 180));
       viewport.scrollTop = from + (target - from) * (1 - (1 - progress) ** 3);
       if (progress < 1) this.wheelFrame = requestAnimationFrame(step);
       else this.wheelFrame = undefined;

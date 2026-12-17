@@ -1,6 +1,8 @@
 import crypto from 'node:crypto';
+import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { BrowserWindow, WebContentsView, webContents } from 'electron';
+import type { HostOverlayAction, HostOverlayState } from '@/contracts/host_overlay';
 import type {
   InstalledPluginRecord,
   PluginKnowledgeEditorViewInput,
@@ -45,6 +47,18 @@ type WorkerPluginView = {
   kind: 'browser';
 };
 
+type HostOverlayView = {
+  mainWindow: BrowserWindow;
+  view: WebContentsView;
+  state: HostOverlayState | null;
+  ready: boolean;
+  attached: boolean;
+  loading: Promise<void> | null;
+  readyPromise: Promise<void>;
+  resolveReady: () => void;
+  resizeListener: () => void;
+};
+
 type PendingWorkerReady = {
   resolve: () => void;
   reject: (error: Error) => void;
@@ -71,6 +85,7 @@ export function resolveWorkerRuntimeKind(record: InstalledPluginRecord): PluginW
 export class PluginRuntimeRouter {
   private readonly runtimeContextByWebContentsId = new Map<number, PluginRuntimeContext>();
   private mountedByWindowId = new Map<number, MountedPluginView>();
+  private readonly hostOverlayByWindowId = new Map<number, HostOverlayView>();
   private knowledgeMountedByWindowId = new Map<number, Map<string, MountedKnowledgeEditorView>>();
   private activeKnowledgeMountByWindowId = new Map<number, string>();
   private workerViewsByPluginId = new Map<string, WorkerPluginView>();
@@ -87,7 +102,8 @@ export class PluginRuntimeRouter {
     private readonly getUnloadAfterMinutes: () => number,
     private readonly devSessions: PluginDevSessionManager = new PluginDevSessionManager(),
     private readonly onPluginRuntimeDestroyed: (pluginId: string) => void = () => undefined,
-    utilityWorkers: UtilityWorkerHost = new UtilityWorkerHost(hostServices)
+    utilityWorkers: UtilityWorkerHost = new UtilityWorkerHost(hostServices),
+    private readonly hostPreloadPath = path.join(__dirname, 'preload.js')
   ) {
     this.utilityWorkers = utilityWorkers;
     this.utilityWorkers.setOnWorkerExit((pluginId, runtimeId) => {
@@ -151,9 +167,10 @@ export class PluginRuntimeRouter {
       permissions: record.approvedPermissions,
     };
 
-    this.runtimeContextByWebContentsId.set(pluginView.webContents.id, context);
-    this.registeredCommandsByRuntimeId.set(pluginView.webContents.id, new Set());
-    this.registeredCapabilitiesByRuntimeId.set(pluginView.webContents.id, new Set());
+    const runtimeId = pluginView.webContents.id;
+    this.runtimeContextByWebContentsId.set(runtimeId, context);
+    this.registeredCommandsByRuntimeId.set(runtimeId, new Set());
+    this.registeredCapabilitiesByRuntimeId.set(runtimeId, new Set());
 
     if (knowledgeEditor) {
       const session = await createKnowledgeEditorSession({
@@ -165,18 +182,18 @@ export class PluginRuntimeRouter {
         readOnly: !record.manifest.contributes.knowledgeEditors?.find((item) => item.id === knowledgeEditor.editorId)?.capabilities.includes('save'),
         capabilities: record.manifest.contributes.knowledgeEditors?.find((item) => item.id === knowledgeEditor.editorId)?.capabilities,
       });
-      knowledgeEditorSessions.bind(pluginView.webContents.id, session.context, session.handlers);
+      knowledgeEditorSessions.bind(runtimeId, session.context, session.handlers);
     }
 
     pluginView.webContents.on('destroyed', () => {
-      knowledgeEditorSessions.revoke(pluginView.webContents.id);
-      this.runtimeContextByWebContentsId.delete(pluginView.webContents.id);
-      this.registeredCommandsByRuntimeId.delete(pluginView.webContents.id);
-      this.registeredCapabilitiesByRuntimeId.delete(pluginView.webContents.id);
-      this.rejectPendingCommandsForRuntime(pluginView.webContents.id);
+      knowledgeEditorSessions.revoke(runtimeId);
+      this.runtimeContextByWebContentsId.delete(runtimeId);
+      this.registeredCommandsByRuntimeId.delete(runtimeId);
+      this.registeredCapabilitiesByRuntimeId.delete(runtimeId);
+      this.rejectPendingCommandsForRuntime(runtimeId);
     });
 
-    pluginView.webContents.on('console-message', (_event, _level, message, line, sourceId) => {
+    pluginView.webContents.on('console-message', ({ message, lineNumber: line, sourceId }) => {
       this.hostServices.observability.info(
         record.manifest.id,
         `Plugin console ${record.manifest.id}: ${message}`,
@@ -198,6 +215,7 @@ export class PluginRuntimeRouter {
     pluginView.setBounds(bounds);
 
     mainWindow.contentView.addChildView(pluginView);
+    this.bringHostOverlayToFront(mainWindow);
     this.mountedByWindowId.set(mainWindow.id, {
       mainWindow,
       view: pluginView,
@@ -208,7 +226,7 @@ export class PluginRuntimeRouter {
   }
 
   async startWorker(record: InstalledPluginRecord) {
-    if (!['worker', 'hybrid'].includes(record.manifest.runtime)) return;
+    if (!['worker', 'hybrid', 'native-hybrid'].includes(record.manifest.runtime)) return;
     const entryPath = record.resolvedEntryPaths.worker;
     if (!entryPath) throw new Error(`Plugin ${record.manifest.id} does not declare a worker entry`);
     await this.stopWorker(record.manifest.id);
@@ -234,10 +252,10 @@ export class PluginRuntimeRouter {
       runtime: record.manifest.runtime,
       permissions: record.approvedPermissions,
     };
-    this.runtimeContextByWebContentsId.set(view.webContents.id, context);
-    this.registeredCommandsByRuntimeId.set(view.webContents.id, new Set());
-    this.registeredCapabilitiesByRuntimeId.set(view.webContents.id, new Set());
     const runtimeId = view.webContents.id;
+    this.runtimeContextByWebContentsId.set(runtimeId, context);
+    this.registeredCommandsByRuntimeId.set(runtimeId, new Set());
+    this.registeredCapabilitiesByRuntimeId.set(runtimeId, new Set());
     const ready = new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pendingWorkerReady.delete(runtimeId);
@@ -257,9 +275,9 @@ export class PluginRuntimeRouter {
         this.pendingWorkerReady.delete(runtimeId);
         pending.reject(new PluginApiError('TOOL_UNAVAILABLE', 'PLUGIN_RUNTIME_UNAVAILABLE'));
       }
-      this.runtimeContextByWebContentsId.delete(view.webContents.id);
-      this.registeredCommandsByRuntimeId.delete(view.webContents.id);
-      this.registeredCapabilitiesByRuntimeId.delete(view.webContents.id);
+      this.runtimeContextByWebContentsId.delete(runtimeId);
+      this.registeredCommandsByRuntimeId.delete(runtimeId);
+      this.registeredCapabilitiesByRuntimeId.delete(runtimeId);
       this.rejectPendingCommandsForRuntime(runtimeId);
       if (this.workerViewsByPluginId.get(record.manifest.id)?.view === view) {
         this.workerViewsByPluginId.delete(record.manifest.id);
@@ -316,6 +334,9 @@ export class PluginRuntimeRouter {
 
   async stopAll() {
     clearInterval(this.idleCheckTimer);
+    for (const overlay of [...this.hostOverlayByWindowId.values()]) {
+      this.disposeHostOverlayForWindow(overlay.mainWindow);
+    }
     await Promise.all(
       [...this.knowledgeMountedByWindowId.values()].flatMap((views) =>
         [...views.keys()].map((mountId) => this.unmountKnowledgeEditorById(mountId))
@@ -367,11 +388,12 @@ export class PluginRuntimeRouter {
       runtime: record.manifest.runtime,
       permissions: record.approvedPermissions,
     };
-    this.runtimeContextByWebContentsId.set(pluginView.webContents.id, context);
-    this.registeredCommandsByRuntimeId.set(pluginView.webContents.id, new Set());
-    this.registeredCapabilitiesByRuntimeId.set(pluginView.webContents.id, new Set());
+    const runtimeId = pluginView.webContents.id;
+    this.runtimeContextByWebContentsId.set(runtimeId, context);
+    this.registeredCommandsByRuntimeId.set(runtimeId, new Set());
+    this.registeredCapabilitiesByRuntimeId.set(runtimeId, new Set());
     knowledgeEditorSessions.bind(
-      pluginView.webContents.id,
+      runtimeId,
       session.context,
       session.handlers,
       (dirty) => {
@@ -397,13 +419,13 @@ export class PluginRuntimeRouter {
     }
     views.set(mountId, mounted);
     pluginView.webContents.on('destroyed', () => {
-      knowledgeEditorSessions.revoke(pluginView.webContents.id);
-      this.runtimeContextByWebContentsId.delete(pluginView.webContents.id);
-      this.registeredCommandsByRuntimeId.delete(pluginView.webContents.id);
-      this.registeredCapabilitiesByRuntimeId.delete(pluginView.webContents.id);
+      knowledgeEditorSessions.revoke(runtimeId);
+      this.runtimeContextByWebContentsId.delete(runtimeId);
+      this.registeredCommandsByRuntimeId.delete(runtimeId);
+      this.registeredCapabilitiesByRuntimeId.delete(runtimeId);
       views?.delete(mountId);
       if (views?.size === 0) this.knowledgeMountedByWindowId.delete(mainWindow.id);
-      this.rejectPendingCommandsForRuntime(pluginView.webContents.id);
+      this.rejectPendingCommandsForRuntime(runtimeId);
     });
     try {
       await pluginView.webContents.loadURL(
@@ -415,11 +437,11 @@ export class PluginRuntimeRouter {
       return { mountId };
     } catch (error) {
       views.delete(mountId);
-      this.runtimeContextByWebContentsId.delete(pluginView.webContents.id);
-      this.registeredCommandsByRuntimeId.delete(pluginView.webContents.id);
-      this.registeredCapabilitiesByRuntimeId.delete(pluginView.webContents.id);
-      knowledgeEditorSessions.revoke(pluginView.webContents.id);
-      if (!pluginView.webContents.isDestroyed()) pluginView.webContents.close();
+      this.runtimeContextByWebContentsId.delete(runtimeId);
+      this.registeredCommandsByRuntimeId.delete(runtimeId);
+      this.registeredCapabilitiesByRuntimeId.delete(runtimeId);
+      knowledgeEditorSessions.revoke(runtimeId);
+      if (pluginView.webContents && !pluginView.webContents.isDestroyed()) pluginView.webContents.close();
       throw error;
     }
   }
@@ -452,6 +474,7 @@ export class PluginRuntimeRouter {
       }
       mainWindow.contentView.removeChildView(mounted.view);
       mainWindow.contentView.addChildView(mounted.view);
+      this.bringHostOverlayToFront(mainWindow);
     } else if (this.activeKnowledgeMountByWindowId.get(mainWindow.id) === mountId) {
       this.activeKnowledgeMountByWindowId.delete(mainWindow.id);
     }
@@ -591,6 +614,11 @@ export class PluginRuntimeRouter {
     return response;
   }
 
+  hasWorkerCommand(pluginId: string, commandId: string) {
+    const worker = this.workerViewsByPluginId.get(pluginId);
+    return !!worker && !!this.registeredCommandsByRuntimeId.get(worker.view.webContents.id)?.has(commandId);
+  }
+
   async invokeCommand(pluginId: string, commandId: string, payload?: unknown) {
     const target = [...this.runtimeContextByWebContentsId.entries()].find(
       ([runtimeId, context]) => {
@@ -667,6 +695,209 @@ export class PluginRuntimeRouter {
     }
   }
 
+  private async ensureHostOverlay(mainWindow: BrowserWindow): Promise<HostOverlayView> {
+    const existing = this.hostOverlayByWindowId.get(mainWindow.id);
+    if (existing) {
+      if (existing.loading) await existing.loading;
+      return existing;
+    }
+
+    const view = new WebContentsView({
+      webPreferences: {
+        preload: this.hostPreloadPath,
+        contextIsolation: true,
+        sandbox: true,
+        nodeIntegration: false,
+        webSecurity: true,
+        backgroundThrottling: false,
+      },
+    });
+    view.setBackgroundColor('#00000000');
+    view.setVisible(false);
+    let resolveReady!: () => void;
+    const readyPromise = new Promise<void>((resolve) => {
+      resolveReady = resolve;
+    });
+    const resizeListener = () => {
+      if (mainWindow.isDestroyed()) return;
+      const [width, height] = mainWindow.getContentSize();
+      view.setBounds({ x: 0, y: 0, width, height });
+    };
+    const mounted: HostOverlayView = {
+      mainWindow,
+      view,
+      state: null,
+      ready: false,
+      attached: false,
+      loading: null,
+      readyPromise,
+      resolveReady,
+      resizeListener,
+    };
+    this.hostOverlayByWindowId.set(mainWindow.id, mounted);
+    resizeListener();
+    mainWindow.on('resize', resizeListener);
+    view.webContents.on('did-finish-load', () => {
+      const state = this.hostOverlayByWindowId.get(mainWindow.id)?.state;
+      if (state) view.webContents.send('host-overlay:state', state);
+    });
+    view.webContents.on('render-process-gone', () => {
+      const current = this.hostOverlayByWindowId.get(mainWindow.id);
+      if (!current) return;
+      current.ready = false;
+      current.state = null;
+      this.detachHostOverlay(mainWindow, current);
+      current.resolveReady();
+      if (!mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed()) {
+        mainWindow.webContents.send('host-overlay:state', null);
+      }
+      setTimeout(() => {
+        if (this.hostOverlayByWindowId.get(mainWindow.id) !== current || current.ready) return;
+        this.hostOverlayByWindowId.delete(mainWindow.id);
+        this.closeHostOverlayView(current);
+      }, 0);
+    });
+
+    mounted.loading = (async () => {
+      if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
+        await view.webContents.loadURL(`${MAIN_WINDOW_VITE_DEV_SERVER_URL}/host_overlay.html`);
+      } else {
+        await view.webContents.loadFile(
+          path.join(__dirname, '../renderer/main_window/host_overlay.html')
+        );
+      }
+    })();
+
+    try {
+      await mounted.loading;
+      mounted.loading = null;
+    } catch (error) {
+      mainWindow.removeListener('resize', resizeListener);
+      this.hostOverlayByWindowId.delete(mainWindow.id);
+      if (mounted.attached && !mainWindow.isDestroyed()) mainWindow.contentView.removeChildView(view);
+      if (!view.webContents.isDestroyed()) view.webContents.close();
+      throw error;
+    }
+    return mounted;
+  }
+
+  private bringHostOverlayToFront(
+    mainWindow: BrowserWindow,
+    mounted = this.hostOverlayByWindowId.get(mainWindow.id)
+  ) {
+    if (
+      !mounted ||
+      !mounted.state ||
+      mainWindow.isDestroyed() ||
+      mounted.view.webContents.isDestroyed()
+    ) {
+      return;
+    }
+    if (mounted.attached) mainWindow.contentView.removeChildView(mounted.view);
+    mainWindow.contentView.addChildView(mounted.view);
+    mounted.attached = true;
+  }
+
+  private detachHostOverlay(mainWindow: BrowserWindow, mounted: HostOverlayView) {
+    if (!mounted.view.webContents.isDestroyed()) mounted.view.setVisible(false);
+    if (mounted.attached && !mainWindow.isDestroyed()) {
+      mainWindow.contentView.removeChildView(mounted.view);
+    }
+    mounted.attached = false;
+  }
+
+  private closeHostOverlayView(mounted: HostOverlayView) {
+    const { mainWindow, view } = mounted;
+    mainWindow.removeListener('resize', mounted.resizeListener);
+    if (!view.webContents.isDestroyed()) view.webContents.close();
+  }
+
+  disposeHostOverlayForWindow(mainWindow: BrowserWindow) {
+    const mounted = this.hostOverlayByWindowId.get(mainWindow.id);
+    if (!mounted) return;
+    mounted.resolveReady();
+    this.detachHostOverlay(mainWindow, mounted);
+    this.hostOverlayByWindowId.delete(mainWindow.id);
+    this.closeHostOverlayView(mounted);
+  }
+
+  async warmHostOverlay(mainWindow: BrowserWindow) {
+    if (mainWindow.isDestroyed()) return;
+    try {
+      const mounted = await this.ensureHostOverlay(mainWindow);
+      await mounted.readyPromise;
+    } catch (error) {
+      console.warn('[plugin-host] Host overlay warmup failed', error);
+    }
+  }
+
+  async presentHostOverlay(mainWindow: BrowserWindow, state: HostOverlayState) {
+    const mounted = await this.ensureHostOverlay(mainWindow);
+    mounted.state = state;
+    mainWindow.webContents.send('host-overlay:state', state);
+    if (mounted.ready) {
+      mounted.view.webContents.send('host-overlay:state', state);
+      this.bringHostOverlayToFront(mainWindow, mounted);
+      mounted.view.setVisible(true);
+    }
+  }
+
+  async publishHostOverlayState(mainWindow: BrowserWindow, state: HostOverlayState) {
+    const mounted = this.hostOverlayByWindowId.get(mainWindow.id);
+    if (!mounted || !mounted.state) return;
+    mounted.state = state;
+    if (mounted.ready && !mounted.view.webContents.isDestroyed()) {
+      mounted.view.webContents.send('host-overlay:state', state);
+    }
+  }
+
+  async hostOverlayReady(mainWindow: BrowserWindow, senderId: number) {
+    const mounted = this.hostOverlayByWindowId.get(mainWindow.id);
+    if (!mounted || mounted.view.webContents.id !== senderId) {
+      throw new PluginApiError('PERMISSION_DENIED', 'HOST_OVERLAY_ONLY');
+    }
+    mounted.ready = true;
+    mounted.resolveReady();
+    if (mounted.state) {
+      mounted.view.webContents.send('host-overlay:state', mounted.state);
+      this.bringHostOverlayToFront(mainWindow, mounted);
+      mounted.view.setVisible(true);
+    } else {
+      this.detachHostOverlay(mainWindow, mounted);
+    }
+    return mounted.state;
+  }
+
+  finishHostOverlay(mainWindow: BrowserWindow, senderId?: number) {
+    const mounted = this.hostOverlayByWindowId.get(mainWindow.id);
+    if (
+      !mounted ||
+      (senderId !== undefined &&
+        senderId !== mounted.view.webContents.id &&
+        senderId !== mainWindow.webContents.id)
+    ) {
+      return;
+    }
+    mounted.state = null;
+    this.detachHostOverlay(mainWindow, mounted);
+    if (mounted.ready && !mounted.view.webContents.isDestroyed()) {
+      mounted.view.webContents.send('host-overlay:state', null);
+    }
+    if (!mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed()) {
+      mainWindow.webContents.send('host-overlay:state', null);
+      mainWindow.focus();
+      mainWindow.webContents.focus();
+    }
+  }
+
+  dispatchHostOverlayAction(mainWindow: BrowserWindow, senderId: number, action: HostOverlayAction) {
+    const mounted = this.hostOverlayByWindowId.get(mainWindow.id);
+    if (!mounted || mounted.view.webContents.id !== senderId || !mounted.state) {
+      throw new PluginApiError('PERMISSION_DENIED', 'HOST_OVERLAY_ONLY');
+    }
+    mainWindow.webContents.send('host-overlay:action', action);
+  }
+
   async updateMountedBounds(mainWindow: BrowserWindow, bounds: PluginViewportBounds) {
     const mounted = this.mountedByWindowId.get(mainWindow.id);
     if (!mounted) {
@@ -676,6 +907,7 @@ export class PluginRuntimeRouter {
     mounted.view.setBounds(bounds);
     mounted.lastActivityAt = Date.now();
   }
+
   openMountedDevTools(mainWindow: BrowserWindow, pluginId: string, pageId: string) {
     const mounted = this.mountedByWindowId.get(mainWindow.id);
     if (

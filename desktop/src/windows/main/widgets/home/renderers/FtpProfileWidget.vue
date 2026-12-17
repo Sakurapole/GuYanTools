@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import { computed, onMounted, ref } from 'vue';
 import type { FtpProfileWidgetConfig, GridItem } from '../../../types/grid';
+import { resolveWidgetSizeTier } from '../widget_size';
 import { useFtpStore } from '../../../stores/ftp_store';
 import { normalizeWidgetConfig } from '../registry';
 import { openFtpProfileFromHome } from '../ftpWidgetNavigation';
@@ -29,8 +30,9 @@ const connectedSession = computed(() =>
     ? (ftpStore.sessions.find((session) => session.profileId === profile.value?.id) ?? null)
     : null
 );
-const isWide = computed(() => props.item.colSpan >= 4);
-const isCompact = computed(() => props.item.colSpan <= 2 && props.item.rowSpan <= 2);
+const sizeTier = computed(() => resolveWidgetSizeTier(props.item.colSpan, props.item.rowSpan));
+const isWide = computed(() => sizeTier.value === 'expanded');
+const isCompact = computed(() => sizeTier.value === 'compact');
 const title = computed(() => profile.value?.label || props.item.label || '传输配置');
 const remoteRoot = computed(
   () => profile.value?.defaultRemotePath || connectedSession.value?.remoteRoot || '/'

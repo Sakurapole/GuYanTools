@@ -1,0 +1,14 @@
+[package]
+name = "guyantools-template-wgpu"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+guyantools-app-sdk = { path = "../../crates/app-sdk" }
+guyantools-native-ui-kit-wgpu = { path = "../../crates/native-ui-kit-wgpu" }
+pollster = "0.4"
+wgpu = "30.0.2"
+winit = "0.30.13"

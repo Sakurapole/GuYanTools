@@ -7,6 +7,10 @@ import type {
   TerminalSessionDescriptor,
 } from '@/contracts/terminal';
 import type { SshEventEnvelope, SshProfile, SshSessionDescriptor } from '@/contracts/ssh';
+import {
+  appendBoundedTerminalOutput,
+  TERMINAL_RENDER_BUFFER_LIMIT,
+} from '@/windows/main/composables/terminal-output-buffer';
 
 /**
  * Lightweight terminal store for detached (independent) terminal windows.
@@ -35,6 +39,9 @@ export const useDetachedTerminalStore = defineStore('detached-terminal', () => {
 
   // ── Event subscription handle ───────────────────────────────
   let removeListener: (() => void) | null = null;
+  const outputListeners = new Set<(event: { data?: string; clear?: boolean }) => void>();
+  let bufferGeneration = 0;
+  let outputRevision = 0;
 
   const isRunning = computed(() => {
     if (sessionKind.value === 'ssh') {
@@ -90,7 +97,12 @@ export const useDetachedTerminalStore = defineStore('detached-terminal', () => {
           profileLabel.value = match.profileLabel;
         }
       }
-      buffer.value = await window.sshApi.getBuffer(sid);
+      const revisionAtRequest = outputRevision;
+      const snapshot = await window.sshApi.getBufferSnapshot(sid);
+      if (revisionAtRequest === outputRevision && snapshot.bufferGeneration >= bufferGeneration) {
+        bufferGeneration = snapshot.bufferGeneration;
+        buffer.value = snapshot.buffer.slice(-TERMINAL_RENDER_BUFFER_LIMIT);
+      }
     }
   }
 
@@ -108,7 +120,11 @@ export const useDetachedTerminalStore = defineStore('detached-terminal', () => {
 
     switch (event.eventType) {
       case 'data': {
-        buffer.value += event.data ?? '';
+        buffer.value = appendBoundedTerminalOutput(
+          buffer.value,
+          event.data ?? '',
+          TERMINAL_RENDER_BUFFER_LIMIT
+        );
         break;
       }
       case 'state': {
@@ -139,9 +155,29 @@ export const useDetachedTerminalStore = defineStore('detached-terminal', () => {
   function handleSshEvent(event: SshEventEnvelope) {
     if (event.sessionId !== sessionId.value) return;
 
+    if (event.eventType === 'buffer-clear') {
+      const generation = event.bufferGeneration ?? 0;
+      if (generation < bufferGeneration) return;
+      bufferGeneration = generation;
+      outputRevision += 1;
+      buffer.value = '';
+      for (const listener of outputListeners) listener({ clear: true });
+      return;
+    }
+
     switch (event.eventType) {
       case 'data': {
-        buffer.value += event.data ?? '';
+        const generation = event.bufferGeneration ?? bufferGeneration;
+        if (generation < bufferGeneration) break;
+        bufferGeneration = generation;
+        outputRevision += 1;
+        const data = event.data ?? '';
+        buffer.value = appendBoundedTerminalOutput(
+          buffer.value,
+          data,
+          TERMINAL_RENDER_BUFFER_LIMIT
+        );
+        for (const listener of outputListeners) listener({ data });
         break;
       }
       case 'state': {
@@ -194,6 +230,16 @@ export const useDetachedTerminalStore = defineStore('detached-terminal', () => {
     });
   }
 
+  function setOutputPaused(paused: boolean) {
+    if (sessionKind.value !== 'ssh') return Promise.resolve();
+    return window.sshApi.setOutputPaused(sessionId.value, paused);
+  }
+
+  function onOutput(listener: (event: { data?: string; clear?: boolean }) => void) {
+    outputListeners.add(listener);
+    return () => outputListeners.delete(listener);
+  }
+
   async function kill() {
     try {
       if (sessionKind.value === 'ssh') {
@@ -208,6 +254,7 @@ export const useDetachedTerminalStore = defineStore('detached-terminal', () => {
 
   function clearBuffer() {
     buffer.value = '';
+    outputRevision += 1;
     if (sessionKind.value === 'local') {
       void window.terminalApi.clearBuffer(sessionId.value);
     } else {
@@ -241,6 +288,8 @@ export const useDetachedTerminalStore = defineStore('detached-terminal', () => {
     initialize,
     write,
     resize,
+    setOutputPaused,
+    onOutput,
     kill,
     clearBuffer,
     dispose,

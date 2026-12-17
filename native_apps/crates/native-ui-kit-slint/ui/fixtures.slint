@@ -1,0 +1,210 @@
+import { NativeDock, NativeRadialMenu, NativeSpotlight, NativeReorderList, NativeToastStack, NativeHold, NativeCompletionBurst, NativeCompareSlider } from "interactive.slint";
+import { NativeProgress, NativeMorphIcon, NativeActivityWave, NativeTimeline, NativeStatusBeacon, NativeSkeleton, NativeStreamText, NativeSharedLayout } from "motion.slint";
+import { NativeTree, NativeTransferBox, NativeTagChip, NativeFileIcon } from "structured.slint";
+import { NativeCard, NativePanel, NativeToolbar, NativeScrollbar } from "layout.slint";
+import { NativeModal, NativeTooltip, NativeDisclosure } from "overlays.slint";
+import { NativePicker } from "pickers.slint";
+import { NativeChoices } from "choices.slint";
+import { NativeEditor, NativeTextarea, NativeRange, NativeToggle, NativeTabs } from "forms.slint";
+import { UiTheme, View, Entry, NativeButton, NativeText, NativeInput } from "base.slint";
+export { UiTheme, View, Entry }
+
+component Showcase inherits FocusScope {
+    in property <View> v;
+    callback send(string, string);
+    key-pressed(e) => {
+        if e.text == Key.Escape && v.open && v.close-esc { root.send("close", "escape"); return accept; }
+        reject
+    }
+    if v.kind == "magnetic-dock": NativeDock {
+        v: root.v; width: min(parent.width - 24px,400px); height: 96px; activate(k) => { root.send("activate",k); }
+    }
+    if v.kind == "radial-menu": NativeRadialMenu { v: root.v; activate(k) => { root.send("activate",k); } }
+    if v.kind == "spotlight": NativeSpotlight {
+        v: root.v; width: 312px; height: 100px; clicked => { root.send("activate",""); }
+    }
+    if v.kind == "reorder-list": NativeReorderList {
+        v: root.v; width: min(340px,parent.width - 36px); height: min(parent.height - 32px,root.v.entries.length*42px + 12px);
+        reorder(t) => { root.send("reorder",t); }
+    }
+    if v.kind == "toast-stack": NativeToastStack {
+        v: root.v; width: min(340px,parent.width - 36px); height: min(parent.height - 32px,root.v.open ? root.v.entries.length*56px + 40px : 100px);
+        send(a,b) => { root.send(a,b); }
+    }
+    if v.kind == "action-confirm": NativeHold {
+        v: root.v; width: 162px; height: 42px; confirm => { root.send("confirm",""); }
+    }
+    if v.kind == "completion-burst": NativeCompletionBurst { v: root.v; complete => { root.send("activate",""); } }
+    if v.kind == "compare-slider": NativeCompareSlider { v: root.v; width: 320px; height: 180px; change(t) => { root.send("change",t); } }
+    private property <bool> demo: v.kind == "morph-icon" || v.kind == "animated-number" || v.kind == "progress-ring" || v.kind == "liquid-progress" || v.kind == "activity-wave" || v.kind == "status-beacon" || v.kind == "animated-timeline" || v.kind == "skeleton-morph" || v.kind == "stream-text" || v.kind == "shared-layout";
+    if demo: Rectangle {
+        width: min(360px,parent.width - 30px); height: min(200px,parent.height - 30px);
+        if root.v.kind == "morph-icon": NativeMorphIcon { width: 48px; height: 48px; shape: root.v.state; }
+        if root.v.kind == "animated-number": NativeText {
+            private property <float> current: root.v.number;
+            private property <float> factor: pow(10,root.v.precision);
+            animate current { duration: UiTheme.reduced-motion ? 0ms : 480ms; easing: ease-out; }
+            text: root.v.prefix + round(self.current*self.factor)/self.factor + root.v.suffix;
+            font-size: 36px; font-weight: 650;
+        }
+        if root.v.kind == "progress-ring" || root.v.kind == "liquid-progress": NativeProgress { v: root.v; width: 128px; height: 128px; }
+        if root.v.kind == "activity-wave": NativeActivityWave { samples: root.v.samples; height: 100px; }
+        if root.v.kind == "status-beacon": NativeStatusBeacon { status: root.v.state; width: self.preferred-width; height: 32px; }
+        if root.v.kind == "animated-timeline": NativeTimeline { v: root.v; height: 72px; }
+        if root.v.kind == "skeleton-morph": NativeSkeleton { v: root.v; height: 118px; }
+        if root.v.kind == "stream-text": NativeStreamText { v: root.v; height: 136px; }
+        if root.v.kind == "shared-layout": NativeSharedLayout { v: root.v; height: 72px; }
+        NativeButton {
+            width: 32px; height: 30px; y: parent.height - 30px; label: "↻"; variant: "ghost"; aria-label: "Advance";
+            clicked => { root.send("advance", ""); }
+        }
+    }
+    if v.kind == "tree" || v.kind == "tree-node-item": NativeTree {
+        v: root.v; width: min(340px,parent.width - 32px); height: min(parent.height - 40px, max(52px,root.v.entries.length * 36px + 12px));
+        send(a,b) => { root.send(a,b); }
+    }
+    if v.kind == "transfer-box": NativeTransferBox {
+        v: root.v; width: min(608px,parent.width - 24px); height: min(276px,parent.height - 24px);
+        send(a,b) => { root.send(a,b); }
+    }
+    if v.kind == "tag-chip": NativeTagChip {
+        v: root.v; width: self.preferred-width; height: 32px; remove => { root.send("remove", ""); }
+    }
+    if v.kind == "file-icon": NativeFileIcon { v: root.v; width: self.preferred-width; height: 40px; }
+    if v.kind == "card" || v.kind == "empty-state" || v.kind == "state-card": NativeCard {
+        width: min(parent.width - 40px,360px); height: self.preferred-height;
+        v: root.v; clicked => { root.send("activate", ""); }
+    }
+    if v.kind == "setting-row" || v.kind == "panel-header": NativePanel {
+        width: min(parent.width - 40px,448px); height: 76px;
+        v: root.v; action(k) => { root.send("activate", k); }
+    }
+    if v.kind == "toolbar": NativeToolbar {
+        width: min(parent.width - 40px,448px); height: self.preferred-height;
+        v: root.v; action(k) => { root.send("activate", k); }
+    }
+    if v.kind == "scrollbar": NativeScrollbar {
+        width: min(parent.width - 40px,340px); height: min(parent.height - 32px,210px);
+        v: root.v; scroll(t) => { root.send("scroll", t); }
+    }
+    if v.kind == "dialog" || v.kind == "drawer" || v.kind == "popup-surface": NativeModal {
+        v: root.v; send(a,b) => { root.send(a,b); }
+    }
+    if v.kind == "tooltip": NativeTooltip { v: root.v; send(a,b) => { root.send(a,b); } }
+    if v.kind == "disclosure" || v.kind == "expandable-card": NativeDisclosure {
+        width: min(parent.width - 40px,360px); v: root.v; clicked => { root.send("activate", ""); }
+    }
+    if v.kind == "menu-divider": Rectangle { width: 232px; height: 1px; background: UiTheme.border; }
+    if v.kind == "menu-item" || v.kind == "file-input" || v.kind == "link": NativeButton {
+        width: root.v.kind == "menu-item" ? 232px : self.preferred-width; height: 36px;
+        label: root.v.label; disabled: root.v.disabled; align-left: root.v.kind == "menu-item";
+        variant: root.v.kind == "link" ? "link" : root.v.danger ? "danger" : "secondary";
+        clicked => { root.send("activate", ""); }
+    }
+    if v.kind == "color-picker" || v.kind == "date-picker" || v.kind == "time-picker" || v.kind == "date-time-picker": NativePicker {
+        v: root.v; send(a,b) => { root.send(a,b); }
+    }
+    if v.kind == "select" || v.kind == "command-palette" || v.kind == "font-picker" || v.kind == "suggest-input" || v.kind == "menu": NativeChoices {
+        v: root.v; send(a,b) => { root.send(a,b); }
+    }
+    if v.kind == "checkbox" || v.kind == "radio" || v.kind == "switch": NativeToggle {
+        v: root.v; width: min(parent.width - 32px, self.preferred-width); height: 34px;
+        label: root.v.kind == "switch" ? "" : root.v.label;
+        clicked => { root.send("activate", ""); }
+    }
+    if v.kind == "range" || v.kind == "slider-field": VerticalLayout {
+        width: min(340px,parent.width - 48px); height: self.preferred-height; spacing: 8px;
+        if root.v.kind == "slider-field": HorizontalLayout {
+            NativeText { text: root.v.label; }
+            NativeText { text: root.v.number + root.v.suffix; horizontal-alignment: right; tone: "muted"; }
+        }
+        NativeRange { height: 32px; v: root.v; send(a,b) => { root.send(a,b); } }
+    }
+    if v.kind == "tabs": NativeTabs {
+        width: root.v.stretch ? parent.width - 32px : min(self.preferred-width,parent.width - 32px); height: self.preferred-height;
+        v: root.v; change(t) => { root.send("change", t); }
+    }
+    if v.kind == "textarea": NativeTextarea { v: root.v; send(a,b) => { root.send(a,b); } }
+    if v.kind == "input" || v.kind == "field": NativeEditor {
+        width: min(340px,parent.width - 48px); height: self.preferred-height;
+        v: root.v; send(a,b) => { root.send(a,b); }
+    }
+    if v.kind == "text": NativeText { tone: root.v.variant; text: root.v.value == "" ? root.v.label : root.v.value; }
+    if v.kind == "button" || v.kind == "icon-button": NativeButton {
+        label: root.v.kind == "button" ? root.v.label : "";
+        icon: root.v.icon;
+        aria-label: root.v.aria-label;
+        size: root.v.size;
+        width: root.v.block ? parent.width - 40px : root.v.kind == "icon-button" ? self.height : min(self.preferred-width, parent.width - 32px);
+        height: self.preferred-height;
+        variant: root.v.variant; border-radius: min(self.height/2,root.v.radius*1px);
+        disabled: root.v.disabled;
+        focused: root.v.focused;
+        active: root.v.active;
+        clicked => { root.send("activate", ""); }
+    }
+}
+
+export component GalleryWindow inherits Window {
+    title: "GuYanTools Gallery · Slint";
+    preferred-width: 640px; preferred-height: 480px;
+    min-width: 380px; min-height: 340px;
+    background: UiTheme.background;
+    in property <View> view;
+    callback dispatch(string, string);
+    forward-focus: stage;
+    stage := Showcase {
+        v: root.view;
+        send(a, b) => { root.dispatch(a, b); }
+    }
+}
+
+export component KitPreview inherits Window {
+    width: 560px; height: 300px;
+    title: "GuYanTools Native UI Kit";
+    background: UiTheme.background;
+    VerticalLayout {
+        padding: UiTheme.space-xl; spacing: UiTheme.space-lg;
+        NativeText { text: "Native UI kit preview"; font-size: UiTheme.font-size-lg; }
+        editor := NativeInput { placeholder: "Button label"; }
+        NativeButton { label: editor.value == "" ? "Button" : editor.value; variant: "primary"; }
+    }
+}
+
+export component KitFixtureWindow inherits Window {
+    in property <string> component;
+    in-out property <string> state;
+    in-out property <string> value;
+    in-out property <string> selected;
+    in-out property <bool> checked: false;
+    in-out property <bool> disabled: false;
+    in-out property <bool> open: false;
+    in-out property <bool> focused: false;
+    in property <string> next-value;
+    in property <string> label;
+    in property <string> hint;
+    in property <string> placeholder;
+    in property <string> aria-label;
+    in property <[string]> options: ["General", "Advanced"];
+    callback fixture-event(string);
+    callback apply-action(string);
+    width: 420px;
+    height: 260px;
+    title: "GuYanTools Fixture";
+    background: UiTheme.background;
+    in property <View> view;
+    Showcase { v: root.view; send(a, b) => { if a == "activate" { root.apply-action(a); } } }
+    apply-action(action) => {
+        if action == "focus" { root.focused = true; }
+        if action == "activate" && !root.disabled {
+            if root.component == "button" || root.component == "icon-button" || root.component == "menu-item" { root.fixture-event("gt-click"); }
+            if root.component == "checkbox" { root.checked = !root.checked; root.state = root.checked ? "checked" : "unchecked"; root.fixture-event("gt-change"); }
+            if root.component == "switch" { root.checked = !root.checked; root.state = root.checked ? "on" : "off"; root.fixture-event("gt-change"); }
+            if root.component == "input" { root.value = root.next-value; root.fixture-event("gt-input"); root.fixture-event("gt-change"); }
+            if root.component == "tabs" { root.selected = root.next-value; root.fixture-event("gt-change"); }
+            if root.component == "menu" { root.fixture-event("gt-close"); }
+            if root.component == "dialog" { root.open = !root.open; root.state = root.open ? "open" : "closed"; root.fixture-event("gt-open-change"); }
+            if root.component == "select" { root.selected = root.next-value; root.fixture-event("gt-change"); root.fixture-event("gt-focus"); root.fixture-event("gt-blur"); }
+        }
+    }
+}

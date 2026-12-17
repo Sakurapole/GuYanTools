@@ -30,9 +30,13 @@ import {
   isTaskSwitcherMounted,
   getTaskCardMove,
   runAfterTaskSwitcherClose,
+  TASK_SWITCHER_ENTER_MS,
   TASK_SWITCHER_TRANSITION_MS,
 } from './task_switcher_transition';
+import TaskSwitcherParticleCanvas from './TaskSwitcherParticleCanvas.vue';
 import { getTaskSwitcherScrollTop } from './task_switcher_scroll';
+import { shouldStartHorizontalTaskDrag } from './task_switcher_drag';
+import type { HostOverlayAction, HostOverlayTaskSnapshot } from '@/contracts/host_overlay';
 
 interface ScrollbarHandle {
   scrollBy(options: ScrollToOptions): Promise<void>;
@@ -46,11 +50,36 @@ interface HorizontalDragState {
   startScrollLeft: number;
 }
 
-const router = useRouter();
+const props = withDefaults(
+  defineProps<{
+    overlayControlled?: boolean;
+    overlayOpen?: boolean;
+    overlaySnapshot?: HostOverlayTaskSnapshot | null;
+    hideTrigger?: boolean;
+    hostOverlay?: boolean;
+    hostOverlayOpen?: boolean;
+  }>(),
+  {
+    overlayControlled: false,
+    overlayOpen: false,
+    overlaySnapshot: null,
+    hideTrigger: false,
+    hostOverlay: false,
+    hostOverlayOpen: false,
+  }
+);
+const router = props.overlayControlled ? null : useRouter();
+const emit = defineEmits<{
+  close: [];
+  action: [action: HostOverlayAction];
+  openHostOverlay: [];
+  modeChange: [mode: TaskSwitcherMode];
+}>();
 const barStore = useBarStore();
 const appConfigStore = useAppConfigStore();
 const contextMenu = useContextMenu();
 const open = ref(false);
+const entering = ref(false);
 const closing = ref(false);
 const rendered = ref(false);
 const modeSwitching = ref(false);
@@ -65,11 +94,14 @@ const horizontalDrag = ref<HorizontalDragState | null>(null);
 const suppressNextCardClick = ref(false);
 const showStageManagerEntries = ref(false);
 let transitionTimer: number | undefined;
+let enteringTimer: number | undefined;
 let modeSwitchTimer: number | undefined;
 let opening = false;
 
-const entryPages = computed(() => barStore.tabPages.filter((tab) => tab.kind === 'internal'));
-const taskTabs = computed(() => barStore.openedTaskTabs);
+const entryPages = computed(() =>
+  (props.overlaySnapshot?.tabPages ?? barStore.tabPages).filter((tab) => tab.kind === 'internal')
+);
+const taskTabs = computed(() => props.overlaySnapshot?.openedTaskTabs ?? barStore.openedTaskTabs);
 const activeTaskIndex = computed(() => taskTabs.value.findIndex((tab) => tab.active));
 const isStageManager = computed(() => mode.value === 'stage-manager');
 const customizableMode = computed<CustomizableTaskSwitcherMode | null>(() =>
@@ -130,11 +162,20 @@ function showBackgroundPickerFor(targetMode: CustomizableTaskSwitcherMode) {
 }
 
 async function toggle() {
+  if (props.hostOverlay) {
+    emit('openHostOverlay');
+    return;
+  }
+  if (props.overlayControlled) {
+    if (open.value) close();
+    else openFromHost();
+    return;
+  }
   if (open.value) {
     close();
     return;
   }
-  if (opening || closing.value) return;
+  if (opening || closing.value || !router) return;
 
   opening = true;
   const current = router.currentRoute.value;
@@ -146,18 +187,50 @@ async function toggle() {
   opening = false;
 
   window.clearTimeout(transitionTimer);
+  window.clearTimeout(enteringTimer);
   showStageManagerEntries.value = false;
   closing.value = false;
+  entering.value = true;
   rendered.value = true;
   window.requestAnimationFrame(() => {
     if (rendered.value) open.value = true;
   });
+  enteringTimer = window.setTimeout(() => {
+    entering.value = false;
+  }, TASK_SWITCHER_ENTER_MS);
+}
+
+function openFromHost() {
+  if (opening || closing.value) return;
+  closing.value = false;
+  rendered.value = true;
+  if (props.overlayControlled) {
+    open.value = true;
+    return;
+  }
+  window.clearTimeout(enteringTimer);
+  entering.value = true;
+  window.requestAnimationFrame(() => {
+    open.value = true;
+  });
+  enteringTimer = window.setTimeout(() => {
+    entering.value = false;
+  }, TASK_SWITCHER_ENTER_MS);
 }
 
 function close(afterClosed?: () => void) {
   if (!rendered.value || closing.value) return;
   backgroundPickerVisible.value = false;
   contextMenu.close();
+
+  if (props.overlayControlled) {
+    emit('close');
+    runAfterTaskSwitcherClose(afterClosed);
+    return;
+  }
+
+  window.clearTimeout(enteringTimer);
+  entering.value = false;
   open.value = false;
   closing.value = true;
   window.clearTimeout(transitionTimer);
@@ -172,6 +245,7 @@ function cycleMode() {
   const previousRects = captureTaskCardRects();
   mode.value = getNextTaskSwitcherMode(mode.value);
   writeTaskSwitcherMode(mode.value);
+  emit('modeChange', mode.value);
   modeSwitching.value = true;
   void nextTick(() => animateTaskCardMoves(previousRects));
   if (mode.value === 'stage-manager') scheduleStageManagerActiveScroll();
@@ -280,10 +354,19 @@ function handleBackgroundReset() {
 
 function taskCardStyle(index: number) {
   const offset = index - Math.max(activeTaskIndex.value, 0);
+  const orbitAngle = index * 2.399963229728653 - 0.55;
+  const orbitRadius = 26 + (index % 4) * 8;
+  const orbitX = Math.round(Math.cos(orbitAngle) * orbitRadius);
+  const orbitY = Math.round(Math.sin(orbitAngle) * orbitRadius * 0.75);
+  const orbitRot = ((index % 2 === 0 ? -1 : 1) * (2.6 + (index % 3) * 1.1)).toFixed(2);
   return {
     '--task-index': index,
+    '--task-stagger': Math.min(index, 8),
     '--task-depth': `${Math.max(-8, 8 - index * 4)}px`,
     '--task-shift': `${Math.max(-14, Math.min(14, offset * 2))}px`,
+    '--card-orbit-x': `${orbitX}px`,
+    '--card-orbit-y': `${orbitY}px`,
+    '--card-orbit-rot': `${orbitRot}deg`,
   };
 }
 
@@ -295,7 +378,11 @@ function entryCardStyle(index: number) {
 }
 
 function snapshotFor(tab: AppTabDefinition) {
-  return getSnapshot(tab.url);
+  return (
+    props.overlaySnapshot?.snapshots[tab.url] ??
+    props.overlaySnapshot?.snapshots[tab.url.split('?')[0]] ??
+    getSnapshot(tab.url)
+  );
 }
 
 function activateTab(tab: AppTabDefinition) {
@@ -303,6 +390,11 @@ function activateTab(tab: AppTabDefinition) {
     suppressNextCardClick.value = false;
     return;
   }
+  if (props.overlayControlled) {
+    emit('action', { type: 'activate-tab', url: tab.url });
+    return;
+  }
+  if (!router) return;
   barStore.activateTabByUrl(tab.url);
   close(() => {
     void router.push(tab.url);
@@ -315,6 +407,11 @@ function activateEntry(tab: AppTabDefinition) {
 
 function closeTab(tab: AppTabDefinition, event: MouseEvent) {
   event.stopPropagation();
+  if (props.overlayControlled) {
+    emit('action', { type: 'close-tab', tabId: tab.id });
+    return;
+  }
+  if (!router) return;
   const fallbackUrl = barStore.closeTaskTab(tab.id);
   if (fallbackUrl) void router.push(fallbackUrl);
 }
@@ -329,7 +426,12 @@ function onHorizontalWheel(event: WheelEvent) {
 function onHorizontalPointerDown(event: PointerEvent) {
   if (mode.value !== 'horizontal' || event.button !== 0) return;
   const target = event.target;
-  if (target instanceof Element && target.closest('.task-switcher__close')) return;
+  if (
+    target instanceof Element &&
+    !shouldStartHorizontalTaskDrag({ closest: (selector) => target.closest(selector) })
+  ) {
+    return;
+  }
   if (
     event
       .composedPath()
@@ -386,9 +488,19 @@ function onWindowKeydown(event: KeyboardEvent) {
 }
 
 onMounted(() => {
+  emit('modeChange', mode.value);
   window.addEventListener('pointerdown', onDocumentPointerDown, true);
   window.addEventListener('keydown', onWindowKeydown, true);
 });
+
+watch(
+  () => props.overlayOpen,
+  (visible) => {
+    if (visible) openFromHost();
+    else if (rendered.value) close();
+  },
+  { immediate: true }
+);
 
 watch([open, mode, activeTaskIndex, showStageManagerEntries], scheduleStageManagerActiveScroll, {
   flush: 'post',
@@ -397,6 +509,7 @@ watch([open, mode, activeTaskIndex, showStageManagerEntries], scheduleStageManag
 onBeforeUnmount(() => {
   opening = false;
   window.clearTimeout(transitionTimer);
+  window.clearTimeout(enteringTimer);
   window.clearTimeout(modeSwitchTimer);
   window.removeEventListener('pointerdown', onDocumentPointerDown, true);
   window.removeEventListener('keydown', onWindowKeydown, true);
@@ -406,14 +519,15 @@ onBeforeUnmount(() => {
 <template>
   <div class="task-switcher">
     <UiIconButton
+      v-if="!hideTrigger"
       class="task-switcher__trigger"
       variant="ghost"
       size="lg"
       shape="square"
-      :active="open"
+      :active="open || hostOverlayOpen"
       title="切换页面"
       aria-label="切换页面"
-      :aria-expanded="open"
+      :aria-expanded="open || hostOverlayOpen"
       @click="toggle"
     >
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -424,14 +538,24 @@ onBeforeUnmount(() => {
       </svg>
     </UiIconButton>
 
-    <Teleport to="body">
+    <Teleport to="body" :disabled="hostOverlay">
+      <TaskSwitcherParticleCanvas
+        v-if="!hostOverlay && switcherMounted && (open || closing)"
+        :phase="closing ? 'leaving' : 'entering'"
+        :mode="mode"
+      />
       <div
         v-if="switcherMounted && !isStageManager"
         class="task-switcher__backdrop"
         data-tab-snapshot-overlay
         :class="[
           `task-switcher__backdrop--${mode}`,
-          { 'is-open': open, 'is-closing': closing, 'is-mode-switching': modeSwitching },
+          {
+            'is-open': open,
+            'is-entering': entering,
+            'is-closing': closing,
+            'is-mode-switching': modeSwitching,
+          },
         ]"
         @pointerdown.self="close()"
         @contextmenu="handleSwitcherContextMenu"
@@ -455,6 +579,7 @@ onBeforeUnmount(() => {
         <section
           ref="surfaceRef"
           class="task-switcher__surface"
+          data-task-switcher-particle-source
           role="dialog"
           aria-modal="true"
           aria-label="页面切换器"
@@ -593,8 +718,14 @@ onBeforeUnmount(() => {
         v-if="switcherMounted && isStageManager"
         ref="surfaceRef"
         class="task-switcher__rail"
+        data-task-switcher-particle-source
         data-tab-snapshot-overlay
-        :class="{ 'is-open': open, 'is-closing': closing, 'is-mode-switching': modeSwitching }"
+        :class="{
+          'is-open': open,
+          'is-entering': entering,
+          'is-closing': closing,
+          'is-mode-switching': modeSwitching,
+        }"
         role="dialog"
         aria-label="台前调度页面切换器"
       >

@@ -4,7 +4,6 @@ export type SecretSyncMode = 'disabled' | 'encrypted';
 export type SyncCollectionKind =
   | 'app.profile'
   | 'app.appearance'
-  | 'app.bottom_bar'
   | 'app.shortcuts'
   | 'app.features'
   | 'knowledge.library'

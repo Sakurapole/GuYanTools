@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <title>Rust Component Gallery · GuYanTools</title>
+    <link rel="stylesheet" href="/gallery.css" />
+  </head>
+  <body>
+    <header>
+      <span class="logo"><i></i><i></i><i></i></span><b>GuYanTools</b><span class="divider">/</span
+      ><span>Rust Component Gallery</span
+      ><button id="motion" aria-pressed="false" type="button">减少动效</button
+      ><button id="theme" type="button">深色模式</button>
+    </header>
+    <aside>
+      <label class="search"
+        ><svg viewBox="0 0 24 24">
+          <circle cx="10" cy="10" r="6.5" />
+          <path d="m15 15 6 6" /></svg
+        ><input type="search" id="search" placeholder="搜索组件" aria-label="搜索组件" /><kbd
+          >/</kbd
+        ></label
+      >
+      <nav id="catalog" aria-label="组件目录"></nav>
+    </aside>
+    <main>
+      <div class="heading">
+        <div>
+          <small id="group"></small>
+          <h1></h1>
+        </div>
+        <button id="advance" hidden>播放下一步</button><button id="reset">重置示例</button>
+      </div>
+      <div class="workbench">
+        <div class="stage">
+          <div class="bar">
+            <strong id="reference">Web Components</strong><span class="muted" id="tag"></span
+            ><button id="grid" aria-pressed="true">网格</button>
+          </div>
+          <iframe title="组件预览" id="canvas" src="/canvas.html"></iframe>
+        </div>
+        <section class="native">
+          <div class="bar"><strong>Rust 原生窗口</strong><button id="all">全部打开</button></div>
+          <div id="launchers"></div>
+          <p id="connection" role="status">正在连接本机服务…</p>
+        </section>
+      </div>
+      <div class="inspector">
+        <div class="bar" role="tablist" aria-label="调试面板">
+          <button role="tab" data-tab="controls" aria-selected="true">参数</button
+          ><button role="tab" data-tab="events">事件 <small id="count">0</small></button
+          ><button role="tab" data-tab="source">JSON</button
+          ><button id="clear" hidden>清空记录</button>
+        </div>
+        <section id="controls" role="tabpanel"></section>
+        <ol id="events" role="tabpanel" hidden></ol>
+        <pre id="source" role="tabpanel" hidden></pre>
+      </div>
+    </main>
+    <script type="module" src="/app.mjs"></script>
+  </body>
+</html>

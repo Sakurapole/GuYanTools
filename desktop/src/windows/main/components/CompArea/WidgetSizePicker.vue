@@ -30,6 +30,8 @@ import {
 import { useAppConfigStore } from '../../stores/app_config_store';
 import { resolveThemeBackground, withThemeBackground } from '@/contracts/background';
 import { buildBackgroundTextVars } from '../../utils/backgroundTextColor';
+import { normalizeWidgetSpan } from '../../widgets/home/widget_size';
+import { normalizeResponsiveWidgetSizes } from '../../widgets/home/responsive_widget_size';
 
 const props = defineProps<{
   visible: boolean;
@@ -130,13 +132,16 @@ function handleWidgetTypeChange(value: string | number) {
   applyWidgetDefaults(String(value) as HomeWidgetType);
 }
 
+function selectSizePreset(preset: WidgetSizePreset) {
+  const size = getWidgetSizeDefinition(selectedWidgetType.value, preset);
+  if (!size) return;
+  selectedSizePreset.value = preset;
+  editColSpan.value = size.colSpan;
+  editRowSpan.value = size.rowSpan;
+}
+
 function handleConfirm() {
-  const selectedSize = isShortcutWidget.value
-    ? { colSpan: Math.max(1, editColSpan.value), rowSpan: Math.max(1, editRowSpan.value) }
-    : getWidgetSizeDefinition(selectedWidgetType.value, selectedSizePreset.value);
-  if (!selectedSize || selectedSize.colSpan <= 0 || selectedSize.rowSpan <= 0) {
-    return;
-  }
+  const selectedSize = normalizeWidgetSpan(editColSpan.value, editRowSpan.value);
 
   const background = activeCreateBackground.value;
 
@@ -146,8 +151,9 @@ function handleConfirm() {
     action: undefined,
     sourceType: selectedDefinition.value.sourceType,
     widgetType: selectedWidgetType.value,
-    sizePreset: isShortcutWidget.value ? 'custom' : selectedSizePreset.value,
+    sizePreset: selectedSizePreset.value,
     widgetConfig: widgetConfig.value,
+    responsiveSizes: normalizeResponsiveWidgetSizes(undefined, selectedSize),
     colSpan: selectedSize.colSpan,
     rowSpan: selectedSize.rowSpan,
     color: background.color || selectedDefinition.value.defaultColor,
@@ -184,12 +190,14 @@ function handleBackgroundConfirm(payload: BackgroundConfirmPayload) {
   showBackgroundPicker.value = false;
 }
 
-function updateShortcutColSpan(value: string) {
-  editColSpan.value = Math.max(1, Number.parseInt(value || '1', 10) || 1);
-}
-
-function updateShortcutRowSpan(value: string) {
-  editRowSpan.value = Math.max(1, Number.parseInt(value || '1', 10) || 1);
+function updateWidgetSpan(axis: 'column' | 'row', value: string) {
+  const normalized = normalizeWidgetSpan(
+    axis === 'column' ? value : editColSpan.value,
+    axis === 'row' ? value : editRowSpan.value
+  );
+  editColSpan.value = normalized.colSpan;
+  editRowSpan.value = normalized.rowSpan;
+  selectedSizePreset.value = 'custom';
 }
 
 function selectPresetColor(color: string) {
@@ -223,9 +231,7 @@ function handleDialogModelValueChange(value: boolean) {
 }
 
 const previewItem = computed<GridItem>(() => {
-  const selectedSize = isShortcutWidget.value
-    ? { colSpan: Math.max(1, editColSpan.value), rowSpan: Math.max(1, editRowSpan.value) }
-    : getWidgetSizeDefinition(selectedWidgetType.value, selectedSizePreset.value);
+  const selectedSize = normalizeWidgetSpan(editColSpan.value, editRowSpan.value);
   const background = activeCreateBackground.value;
   return {
     id: 'widget-preview',
@@ -234,8 +240,9 @@ const previewItem = computed<GridItem>(() => {
     action: undefined,
     sourceType: selectedDefinition.value.sourceType,
     widgetType: selectedWidgetType.value,
-    sizePreset: isShortcutWidget.value ? 'custom' : selectedSizePreset.value,
+    sizePreset: selectedSizePreset.value,
     widgetConfig: widgetConfig.value,
+    responsiveSizes: normalizeResponsiveWidgetSizes(undefined, selectedSize),
     col: 1,
     row: 1,
     colSpan: selectedSize?.colSpan ?? 2,
@@ -389,24 +396,24 @@ watch(
                 :class="{
                   'widget-size-picker__size-card--active': selectedSizePreset === size.preset,
                 }"
-                @click="selectedSizePreset = size.preset"
+                @click="selectSizePreset(size.preset)"
               >
                 <strong>{{ size.label }}</strong>
                 <span>{{ size.description }}</span>
               </UiButton>
             </div>
 
-            <div v-else class="widget-size-picker__shortcut-size">
-              <div class="widget-size-picker__section-title">尺寸</div>
+            <div class="widget-size-picker__shortcut-size">
+              <div class="widget-size-picker__section-title">自定义行列数（1–12 格）</div>
               <div class="widget-size-picker__size-fields">
                 <UiField label="宽度 (列数)">
                   <UiInput
                     :model-value="String(editColSpan)"
                     type="number"
                     :min="1"
-                    :max="6"
+                    :max="12"
                     size="md"
-                    @update:modelValue="updateShortcutColSpan"
+                    @update:modelValue="(value) => updateWidgetSpan('column', String(value))"
                   />
                 </UiField>
                 <UiField label="高度 (行数)">
@@ -414,9 +421,9 @@ watch(
                     :model-value="String(editRowSpan)"
                     type="number"
                     :min="1"
-                    :max="6"
+                    :max="12"
                     size="md"
-                    @update:modelValue="updateShortcutRowSpan"
+                    @update:modelValue="(value) => updateWidgetSpan('row', String(value))"
                   />
                 </UiField>
               </div>

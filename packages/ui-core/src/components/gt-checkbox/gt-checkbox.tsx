@@ -68,6 +68,7 @@ export class GtCheckbox {
             {this.checked && !this.indeterminate ? (
               <svg class="icon" viewBox="0 0 14 14" fill="none" aria-hidden="true">
                 <path
+                  pathLength="1"
                   d="M2.5 7L5.5 10L11.5 4"
                   stroke="currentColor"
                   stroke-width="2"

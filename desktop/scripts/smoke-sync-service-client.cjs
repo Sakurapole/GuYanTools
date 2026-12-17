@@ -321,14 +321,14 @@ function createElectronMock() {
       },
     },
     safeStorage: {
-      isEncryptionAvailable() {
+      async isAsyncEncryptionAvailable() {
         return false;
       },
-      encryptString(value) {
+      async encryptStringAsync(value) {
         return Buffer.from(value, 'utf8');
       },
-      decryptString(value) {
-        return Buffer.from(value).toString('utf8');
+      async decryptStringAsync(value) {
+        return { result: Buffer.from(value).toString('utf8'), shouldReEncrypt: false };
       },
     },
   };

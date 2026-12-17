@@ -128,6 +128,22 @@ export function useAnnotation() {
     elements.value = next;
   }
 
+  function translateElements(deltaX: number, deltaY: number) {
+    if (deltaX === 0 && deltaY === 0) return;
+    if (elements.value.length > 0) pushUndo();
+    const translate = (element: ScreenshotAnnotationElement): ScreenshotAnnotationElement => ({
+      ...element,
+      points: element.points.map((point) => ({
+        x: point.x + deltaX,
+        y: point.y + deltaY,
+      })),
+    });
+    elements.value = elements.value.map(translate);
+    if (drawingElement.value) {
+      drawingElement.value = translate(drawingElement.value);
+    }
+  }
+
   function clearAll() {
     if (elements.value.length === 0) return;
     pushUndo();
@@ -164,6 +180,7 @@ export function useAnnotation() {
     undo,
     redo,
     clearAll,
+    translateElements,
     reset,
   };
 }

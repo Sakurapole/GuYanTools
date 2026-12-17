@@ -1,0 +1,183 @@
+import { UiTheme, Surface, View, Entry, NativeText, NativeButton, NativeInput, Pressable } from "base.slint";
+
+export component NativeToggle inherits Rectangle {
+    in property <View> v;
+    in property <string> label: v.label;
+    callback clicked();
+    private property <bool> switch-mode: v.kind == "switch" || v.kind == "setting-row";
+    private property <bool> radio: v.kind == "radio";
+    preferred-width: box.width + (label == "" ? 0px : caption.preferred-width + 10px);
+    preferred-height: 32px;
+    opacity: v.disabled ? 0.5 : 1;
+    box := Rectangle {
+        x: 0; width: root.switch-mode ? 44px : 19px; height: root.switch-mode ? 24px : 19px;
+        border-radius: root.radio || root.switch-mode ? self.height/2 : 5px;
+        background: root.v.checked || root.v.mixed ? UiTheme.primary : root.switch-mode ? UiTheme.text-muted : UiTheme.surface;
+        border-width: tap.focused || root.v.focused ? 2px : 1px;
+        border-color: tap.focused || root.v.focused || tap.has-hover ? UiTheme.primary-action : UiTheme.text-muted;
+        animate background { duration: UiTheme.reduced-motion ? 0ms : 160ms; }
+        if root.switch-mode || (root.radio && root.v.checked): Rectangle {
+            width: root.radio ? 9px : 18px; height: self.width; border-radius: self.width/2; background: white;
+            x: root.radio ? (parent.width - self.width)/2 : root.v.checked ? parent.width - self.width - 3px : 3px;
+            animate x { duration: UiTheme.reduced-motion ? 0ms : 170ms; easing: ease-out; }
+        }
+        if !root.switch-mode && !root.radio && root.v.checked && !root.v.mixed: Path {
+            width: 12px; height: 9px; stroke: white; stroke-width: 2px; commands: "M0 4L4 8L12 0";
+        }
+        if root.v.mixed: Rectangle { width: 10px; height: 2px; background: white;
+        }
+    }
+    caption := NativeText { x: box.width + 10px; width: max(0px, parent.width - self.x); text: root.label; }
+    tap := Pressable {
+        enabled: !root.v.disabled; accessible-role: checkbox; accessible-checkable: true;
+        accessible-checked: root.v.checked; accessible-label: root.v.aria-label;
+        activate => { root.clicked(); }
+    }
+}
+
+export component NativeRange inherits Rectangle {
+    in property <View> v;
+    callback send(string, string);
+    private property <float> fraction: clamp((v.number - v.lower)/max(0.0001, v.upper - v.lower), 0, 1);
+    function commit(n: float) {
+        root.send("change", "" + clamp(root.v.lower + round((n - root.v.lower)/root.v.step)*root.v.step, root.v.lower, root.v.upper));
+    }
+    opacity: v.disabled ? 0.5 : 1;
+    track := Rectangle {
+        width: parent.width - 20px; height: 6px; border-radius: 3px; background: UiTheme.border;
+        Rectangle { x: 0; width: parent.width*root.fraction; border-radius: 3px; background: UiTheme.primary; }
+        Rectangle {
+            width: 18px; height: self.width; x: parent.width*root.fraction - self.width/2;
+            background: UiTheme.surface; border-color: UiTheme.primary; border-radius: 9px;
+            border-width: tap.pressed || tap.focused ? 4px : 2px;
+        }
+    }
+    tap := Pressable {
+        enabled: !root.v.disabled; accessible-label: root.v.aria-label; accessible-role: slider;
+        accessible-value: "" + root.v.number;
+        function update() { root.commit(root.v.lower + (root.v.upper - root.v.lower) * clamp((self.mouse-x - track.x)/track.width, 0, 1)); }
+        moved => { if self.pressed { self.update(); } }
+        pointer-event(e) => { if e.kind == PointerEventKind.down { self.update(); self.focus(); } }
+        navigate(n) => { root.commit(root.v.number + n*root.v.step); }
+    }
+}
+
+export component NativeTabs inherits Surface {
+    in property <View> v;
+    callback change(string);
+    private property <bool> segmented: v.variant == "segmented";
+    private property <length> inset: segmented ? 5px : 0px;
+    private property <length> tab-height: v.size == "sm" ? UiTheme.control-height-sm : v.size == "lg" ? UiTheme.control-height-lg : 40px;
+    preferred-width: tabs.preferred-width;
+    preferred-height: tab-height + (segmented ? 10px : 1px);
+    background: segmented ? UiTheme.surface.mix(UiTheme.primary-action, 0.06) : transparent;
+    border-width: segmented ? 1px : 0px;
+    function select(i:int) {
+        if !v.disabled && i >= 0 && i < v.entries.length && !v.entries[i].disabled && !v.entries[i].selected {
+            root.change(v.entries[i].key);
+        }
+    }
+    if !segmented: Rectangle { height: 1px; y: parent.height - 1px; background: UiTheme.border; }
+    keys := FocusScope {
+        width: 0px; height: 0px;
+        enabled: !root.v.disabled && root.v.active-tab >= 0;
+        key-pressed(e) => {
+            if e.text == Key.RightArrow { root.select(root.v.next-tab); return accept; }
+            if e.text == Key.LeftArrow { root.select(root.v.prev-tab); return accept; }
+            if e.text == Key.Home { root.select(root.v.first-tab); return accept; }
+            if e.text == Key.End { root.select(root.v.last-tab); return accept; }
+            if e.text == Key.Return || e.text == " " { root.select(root.v.active-tab); return accept; }
+            reject
+        }
+    }
+    tabs := HorizontalLayout {
+        padding: root.inset; spacing: 8px;
+        for row[i] in root.v.entries: Rectangle {
+            height: root.tab-height;
+            horizontal-stretch: 1;
+            preferred-width: root.v.stretch ? 0px : label.preferred-width + (root.v.size == "sm" ? 20px : 36px);
+            opacity: tap.enabled ? 1 : 0.5;
+            border-radius: root.segmented ? max(0px, UiTheme.radius-md - 5px) : 0px;
+            border-color: UiTheme.primary; border-width: keys.has-focus && root.v.active-tab == i ? 1px : 0px;
+            background: root.segmented && row.selected ? UiTheme.surface.mix(UiTheme.primary-action, 0.22) : transparent;
+            animate background { duration: UiTheme.reduced-motion ? 0ms : 150ms; easing: ease-out; }
+            if !root.segmented: Rectangle {
+                y: parent.height - 1px; height: 2px; background: UiTheme.primary;
+                width: row.selected ? parent.width : 0px;
+                animate width { duration: UiTheme.reduced-motion ? 0ms : 160ms; easing: ease-out; }
+            }
+            label := NativeText {
+                text: row.label; font-weight: 600; horizontal-alignment: center;
+                width: parent.width; font-size: root.v.size == "sm" ? UiTheme.font-size-sm : root.v.size == "lg" ? UiTheme.font-size-lg : UiTheme.font-size-md;
+                color: row.selected || tap.has-hover ? UiTheme.text : UiTheme.text-muted;
+            }
+            tap := TouchArea {
+                enabled: !row.disabled && !root.v.disabled; mouse-cursor: pointer;
+                accessible-role: button; accessible-label: row.label; accessible-enabled: self.enabled;
+                accessible-checkable: true; accessible-checked: row.selected;
+                accessible-action-default => { root.select(i); }
+                clicked => { keys.focus(); root.select(i); }
+            }
+        }
+    }
+}
+
+export component NativeEditor inherits VerticalLayout {
+    in property <View> v;
+    callback send(string,string);
+    spacing: UiTheme.space-sm;
+    if v.kind == "field" && !v.horizontal: NativeText { text: root.v.label + (root.v.required ? " *" : ""); font-weight: 600; }
+    HorizontalLayout {
+        spacing: 12px;
+        if root.v.kind == "field" && root.v.horizontal: NativeText { text: root.v.label + (root.v.required ? " *" : ""); font-weight: 600; }
+        NativeInput {
+        horizontal-stretch: 1; numeric: root.v.input-type == "number";
+        height: root.v.size == "sm" ? 30px : root.v.size == "lg" ? 42px : 36px;
+        label: root.v.aria-label; password: root.v.input-type == "password";
+        value: root.v.value; placeholder: root.v.placeholder; invalid: root.v.error != "";
+        read-only: root.v.read-only; disabled: root.v.disabled; focused: root.v.focused;
+        send(a,b) => { root.send(a,b); }
+        accepted(t) => { root.send("change", t); }
+        }
+    }
+    if v.hint != "" || v.error != "": NativeText {
+        text: root.v.error != "" ? root.v.error : root.v.hint;
+        tone: root.v.error != "" ? "danger" : "muted"; font-size: UiTheme.font-size-sm;
+    }
+}
+
+export component NativeTextarea inherits Rectangle {
+    in property <View> v;
+    callback send(string,string);
+    private property <length> desired-width: 340px;
+    private property <length> desired-height: 18px + root.v.rows*21px;
+    private property <string> mode: v.resize-mode;
+    private property <int> rows: v.rows;
+    changed rows => { root.desired-height = 18px + root.rows*21px; }
+    changed mode => {
+        if root.mode == "vertical" || root.mode == "none" { root.desired-width = 340px; }
+        if root.mode == "horizontal" || root.mode == "none" { root.desired-height = 18px + root.rows*21px; }
+    }
+    field := NativeInput {
+        width: clamp(root.desired-width,120px,parent.width - 32px);
+        height: clamp(root.desired-height,56px,parent.height - 32px);
+        label: root.v.aria-label; multiline: true; value: root.v.value; placeholder: root.v.placeholder;
+        read-only: root.v.read-only; disabled: root.v.disabled; focused: root.v.focused;
+        send(a,b) => { root.send(a,b); }
+    }
+    if root.mode != "none" && !root.v.disabled: Rectangle {
+        width: 18px; height: 18px;
+        x: field.x + field.width - self.width - 2px; y: field.y + field.height - self.height - 2px;
+        Path { width: 10px; height: 10px; commands: "M0 10L10 0M5 10L10 5"; stroke: UiTheme.text-muted; stroke-width: 1.4px; }
+        TouchArea {
+            mouse-cursor: root.mode == "vertical" ? ns-resize : root.mode == "horizontal" ? ew-resize : nwse-resize;
+            moved => {
+                if self.pressed {
+                    // The preview remains centered, so each dragged edge moves half the size delta.
+                    if root.mode != "vertical" { root.desired-width = clamp(field.width + 2*(self.mouse-x - self.pressed-x),120px,root.width - 32px); }
+                    if root.mode != "horizontal" { root.desired-height = clamp(field.height + 2*(self.mouse-y - self.pressed-y),56px,root.height - 32px); }
+                }
+            }
+        }
+    }
+}

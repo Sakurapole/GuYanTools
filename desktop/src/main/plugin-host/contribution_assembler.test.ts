@@ -59,6 +59,29 @@ describe('PluginContributionAssembler', () => {
     expect(all.pages).toHaveLength(0);
     expect(all.commands).toHaveLength(0);
   });
+
+  it('does not expose built-in knowledge editor host pages as standalone pages', () => {
+    const base = record({
+      installSource: { type: 'builtin', value: '/builtin/demo' },
+      manifest: {
+        ...record().manifest,
+        contributes: {
+          pages: [{ id: 'editor', title: '文本编辑器' }],
+          knowledgeEditors: [
+            {
+              id: 'text',
+              title: '文本文件',
+              pageId: 'editor',
+              workerRequired: false,
+              formats: [],
+              capabilities: ['open'],
+            },
+          ],
+        },
+      },
+    });
+    expect(assembler.listPages([base])).toEqual([]);
+  });
   it('only exposes the DevTools button when the plugin explicitly opts in', () => {
     const base = record();
     expect(assembler.listPages([base])[0].showDevToolsButton).toBe(false);

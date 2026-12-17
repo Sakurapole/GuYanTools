@@ -21,6 +21,15 @@ export type HomeWidgetType =
   | 'plugin';
 export type WidgetSizePreset = '2x2' | '4x2' | '4x3' | 'custom';
 
+export type ResponsiveWidgetBreakpoint = 'narrow' | 'standard' | 'wide';
+
+export type WidgetSpan = {
+  colSpan: number;
+  rowSpan: number;
+};
+
+export type ResponsiveWidgetSizes = Record<ResponsiveWidgetBreakpoint, WidgetSpan>;
+
 export type PomodoroWidgetConfig = {
   workMinutes: number;
   shortBreakMinutes: number;

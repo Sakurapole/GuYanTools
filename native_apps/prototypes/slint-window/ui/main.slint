@@ -1,0 +1,38 @@
+import { Button } from "std-widgets.slint";
+
+export component MainWindow inherits Window {
+    title: "GuYanTools Slint Prototype";
+    width: 480px;
+    height: 240px;
+    background: transparent;
+    always-on-top: true;
+    no-frame: true;
+
+    VerticalLayout {
+        padding: 20px;
+        spacing: 12px;
+        Rectangle {
+            border-radius: 8px;
+            background: #243044ee;
+            border-color: #8ab4f8;
+            border-width: 1px;
+            VerticalLayout {
+                padding: 18px;
+                spacing: 8px;
+                Text {
+                    text: "Slint native window prototype";
+                    color: white;
+                    font-size: 18px;
+                }
+                Text {
+                    text: "Transparent / frameless / always-on-top feasibility";
+                    color: #dce6f2;
+                }
+                Button {
+                    text: "Close";
+                    clicked => { root.hide(); }
+                }
+            }
+        }
+    }
+}

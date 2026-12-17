@@ -1,6 +1,19 @@
 import { computed, ref, type Ref } from 'vue';
 import type { GridConfig, GridItem } from '../types/grid';
 
+export function getHorizontalGridOffset(
+  canvasWidth: number,
+  colNum: number,
+  unitSize: number,
+  gap: number,
+  padding: number
+) {
+  const gridContentWidth = colNum * unitSize + Math.max(0, colNum - 1) * gap;
+  const gridOuterWidth = gridContentWidth + padding * 2;
+
+  return padding + Math.max(0, (canvasWidth - gridOuterWidth) / 2);
+}
+
 /**
  * 网格布局计算 composable
  * 负责计算单元格大小、网格样式等布局相关逻辑
@@ -83,8 +96,13 @@ export function useGridLayout(
       config.GRID_PADDING * 2;
     canvasWidth.value = Math.max(viewportWidth, gridNativeWidth, config.MIN_VIEWPORT_WIDTH);
 
-    // 左对齐，让 widget 从最左上角开始排列
-    horizontalOffset.value = config.GRID_PADDING;
+    horizontalOffset.value = getHorizontalGridOffset(
+      canvasWidth.value,
+      colNum.value,
+      nextUnit,
+      config.GRID_GAP,
+      config.GRID_PADDING
+    );
 
     // 纵向：根据 viewport 高度计算可视行数（初始值，后续会被 expandRowsForContent 扩展）
     const viewportHeight = viewportElement.clientHeight;

@@ -1,9 +1,6 @@
 <script lang="ts" setup>
-import { findUiControl } from '@/windows/main/components/ui/ui_control';
 import type { AiAgentMode, AiInteractionMode } from '@/contracts/ai';
 import type {
-  AppBottomBarTabId,
-  AppBottomBarPinnedWebviewTab,
   AppConfigPatch,
   AppKnowledgeAssetStorageMode,
   AppLanguage,
@@ -13,7 +10,6 @@ import type {
   LocalNetworkInterfaceOption,
 } from '@/contracts/app_config';
 import {
-  APP_BOTTOM_BAR_REQUIRED_TAB_IDS,
   APP_INTERNAL_FUNCTIONS,
   createDefaultAppConfig,
   createDefaultSettingsTabPersonalization,
@@ -34,10 +30,7 @@ import type {
   ShortcutInspectionResult,
   ShortcutProbeStatus,
 } from '@/contracts/shortcuts';
-import type {
-  TerminalProfile,
-  TerminalRendererMode,
-} from '@/contracts/terminal';
+import type { TerminalProfile, TerminalRendererMode } from '@/contracts/terminal';
 import type { ChromeExtensionRecord, WebScriptRule } from '@/contracts/webview';
 import type { CSSProperties } from 'vue';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
@@ -50,6 +43,7 @@ import UiFontPicker from '../components/ui/UiFontPicker.vue';
 import UiIconButton from '../components/ui/UiIconButton.vue';
 import UiInput from '../components/ui/UiInput.vue';
 import IconRenderer from '../components/ui/IconRenderer.vue';
+import IconPicker from '../components/ui/IconPicker.vue';
 import UiPanelHeader from '../components/ui/UiPanelHeader.vue';
 import UiPersonalizationConfig from '../components/ui/UiPersonalizationConfig.vue';
 import UiScrollbar from '../components/ui/UiScrollbar.vue';
@@ -57,13 +51,11 @@ import UiSelect from '../components/ui/UiSelect.vue';
 import UiSliderField from '../components/ui/UiSliderField.vue';
 import UiTabs, { type UiTabItem } from '../components/ui/UiTabs.vue';
 import UiTextarea from '../components/ui/UiTextarea.vue';
-import UiTransferBox from '../components/ui/UiTransferBox.vue';
 import WebViewKeepAliveList from '../components/webview/WebViewKeepAliveList.vue';
 import { useTheme } from '../composables/theme';
 import { useConfirmDialog } from '../composables/useConfirmDialog';
 import { notifyError, notifySuccess } from '../composables/useInAppNotification';
 import { useAppConfigStore } from '../stores/app_config_store';
-import { useBarStore } from '../stores/bar_store';
 import { useGlobalStore } from '../stores/global_store';
 import { useSettingStore, type SettingsTabKey } from '../stores/settings_store';
 import { useSshStore } from '../stores/ssh_store';
@@ -75,7 +67,6 @@ import AiSettingsPanel from './AI/components/AiSettingsPanel.vue';
 const settingsStore = useSettingStore();
 const syncStore = useSyncStore();
 const appConfigStore = useAppConfigStore();
-const barStore = useBarStore();
 const globalStore = useGlobalStore();
 const updaterStore = useUpdaterStore();
 const sshStore = useSshStore();
@@ -84,13 +75,6 @@ const { setTheme } = useTheme();
 const defaultConfig = createDefaultAppConfig();
 const defaultShortcuts = defaultConfig.shortcuts;
 const defaultQuickLaunchConfig = defaultConfig.features.quickLaunch;
-
-type TransferBoxItem = {
-  key: string;
-  label: string;
-  description?: string;
-  locked?: boolean;
-};
 
 const FTP_PREFERENCES_STORAGE_KEY = 'guyantools.ftp.preferences';
 const FTP_THUMBNAIL_STORAGE_KEY = 'guyantools.ftp.thumbnail-preferences';
@@ -153,6 +137,10 @@ const knowledgePreviewCacheTtlDaysInput = ref(
 const knowledgeLibreOfficePathInput = ref(
   appConfigStore.config.features.knowledge.libreOfficePath || ''
 );
+const knowledgeTldrawLicenseKeyInput = ref(
+  appConfigStore.config.features.knowledge.tldrawLicenseKey || ''
+);
+const knowledgeTldrawLicenseKeyVisible = ref(false);
 const knowledgeCustomAssetDirectoryInput = ref(
   appConfigStore.config.features.knowledge.customAssetDirectory || ''
 );
@@ -240,7 +228,7 @@ const syncBoundarySections: SyncBoundarySection[] = [
     title: '会同步的内容',
     hint: 'WebDAV 和自建后端都使用同一套同步对象。',
     items: [
-      '应用配置：外观、底栏、快捷键、功能配置和配置档案。',
+      '应用配置：外观、页面管理、快捷键、功能配置和配置档案。',
       '知识库：库、空间、文件夹、页面、附件元数据、标签和链接。',
       'AI 元数据：助手、服务商和模型配置。',
       '知识库附件文件：通过内容哈希同步文件本身。',
@@ -308,80 +296,41 @@ const themeOptions = [
   { label: '深色主题', value: 'dark' },
 ];
 
-const bottomBarTabOptions = computed(() =>
+const pageManagementExpanded = ref(false);
+const pageManagementRows = computed(() =>
   APP_INTERNAL_FUNCTIONS.filter((item) => !item.devOnly || import.meta.env.DEV).map((item) => ({
-    id: item.id,
-    label: item.label,
-    description: item.description,
-    locked: APP_BOTTOM_BAR_REQUIRED_TAB_IDS.includes(item.id),
+    ...item,
+    icon: appConfigStore.config.pageManagement.pages[item.route]?.icon || item.icon,
+    keepAlive:
+      appConfigStore.config.pageManagement.pages[item.route]?.keepAlive ??
+      ['home', 'android-tools', 'terminal', 'ftp', 'todo', 'knowledge', 'ai'].includes(item.id),
   }))
 );
+const pageIconPickerVisible = ref(false);
+const pageIconPickerTarget = ref<{ route: string; icon: string } | null>(null);
 
-const bottomBarTransferItems = computed<TransferBoxItem[]>(() =>
-  bottomBarTabOptions.value.map((item) => ({
-    key: item.id,
-    label: item.label,
-    description: item.description,
-    locked: item.locked,
-  }))
-);
+function openPageIconPicker(route: string, icon: string) {
+  pageIconPickerTarget.value = { route, icon };
+  pageIconPickerVisible.value = true;
+}
 
-const bottomBarVisibleTabIds = computed(() => {
-  const validIds = new Set(bottomBarTabOptions.value.map((item) => item.id));
-  const seen = new Set<AppBottomBarTabId>();
-  const result: AppBottomBarTabId[] = [];
+async function updatePageCustomization(
+  route: string,
+  patch: Partial<{ icon: string; keepAlive: boolean }>
+) {
+  const current = appConfigStore.config.pageManagement.pages[route] ?? {};
+  await appConfigStore.updateConfig({
+    pageManagement: {
+      pages: { [route]: { ...current, ...patch } },
+    },
+  });
+}
 
-  for (const tabId of appConfigStore.config.bottomBar.defaultVisibleTabIds) {
-    if (validIds.has(tabId) && !seen.has(tabId)) {
-      seen.add(tabId);
-      result.push(tabId);
-    }
-  }
-
-  for (const tabId of APP_BOTTOM_BAR_REQUIRED_TAB_IDS) {
-    if (validIds.has(tabId) && !seen.has(tabId)) {
-      seen.add(tabId);
-      result.push(tabId);
-    }
-  }
-
-  return result;
-});
-
-const bottomBarVisibleSummary = computed(() => {
-  const labelMap = new Map(bottomBarTabOptions.value.map((tab) => [tab.id, tab.label]));
-  const labels = bottomBarVisibleTabIds.value
-    .map((tabId) => labelMap.get(tabId))
-    .filter((label): label is string => Boolean(label));
-  return labels.length ? `默认显示：${labels.join('、')}` : '默认显示：首页、设置';
-});
-
-const bottomBarCollectionOptions = computed(() => [
-  { label: '不加入集合', value: '' },
-  ...appConfigStore.config.bottomBar.collections.map((collection) => ({
-    label: collection.name,
-    value: collection.id,
-  })),
-]);
-
-const bottomBarInternalDisplayRows = computed(() =>
-  bottomBarVisibleTabIds.value.map((tabId) => {
-    const option = bottomBarTabOptions.value.find((item) => item.id === tabId);
-    const display = appConfigStore.config.bottomBar.tabDisplay[tabId];
-    return {
-      id: tabId,
-      label: option?.label ?? tabId,
-      description: option?.description ?? '',
-      icon:
-        APP_INTERNAL_FUNCTIONS.find((item) => item.id === tabId)?.icon ?? 'iconify:lucide:square',
-      iconOnly: display?.iconOnly === true,
-      collectionId: display?.collectionId ?? '',
-    };
-  })
-);
-
-const bottomBarPinnedWebviews = computed(() => appConfigStore.config.bottomBar.pinnedWebviews);
-const bottomBarCollections = computed(() => appConfigStore.config.bottomBar.collections);
+async function handlePageIconConfirm(icon: string) {
+  const target = pageIconPickerTarget.value;
+  if (target) await updatePageCustomization(target.route, { icon });
+  pageIconPickerVisible.value = false;
+}
 
 const orderedNetworkInterfaces = computed(() => {
   const priority =
@@ -558,9 +507,9 @@ const ftpExternalEditorSummary = computed(() =>
     : '当前使用系统默认编辑器'
 );
 const ftpKnownHostSummary = computed(() => {
-  if (ftpKnownHostsLoading.value) return '正在加载已信任主机指纹';
-  if (!sshStore.knownHosts.length) return '当前没有已信任的主机指纹';
-  return `已信任 ${sshStore.knownHosts.length} 条主机指纹`;
+  if (ftpKnownHostsLoading.value) return '正在加载';
+  if (!sshStore.knownHosts.length) return '暂无已信任主机';
+  return `已信任 ${sshStore.knownHosts.length} 台主机`;
 });
 const ftpRetryPolicySummary = computed(
   () =>
@@ -973,81 +922,6 @@ async function handleLanguageChange(value: string) {
       language: value as AppLanguage,
     },
   });
-}
-
-async function handleBottomBarVisibleTabsChange(value: string[]) {
-  const validIds = new Set(bottomBarTabOptions.value.map((tab) => tab.id));
-  const seen = new Set<AppBottomBarTabId>();
-  const nextIds: AppBottomBarTabId[] = [];
-  let candidateIds = value;
-  for (const requiredId of APP_BOTTOM_BAR_REQUIRED_TAB_IDS) {
-    if (validIds.has(requiredId) && !candidateIds.includes(requiredId)) {
-      candidateIds = [...candidateIds, requiredId];
-    }
-  }
-
-  for (const id of candidateIds) {
-    if (!validIds.has(id as AppBottomBarTabId) || seen.has(id as AppBottomBarTabId)) {
-      continue;
-    }
-
-    const tabId = id as AppBottomBarTabId;
-    seen.add(tabId);
-    nextIds.push(tabId);
-  }
-
-  await barStore.updateVisibleFixedTabs(nextIds);
-}
-
-async function handleBottomBarInternalIconOnlyChange(tabId: AppBottomBarTabId, iconOnly: boolean) {
-  await barStore.updateTabIconOnly(tabId, iconOnly);
-}
-
-async function handleBottomBarInternalCollectionChange(
-  tabId: AppBottomBarTabId,
-  collectionId: string
-) {
-  await barStore.updateTabCollection(tabId, collectionId);
-}
-
-async function updatePinnedWebview(pinnedId: string, patch: Partial<AppBottomBarPinnedWebviewTab>) {
-  await barStore.updatePinnedWebviewTab(pinnedId, patch);
-}
-
-async function handlePinnedWebviewTitleChange(pinnedId: string, title: string) {
-  const trimmed = title.trim();
-  if (!trimmed) return;
-  await updatePinnedWebview(pinnedId, { title: trimmed });
-}
-
-async function handlePinnedWebviewTitleBlur(pinnedId: string, event: FocusEvent) {
-  const title = findUiControl(event)?.value ?? '';
-  await handlePinnedWebviewTitleChange(pinnedId, title);
-}
-
-async function handlePinnedWebviewIconOnlyChange(pinnedId: string, iconOnly: boolean) {
-  await updatePinnedWebview(pinnedId, { iconOnly });
-}
-
-async function handlePinnedWebviewCollectionChange(pinnedId: string, collectionId: string) {
-  await updatePinnedWebview(pinnedId, { collectionId });
-}
-
-async function handleUnpinWebview(pinnedId: string) {
-  await barStore.unpinWebviewTab(pinnedId);
-}
-
-async function handleCollectionNameChange(collectionId: string, name: string) {
-  await barStore.updateCollectionName(collectionId, name);
-}
-
-async function handleCollectionNameBlur(collectionId: string, event: FocusEvent) {
-  const name = findUiControl(event)?.value ?? '';
-  await handleCollectionNameChange(collectionId, name);
-}
-
-async function handleDeleteBottomBarCollection(collectionId: string) {
-  await barStore.deleteCollection(collectionId);
 }
 
 type AiAgentFeaturePatch = NonNullable<NonNullable<AppConfigPatch['features']>['aiAgent']>;
@@ -2049,6 +1923,34 @@ async function commitKnowledgeLibreOfficePath() {
   });
 }
 
+async function commitKnowledgeTldrawLicenseKey() {
+  const nextLicenseKey = knowledgeTldrawLicenseKeyInput.value.trim();
+  knowledgeTldrawLicenseKeyInput.value = nextLicenseKey;
+  await appConfigStore.updateConfig({
+    features: {
+      knowledge: {
+        tldrawLicenseKey: nextLicenseKey,
+      },
+    },
+  });
+  notifySuccess(
+    nextLicenseKey ? '已保存 tldraw 许可证密钥' : '已清除 tldraw 许可证密钥',
+    '知识库设置'
+  );
+}
+
+async function clearKnowledgeTldrawLicenseKey() {
+  knowledgeTldrawLicenseKeyInput.value = '';
+  await appConfigStore.updateConfig({
+    features: {
+      knowledge: {
+        tldrawLicenseKey: '',
+      },
+    },
+  });
+  notifySuccess('已清除 tldraw 许可证密钥', '知识库设置');
+}
+
 async function commitKnowledgeMaxImportSize() {
   const numeric = Number(knowledgeMaxImportFileSizeMbInput.value);
   await appConfigStore.updateConfig({
@@ -2562,6 +2464,14 @@ watch(
 );
 
 watch(
+  () => appConfigStore.config.features.knowledge.tldrawLicenseKey,
+  (value) => {
+    knowledgeTldrawLicenseKeyInput.value = value || '';
+  },
+  { immediate: true }
+);
+
+watch(
   () => appConfigStore.config.features.knowledge.customAssetDirectory,
   (value) => {
     knowledgeCustomAssetDirectoryInput.value = value || '';
@@ -2720,6 +2630,14 @@ onBeforeUnmount(() => {
 // ─── 网页安全配置 ───
 const newWhiteDomain = ref('');
 const newBlackDomain = ref('');
+const knownHostsDrawerVisible = ref(false);
+const knownHostsSearchQuery = ref('');
+const webDomainsDrawerVisible = ref(false);
+const webDomainsSearchQuery = ref('');
+const extensionsDrawerVisible = ref(false);
+const extensionsSearchQuery = ref('');
+const scriptsDrawerVisible = ref(false);
+const scriptsSearchQuery = ref('');
 const newScriptName = ref('');
 const newScriptDomain = ref('');
 const newScriptType = ref<'js' | 'css' | 'html'>('js');
@@ -2747,9 +2665,64 @@ const webScripts = computed(() => appConfigStore.config.web?.scripts ?? []);
 const webKeepAliveDomains = computed(() => appConfigStore.config.web?.keepAliveDomains ?? []);
 const newKeepAliveDomain = ref('');
 
+function matchesSettingsSearch(query: string, ...values: Array<string | undefined>): boolean {
+  const normalizedQuery = query.trim().toLocaleLowerCase();
+  return (
+    !normalizedQuery || values.some((value) => value?.toLocaleLowerCase().includes(normalizedQuery))
+  );
+}
+
+const filteredWhiteDomains = computed(() =>
+  webWhitelist.value.filter((domain) => matchesSettingsSearch(webDomainsSearchQuery.value, domain))
+);
+const filteredBlackDomains = computed(() =>
+  webBlacklist.value.filter((domain) => matchesSettingsSearch(webDomainsSearchQuery.value, domain))
+);
+const filteredKeepAliveDomains = computed(() =>
+  webKeepAliveDomains.value.filter((domain) =>
+    matchesSettingsSearch(webDomainsSearchQuery.value, domain)
+  )
+);
+const filteredKnownHosts = computed(() =>
+  sshStore.knownHosts.filter((host) =>
+    matchesSettingsSearch(
+      knownHostsSearchQuery.value,
+      host.host,
+      String(host.port),
+      host.algorithm,
+      host.fingerprint,
+      host.trustMode
+    )
+  )
+);
+const filteredScripts = computed(() =>
+  webScripts.value.filter((script) =>
+    matchesSettingsSearch(
+      scriptsSearchQuery.value,
+      script.name,
+      script.domainPattern,
+      script.type,
+      script.enabled ? '已启用' : '已禁用'
+    )
+  )
+);
 // ─── Chrome 扩展管理 ───
 const chromeExtensions = ref<ChromeExtensionRecord[]>([]);
 const extensionInstalling = ref(false);
+const filteredExtensions = computed(() =>
+  chromeExtensions.value.filter((extension) =>
+    matchesSettingsSearch(
+      extensionsSearchQuery.value,
+      extension.name,
+      extension.version,
+      extension.description,
+      extension.enabled ? '已启用' : '已禁用'
+    )
+  )
+);
+const enabledExtensionCount = computed(
+  () => chromeExtensions.value.filter((extension) => extension.enabled).length
+);
 
 async function loadExtensions() {
   if (!window.webviewApi?.getExtensions) {
@@ -2893,6 +2866,7 @@ async function addScript() {
   newScriptContent.value = '';
   newScriptRunAt.value = 'document-end';
   newScriptPermissions.value = [];
+  scriptsSearchQuery.value = '';
   showAddScript.value = false;
 }
 
@@ -2928,32 +2902,29 @@ function scriptTypeLabel(type: string) {
       playsinline
     />
     <header class="page-header">
-      <div class="page-title-row">
-        <h1>设置</h1>
-        <div class="settings-search" role="search">
-          <UiInput
-            v-model="settingsSearchQuery"
-            class="settings-search__input"
-            type="search"
-            placeholder="搜索设置"
-            aria-label="搜索设置"
-          >
-            <template #prefix>
-              <span class="settings-search__icon" aria-hidden="true" />
-            </template>
-          </UiInput>
-        </div>
+      <div class="settings-search" role="search">
+        <UiInput
+          v-model="settingsSearchQuery"
+          class="settings-search__input"
+          type="search"
+          placeholder="搜索设置"
+          aria-label="搜索设置"
+        >
+          <template #prefix>
+            <span class="settings-search__icon" aria-hidden="true" />
+          </template>
+        </UiInput>
       </div>
-      <nav class="settings-nav" aria-label="设置分类">
-        <UiTabs
-          :model-value="activeSettingsTabForView"
-          :items="displayedSettingsTabs"
-          variant="line"
-          size="md"
-          @update:modelValue="handleSettingsTabChange"
-        />
-      </nav>
     </header>
+    <nav class="settings-nav" aria-label="设置分类">
+      <UiTabs
+        :model-value="activeSettingsTabForView"
+        :items="displayedSettingsTabs"
+        variant="line"
+        size="md"
+        @update:modelValue="handleSettingsTabChange"
+      />
+    </nav>
 
     <div class="page-body">
       <Transition
@@ -3004,190 +2975,69 @@ function scriptTypeLabel(type: string) {
                 </div>
                 <div class="settings-row settings-row--wide">
                   <div class="settings-row__label">
-                    <span>底栏默认标签</span>
-                    <small>控制应用底栏启动后默认显示的固定标签。</small>
+                    <span>页面管理</span>
+                    <small>为页面切换器配置图标与页面保活。</small>
                   </div>
                   <div class="settings-row__control settings-row__control--wide">
-                    <UiTransferBox
-                      :model-value="bottomBarVisibleTabIds"
-                      :items="bottomBarTransferItems"
-                      source-title="所有内部功能"
-                      target-title="固定显示"
-                      target-empty-text="至少保留首页和设置"
-                      @update:modelValue="handleBottomBarVisibleTabsChange"
-                    />
-                    <div class="settings-inline-badges settings-inline-badges--mt">
-                      <span class="settings-badge settings-badge--accent">{{
-                        bottomBarVisibleSummary
-                      }}</span>
-                      <span class="settings-badge">右侧上下顺序同步为底栏显示顺序</span>
-                    </div>
-                  </div>
-                </div>
-                <div class="settings-row settings-row--wide">
-                  <div class="settings-row__label">
-                    <span>底栏标签显示</span>
-                    <small>为固定标签配置图标模式和集合归属。</small>
-                  </div>
-                  <div class="settings-row__control settings-row__control--wide">
-                    <div class="bottom-bar-manager">
-                      <div
-                        v-if="bottomBarInternalDisplayRows.length"
-                        class="bottom-bar-manager__list"
-                      >
-                        <div
-                          v-for="tab in bottomBarInternalDisplayRows"
-                          :key="tab.id"
-                          class="bottom-bar-manager__row"
+                    <div class="page-management-panel">
+                      <div class="page-management-panel__toolbar">
+                        <span class="page-management-panel__count">
+                          {{ pageManagementRows.length }} 个页面
+                        </span>
+                        <UiButton
+                          size="sm"
+                          variant="secondary"
+                          :aria-expanded="pageManagementExpanded"
+                          @click="pageManagementExpanded = !pageManagementExpanded"
                         >
-                          <div class="bottom-bar-manager__main">
-                            <strong>{{ tab.label }}</strong>
-                            <span>{{ tab.description }}</span>
-                          </div>
-                          <div class="bottom-bar-manager__controls">
-                            <UiCheckbox
-                              :model-value="tab.iconOnly"
-                              size="sm"
-                              @update:modelValue="
-                                handleBottomBarInternalIconOnlyChange(tab.id, $event)
-                              "
-                            >
-                              图标按钮
-                            </UiCheckbox>
-                            <UiSelect
-                              :model-value="tab.collectionId"
-                              :options="bottomBarCollectionOptions"
-                              @update:modelValue="
-                                handleBottomBarInternalCollectionChange(tab.id, $event)
-                              "
-                            />
-                          </div>
-                        </div>
+                          {{ pageManagementExpanded ? '收起' : '管理页面' }}
+                        </UiButton>
                       </div>
-                      <div v-else class="bottom-bar-manager__empty">暂无可配置的固定标签。</div>
-                    </div>
-                  </div>
-                </div>
-                <div class="settings-row settings-row--wide">
-                  <div class="settings-row__label">
-                    <span>常驻网页标签</span>
-                    <small>从 WebView 页面固定到底栏的网页入口。</small>
-                  </div>
-                  <div class="settings-row__control settings-row__control--wide">
-                    <div class="bottom-bar-manager">
-                      <div v-if="bottomBarPinnedWebviews.length" class="bottom-bar-manager__list">
-                        <div
-                          v-for="item in bottomBarPinnedWebviews"
-                          :key="item.id"
-                          class="bottom-bar-manager__row"
+                      <Transition name="ui-tab-fade">
+                        <UiScrollbar
+                          v-if="pageManagementExpanded"
+                          class="page-management-list"
+                          :x="false"
+                          :y="true"
+                          :size="6"
                         >
-                          <div class="bottom-bar-manager__main bottom-bar-manager__main--webview">
-                            <IconRenderer
-                              :icon="
-                                item.faviconUrl
-                                  ? `image:${item.faviconUrl}`
-                                  : 'iconify:lucide:globe-2'
-                              "
-                              :size="18"
-                              color="currentColor"
-                            />
-                            <div class="bottom-bar-manager__text">
-                              <UiInput
-                                :model-value="item.title"
-                                size="sm"
-                                @blur="handlePinnedWebviewTitleBlur(item.id, $event)"
-                              />
-                              <span>{{ item.url }}</span>
+                          <div class="page-management-list__items">
+                            <div
+                              v-for="page in pageManagementRows"
+                              :key="page.route"
+                              class="page-management-row"
+                            >
+                              <div class="page-management-row__identity">
+                                <span class="page-management-row__icon">
+                                  <IconRenderer :icon="page.icon" :size="18" />
+                                </span>
+                                <span>{{ page.label }}</span>
+                              </div>
+                              <div class="page-management-row__controls">
+                                <UiIconButton
+                                  variant="secondary"
+                                  size="sm"
+                                  shape="square"
+                                  :title="`设置${page.label}图标`"
+                                  :aria-label="`设置${page.label}图标`"
+                                  @click="openPageIconPicker(page.route, page.icon)"
+                                >
+                                  <IconRenderer icon="iconify:lucide:pencil" :size="15" />
+                                </UiIconButton>
+                                <UiCheckbox
+                                  :model-value="page.keepAlive"
+                                  size="sm"
+                                  @update:modelValue="
+                                    updatePageCustomization(page.route, { keepAlive: $event })
+                                  "
+                                >
+                                  保活
+                                </UiCheckbox>
+                              </div>
                             </div>
                           </div>
-                          <div class="bottom-bar-manager__controls">
-                            <UiCheckbox
-                              :model-value="item.iconOnly"
-                              size="sm"
-                              @update:modelValue="
-                                handlePinnedWebviewIconOnlyChange(item.id, $event)
-                              "
-                            >
-                              图标按钮
-                            </UiCheckbox>
-                            <UiSelect
-                              :model-value="item.collectionId"
-                              :options="bottomBarCollectionOptions"
-                              @update:modelValue="
-                                handlePinnedWebviewCollectionChange(item.id, $event)
-                              "
-                            />
-                            <UiIconButton
-                              variant="danger"
-                              size="sm"
-                              shape="square"
-                              title="取消固定"
-                              @click="handleUnpinWebview(item.id)"
-                            >
-                              <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
-                                <path
-                                  d="M5 2.5h6l-.8 4.2 2.3 2.3v1H8.7V14H7.3v-4H3.5V9l2.3-2.3L5 2.5zM3 3l10 10"
-                                  stroke="currentColor"
-                                  stroke-width="1.35"
-                                  stroke-linecap="round"
-                                  stroke-linejoin="round"
-                                />
-                              </svg>
-                            </UiIconButton>
-                          </div>
-                        </div>
-                      </div>
-                      <div v-else class="bottom-bar-manager__empty">
-                        打开网页后，可从 WebView 工具栏固定到底栏。
-                      </div>
-                    </div>
-                  </div>
-                </div>
-                <div class="settings-row settings-row--wide">
-                  <div class="settings-row__label">
-                    <span>底栏集合</span>
-                    <small>底栏标签默认拖拽排序；按住 Shift 拖到另一个标签上可合并为集合。</small>
-                  </div>
-                  <div class="settings-row__control settings-row__control--wide">
-                    <div class="bottom-bar-manager">
-                      <div v-if="bottomBarCollections.length" class="bottom-bar-manager__list">
-                        <div
-                          v-for="collection in bottomBarCollections"
-                          :key="collection.id"
-                          class="bottom-bar-manager__row"
-                        >
-                          <div class="bottom-bar-manager__main">
-                            <UiInput
-                              :model-value="collection.name"
-                              size="sm"
-                              @blur="handleCollectionNameBlur(collection.id, $event)"
-                            />
-                            <span>悬浮集合按钮时显示上方图标面板。</span>
-                          </div>
-                          <div class="bottom-bar-manager__controls">
-                            <UiIconButton
-                              variant="danger"
-                              size="sm"
-                              shape="square"
-                              title="删除集合"
-                              @click="handleDeleteBottomBarCollection(collection.id)"
-                            >
-                              <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
-                                <path
-                                  d="M3 4h10M6 4V2.8h4V4m-5.5 2 .5 7h6l.5-7M7 7.5v4M9 7.5v4"
-                                  stroke="currentColor"
-                                  stroke-width="1.35"
-                                  stroke-linecap="round"
-                                  stroke-linejoin="round"
-                                />
-                              </svg>
-                            </UiIconButton>
-                          </div>
-                        </div>
-                      </div>
-                      <div v-else class="bottom-bar-manager__empty">
-                        按住 Shift 将底栏标签拖到另一个标签上即可创建集合。
-                      </div>
+                        </UiScrollbar>
+                      </Transition>
                     </div>
                   </div>
                 </div>
@@ -3788,7 +3638,7 @@ function scriptTypeLabel(type: string) {
                     <small>删除后下次连接会重新确认主机密钥。</small>
                   </div>
                   <div class="settings-row__control settings-row__control--wide">
-                    <div class="settings-inline-badges">
+                    <div class="settings-collection-summary">
                       <span
                         class="settings-badge"
                         :class="{ 'settings-badge--accent': sshStore.knownHosts.length > 0 }"
@@ -3798,33 +3648,11 @@ function scriptTypeLabel(type: string) {
                         size="sm"
                         variant="secondary"
                         :disabled="ftpKnownHostsLoading"
-                        @click="refreshFtpKnownHosts"
+                        @click="knownHostsDrawerVisible = true"
                       >
-                        {{ ftpKnownHostsLoading ? '刷新中' : '刷新列表' }}
+                        管理主机
                       </UiButton>
                     </div>
-                    <div v-if="sshStore.knownHosts.length" class="settings-known-hosts">
-                      <div
-                        v-for="host in sshStore.knownHosts"
-                        :key="host.id"
-                        class="settings-known-host"
-                      >
-                        <div class="settings-known-host__main">
-                          <div class="settings-known-host__title">
-                            {{ host.host }}:{{ host.port }}
-                          </div>
-                          <div class="settings-known-host__meta">
-                            算法 {{ host.algorithm }} ·
-                            {{ host.trustMode === 'session' ? '仅本次会话信任' : '永久信任' }}
-                          </div>
-                          <div class="settings-known-host__fingerprint">{{ host.fingerprint }}</div>
-                        </div>
-                        <UiButton size="sm" variant="danger" @click="deleteFtpKnownHost(host.id)"
-                          >删除</UiButton
-                        >
-                      </div>
-                    </div>
-                    <div v-else class="settings-muted-empty">当前还没有已信任的主机指纹。</div>
                   </div>
                 </div>
               </section>
@@ -4642,7 +4470,7 @@ function scriptTypeLabel(type: string) {
           >
             <div class="section-head section-head--standalone">
               <h2>知识库</h2>
-              <p>配置默认库、附件保存策略和预览缓存。</p>
+              <p>配置默认库、附件保存策略、预览缓存与画布授权。</p>
             </div>
 
             <div class="settings-form">
@@ -4787,6 +4615,62 @@ function scriptTypeLabel(type: string) {
                     >
                       {{ knowledgeClearingCache ? '清理中' : '立即清理' }}
                     </UiButton>
+                  </div>
+                </div>
+              </section>
+
+              <section class="settings-group">
+                <h3>画布授权</h3>
+                <div class="settings-row settings-row--wide">
+                  <div class="settings-row__label">
+                    <span>tldraw 许可证密钥</span>
+                    <small
+                      >用于配置知识库画布的 tldraw License
+                      Key；仅保存在本机，不会参与云同步。</small
+                    >
+                  </div>
+                  <div class="settings-row__control settings-row__control--wide">
+                    <div class="knowledge-license-row">
+                      <UiInput
+                        v-model="knowledgeTldrawLicenseKeyInput"
+                        class="knowledge-license-row__input"
+                        :type="knowledgeTldrawLicenseKeyVisible ? 'text' : 'password'"
+                        size="sm"
+                        placeholder="输入 tldraw license key"
+                        @keydown.enter.prevent="commitKnowledgeTldrawLicenseKey"
+                      />
+                      <UiButton
+                        variant="secondary"
+                        size="sm"
+                        @click="
+                          knowledgeTldrawLicenseKeyVisible = !knowledgeTldrawLicenseKeyVisible
+                        "
+                      >
+                        {{ knowledgeTldrawLicenseKeyVisible ? '隐藏' : '显示' }}
+                      </UiButton>
+                      <UiButton
+                        variant="primary"
+                        size="sm"
+                        :disabled="
+                          knowledgeTldrawLicenseKeyInput.trim() ===
+                          (appConfigStore.config.features.knowledge.tldrawLicenseKey || '').trim()
+                        "
+                        @click="commitKnowledgeTldrawLicenseKey"
+                      >
+                        保存
+                      </UiButton>
+                      <UiButton
+                        v-if="
+                          knowledgeTldrawLicenseKeyInput ||
+                          appConfigStore.config.features.knowledge.tldrawLicenseKey
+                        "
+                        variant="danger"
+                        size="sm"
+                        @click="clearKnowledgeTldrawLicenseKey"
+                      >
+                        清除
+                      </UiButton>
+                    </div>
                   </div>
                 </div>
               </section>
@@ -5822,74 +5706,22 @@ function scriptTypeLabel(type: string) {
                 <h3>域名策略</h3>
                 <div class="settings-row settings-row--wide">
                   <div class="settings-row__label">
-                    <span>信任域名</span>
-                    <small>直接加载，不显示风险提示。</small>
+                    <span>信任与禁止域名</span>
+                    <small>管理直接加载和阻止访问的域名规则。</small>
                   </div>
                   <div class="settings-row__control settings-row__control--wide">
-                    <div class="web-domain-section">
-                      <div class="web-domain-list">
-                        <div v-for="domain in webWhitelist" :key="domain" class="web-domain-item">
-                          <span>{{ domain }}</span>
-                          <UiButton variant="danger" size="sm" @click="removeWhiteDomain(domain)"
-                            >移除</UiButton
-                          >
-                        </div>
-                        <div v-if="webWhitelist.length === 0" class="web-domain-empty">
-                          暂无信任域名
-                        </div>
-                      </div>
-                      <div class="web-domain-add">
-                        <UiInput
-                          v-model="newWhiteDomain"
-                          placeholder="*.google.com"
-                          size="sm"
-                          @keydown.enter.prevent="addWhiteDomain"
-                        />
-                        <UiButton
-                          variant="primary"
-                          size="sm"
-                          :disabled="!newWhiteDomain.trim()"
-                          @click="addWhiteDomain"
-                          >添加
-                        </UiButton>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                <div class="settings-row settings-row--wide">
-                  <div class="settings-row__label">
-                    <span>禁止域名</span>
-                    <small>禁止访问的域名。</small>
-                  </div>
-                  <div class="settings-row__control settings-row__control--wide">
-                    <div class="web-domain-section">
-                      <div class="web-domain-list">
-                        <div v-for="domain in webBlacklist" :key="domain" class="web-domain-item">
-                          <span>{{ domain }}</span>
-                          <UiButton variant="danger" size="sm" @click="removeBlackDomain(domain)"
-                            >移除</UiButton
-                          >
-                        </div>
-                        <div v-if="webBlacklist.length === 0" class="web-domain-empty">
-                          暂无禁止域名
-                        </div>
-                      </div>
-                      <div class="web-domain-add">
-                        <UiInput
-                          v-model="newBlackDomain"
-                          placeholder="evil.com"
-                          size="sm"
-                          @keydown.enter.prevent="addBlackDomain"
-                        />
-                        <UiButton
-                          variant="primary"
-                          size="sm"
-                          :disabled="!newBlackDomain.trim()"
-                          @click="addBlackDomain"
-                          >添加
-                        </UiButton>
-                      </div>
+                    <div class="settings-collection-summary">
+                      <span class="settings-badge">信任 {{ webWhitelist.length }}</span>
+                      <span class="settings-badge settings-badge--danger"
+                        >禁止 {{ webBlacklist.length }}</span
+                      >
+                      <UiButton
+                        size="sm"
+                        variant="secondary"
+                        @click="webDomainsDrawerVisible = true"
+                      >
+                        管理规则
+                      </UiButton>
                     </div>
                   </div>
                 </div>
@@ -5912,40 +5744,15 @@ function scriptTypeLabel(type: string) {
                     <small>匹配的网页切换页面时保留状态不销毁，再次打开时恢复。</small>
                   </div>
                   <div class="settings-row__control settings-row__control--wide">
-                    <div class="web-domain-section">
-                      <div class="web-domain-list">
-                        <div
-                          v-for="domain in webKeepAliveDomains"
-                          :key="domain"
-                          class="web-domain-item"
-                        >
-                          <span>{{ domain }}</span>
-                          <UiButton
-                            variant="danger"
-                            size="sm"
-                            @click="removeKeepAliveDomain(domain)"
-                            >移除</UiButton
-                          >
-                        </div>
-                        <div v-if="webKeepAliveDomains.length === 0" class="web-domain-empty">
-                          暂无保活域名
-                        </div>
-                      </div>
-                      <div class="web-domain-add">
-                        <UiInput
-                          v-model="newKeepAliveDomain"
-                          placeholder="*.google.com"
-                          size="sm"
-                          @keydown.enter.prevent="addKeepAliveDomain"
-                        />
-                        <UiButton
-                          variant="primary"
-                          size="sm"
-                          :disabled="!newKeepAliveDomain.trim()"
-                          @click="addKeepAliveDomain"
-                          >添加</UiButton
-                        >
-                      </div>
+                    <div class="settings-collection-summary">
+                      <span class="settings-badge">{{ webKeepAliveDomains.length }} 个域名</span>
+                      <UiButton
+                        size="sm"
+                        variant="secondary"
+                        @click="webDomainsDrawerVisible = true"
+                      >
+                        管理域名
+                      </UiButton>
                     </div>
                   </div>
                 </div>
@@ -5956,44 +5763,29 @@ function scriptTypeLabel(type: string) {
                 <div class="settings-row settings-row--wide">
                   <div class="settings-row__label">
                     <span>扩展管理</span>
-                    <small>安装解压后的 Chrome 扩展，扩展会应用到所有网页。</small>
+                    <small
+                      >已安装 {{ chromeExtensions.length }} 个，{{
+                        enabledExtensionCount
+                      }}
+                      个启用；应用于所有网页。</small
+                    >
                   </div>
                   <div class="settings-row__control settings-row__control--wide">
-                    <div class="web-extensions-list">
-                      <div v-for="ext in chromeExtensions" :key="ext.id" class="web-extension-item">
-                        <div class="web-extension-item__info">
-                          <div class="web-extension-item__name">{{ ext.name }}</div>
-                          <div class="web-extension-item__meta">v{{ ext.version }}</div>
-                          <div v-if="ext.description" class="web-extension-item__desc">
-                            {{ ext.description }}
-                          </div>
-                        </div>
-                        <div class="web-extension-item__actions">
-                          <UiCheckbox
-                            class="web-extension-item__toggle"
-                            size="sm"
-                            :checked="ext.enabled"
-                            @change="toggleExtension(ext.id, !ext.enabled)"
-                          >
-                            {{ ext.enabled ? '已启用' : '已禁用' }}
-                          </UiCheckbox>
-                          <UiButton variant="danger" size="sm" @click="removeExtension(ext.id)"
-                            >卸载</UiButton
-                          >
-                        </div>
-                      </div>
-                      <div v-if="chromeExtensions.length === 0" class="web-domain-empty">
-                        暂无已安装的扩展
-                      </div>
+                    <div class="settings-collection-summary">
+                      <span
+                        class="settings-badge"
+                        :class="{ 'settings-badge--accent': enabledExtensionCount > 0 }"
+                      >
+                        {{ enabledExtensionCount }} / {{ chromeExtensions.length }} 已启用
+                      </span>
+                      <UiButton
+                        size="sm"
+                        variant="secondary"
+                        @click="extensionsDrawerVisible = true"
+                      >
+                        管理扩展
+                      </UiButton>
                     </div>
-                    <UiButton
-                      variant="secondary"
-                      size="sm"
-                      :disabled="extensionInstalling"
-                      @click="installExtension"
-                    >
-                      {{ extensionInstalling ? '安装中...' : '安装扩展' }}
-                    </UiButton>
                   </div>
                 </div>
               </section>
@@ -6002,136 +5794,15 @@ function scriptTypeLabel(type: string) {
                 <h3>增强脚本</h3>
                 <div class="settings-row settings-row--wide">
                   <div class="settings-row__label">
-                    <span>脚本列表</span>
-                    <small>注入 JS/CSS/HTML 到匹配域名的网页。</small>
+                    <span>脚本管理</span>
+                    <small>管理注入到匹配域名网页的 JS、CSS 和 HTML 脚本。</small>
                   </div>
                   <div class="settings-row__control settings-row__control--wide">
-                    <div class="web-scripts-list">
-                      <div v-for="script in webScripts" :key="script.id" class="web-script-item">
-                        <div class="web-script-item__head">
-                          <span class="web-script-item__name">{{ script.name }}</span>
-                          <span
-                            class="web-script-item__type"
-                            :class="`web-script-item__type--${script.type}`"
-                          >
-                            {{ scriptTypeLabel(script.type) }}
-                          </span>
-                          <span class="web-script-item__pattern">{{ script.domainPattern }}</span>
-                          <UiCheckbox
-                            class="web-script-item__toggle"
-                            size="sm"
-                            :checked="script.enabled"
-                            @change="toggleScript(script.id)"
-                          >
-                            {{ script.enabled ? '已启用' : '已禁用' }}
-                          </UiCheckbox>
-                          <UiButton
-                            v-if="!script.builtin"
-                            variant="danger"
-                            size="sm"
-                            @click="removeScript(script.id)"
-                          >
-                            删除
-                          </UiButton>
-                        </div>
-                      </div>
-                      <div v-if="webScripts.length === 0" class="web-domain-empty">
-                        暂无注入脚本
-                      </div>
-                    </div>
-
-                    <UiButton
-                      v-if="!showAddScript"
-                      variant="secondary"
-                      size="sm"
-                      @click="showAddScript = true"
-                      >添加脚本
-                    </UiButton>
-
-                    <div v-if="showAddScript" class="web-add-script-form">
-                      <div class="web-add-script-form__row">
-                        <UiField label="脚本名称">
-                          <UiInput v-model="newScriptName" placeholder="例如：暗色模式" size="sm" />
-                        </UiField>
-                        <UiField label="匹配域名">
-                          <UiInput
-                            v-model="newScriptDomain"
-                            placeholder="例如：*.bilibili.com"
-                            size="sm"
-                          />
-                        </UiField>
-                        <UiField label="类型">
-                          <UiSelect
-                            v-model="newScriptType"
-                            :options="scriptTypeOptions"
-                            size="sm"
-                          />
-                        </UiField>
-                      </div>
-                      <div class="web-add-script-form__row">
-                        <UiField label="注入时机">
-                          <UiSelect
-                            v-model="newScriptRunAt"
-                            :options="scriptRunAtOptions"
-                            size="sm"
-                          />
-                        </UiField>
-                        <UiField
-                          v-if="newScriptType === 'js'"
-                          label="脚本权限"
-                          style="grid-column: span 2"
-                        >
-                          <div class="web-add-script-form__perms">
-                            <UiCheckbox
-                              v-for="perm in ['network', 'storage', 'clipboard']"
-                              :key="perm"
-                              class="web-add-script-form__perm-label"
-                              size="sm"
-                              :checked="newScriptPermissions.includes(perm)"
-                              @change="toggleNewScriptPermission(perm, $event)"
-                            >
-                              {{
-                                perm === 'network'
-                                  ? '网络请求'
-                                  : perm === 'storage'
-                                    ? '本地存储'
-                                    : '剪贴板'
-                              }}
-                            </UiCheckbox>
-                          </div>
-                        </UiField>
-                      </div>
-                      <UiField label="内容">
-                        <UiTextarea
-                          v-model="newScriptContent"
-                          class="web-script-editor"
-                          :rows="6"
-                          :placeholder="
-                            newScriptType === 'css'
-                              ? 'body { background: #1a1a2e !important; }'
-                              : newScriptType === 'html'
-                                ? '&lt;div class=&quot;my-widget&quot;&gt;...&lt;/div&gt;'
-                                : 'console.log(&quot;injected!&quot;);'
-                          "
-                          spellcheck="false"
-                        />
-                      </UiField>
-                      <div class="web-add-script-form__actions">
-                        <UiButton variant="secondary" size="sm" @click="showAddScript = false"
-                          >取消</UiButton
-                        >
-                        <UiButton
-                          variant="primary"
-                          size="sm"
-                          :disabled="
-                            !newScriptName.trim() ||
-                            !newScriptDomain.trim() ||
-                            !newScriptContent.trim()
-                          "
-                          @click="addScript"
-                          >保存</UiButton
-                        >
-                      </div>
+                    <div class="settings-collection-summary">
+                      <span class="settings-badge">{{ webScripts.length }} 个脚本</span>
+                      <UiButton size="sm" variant="secondary" @click="scriptsDrawerVisible = true">
+                        管理脚本
+                      </UiButton>
                     </div>
                   </div>
                 </div>
@@ -6147,6 +5818,389 @@ function scriptTypeLabel(type: string) {
         </div>
       </Transition>
     </div>
+
+    <UiDrawer
+      v-model="knownHostsDrawerVisible"
+      width="min(560px, 100vw)"
+      aria-label="已信任主机管理"
+    >
+      <template #header>
+        <div class="settings-manager-header">
+          <UiPanelHeader title="已信任主机" subtitle="移除后，下次连接时会重新确认主机密钥。" />
+          <UiIconButton
+            variant="ghost"
+            size="sm"
+            shape="square"
+            title="关闭已信任主机管理"
+            aria-label="关闭已信任主机管理"
+            @click="knownHostsDrawerVisible = false"
+          >
+            <IconRenderer icon="iconify:lucide:x" :size="18" />
+          </UiIconButton>
+        </div>
+      </template>
+      <div class="settings-manager-shell">
+        <div class="settings-manager-toolbar">
+          <UiInput
+            v-model="knownHostsSearchQuery"
+            placeholder="搜索主机、算法或指纹"
+            type="search"
+          />
+          <UiButton
+            size="sm"
+            variant="secondary"
+            :disabled="ftpKnownHostsLoading"
+            @click="refreshFtpKnownHosts"
+          >
+            {{ ftpKnownHostsLoading ? '刷新中' : '刷新' }}
+          </UiButton>
+        </div>
+        <div class="settings-manager-count">
+          {{ filteredKnownHosts.length }} / {{ sshStore.knownHosts.length }} 台主机
+        </div>
+        <div v-if="filteredKnownHosts.length" class="settings-manager-list settings-known-hosts">
+          <div v-for="host in filteredKnownHosts" :key="host.id" class="settings-known-host">
+            <div class="settings-known-host__main">
+              <div class="settings-known-host__title">{{ host.host }}:{{ host.port }}</div>
+              <div class="settings-known-host__meta">
+                算法 {{ host.algorithm }} ·
+                {{ host.trustMode === 'session' ? '仅本次会话信任' : '永久信任' }}
+              </div>
+              <div class="settings-known-host__fingerprint">{{ host.fingerprint }}</div>
+            </div>
+            <UiButton size="sm" variant="danger" @click="deleteFtpKnownHost(host.id)"
+              >删除</UiButton
+            >
+          </div>
+        </div>
+        <div v-else class="settings-manager-empty">
+          {{ sshStore.knownHosts.length ? '没有匹配的主机' : '当前还没有已信任的主机指纹。' }}
+        </div>
+      </div>
+    </UiDrawer>
+
+    <UiDrawer
+      v-model="webDomainsDrawerVisible"
+      width="min(560px, 100vw)"
+      aria-label="网页域名规则管理"
+    >
+      <template #header>
+        <div class="settings-manager-header">
+          <UiPanelHeader title="Web 域名" subtitle="管理信任、禁止访问与页面保活规则。" />
+          <UiIconButton
+            variant="ghost"
+            size="sm"
+            shape="square"
+            title="关闭 Web 域名管理"
+            aria-label="关闭 Web 域名管理"
+            @click="webDomainsDrawerVisible = false"
+          >
+            <IconRenderer icon="iconify:lucide:x" :size="18" />
+          </UiIconButton>
+        </div>
+      </template>
+      <div class="settings-manager-shell">
+        <UiInput v-model="webDomainsSearchQuery" placeholder="搜索域名规则" type="search" />
+        <div class="settings-manager-count">
+          {{
+            filteredWhiteDomains.length +
+            filteredBlackDomains.length +
+            filteredKeepAliveDomains.length
+          }}
+          / {{ webWhitelist.length + webBlacklist.length + webKeepAliveDomains.length }} 条规则
+        </div>
+        <section class="settings-manager-section">
+          <div class="settings-manager-section__heading">
+            <div><strong>信任域名</strong><small>直接加载，不显示风险提示</small></div>
+            <span class="settings-badge settings-badge--accent">{{ webWhitelist.length }}</span>
+          </div>
+          <div v-if="filteredWhiteDomains.length" class="settings-manager-list web-domain-list">
+            <div v-for="domain in filteredWhiteDomains" :key="domain" class="web-domain-item">
+              <span>{{ domain }}</span>
+              <UiButton variant="danger" size="sm" @click="removeWhiteDomain(domain)"
+                >移除</UiButton
+              >
+            </div>
+          </div>
+          <div v-else class="settings-manager-empty">
+            {{ webWhitelist.length ? '没有匹配的信任域名' : '暂无信任域名' }}
+          </div>
+          <div class="web-domain-add">
+            <UiInput
+              v-model="newWhiteDomain"
+              placeholder="*.google.com"
+              size="sm"
+              @keydown.enter.prevent="addWhiteDomain"
+            />
+            <UiButton
+              variant="primary"
+              size="sm"
+              :disabled="!newWhiteDomain.trim()"
+              @click="addWhiteDomain"
+              >添加</UiButton
+            >
+          </div>
+        </section>
+        <section class="settings-manager-section">
+          <div class="settings-manager-section__heading">
+            <div><strong>禁止域名</strong><small>阻止访问匹配的域名</small></div>
+            <span class="settings-badge settings-badge--danger">{{ webBlacklist.length }}</span>
+          </div>
+          <div v-if="filteredBlackDomains.length" class="settings-manager-list web-domain-list">
+            <div v-for="domain in filteredBlackDomains" :key="domain" class="web-domain-item">
+              <span>{{ domain }}</span>
+              <UiButton variant="danger" size="sm" @click="removeBlackDomain(domain)"
+                >移除</UiButton
+              >
+            </div>
+          </div>
+          <div v-else class="settings-manager-empty">
+            {{ webBlacklist.length ? '没有匹配的禁止域名' : '暂无禁止域名' }}
+          </div>
+          <div class="web-domain-add">
+            <UiInput
+              v-model="newBlackDomain"
+              placeholder="evil.com"
+              size="sm"
+              @keydown.enter.prevent="addBlackDomain"
+            />
+            <UiButton
+              variant="primary"
+              size="sm"
+              :disabled="!newBlackDomain.trim()"
+              @click="addBlackDomain"
+              >添加</UiButton
+            >
+          </div>
+        </section>
+        <section class="settings-manager-section">
+          <div class="settings-manager-section__heading">
+            <div>
+              <strong>保活域名</strong>
+              <small>切换页面后保留匹配网页的状态</small>
+            </div>
+            <span class="settings-badge">{{ webKeepAliveDomains.length }}</span>
+          </div>
+          <div v-if="filteredKeepAliveDomains.length" class="settings-manager-list web-domain-list">
+            <div v-for="domain in filteredKeepAliveDomains" :key="domain" class="web-domain-item">
+              <span>{{ domain }}</span>
+              <UiButton variant="danger" size="sm" @click="removeKeepAliveDomain(domain)">
+                移除
+              </UiButton>
+            </div>
+          </div>
+          <div v-else class="settings-manager-empty">
+            {{ webKeepAliveDomains.length ? '没有匹配的保活域名' : '暂无保活域名' }}
+          </div>
+          <div class="web-domain-add">
+            <UiInput
+              v-model="newKeepAliveDomain"
+              placeholder="*.google.com"
+              size="sm"
+              @keydown.enter.prevent="addKeepAliveDomain"
+            />
+            <UiButton
+              variant="primary"
+              size="sm"
+              :disabled="!newKeepAliveDomain.trim()"
+              @click="addKeepAliveDomain"
+              >添加</UiButton
+            >
+          </div>
+        </section>
+      </div>
+    </UiDrawer>
+
+    <UiDrawer
+      v-model="extensionsDrawerVisible"
+      width="min(600px, 100vw)"
+      aria-label="Chrome 扩展管理"
+    >
+      <template #header>
+        <div class="settings-manager-header">
+          <UiPanelHeader title="Chrome 扩展" subtitle="扩展会应用到所有网页。" />
+          <UiIconButton
+            variant="ghost"
+            size="sm"
+            shape="square"
+            title="关闭 Chrome 扩展管理"
+            aria-label="关闭 Chrome 扩展管理"
+            @click="extensionsDrawerVisible = false"
+          >
+            <IconRenderer icon="iconify:lucide:x" :size="18" />
+          </UiIconButton>
+        </div>
+      </template>
+      <div class="settings-manager-shell">
+        <div class="settings-manager-toolbar">
+          <UiInput
+            v-model="extensionsSearchQuery"
+            placeholder="搜索扩展名称、版本或描述"
+            type="search"
+          />
+          <UiButton
+            size="sm"
+            variant="primary"
+            :disabled="extensionInstalling"
+            @click="installExtension"
+          >
+            {{ extensionInstalling ? '安装中...' : '安装扩展' }}
+          </UiButton>
+        </div>
+        <div class="settings-manager-count">
+          {{ enabledExtensionCount }} 个启用 · 共 {{ chromeExtensions.length }} 个
+        </div>
+        <div v-if="filteredExtensions.length" class="settings-manager-list web-extensions-list">
+          <div v-for="ext in filteredExtensions" :key="ext.id" class="web-extension-item">
+            <div class="web-extension-item__info">
+              <div class="web-extension-item__name">{{ ext.name }}</div>
+              <div class="web-extension-item__meta">v{{ ext.version }}</div>
+              <div v-if="ext.description" class="web-extension-item__desc">
+                {{ ext.description }}
+              </div>
+            </div>
+            <div class="web-extension-item__actions">
+              <UiCheckbox
+                class="web-extension-item__toggle"
+                size="sm"
+                :checked="ext.enabled"
+                @change="toggleExtension(ext.id, !ext.enabled)"
+              >
+                {{ ext.enabled ? '已启用' : '已禁用' }}
+              </UiCheckbox>
+              <UiButton variant="danger" size="sm" @click="removeExtension(ext.id)">卸载</UiButton>
+            </div>
+          </div>
+        </div>
+        <div v-else class="settings-manager-empty">
+          {{ chromeExtensions.length ? '没有匹配的扩展' : '暂无已安装的扩展' }}
+        </div>
+      </div>
+    </UiDrawer>
+
+    <UiDrawer
+      v-model="scriptsDrawerVisible"
+      width="min(680px, 100vw)"
+      aria-label="网页增强脚本管理"
+    >
+      <template #header>
+        <div class="settings-manager-header">
+          <UiPanelHeader title="增强脚本" subtitle="管理注入到匹配网页的 JS、CSS 和 HTML。" />
+          <UiIconButton
+            variant="ghost"
+            size="sm"
+            shape="square"
+            title="关闭增强脚本管理"
+            aria-label="关闭增强脚本管理"
+            @click="scriptsDrawerVisible = false"
+          >
+            <IconRenderer icon="iconify:lucide:x" :size="18" />
+          </UiIconButton>
+        </div>
+      </template>
+      <div class="settings-manager-shell">
+        <UiInput
+          v-model="scriptsSearchQuery"
+          placeholder="搜索脚本名称、域名或类型"
+          type="search"
+        />
+        <div class="settings-manager-toolbar">
+          <div class="settings-manager-count">
+            {{ filteredScripts.length }} / {{ webScripts.length }} 个脚本
+          </div>
+          <UiButton v-if="!showAddScript" variant="primary" size="sm" @click="showAddScript = true"
+            >添加脚本</UiButton
+          >
+        </div>
+        <div v-if="showAddScript" class="web-add-script-form">
+          <div class="web-add-script-form__row">
+            <UiField label="脚本名称">
+              <UiInput v-model="newScriptName" placeholder="例如：暗色模式" size="sm" />
+            </UiField>
+            <UiField label="匹配域名">
+              <UiInput v-model="newScriptDomain" placeholder="例如：*.bilibili.com" size="sm" />
+            </UiField>
+            <UiField label="类型">
+              <UiSelect v-model="newScriptType" :options="scriptTypeOptions" size="sm" />
+            </UiField>
+          </div>
+          <div class="web-add-script-form__row">
+            <UiField label="注入时机">
+              <UiSelect v-model="newScriptRunAt" :options="scriptRunAtOptions" size="sm" />
+            </UiField>
+            <UiField v-if="newScriptType === 'js'" label="脚本权限" style="grid-column: span 2">
+              <div class="web-add-script-form__perms">
+                <UiCheckbox
+                  v-for="perm in ['network', 'storage', 'clipboard']"
+                  :key="perm"
+                  class="web-add-script-form__perm-label"
+                  size="sm"
+                  :checked="newScriptPermissions.includes(perm)"
+                  @change="toggleNewScriptPermission(perm, $event)"
+                >
+                  {{ perm === 'network' ? '网络请求' : perm === 'storage' ? '本地存储' : '剪贴板' }}
+                </UiCheckbox>
+              </div>
+            </UiField>
+          </div>
+          <UiField label="内容">
+            <UiTextarea
+              v-model="newScriptContent"
+              class="web-script-editor"
+              :rows="6"
+              :placeholder="
+                newScriptType === 'css'
+                  ? 'body { background: #1a1a2e !important; }'
+                  : newScriptType === 'html'
+                    ? '&lt;div class=&quot;my-widget&quot;&gt;...&lt;/div&gt;'
+                    : 'console.log(&quot;injected!&quot;);'
+              "
+              spellcheck="false"
+            />
+          </UiField>
+          <div class="web-add-script-form__actions">
+            <UiButton variant="secondary" size="sm" @click="showAddScript = false">取消</UiButton>
+            <UiButton
+              variant="primary"
+              size="sm"
+              :disabled="
+                !newScriptName.trim() || !newScriptDomain.trim() || !newScriptContent.trim()
+              "
+              @click="addScript"
+              >保存</UiButton
+            >
+          </div>
+        </div>
+        <div v-if="filteredScripts.length" class="settings-manager-list web-scripts-list">
+          <div v-for="script in filteredScripts" :key="script.id" class="web-script-item">
+            <div class="web-script-item__head">
+              <span class="web-script-item__name">{{ script.name }}</span>
+              <span class="web-script-item__type" :class="`web-script-item__type--${script.type}`">
+                {{ scriptTypeLabel(script.type) }}
+              </span>
+              <span class="web-script-item__pattern">{{ script.domainPattern }}</span>
+              <UiCheckbox
+                class="web-script-item__toggle"
+                size="sm"
+                :checked="script.enabled"
+                @change="toggleScript(script.id)"
+                >{{ script.enabled ? '已启用' : '已禁用' }}</UiCheckbox
+              >
+              <UiButton
+                v-if="!script.builtin"
+                variant="danger"
+                size="sm"
+                @click="removeScript(script.id)"
+                >删除</UiButton
+              >
+            </div>
+          </div>
+        </div>
+        <div v-else-if="!showAddScript" class="settings-manager-empty">
+          {{ webScripts.length ? '没有匹配的脚本' : '暂无注入脚本' }}
+        </div>
+      </div>
+    </UiDrawer>
 
     <UiPersonalizationConfig
       :visible="quickLaunchBackgroundPickerVisible"
@@ -6179,6 +6233,14 @@ function scriptTypeLabel(type: string) {
       :teleported="false"
       :fixed="false"
     />
+
+    <IconPicker
+      v-if="pageIconPickerTarget"
+      v-model="pageIconPickerTarget.icon"
+      :visible="pageIconPickerVisible"
+      @update:modelValue="handlePageIconConfirm"
+      @close="pageIconPickerVisible = false"
+    />
   </UiScrollbar>
 </template>
 
@@ -6202,18 +6264,18 @@ function scriptTypeLabel(type: string) {
   pointer-events: none;
   background:
     radial-gradient(
-      circle at 18% -10%,
-      color-mix(in srgb, #66ccff 22%, transparent) 0%,
-      transparent 36%
+      circle at 12% -8%,
+      color-mix(in srgb, var(--primary-color) 16%, transparent) 0%,
+      transparent 34%
     ),
     radial-gradient(
-      circle at 86% 8%,
-      color-mix(in srgb, #66ccff 10%, transparent) 0%,
-      transparent 30%
+      circle at 88% 10%,
+      color-mix(in srgb, var(--gt-color-primary) 9%, transparent) 0%,
+      transparent 32%
     ),
     linear-gradient(
       180deg,
-      color-mix(in srgb, var(--background-color) 92%, #66ccff 8%) 0%,
+      color-mix(in srgb, var(--background-color) 94%, var(--primary-color) 6%) 0%,
       var(--background-color) 72%
     );
 }
@@ -6229,141 +6291,129 @@ function scriptTypeLabel(type: string) {
 }
 
 .page-header {
-  width: 100%;
   position: sticky;
   top: 0;
   z-index: 2;
   display: flex;
-  flex-direction: column;
-  align-items: stretch;
+  align-items: center;
+  justify-content: flex-end;
+  width: 100%;
+  padding: 8px 32px;
+  border-bottom: 1px solid color-mix(in srgb, var(--ui-border-subtle) 72%, transparent);
   backdrop-filter: var(--ui-backdrop-blur-lg);
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--background-color) 68%, #66ccff 7%) 0%,
-    color-mix(in srgb, var(--background-color) 72%, transparent) 100%
-  );
-  padding: 12px 24px 0;
+  background: color-mix(in srgb, var(--background-color) 82%, transparent);
   box-sizing: border-box;
 }
 
-.bottom-bar-manager {
+.page-management-panel {
   display: flex;
   flex-direction: column;
   gap: 8px;
   width: 100%;
+  min-width: 0;
 }
 
-.bottom-bar-manager__list {
+.page-management-panel__toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 34px;
+}
+
+.page-management-panel__count {
+  color: var(--ui-text-muted);
+  font-size: var(--ui-font-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.page-management-list {
+  display: block;
+  width: 100%;
+  height: min(288px, 38vh);
+  max-height: 288px;
+  overflow: hidden;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-md);
+  background: color-mix(in srgb, var(--ui-surface-panel-muted) 86%, transparent);
+}
+
+.page-management-list__items {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 2px;
+  min-height: 100%;
+  padding: 5px 10px 5px 5px;
+  box-sizing: border-box;
 }
 
-.bottom-bar-manager__row {
+.page-management-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   min-width: 0;
-  padding: 10px 12px;
-  border: var(--ui-border-width-thin) solid var(--ui-border-subtle);
+  min-height: 40px;
+  padding: 5px 8px;
+  border: 1px solid transparent;
   border-radius: var(--ui-radius-sm);
-  background: var(--ui-surface-panel-muted);
-}
+  background: transparent;
+  transition:
+    background-color var(--ui-motion-duration-fast) var(--ui-motion-ease-standard),
+    border-color var(--ui-motion-duration-fast) var(--ui-motion-ease-standard);
 
-.bottom-bar-manager__main {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-
-  strong {
-    color: var(--ui-text-primary);
-    font-size: 13px;
-    font-weight: 700;
-  }
-
-  span {
-    min-width: 0;
-    overflow: hidden;
-    color: var(--ui-text-muted);
-    font-size: 12px;
-    line-height: 1.45;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  &:hover {
+    border-color: color-mix(in srgb, var(--primary-color) 16%, var(--ui-border-subtle));
+    background: color-mix(in srgb, var(--primary-color) 6%, var(--ui-surface-panel));
   }
 }
 
-.bottom-bar-manager__main--webview {
-  flex-direction: row;
-  align-items: center;
-  gap: 10px;
-  color: var(--ui-text-secondary);
+.page-management-row + .page-management-row {
+  border-top-color: color-mix(in srgb, var(--ui-border-subtle) 50%, transparent);
 }
 
-.bottom-bar-manager__text {
+.page-management-row__identity,
+.page-management-row__controls {
   display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
-
-.bottom-bar-manager__controls {
-  display: flex;
-  flex: 0 0 auto;
   align-items: center;
-  justify-content: flex-end;
   gap: 8px;
-
-  :is(gt-select) {
-    min-width: 140px;
-  }
 }
 
-.bottom-bar-manager__empty {
-  padding: 12px;
-  border: var(--ui-border-width-thin) dashed var(--ui-border-subtle);
-  border-radius: var(--ui-radius-sm);
-  background: var(--ui-surface-panel-muted);
-  color: var(--ui-text-muted);
-  font-size: 12px;
+.page-management-row__identity {
+  min-width: 0;
+  color: var(--ui-text-primary);
+  font-size: var(--ui-font-size-sm);
 }
 
-.page-title-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  width: 100%;
-  max-width: 1440px;
-  margin: 0 auto;
+.page-management-row__icon {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  place-items: center;
+  border: var(--ui-border-width-thin) solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-xs);
+  background: var(--ui-surface-panel);
+}
 
-  h1 {
-    margin: 0;
-    color: var(--ui-text-primary);
-    font-size: var(--ui-font-size-display-sm);
-    line-height: 1.15;
-    font-weight: 700;
-    letter-spacing: 0;
-  }
+.page-management-row__controls {
+  flex: 0 0 auto;
 }
 
 .settings-search {
   position: relative;
-  width: min(300px, 36vw);
+  width: min(280px, 34vw);
   flex: 0 1 auto;
 
   :deep(.settings-search__input) {
     width: 100%;
-    min-height: 36px;
+    min-height: 38px;
     box-sizing: border-box;
-    border: 0;
-    border-radius: 6px;
-    background: transparent;
-    --gt-input-border-color: color-mix(in srgb, var(--ui-border-subtle) 70%, rgba(80, 96, 118, 0.25));
-    --gt-input-background: color-mix(in srgb, var(--ui-input-bg) 88%, transparent);
+    border: 1px solid color-mix(in srgb, var(--ui-border-subtle) 82%, transparent);
+    border-radius: var(--ui-radius-full, 999px);
+    background: color-mix(in srgb, var(--ui-surface-panel) 84%, transparent);
+    --gt-input-border-color: color-mix(in srgb, var(--ui-border-subtle) 82%, transparent);
+    --gt-input-background: color-mix(in srgb, var(--ui-surface-panel) 84%, transparent);
     color: var(--ui-input-text);
     font: inherit;
     font-size: var(--ui-font-size-md);
@@ -6372,7 +6422,6 @@ function scriptTypeLabel(type: string) {
       border-color 0.16s ease,
       box-shadow 0.16s ease,
       background-color 0.16s ease;
-
   }
 }
 
@@ -6399,30 +6448,29 @@ function scriptTypeLabel(type: string) {
 }
 
 .settings-nav {
-  width: 100%;
-  max-width: 1440px;
+  width: calc(100% - 64px);
+  max-width: 1296px;
   margin: 8px auto 0;
-  border-bottom: 1px solid var(--ui-border-subtle);
 
   :is(gt-tabs) {
     display: flex;
-    gap: 10px;
-    border-bottom: 0;
+    gap: 8px;
+    border-bottom: 1px solid var(--ui-border-subtle);
   }
 
   :is(&, & gt-tabs)::part(tab) {
-    min-height: 34px;
-    padding: 0 8px;
+    min-height: 38px;
+    padding: 0 12px;
     color: color-mix(in srgb, var(--ui-text-primary) 70%, transparent);
-    font-size: var(--ui-font-size-md);
-    font-weight: 500;
+    font-size: var(--ui-font-size-sm);
+    font-weight: 550;
     transition:
-      color 0.18s ease,
-      background-color 0.18s ease;
+      color var(--ui-motion-duration-fast) var(--ui-motion-ease-standard),
+      background-color var(--ui-motion-duration-fast) var(--ui-motion-ease-standard);
   }
 
   :is(&, & gt-tabs)::part(selected-tab) {
-    color: #0b67d8;
+    color: var(--gt-color-primary);
     font-weight: 700;
   }
 
@@ -6433,7 +6481,7 @@ function scriptTypeLabel(type: string) {
   :is([variant='line'], [variant='line'] gt-tabs)::part(indicator) {
     height: 3px;
     border-radius: 3px 3px 0 0;
-    background: #0b67d8;
+    background: var(--primary-color);
   }
 }
 
@@ -6442,9 +6490,9 @@ function scriptTypeLabel(type: string) {
   z-index: 1;
   display: block;
   width: 100%;
-  max-width: 1440px;
+  max-width: 1360px;
   margin: 0 auto;
-  padding: 12px 28px 42px;
+  padding: 16px 32px 56px;
   box-sizing: border-box;
   overflow-x: hidden;
 }
@@ -6452,7 +6500,7 @@ function scriptTypeLabel(type: string) {
 .settings-content-stack {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 18px;
 }
 
 .settings-content-stack--search {
@@ -6486,7 +6534,7 @@ function scriptTypeLabel(type: string) {
 .settings-section {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 18px;
 }
 
 .settings-ai-panel {
@@ -6507,17 +6555,17 @@ function scriptTypeLabel(type: string) {
 .settings-form {
   display: flex;
   flex-direction: column;
-  gap: 0;
+  gap: 12px;
 
   :is(gt-input),
-:is(&, & gt-select)::part(trigger),
-.shortcut-recorder__display,
-.shortcut-recorder__action {
+  :is(&, & gt-select)::part(trigger),
+  .shortcut-recorder__display,
+  .shortcut-recorder__action {
     border-radius: 6px;
   }
 
   :is(gt-input),
-:is(&, & gt-select)::part(trigger) {
+  :is(&, & gt-select)::part(trigger) {
     min-height: 36px;
     background: color-mix(in srgb, var(--ui-input-bg) 94%, transparent);
   }
@@ -6530,21 +6578,56 @@ function scriptTypeLabel(type: string) {
 
 .settings-group {
   display: grid;
-  grid-template-columns: 300px minmax(0, 1fr);
+  grid-template-columns: minmax(170px, 210px) minmax(0, 1fr);
   gap: 0 28px;
-  padding: 16px 10px 16px 10px;
-  border-bottom: 1px solid var(--ui-border-subtle);
+  padding: 22px 24px;
+  border: 1px solid color-mix(in srgb, var(--ui-border-subtle) 86%, transparent);
+  border-radius: var(--ui-radius-lg);
+  background:
+    linear-gradient(
+      118deg,
+      color-mix(in srgb, var(--primary-color) 5%, transparent),
+      transparent 44%
+    ),
+    color-mix(in srgb, var(--ui-surface-panel) 90%, transparent);
+  box-shadow:
+    0 12px 30px color-mix(in srgb, var(--ui-text-primary) 4%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--ui-text-inverse) 42%, transparent);
   box-sizing: border-box;
+  animation: settings-group-enter 420ms var(--ui-motion-ease-emphasized) both;
+  transition:
+    border-color var(--ui-motion-duration-base) var(--ui-motion-ease-standard),
+    box-shadow var(--ui-motion-duration-base) var(--ui-motion-ease-standard),
+    background-color var(--ui-motion-duration-base) var(--ui-motion-ease-standard);
+
+  &:hover {
+    border-color: color-mix(in srgb, var(--primary-color) 24%, var(--ui-border-subtle));
+    box-shadow:
+      0 16px 36px color-mix(in srgb, var(--ui-text-primary) 6%, transparent),
+      inset 0 1px 0 color-mix(in srgb, var(--ui-text-inverse) 48%, transparent);
+  }
+
+  &:nth-of-type(2) {
+    animation-delay: 45ms;
+  }
+
+  &:nth-of-type(3) {
+    animation-delay: 90ms;
+  }
+
+  &:nth-of-type(4) {
+    animation-delay: 135ms;
+  }
 
   h3 {
     grid-row: 1 / span 20;
     align-self: start;
-    margin: 0;
+    margin: 3px 0 0;
     color: var(--ui-text-primary);
-    font-size: var(--ui-font-size-xl);
+    font-size: var(--ui-font-size-lg);
     font-weight: 700;
-    line-height: 1.45;
-    letter-spacing: 0;
+    line-height: 1.4;
+    letter-spacing: -0.02em;
   }
 }
 
@@ -6553,9 +6636,21 @@ function scriptTypeLabel(type: string) {
   grid-template-columns: minmax(180px, 260px) minmax(260px, 360px);
   align-items: center;
   gap: 18px;
-  min-height: 46px;
-  padding: 5px 0;
+  min-height: 56px;
+  padding: 10px 12px;
+  border-radius: var(--ui-radius-sm);
   box-sizing: border-box;
+  transition:
+    background-color var(--ui-motion-duration-fast) var(--ui-motion-ease-standard),
+    transform var(--ui-motion-duration-fast) var(--ui-motion-ease-emphasized);
+
+  &:hover {
+    background: color-mix(in srgb, var(--primary-color) 5%, transparent);
+  }
+}
+
+.settings-row + .settings-row {
+  border-top: 1px solid color-mix(in srgb, var(--ui-border-subtle) 70%, transparent);
 }
 
 .settings-row--wide {
@@ -6571,15 +6666,15 @@ function scriptTypeLabel(type: string) {
   span {
     color: var(--ui-text-primary);
     font-size: var(--ui-font-size-md);
-    font-weight: 500;
-    line-height: 1.35;
+    font-weight: 600;
+    line-height: 1.4;
   }
 
   small {
     color: var(--ui-text-muted);
     font-size: var(--ui-font-size-xs);
     font-weight: 400;
-    line-height: 1.35;
+    line-height: 1.45;
   }
 }
 
@@ -7357,10 +7452,23 @@ function scriptTypeLabel(type: string) {
 }
 
 /* ─── Responsive ─── */
+@keyframes settings-group-enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 @media (max-width: 1080px) {
   .settings-group {
-    grid-template-columns: 180px minmax(0, 1fr);
+    grid-template-columns: minmax(145px, 180px) minmax(0, 1fr);
     gap: 0 20px;
+    padding: 20px;
   }
 
   .settings-row,
@@ -7388,18 +7496,21 @@ function scriptTypeLabel(type: string) {
 }
 
 @media (max-width: 860px) {
-  .page-header {
-    padding: 10px 16px 0;
+  .settings-manager-shell {
+    padding-right: 14px;
+    padding-left: 14px;
   }
 
-  .page-title-row {
+  .settings-manager-toolbar {
     align-items: stretch;
-    flex-direction: column;
-    gap: 8px;
+  }
 
-    h1 {
-      font-size: var(--ui-font-size-xl);
-    }
+  .settings-manager-header {
+    gap: 6px;
+  }
+
+  .page-header {
+    padding: 8px 18px;
   }
 
   .settings-search {
@@ -7407,18 +7518,19 @@ function scriptTypeLabel(type: string) {
   }
 
   .settings-nav {
+    width: calc(100% - 36px);
     margin-top: 8px;
     overflow-x: auto;
   }
 
   .page-body {
-    padding: 10px 16px 28px;
+    padding: 14px 18px 36px;
   }
 
   .settings-group {
     grid-template-columns: 1fr;
     gap: 10px;
-    padding: 16px 0;
+    padding: 16px;
   }
 
   .shortcut-detection-panel {
@@ -7473,6 +7585,18 @@ function scriptTypeLabel(type: string) {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.knowledge-license-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.knowledge-license-row__input {
+  flex: 1 1 220px;
+  min-width: 0;
 }
 
 .ffmpeg-path-display {
@@ -7579,11 +7703,102 @@ function scriptTypeLabel(type: string) {
   font-size: var(--ui-font-size-sm);
 }
 
+.settings-collection-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.settings-manager-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 14px 20px;
+  box-sizing: border-box;
+}
+
+.settings-manager-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 0 20px 24px;
+}
+
+.settings-manager-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.settings-manager-toolbar > :first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.settings-manager-count {
+  color: var(--ui-text-muted);
+  font-size: var(--ui-font-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.settings-manager-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.settings-manager-empty {
+  padding: 24px 16px;
+  border: 1px dashed var(--ui-border-subtle);
+  border-radius: var(--ui-radius-md);
+  color: var(--ui-text-muted);
+  font-size: var(--ui-font-size-sm);
+  text-align: center;
+}
+
+.settings-manager-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-md);
+  background: color-mix(in srgb, var(--ui-surface-panel-muted) 72%, transparent);
+}
+
+.settings-manager-section__heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+
+  > div {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  strong {
+    color: var(--ui-text-primary);
+    font-size: var(--ui-font-size-sm);
+  }
+
+  small {
+    color: var(--ui-text-muted);
+    font-size: var(--ui-font-size-xs);
+  }
+}
+
 .settings-known-hosts {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  margin-top: 10px;
 }
 
 .settings-known-host {
@@ -7896,6 +8111,9 @@ function scriptTypeLabel(type: string) {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  max-height: 220px;
+  overflow: auto;
+  overscroll-behavior: contain;
 }
 
 .web-domain-item {

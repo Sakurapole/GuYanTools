@@ -224,6 +224,36 @@ describe('plugin manifest validation', () => {
     ).toThrow('PLUGIN_ENTRY_INVALID');
   });
 
+  it('allows native UI only through explicit trusted built-in validation', async () => {
+    const { validatePluginManifest } = await import('./manifest_resolver');
+    const nativeUi = {
+      backend: 'slint',
+      protocolVersion: 1,
+      tokensVersion: '1.0.0',
+      entry: { win32: 'native/widget.exe' },
+      windows: [{ id: 'widget', role: 'desktop-widget', transparent: true }],
+    };
+    const nativeManifest = manifest({
+      runtime: 'native-ui',
+      nativeUi,
+      permissions: ['ui.native-window'],
+      trustLevel: 'trusted',
+    });
+    expect(() => validatePluginManifest(nativeManifest)).toThrow('PLUGIN_NATIVE_UI_INVALID');
+    expect(() => validatePluginManifest(nativeManifest, { allowTrustedNative: true })).not.toThrow();
+    expect(() => validatePluginManifest({
+      ...nativeManifest,
+      nativeUi: { ...nativeUi, tokensVersion: '2.0.0' },
+    }, { allowTrustedNative: true })).toThrow('PLUGIN_NATIVE_UI_INVALID');
+    expect(() => validatePluginManifest({ ...nativeManifest, trustLevel: 'sandboxed' }, { allowTrustedNative: true }))
+      .toThrow('PLUGIN_NATIVE_UI_INVALID');
+    expect(() => validatePluginManifest(manifest({
+      runtime: 'native-ui',
+      nativeUi: { ...nativeUi, entry: { win32: '../widget.exe' } },
+      permissions: ['ui.native-window'],
+    }))).toThrow('PLUGIN_NATIVE_UI_INVALID');
+  });
+
   it('rejects undeclared or ambiguous contributed commands before installation', async () => {
     const { validatePluginManifest } = await import('./manifest_resolver');
     const command = { id: 'guyantools.example.run', title: 'Run' };

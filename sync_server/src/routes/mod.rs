@@ -1286,7 +1286,6 @@ fn sync_collections() -> Vec<&'static str> {
     vec![
         "app.profile",
         "app.appearance",
-        "app.bottom_bar",
         "app.shortcuts",
         "app.features",
         "knowledge.library",

@@ -11,7 +11,7 @@ app.commandLine.appendSwitch('disable-gpu');
 app.whenReady().then(async () => {
   const window = new BrowserWindow({ width: 1100, height: 850, show: false, webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false, offscreen: true } });
   const errors = [];
-  window.webContents.on('console-message', (_event, level, message) => { if (level === 3) errors.push(message); });
+  window.webContents.on('console-message', ({ level, message }) => { if (level === 'error') errors.push(message); });
   try {
     const html = path.join(output, 'components.html');
     fs.writeFileSync(html, `<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="${pathToFileURL(path.join(core, 'tokens.css'))}"><link rel="stylesheet" href="${pathToFileURL(path.join(core, 'overlay.css'))}"><style>body{margin:24px;background:var(--gt-color-background);color:var(--gt-color-text);font-family:system-ui}#catalog{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}section{min-width:0;padding:8px}section>small{display:block;margin-bottom:8px}gt-scrollbar{height:90px}gt-tree,gt-tree-node-item{width:220px}</style></head><body><h1>Shared UI runtime verification</h1><div id="catalog"></div><script type="module">import {defineCustomElements} from '${pathToFileURL(path.join(core, 'index.js'))}';defineCustomElements();window.uiReady=true;</script></body></html>`);

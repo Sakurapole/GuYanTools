@@ -5,6 +5,10 @@ const packageRoot = path.resolve(__dirname, '..');
 const target = path.join(packageRoot, 'index.d.ts');
 
 const content = `export function recognizeScreenshotUiBlocks(pngBytes: Buffer, optionsJson?: string): Promise<string>;
+export function captureScreenshotFrameNative(x: number, y: number, width: number, height: number, scaleFactor: number): Promise<string>;
+export function clearScreenshotFrameNative(): void;
+export function captureScreenshotRegionNative(x: number, y: number, width: number, height: number, scaleFactor: number, allowFreshCapture?: boolean): Promise<Buffer>;
+export function listVisibleWindowsNative(): Promise<string>;
 
 export class JsTerminalHost {
   constructor(...args: unknown[]);

@@ -326,15 +326,16 @@ impl HomeLayoutService {
             let background_style = Self::sanitize_background_style(input.background_style, false);
             let size_preset = Self::normalize_optional_text(input.size_preset);
             let widget_config = Self::normalize_optional_text(input.widget_config);
+            let responsive_sizes = Self::normalize_optional_text(input.responsive_sizes);
 
             conn.execute(
                 "INSERT INTO home_widgets (
                     id, workspace_id, category_id, label, icon, action, source_type, widget_type,
                     size_preset, widget_config, col, row, col_span, row_span,
                     preferred_col, preferred_row, priority, color, background_image, background_video,
-                    background_style, hidden
+                    background_style, hidden, responsive_sizes
                  ) VALUES (
-                    ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22
+                    ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23
                  )",
                 params![
                     input.id,
@@ -358,7 +359,8 @@ impl HomeLayoutService {
                     background_image,
                     background_video,
                     background_style,
-                    input.hidden as i64
+                    input.hidden as i64,
+                    responsive_sizes
                 ],
             )?;
 
@@ -388,6 +390,10 @@ impl HomeLayoutService {
             let widget_config = match input.widget_config {
                 Some(value) => Self::normalize_optional_text(Some(value)),
                 None => current.widget_config,
+            };
+            let responsive_sizes = match input.responsive_sizes {
+                Some(value) => Self::normalize_optional_text(Some(value)),
+                None => current.responsive_sizes,
             };
             let col = input.col.unwrap_or(current.col);
             let row = input.row.unwrap_or(current.row);
@@ -433,8 +439,9 @@ impl HomeLayoutService {
                      background_video = ?18,
                      background_style = ?19,
                      hidden = ?20,
+                     responsive_sizes = ?21,
                      updated_at = datetime('now')
-                 WHERE id = ?21",
+                 WHERE id = ?22",
                 params![
                     category_id,
                     label,
@@ -456,6 +463,7 @@ impl HomeLayoutService {
                     background_video,
                     background_style,
                     hidden as i64,
+                    responsive_sizes,
                     widget_id
                 ],
             )?;
@@ -516,14 +524,15 @@ impl HomeLayoutService {
                     let background_style = Self::sanitize_background_style(widget.background_style, false);
                     let size_preset = Self::normalize_optional_text(widget.size_preset);
                     let widget_config = Self::normalize_optional_text(widget.widget_config);
+                    let responsive_sizes = Self::normalize_optional_text(widget.responsive_sizes);
                     conn.execute(
                         "INSERT INTO home_widgets (
                             id, workspace_id, category_id, label, icon, action, source_type, widget_type,
                             size_preset, widget_config, col, row, col_span, row_span,
                             preferred_col, preferred_row, priority, color, background_image, background_video,
-                            background_style, hidden
+                            background_style, hidden, responsive_sizes
                          ) VALUES (
-                            ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22
+                            ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23
                          )",
                         params![
                             widget.id,
@@ -547,7 +556,8 @@ impl HomeLayoutService {
                             background_image,
                             background_video,
                             background_style,
-                            widget.hidden as i64
+                            widget.hidden as i64,
+                            responsive_sizes
                         ],
                     )?;
                 }
@@ -800,7 +810,7 @@ impl HomeLayoutService {
             "SELECT id, workspace_id, category_id, label, icon, action, source_type, widget_type,
                     size_preset, widget_config, col, row, col_span, row_span,
                     preferred_col, preferred_row, priority, color, background_image, background_video,
-                    background_style, hidden, created_at, updated_at
+                    background_style, hidden, created_at, updated_at, responsive_sizes
              FROM home_widgets
              WHERE workspace_id = ?1 AND category_id = ?2
              ORDER BY priority ASC, created_at ASC",
@@ -826,7 +836,7 @@ impl HomeLayoutService {
             "SELECT id, workspace_id, category_id, label, icon, action, source_type, widget_type,
                     size_preset, widget_config, col, row, col_span, row_span,
                     preferred_col, preferred_row, priority, color, background_image, background_video,
-                    background_style, hidden, created_at, updated_at
+                    background_style, hidden, created_at, updated_at, responsive_sizes
              FROM home_widgets
              WHERE workspace_id = ?1 AND category_id = ?2
              ORDER BY priority ASC, created_at ASC",
@@ -850,7 +860,7 @@ impl HomeLayoutService {
             "SELECT id, workspace_id, category_id, label, icon, action, source_type, widget_type,
                     size_preset, widget_config, col, row, col_span, row_span,
                     preferred_col, preferred_row, priority, color, NULL AS background_image,
-                    NULL AS background_video, background_style, hidden, created_at, updated_at
+                    NULL AS background_video, background_style, hidden, created_at, updated_at, responsive_sizes
              FROM home_widgets
              WHERE workspace_id = ?1 AND category_id = ?2
              ORDER BY priority ASC, created_at ASC",
@@ -948,7 +958,7 @@ impl HomeLayoutService {
             "SELECT id, workspace_id, category_id, label, icon, action, source_type, widget_type,
                     size_preset, widget_config, col, row, col_span, row_span,
                     preferred_col, preferred_row, priority, color, background_image, background_video,
-                    background_style, hidden, created_at, updated_at
+                    background_style, hidden, created_at, updated_at, responsive_sizes
             FROM home_widgets WHERE id = ?1",
             params![widget_id],
             |row| Self::map_widget(row, false),
@@ -1043,6 +1053,7 @@ impl HomeLayoutService {
             hidden: row.get::<_, i64>(21)? != 0,
             created_at: row.get(22)?,
             updated_at: row.get(23)?,
+            responsive_sizes: row.get(24)?,
         })
     }
 
@@ -1264,6 +1275,7 @@ mod tests {
                 widget_type: "shortcut".to_string(),
                 size_preset: None,
                 widget_config: None,
+                responsive_sizes: None,
                 col: 1,
                 row: 1,
                 col_span: 1,
@@ -1425,6 +1437,7 @@ mod tests {
                 widget_type: "shortcut".to_string(),
                 size_preset: None,
                 widget_config: None,
+                responsive_sizes: Some(r#"{"narrow":{"colSpan":2,"rowSpan":1},"standard":{"colSpan":4,"rowSpan":2},"wide":{"colSpan":6,"rowSpan":3}}"#.to_string()),
                 col: 1,
                 row: 1,
                 col_span: 1,
@@ -1441,6 +1454,12 @@ mod tests {
         )
         .unwrap();
         assert_eq!(widget.category_id, category.id);
+        assert_eq!(
+            widget.responsive_sizes.as_deref(),
+            Some(
+                r#"{"narrow":{"colSpan":2,"rowSpan":1},"standard":{"colSpan":4,"rowSpan":2},"wide":{"colSpan":6,"rowSpan":3}}"#
+            )
+        );
 
         let updated_widget = HomeLayoutService::update_widget(
             &db,
@@ -1454,6 +1473,7 @@ mod tests {
                 widget_type: None,
                 size_preset: None,
                 widget_config: None,
+                responsive_sizes: None,
                 col: Some(2),
                 row: Some(3),
                 col_span: None,
@@ -1470,6 +1490,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(updated_widget.label, "新卡片2");
+        assert_eq!(updated_widget.responsive_sizes, widget.responsive_sizes);
         assert_eq!(updated_widget.hidden, true);
         assert_eq!(
             updated_widget.background_image,
@@ -1531,6 +1552,7 @@ mod tests {
                         widget_type: Some("shortcut".to_string()),
                         size_preset: None,
                         widget_config: None,
+                        responsive_sizes: Some(r#"{"narrow":{"colSpan":1,"rowSpan":2},"standard":{"colSpan":2,"rowSpan":2},"wide":{"colSpan":4,"rowSpan":3}}"#.to_string()),
                         col: 1,
                         row: 1,
                         col_span: 2,
@@ -1552,6 +1574,14 @@ mod tests {
         assert_eq!(imported.categories.len(), 1);
         assert_eq!(imported.categories[0].id, "category-imported");
         assert_eq!(imported.categories[0].widgets.len(), 1);
+        assert_eq!(
+            imported.categories[0].widgets[0]
+                .responsive_sizes
+                .as_deref(),
+            Some(
+                r#"{"narrow":{"colSpan":1,"rowSpan":2},"standard":{"colSpan":2,"rowSpan":2},"wide":{"colSpan":4,"rowSpan":3}}"#
+            )
+        );
         assert_eq!(
             imported.categories[0].widgets[0].background_image,
             Some("data:image/png;base64,imported".to_string())

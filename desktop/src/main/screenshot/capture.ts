@@ -1,79 +1,75 @@
-import { desktopCapturer, screen, type NativeImage } from 'electron';
+import { desktopCapturer, screen } from 'electron';
+import * as nativeCore from '@guyantools/core';
 import type { ScreenshotCaptureImage, ScreenshotRect } from '@/contracts/screenshot';
 
-// ── 预截取缓存 ────────────────────────────────────
-// 在截图窗口显示前预先截取屏幕，框选后直接从内存裁剪，
-// 避免 隐藏窗口→等待→desktopCapturer→恢复窗口 的链路延迟
-const preloadedScreens = new Map<number, NativeImage>();
+type NativeCaptureModule = typeof nativeCore & {
+  captureScreenshotFrameNative?: (
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    scaleFactor: number
+  ) => Promise<string>;
+  clearScreenshotFrameNative?: () => void;
+  captureScreenshotRegionNative?: (
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    scaleFactor: number,
+    allowFreshCapture?: boolean
+  ) => Promise<Buffer>;
+};
+const nativeCapture = nativeCore as NativeCaptureModule;
 
-export async function preloadScreenCaptures(displayId?: number): Promise<void> {
-  preloadedScreens.clear();
-  const allDisplays = screen.getAllDisplays();
-  if (allDisplays.length === 0) return;
-
-  // 如果指定了显示器 ID，只截取该显示器；否则截取所有显示器
-  const displays = displayId != null ? allDisplays.filter((d) => d.id === displayId) : allDisplays;
-  if (displays.length === 0) return;
-
-  const maxWidth = Math.max(...displays.map((d) => Math.ceil(d.bounds.width * d.scaleFactor)));
-  const maxHeight = Math.max(...displays.map((d) => Math.ceil(d.bounds.height * d.scaleFactor)));
-  const sources = await desktopCapturer.getSources({
-    types: ['screen'],
-    thumbnailSize: { width: maxWidth, height: maxHeight },
+export async function captureScreenshotFrameNative(
+  bounds: ScreenshotRect,
+  _scaleFactor: number
+): Promise<string> {
+  const captureFrame = nativeCapture.captureScreenshotFrameNative;
+  if (!captureFrame) throw new Error('NATIVE_SCREEN_FRAME_UNAVAILABLE');
+  const startedAt = Date.now();
+  const physicalBounds = logicalRectToPhysical(bounds);
+  const metadata = await captureFrame(
+    physicalBounds.x,
+    physicalBounds.y,
+    physicalBounds.width,
+    physicalBounds.height,
+    1
+  );
+  console.info('[screenshot] native desktop frame cached', {
+    elapsedMs: Date.now() - startedAt,
+    ...JSON.parse(metadata),
   });
-
-  for (const display of displays) {
-    const source = sources.find((s) => s.display_id === String(display.id)) ?? sources[0];
-    if (source && !source.thumbnail.isEmpty()) {
-      preloadedScreens.set(display.id, source.thumbnail);
-    }
-  }
+  return metadata;
 }
 
-export function clearPreloadedScreens(): void {
-  preloadedScreens.clear();
+export function clearScreenshotFrameNative(): void {
+  nativeCapture.clearScreenshotFrameNative?.();
 }
 
-export function hasPreloadedScreen(displayId: number): boolean {
-  return preloadedScreens.has(displayId);
-}
-
-/** 从预截取缓存中裁剪区域，无需隐藏窗口和重新调用 desktopCapturer */
-export function captureRegionFromPreloaded(
+export async function captureScreenshotRegionNative(
   region: ScreenshotRect,
-  displayId: number
-): ScreenshotCaptureImage {
+  displayId: number,
+  allowFreshCapture = false
+): Promise<ScreenshotCaptureImage> {
   const display =
     screen.getAllDisplays().find((item) => item.id === displayId) ??
     screen.getDisplayMatching(region);
-  const fullImage = preloadedScreens.get(display.id);
-  if (!fullImage || fullImage.isEmpty()) {
-    throw new Error('预截取屏幕数据不可用');
-  }
-
-  const scaleFactor = display.scaleFactor || 1;
-  const cropRect = {
-    x: Math.round((region.x - display.bounds.x) * scaleFactor),
-    y: Math.round((region.y - display.bounds.y) * scaleFactor),
-    width: Math.round(region.width * scaleFactor),
-    height: Math.round(region.height * scaleFactor),
-  };
-
-  console.log('[screenshot] captureRegionFromPreloaded:', {
-    displayId: display.id,
-    scaleFactor,
-    region,
-    displayBounds: display.bounds,
-    fullImageSize: fullImage.getSize(),
-    cropRect,
-  });
-
-  const cropped = fullImage.crop(cropRect);
-  const png = cropped.toPNG();
-  if (!png.length) {
-    throw new Error('区域截图编码失败');
-  }
-
+  const capture = nativeCapture.captureScreenshotRegionNative;
+  if (!capture) throw new Error('NATIVE_SCREEN_CAPTURE_UNAVAILABLE');
+  const startedAt = Date.now();
+  const physicalRegion = logicalRectToPhysical(region);
+  const png = await capture(
+    physicalRegion.x,
+    physicalRegion.y,
+    physicalRegion.width,
+    physicalRegion.height,
+    1,
+    allowFreshCapture
+  );
+  console.info('[screenshot] native GDI callback completed', { elapsedMs: Date.now() - startedAt });
+  if (!png.length) throw new Error('NATIVE_SCREEN_CAPTURE_EMPTY');
   return {
     pngBase64: png.toString('base64'),
     mimeType: 'image/png',
@@ -82,6 +78,24 @@ export function captureRegionFromPreloaded(
     region,
     capturedAt: new Date().toISOString(),
   };
+}
+
+export function rectFromPhysicalPoints(
+  start: { x: number; y: number },
+  end: { x: number; y: number }
+): ScreenshotRect {
+  return {
+    x: Math.floor(Math.min(start.x, end.x)),
+    y: Math.floor(Math.min(start.y, end.y)),
+    width: Math.max(1, Math.ceil(Math.max(start.x, end.x)) - Math.floor(Math.min(start.x, end.x))),
+    height: Math.max(1, Math.ceil(Math.max(start.y, end.y)) - Math.floor(Math.min(start.y, end.y))),
+  };
+}
+
+function logicalRectToPhysical(rect: ScreenshotRect): ScreenshotRect {
+  const start = screen.dipToScreenPoint({ x: rect.x, y: rect.y });
+  const end = screen.dipToScreenPoint({ x: rect.x + rect.width, y: rect.y + rect.height });
+  return rectFromPhysicalPoints(start, end);
 }
 
 // ── 原始截图方式（回退用） ────────────────────────

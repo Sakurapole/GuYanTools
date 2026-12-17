@@ -1,0 +1,40 @@
+@import '../../styles/motion.css';
+:host {
+  display: inline-block;
+  width: var(--gt-progress-ring-size, 88px);
+}
+div {
+  display: grid;
+  place-items: center;
+  position: relative;
+  font-variant-numeric: tabular-nums;
+}
+svg {
+  width: 100%;
+  transform: rotate(-90deg);
+}
+circle {
+  fill: none;
+  stroke: var(--gt-color-border);
+  stroke-width: 6;
+}
+circle + circle {
+  stroke: var(--accent);
+  stroke-linecap: round;
+  transition:
+    stroke-dashoffset var(--timing),
+    stroke var(--timing);
+}
+.failed circle + circle {
+  stroke: var(--gt-color-danger);
+}
+b {
+  position: absolute;
+  animation: arrive var(--timing);
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: scale(0.86);
+  }
+}

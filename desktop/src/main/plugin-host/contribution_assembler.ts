@@ -8,7 +8,7 @@ import type {
   PluginWidgetContribution,
   PluginKnowledgeEditorDescriptor,
 } from '../../contracts/plugin_host';
-import { getPluginPageRoutePath } from '../../contracts/plugin_host';
+import { getPluginPageRoutePath, isEmbeddedOnlyPluginPage } from '../../contracts/plugin_host';
 
 export interface QualifiedPluginContribution<T> {
   pluginId: string;
@@ -28,6 +28,7 @@ export class PluginContributionAssembler {
 
       const contributions = record.manifest.contributes.pages ?? [];
       for (const page of contributions) {
+        if (isEmbeddedOnlyPluginPage(record, page.id)) continue;
         pages.push({
           pluginId: record.manifest.id,
           pageId: page.id,

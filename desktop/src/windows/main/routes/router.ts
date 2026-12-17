@@ -24,7 +24,18 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/plugins/docs',
     component: () => import('../pages/Plugins/PluginDevelopmentDocs.vue'),
-    meta: { title: '插件开发文档' },
+    meta: { title: '插件开发文档', viewKey: '/plugins/docs' },
+  },
+  {
+    path: '/plugins/docs/demo',
+    component: () => import('../pages/Plugins/PluginDemoProject.vue'),
+    meta: { title: '插件项目示例' },
+  },
+  {
+    path: '/components/:componentId?',
+    name: 'ComponentLibrary',
+    component: () => import('../pages/ComponentLibrary.vue'),
+    meta: { title: '组件库', viewKey: '/components' },
   },
   {
     path: '/terminal',
@@ -108,7 +119,7 @@ export function registerPluginRoutes(pluginPages: PluginPageDescriptor[]) {
         pluginId: page.pluginId,
         pageId: page.pageId,
         showDevToolsButton: page.showDevToolsButton === true,
-        icon: page.icon ?? 'plugins',
+        icon: page.icon ?? 'iconify:lucide:puzzle',
       },
     });
   }

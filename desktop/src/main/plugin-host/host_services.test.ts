@@ -4,7 +4,7 @@ const { showOpenDialog } = vi.hoisted(() => ({ showOpenDialog: vi.fn() }));
 vi.mock('electron', () => ({
   app: { getPath: () => 'C:/test-user-data' },
   dialog: { showOpenDialog },
-  safeStorage: { isEncryptionAvailable: () => false },
+  safeStorage: { isAsyncEncryptionAvailable: async () => false },
   shell: {},
   BrowserWindow: class {},
 }));

@@ -12,7 +12,7 @@
 </template>
 
 <script lang="ts" setup>
-import { bottombarHeight, sidebarBtnSize, topbarHeight } from '@/windows/main/constants/layout';
+import { sidebarBtnSize, topbarHeight } from '@/windows/main/constants/layout';
 import { useBarStore } from '@/windows/main/stores/bar_store';
 import { useDraggable, useElementSize } from '@vueuse/core';
 import { onMounted, onUnmounted, toRefs, useTemplateRef } from 'vue';
@@ -59,7 +59,7 @@ function handleDocumentMouseDown(event: MouseEvent) {
 }
 
 onMounted(() => {
-  y.value = window.innerHeight - bottombarHeight - topbarHeight - sidebarBtnSize;
+  y.value = window.innerHeight - topbarHeight - sidebarBtnSize;
   document.addEventListener('mousedown', handleDocumentMouseDown);
 });
 

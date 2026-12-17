@@ -24,6 +24,7 @@ import { PluginManifestResolver } from './manifest_resolver';
 import { PluginPermissionManager } from './permission_manager';
 import { PluginRegistry } from './plugin_registry';
 import { PluginRuntimeRouter } from './runtime_router';
+import type { HostOverlayAction, HostOverlayState } from '@/contracts/host_overlay';
 import { createKnowledgeEditorSession } from '../knowledge/editor_host';
 import { UtilityWorkerHost } from './utility_worker_host';
 import { MarketplaceResolver } from './marketplace_resolver';
@@ -41,6 +42,27 @@ import { verifyCatalogSignature } from './plugin_signature';
 import { PluginBackgroundTaskScheduler } from './background_task_scheduler';
 import { isLegacyBuiltinModelSource, ModelRuntimeService } from './services/model_runtime_service';
 import type { JobRecord } from '@/contracts/plugin_media';
+import type {
+  NativeRuntimeHandleSummary,
+  NativeRuntimeManifest,
+  NativeRuntimeMessage,
+  NativeWindowAction,
+} from '@/contracts/native_runtime';
+import { NativeRuntimeManager, type NativeRuntimeHandle } from '@/main/native-runtime/manager';
+import { spawnNativeRuntimeProcess } from '@/main/native-runtime/supervisor';
+import {
+  NATIVE_SCREENSHOT_CHANNELS,
+  NATIVE_SCREENSHOT_PLUGIN_ID,
+  type NativeScreenshotCaptureInput,
+  type NativeScreenshotOutputInput,
+  type NativeScreenshotPreviewInput,
+  type NativeScreenshotRecognitionInput,
+  type NativeScreenshotSessionRequest,
+} from '@/contracts/native_screenshot';
+import { BUILTIN_NATIVE_PLUGIN_IDS, BuiltinNativePlugins, isAllowedBuiltinNativeManifest } from './builtin_native_plugins';
+import { NativeServices } from './native_services';
+import { NativeScreenshotHost } from '@/main/screenshot/native_host';
+import { showScreenshotWindow } from '@/main/screenshot/window';
 
 const REGISTRY_FILE = path.join(PLUGIN_INSTALL_DIR, 'guyantools-plugin-registry.json');
 
@@ -50,7 +72,7 @@ export function isBundledModelPluginRecord(
 ): boolean {
   return Boolean(
     record?.manifest.id === 'guyantools.image-enhancement' &&
-      isLegacyBuiltinModelSource(record, bundledRoot)
+    isLegacyBuiltinModelSource(record, bundledRoot)
   );
 }
 
@@ -61,6 +83,57 @@ export class PluginHost {
   private readonly utilityWorkers = new UtilityWorkerHost(this.hostServices, () =>
     this.getJobService()
   );
+  private nativePlugins?: BuiltinNativePlugins;
+  private readonly activeNativePlugins = new Set<string>();
+  private readonly nativeLaunches = new Map<string, Promise<NativeRuntimeHandle>>();
+  private unsubscribeTheme?: () => void;
+  private readonly nativeServices: NativeServices = new NativeServices(this.hostServices, () => this.getJobService(),
+    (pluginId, generation, channel, payload) => {
+      const runtime = this.nativeRuntimes.get(pluginId);
+      if (runtime?.generation === generation) runtime.send({ version: 1, type: 'event', channel, payload });
+    });
+  private readonly nativeRuntimes: NativeRuntimeManager = new NativeRuntimeManager({
+    onRemoved: (id) => this.nativeServices.disposePlugin(id),
+    onChanged: () => {
+      const contents = this.mainWindow?.webContents;
+      if (contents && !contents.isDestroyed()) contents.send('plugin-host:native-runtimes-changed', this.listNativeRuntimes());
+    },
+    createProcess: async (context) => {
+      if (!context.rootPath) throw new Error('NATIVE_RUNTIME_ROOT_UNAVAILABLE');
+      return spawnNativeRuntimeProcess({ ...context, rootPath: context.rootPath });
+    },
+    onUnexpectedExit: (pluginId) => {
+      void this.handleUnexpectedWorkerExit(pluginId);
+    },
+    onEvent: (pluginId, message) => this.handleNativeRuntimeEvent(pluginId, message),
+    onRequest: async (pluginId, message) => {
+      const record = this.registry.get(pluginId);
+      const generation = this.nativeRuntimes.get(pluginId)?.generation;
+      if (!record || !this.nativePlugins || generation === undefined ||
+          !message.id?.startsWith(`${generation}:`) || !this.activeNativePlugins.has(pluginId)) {
+        throw new Error('NATIVE_RUNTIME_PERMISSION_DENIED');
+      }
+      this.nativePlugins.assertTrusted(record);
+      if (pluginId === NATIVE_SCREENSHOT_PLUGIN_ID) {
+        return this.handleNativeScreenshotRequest(message.channel, message.payload);
+      }
+      switch (message.channel) {
+        case 'runtime.host.get-theme':
+          return toPluginThemeDescriptor(appConfigManager.getCachedConfig().appearance.theme);
+        case 'runtime.host.get-context':
+          return {
+            pluginId,
+            runtime: record.manifest.runtime,
+            backend: record.manifest.nativeUi?.backend,
+            permissions: record.approvedPermissions,
+          };
+        default:
+          return this.nativeServices.request(record, generation, message.channel ?? '', message.payload);
+      }
+    },
+  });
+  private readonly nativeScreenshotHost = new NativeScreenshotHost();
+  private nativeGeneration = 0;
   private readonly manifestResolver = new PluginManifestResolver();
   private readonly permissionManager = new PluginPermissionManager();
   private readonly contributionAssembler = new PluginContributionAssembler();
@@ -90,7 +163,10 @@ export class PluginHost {
       return result.canceled ? null : (result.filePaths[0] ?? null);
     },
     async () => {
-      const result = await dialog.showOpenDialog({ title: '导入已有 .venv / Conda / uv 环境（只读）', properties: ['openDirectory'] });
+      const result = await dialog.showOpenDialog({
+        title: '导入已有 .venv / Conda / uv 环境（只读）',
+        properties: ['openDirectory'],
+      });
       return result.canceled ? null : (result.filePaths[0] ?? null);
     }
   );
@@ -167,10 +243,16 @@ export class PluginHost {
   }
 
   async dispose() {
+    this.unsubscribeTheme?.();
+    this.activeNativePlugins.clear();
+    this.nativeLaunches.clear();
+    this.nativeServices.dispose();
     this.backgroundTasks.dispose();
     for (const record of this.registry.list())
       await this.modelRuntime.disposePlugin(record.manifest.id);
     await this.runtimeRouter.stopAll();
+    await this.nativeRuntimes.stopAll('app-quit');
+    await this.nativeScreenshotHost.dispose();
     this.devChannel.stop();
   }
 
@@ -182,6 +264,7 @@ export class PluginHost {
     await this.registry.initialize();
     await this.registerBuiltinModelPlugin();
     await this.registerBuiltinKnowledgePlugins();
+    await this.registerBuiltinNativePlugins();
     this.jobService = this.getJobService();
     for (const record of this.registry.list()) {
       await this.jobService.recoverRunning(record.manifest.id);
@@ -210,9 +293,11 @@ export class PluginHost {
     await this.restoreEnabledPlugins();
     this.initialized = true;
     await this.devChannel.start();
-    appConfigManager.subscribe((config) =>
-      this.runtimeRouter.broadcastTheme(toPluginThemeDescriptor(config.appearance.theme))
-    );
+    this.unsubscribeTheme = appConfigManager.subscribe((config) => {
+      const theme = toPluginThemeDescriptor(config.appearance.theme);
+      this.runtimeRouter.broadcastTheme(theme);
+      this.nativeRuntimes.broadcast('theme.changed', theme);
+    });
   }
 
   private async registerBuiltinModelPlugin() {
@@ -266,12 +351,72 @@ export class PluginHost {
         resolvedEntryPaths: resolved.resolvedEntryPaths,
         installSource: { type: 'builtin', value: root },
         enabled: previous?.enabled ?? true,
-        status: previous?.enabled ? 'enabled' : (previous ? previous.status : 'enabled'),
+        status: previous?.enabled ? 'enabled' : previous ? previous.status : 'enabled',
         approvedPermissions: manifest.permissions,
         installedAt: previous?.installedAt ?? now,
         updatedAt: now,
       });
     }
+  }
+
+  private async registerBuiltinNativePlugins() {
+    const root = app.isPackaged
+      ? path.join(process.resourcesPath, 'native-plugins')
+      : path.join(app.getAppPath(), 'resources', 'native-plugins');
+    this.nativePlugins = new BuiltinNativePlugins(root, app.isPackaged, this.manifestResolver);
+    const available = new Set<string>();
+    for (const id of process.platform === 'win32' ? BUILTIN_NATIVE_PLUGIN_IDS : []) {
+      const resolved = await this.nativePlugins.register(id);
+      if (!resolved) continue;
+      const { manifest, resolvedEntryPaths, pluginRoot } = resolved;
+      this.permissionManager.validateManifest(manifest);
+      this.permissionManager.validateCompatibility(manifest);
+      available.add(id);
+      const previous = this.registry.get(manifest.id);
+      if (previous && previous.installSource.type !== 'builtin') {
+        throw new Error(`BUILTIN_PLUGIN_ID_CONFLICT: ${manifest.id}`);
+      }
+      const now = new Date().toISOString();
+      await this.registry.upsert({
+        manifest,
+        resolvedEntryPaths,
+        installSource: { type: 'builtin', value: pluginRoot },
+        enabled: previous?.enabled ?? false,
+        status: previous?.status ?? 'resolved',
+        approvedPermissions: manifest.permissions,
+        installedAt: previous?.installedAt ?? now,
+        updatedAt: now,
+      });
+    }
+    for (const { manifest, installSource } of this.registry.list()) {
+      if (installSource.type === 'builtin' && manifest.nativeUi && !available.has(manifest.id)) {
+        await this.registry.remove(manifest.id);
+      }
+    }
+  }
+
+  private getPluginDevelopmentDemoRoot() {
+    return app.isPackaged
+      ? path.join(process.resourcesPath, 'plugin-development-demo')
+      : path.join(app.getAppPath(), 'resources', 'plugin-development-demo');
+  }
+
+  async prepareDevelopmentDemo() {
+    const root = path.resolve(this.getPluginDevelopmentDemoRoot());
+    const existing = this.registry.get('guyantools.hello-plugin');
+    if (existing) {
+      const sameLocalDemo = existing.installSource.type === 'local' &&
+        path.resolve(existing.installSource.value ?? '') === root &&
+        existing.manifest.id === 'guyantools.hello-plugin';
+      if (!sameLocalDemo) throw new Error('PLUGIN_DEVELOPMENT_DEMO_ID_CONFLICT');
+      return existing;
+    }
+
+    const { manifest } = await this.manifestResolver.resolveFromDirectory(root);
+    if (manifest.id !== 'guyantools.hello-plugin' || manifest.trustLevel !== 'sandboxed') {
+      throw new Error('PLUGIN_DEVELOPMENT_DEMO_MANIFEST_INVALID');
+    }
+    return this.lifecycleManager.registerLocalPlugin(root, { approvedPermissions: [] });
   }
 
   private getBuiltinModelRoot() {
@@ -299,10 +444,14 @@ export class PluginHost {
   }
 
   private async cleanupPluginRuntime(pluginId: string) {
+    this.activeNativePlugins.delete(pluginId);
+    this.nativeLaunches.delete(pluginId);
+    this.nativeServices.disposePlugin(pluginId);
     this.backgroundTasks.unregister(pluginId);
     await this.modelRuntime.disposePlugin(pluginId);
     await this.hostServices.android.stopSessionsForOwner(pluginId);
     await this.runtimeRouter.stopWorker(pluginId).catch((): void => undefined);
+    await this.nativeRuntimes.stop(pluginId, 'plugin-cleanup');
     if (this.mainWindow) {
       await this.runtimeRouter.unmountUiPage(this.mainWindow, pluginId);
       await this.runtimeRouter.unmountKnowledgeEditorsForPlugin(this.mainWindow, pluginId);
@@ -313,7 +462,17 @@ export class PluginHost {
 
   private async handleUnexpectedWorkerExit(pluginId: string) {
     const record = this.registry.get(pluginId);
+    const fallbackRequest =
+      pluginId === NATIVE_SCREENSHOT_PLUGIN_ID ? this.nativeScreenshotHost.getActiveRequest() : undefined;
     await this.cleanupPluginRuntime(pluginId);
+    if (pluginId === NATIVE_SCREENSHOT_PLUGIN_ID) {
+      await this.nativeScreenshotHost.dispose();
+      if (fallbackRequest) {
+        await showScreenshotWindow(fallbackRequest).catch((error) => {
+          console.warn('[screenshot] Electron fallback could not be shown after native crash', error);
+        });
+      }
+    }
     if (record?.enabled && record.status === 'enabled') {
       const failure = this.crashPolicy.recordStartFailure(
         pluginId,
@@ -328,17 +487,215 @@ export class PluginHost {
     }
   }
 
+  private async handleNativeScreenshotRequest(channel: string | undefined, payload: unknown) {
+    switch (channel) {
+      case NATIVE_SCREENSHOT_CHANNELS.takeSession:
+        return this.nativeScreenshotHost.takePendingSession();
+      case NATIVE_SCREENSHOT_CHANNELS.capture:
+        return this.nativeScreenshotHost.capture(payload as NativeScreenshotCaptureInput);
+      case NATIVE_SCREENSHOT_CHANNELS.preview:
+        return this.nativeScreenshotHost.preview(payload as NativeScreenshotPreviewInput);
+      case NATIVE_SCREENSHOT_CHANNELS.recognize:
+        return this.nativeScreenshotHost.recognize(payload as NativeScreenshotRecognitionInput);
+      case NATIVE_SCREENSHOT_CHANNELS.output: {
+        const input = payload as NativeScreenshotOutputInput;
+        const record = this.registry.get(NATIVE_SCREENSHOT_PLUGIN_ID);
+        const requiredPermissions: Record<NativeScreenshotOutputInput['kind'], string[]> = {
+          clipboard: ['system.clipboard'],
+          file: ['system.dialog', 'files.write'],
+          pin: ['ui.native-window'],
+          knowledge: ['data.project.write'],
+          ai: ['data.project.read'],
+        };
+        if (
+          !record ||
+          requiredPermissions[input.kind]?.some(
+            (permission) =>
+              !record.approvedPermissions.includes(
+                permission as import('@/contracts/plugin_host').PluginPermission
+              )
+          )
+        ) {
+          throw new Error('NATIVE_SCREENSHOT_OUTPUT_PERMISSION_DENIED');
+        }
+        const output = await this.nativeScreenshotHost.output(input);
+        if (input.kind === 'ai') {
+          const result = await this.nativeScreenshotHost.materializeResult(
+            input.sessionId,
+            input.assetId,
+            [],
+            input.annotations ?? []
+          );
+          this.broadcastNativeScreenshotResult(result);
+          this.broadcastNativeScreenshotAiRequest();
+        }
+        return output;
+      }
+      case NATIVE_SCREENSHOT_CHANNELS.cancel:
+        await this.nativeScreenshotHost.cancel((payload as { sessionId: string }).sessionId);
+        return { accepted: true };
+      case NATIVE_SCREENSHOT_CHANNELS.complete: {
+        const input = payload as {
+          sessionId: string;
+          assetId: string;
+          annotations?: NativeScreenshotOutputInput['annotations'];
+        };
+        const completed = await this.nativeScreenshotHost.complete(
+          input.sessionId,
+          input.assetId,
+          input.annotations ?? []
+        );
+        const result = await this.nativeScreenshotHost.materializeResult(
+          input.sessionId,
+          input.assetId,
+          [],
+          completed.annotations
+        );
+        this.broadcastNativeScreenshotResult(result);
+        return { accepted: true, sessionId: input.sessionId };
+      }
+      default:
+        throw new Error(`NATIVE_RUNTIME_CHANNEL_UNSUPPORTED: ${channel ?? 'unknown'}`);
+    }
+  }
+
+  private async handleNativeRuntimeEvent(pluginId: string, message: NativeRuntimeMessage) {
+    if (pluginId !== NATIVE_SCREENSHOT_PLUGIN_ID) return;
+    const input = message.payload as {
+      sessionId: string;
+      assetId?: string;
+      annotations?: NativeScreenshotOutputInput['annotations'];
+      blocks?: import('@/contracts/screenshot').ScreenshotRecognitionResult['blocks'];
+    };
+    if (message.channel === 'runtime.screenshot.session.cancelled') {
+      await this.nativeScreenshotHost.cancel(input.sessionId);
+      await this.nativeRuntimes.stop(pluginId, 'screenshot-cancelled');
+      return;
+    }
+    if (message.channel !== 'runtime.screenshot.session.completed' || !input.assetId) return;
+    const record = this.registry.get(pluginId);
+    if (
+      !record ||
+      record.installSource.type !== 'builtin' ||
+      !isAllowedBuiltinNativeManifest(record.manifest)
+    ) {
+      throw new Error('NATIVE_SCREENSHOT_TRUST_INVALID');
+    }
+    const request = this.nativeScreenshotHost.getRequest(input.sessionId);
+    try {
+      let blocks: import('@/contracts/screenshot').ScreenshotRecognitionResult['blocks'] = [];
+      const warnings: string[] = [];
+      if (request.recognize) {
+        try {
+          blocks = (
+            await this.nativeScreenshotHost.recognize({
+              sessionId: input.sessionId,
+              assetId: input.assetId,
+              mode: request.recognitionMode ?? 'local-heuristic',
+            })
+          ).blocks;
+        } catch (error) {
+          warnings.push(error instanceof Error ? error.message : String(error));
+        }
+      }
+      const result = await this.nativeScreenshotHost.materializeResult(
+        input.sessionId,
+        input.assetId,
+        input.blocks ?? blocks,
+        input.annotations ?? [],
+        warnings
+      );
+      if (request.saveToKnowledge) {
+        await this.nativeScreenshotHost.output({
+          sessionId: input.sessionId,
+          assetId: input.assetId,
+          kind: 'knowledge',
+          annotations: input.annotations ?? [],
+        });
+      }
+      if (request.sendToAi) {
+        // The final result event carries the image; the renderer submits it through AiChatService.
+      }
+      this.broadcastNativeScreenshotResult(result);
+      if (request.sendToAi) this.broadcastNativeScreenshotAiRequest();
+      if (request.sendToAi) this.broadcastNativeScreenshotAiRequest();
+    } catch (error) {
+      console.error('[screenshot] native completion failed; restoring Electron fallback', error);
+      await this.nativeScreenshotHost.cancel(input.sessionId).catch((): void => undefined);
+      await this.nativeRuntimes.stop(pluginId, 'screenshot-completion-failed');
+      await showScreenshotWindow(request).catch((fallbackError) => {
+        console.error('[screenshot] Electron fallback could not recover failed native completion', fallbackError);
+      });
+      return;
+    }
+    await this.nativeScreenshotHost.cancel(input.sessionId);
+    await this.nativeRuntimes.stop(pluginId, 'screenshot-completed');
+  }
+
+  private broadcastNativeScreenshotResult(
+    result: import('@/contracts/screenshot').ScreenshotRecognitionResult
+  ) {
+    for (const window of BrowserWindow.getAllWindows()) {
+      if (!window.isDestroyed()) window.webContents.send('screenshot:capture-result', result);
+    }
+  }
+
+  private broadcastNativeScreenshotAiRequest() {
+    for (const window of BrowserWindow.getAllWindows()) {
+      if (!window.isDestroyed()) window.webContents.send('screenshot:native-ai-request');
+    }
+  }
+
+  async startNativeScreenshot(request: NativeScreenshotSessionRequest) {
+    const record = this.registry.get(NATIVE_SCREENSHOT_PLUGIN_ID);
+    if (!record) throw new Error('NATIVE_SCREENSHOT_PLUGIN_UNAVAILABLE');
+    if (
+      record.installSource.type !== 'builtin' ||
+      !isAllowedBuiltinNativeManifest(record.manifest)
+    ) {
+      throw new Error('NATIVE_SCREENSHOT_TRUST_INVALID');
+    }
+    this.permissionManager.validateManifest(record.manifest);
+    this.permissionManager.validateCompatibility(record.manifest);
+    this.permissionManager.validateApprovedPermissions(record.manifest, record.approvedPermissions);
+    await this.cleanupPluginRuntime(NATIVE_SCREENSHOT_PLUGIN_ID);
+    await this.nativeScreenshotHost.dispose();
+    await this.nativeScreenshotHost.start(request);
+    try {
+      await this.activateRuntime(record);
+      await this.ensureNativeRuntime(record);
+      return { accepted: true };
+    } catch (error) {
+      await this.nativeRuntimes.stop(NATIVE_SCREENSHOT_PLUGIN_ID, 'screenshot-start-failed');
+      await this.nativeScreenshotHost.dispose();
+      throw error;
+    }
+  }
+
+  async stopNativeScreenshot(reason = 'screenshot-finished') {
+    await this.nativeRuntimes.stop(NATIVE_SCREENSHOT_PLUGIN_ID, reason);
+    await this.nativeScreenshotHost.dispose();
+  }
+
   private async activateRuntime(record: InstalledPluginRecord) {
     const pluginId = record.manifest.id;
     assertPluginDependencies(record, this.hostServices.capabilities);
+    if (record.manifest.nativeUi) {
+      if (!this.nativePlugins) throw new Error('NATIVE_RUNTIME_UNAVAILABLE');
+      this.nativePlugins.assertTrusted(record);
+      this.activeNativePlugins.add(pluginId);
+    }
     this.hostServices.capabilities.register(pluginId, record.manifest.capabilities ?? []);
     for (const command of record.manifest.contributes.commands ?? []) {
       this.hostServices.commandRouter.register(pluginId, command.id, (payload) =>
-        this.runtimeRouter.invokeCommand(pluginId, command.id, payload)
+        record.manifest.nativeUi && !this.runtimeRouter.hasWorkerCommand(pluginId, command.id)
+          ? this.invokeNativeCommand(pluginId, command.id, payload)
+          : this.runtimeRouter.invokeCommand(pluginId, command.id, payload)
       );
     }
     this.attachJobEventBridge(pluginId);
-    await this.runtimeRouter.startWorker(record);
+    // A hybrid worker starts on enable. Tool windows only start on an explicit user action.
+    if (record.manifest.runtime !== 'native-ui') await this.runtimeRouter.startWorker(record);
     this.backgroundTasks.register(
       pluginId,
       record.manifest.contributes,
@@ -488,8 +845,10 @@ export class PluginHost {
   bindMainWindow(mainWindow: BrowserWindow) {
     this.mainWindow = mainWindow;
     this.hostServices.bindMainWindow(mainWindow);
+    void this.runtimeRouter.warmHostOverlay(mainWindow);
     if (typeof (mainWindow as unknown as { once?: unknown }).once === 'function') {
       mainWindow.once('closed', () => {
+        this.runtimeRouter.disposeHostOverlayForWindow(mainWindow);
         void this.runtimeRouter.unmountKnowledgeEditorsForWindow(mainWindow);
         void this.devChannel.stop();
       });
@@ -748,6 +1107,72 @@ export class PluginHost {
     return result;
   }
 
+  listNativeRuntimes(): NativeRuntimeHandleSummary[] {
+    return this.nativeRuntimes.list().map((runtime) => runtime.summary());
+  }
+
+  private async ensureNativeRuntime(record: InstalledPluginRecord): Promise<NativeRuntimeHandle> {
+    const id = record.manifest.id;
+    const catalog = this.nativePlugins;
+    if (!catalog || !this.activeNativePlugins.has(id)) throw new Error('NATIVE_RUNTIME_UNAVAILABLE');
+    catalog.assertTrusted(record);
+    const pending = this.nativeLaunches.get(id);
+    if (pending) return pending;
+    const existing = this.nativeRuntimes.get(id);
+    if (existing) return existing;
+    const launch = catalog.verifyLaunch(record).then(async ({ manifest, binary, pluginRoot }) => {
+      if (this.nativeLaunches.get(id) !== launch || !this.activeNativePlugins.has(id))
+        throw new Error('NATIVE_RUNTIME_STOPPED');
+      this.permissionManager.validateApprovedPermissions(manifest, record.approvedPermissions);
+      const handle = await this.nativeRuntimes.start(id, manifest.nativeUi as NativeRuntimeManifest,
+        ++this.nativeGeneration, pluginRoot, binary);
+      handle.send({ version: 1, type: 'event', channel: 'theme.changed',
+        payload: toPluginThemeDescriptor(appConfigManager.getCachedConfig().appearance.theme) });
+      return handle;
+    });
+    this.nativeLaunches.set(id, launch);
+    try {
+      return await launch;
+    } finally {
+      if (this.nativeLaunches.get(id) === launch) this.nativeLaunches.delete(id);
+    }
+  }
+
+  private getNativeTool(pluginId: string) {
+    const record = this.registry.get(pluginId);
+    if (!record?.enabled || record.status !== 'enabled' || !this.activeNativePlugins.has(pluginId) ||
+        pluginId === NATIVE_SCREENSHOT_PLUGIN_ID || !this.nativePlugins) throw new Error('NATIVE_TOOL_UNAVAILABLE');
+    this.nativePlugins.assertTrusted(record);
+    return record;
+  }
+
+  private async invokeNativeCommand(pluginId: string, commandId: string, payload?: unknown) {
+    const record = this.getNativeTool(pluginId);
+    if (!record.manifest.contributes.commands?.some(command => command.id === commandId))
+      throw new Error('NATIVE_COMMAND_UNDECLARED');
+    const handle = await this.ensureNativeRuntime(record);
+    const localId = commandId.slice(pluginId.length + 1);
+    const result = await handle.invoke('runtime.command.invoke', { commandId: localId, payload: payload ?? null });
+    if (localId === 'open') handle.setVisible(true);
+    return result;
+  }
+
+  async controlNativeWindow(senderId: number, pluginId: string, action: NativeWindowAction) {
+    if (!this.mainWindow || senderId !== this.mainWindow.webContents.id || typeof pluginId !== 'string' ||
+        !['show', 'focus', 'hide', 'close'].includes(action)) throw new Error('NATIVE_WINDOW_ACTION_INVALID');
+    const record = this.getNativeTool(pluginId);
+    const handle = action === 'show' || action === 'focus'
+      ? await this.ensureNativeRuntime(record) : this.nativeRuntimes.get(pluginId);
+    if (!handle) return;
+    await handle.invoke('runtime.window.action', { action });
+    if (action !== 'close') handle.setVisible(action !== 'hide');
+  }
+
+  async stopNativeRuntime(pluginId: string) {
+    this.nativeLaunches.delete(pluginId);
+    await this.nativeRuntimes.stop(pluginId, 'user-request');
+  }
+
   getPluginDebugInfo(pluginId: string) {
     const record = this.registry.get(pluginId);
     if (!record) {
@@ -820,12 +1245,17 @@ export class PluginHost {
     this.runtimeRouter.broadcastJobEvent(pluginId, job);
   }
 
-  async mountPage(pluginId: string, pageId: string, bounds: PluginViewportBounds, knowledgeEditor?: {
-    pageId: string;
-    assetId: string;
-    editorId: string;
-    formatId: string;
-  }) {
+  async mountPage(
+    pluginId: string,
+    pageId: string,
+    bounds: PluginViewportBounds,
+    knowledgeEditor?: {
+      pageId: string;
+      assetId: string;
+      editorId: string;
+      formatId: string;
+    }
+  ) {
     if (!this.mainWindow) {
       throw new Error('Main window is not bound to plugin host');
     }
@@ -838,13 +1268,22 @@ export class PluginHost {
       throw new Error(`PLUGIN_AUTO_DISABLED: ${record.error ?? 'too many start failures'}`);
     }
     if (knowledgeEditor) {
-      const contribution = record.manifest.contributes.knowledgeEditors?.find((item) => item.id === knowledgeEditor.editorId);
-      if (!contribution || contribution.pageId !== pageId || !contribution.capabilities.includes('open'))
+      const contribution = record.manifest.contributes.knowledgeEditors?.find(
+        (item) => item.id === knowledgeEditor.editorId
+      );
+      if (
+        !contribution ||
+        contribution.pageId !== pageId ||
+        !contribution.capabilities.includes('open')
+      )
         throw new Error('KNOWLEDGE_EDITOR_CONTRIBUTION_INVALID');
       if (!contribution.formats.some((format) => format.id === knowledgeEditor.formatId))
         throw new Error('KNOWLEDGE_EDITOR_FORMAT_INVALID');
-      if (contribution.capabilities.includes('save') &&
-        (!record.approvedPermissions.includes('files.read') || !record.approvedPermissions.includes('files.write')))
+      if (
+        contribution.capabilities.includes('save') &&
+        (!record.approvedPermissions.includes('files.read') ||
+          !record.approvedPermissions.includes('files.write'))
+      )
         throw new Error('KNOWLEDGE_EDITOR_PERMISSION_REQUIRED');
     }
 
@@ -858,6 +1297,36 @@ export class PluginHost {
 
     await this.runtimeRouter.updateMountedBounds(this.mainWindow, bounds);
   }
+
+  presentHostOverlay(senderId: number, state: HostOverlayState) {
+    if (!this.mainWindow || senderId !== this.mainWindow.webContents.id) {
+      throw new Error('HOST_OVERLAY_MAIN_ONLY');
+    }
+    return this.runtimeRouter.presentHostOverlay(this.mainWindow, state);
+  }
+
+  publishHostOverlayState(senderId: number, state: HostOverlayState) {
+    if (!this.mainWindow || senderId !== this.mainWindow.webContents.id) {
+      throw new Error('HOST_OVERLAY_MAIN_ONLY');
+    }
+    return this.runtimeRouter.publishHostOverlayState(this.mainWindow, state);
+  }
+
+  hostOverlayReady(senderId: number) {
+    if (!this.mainWindow) throw new Error('MAIN_WINDOW_REQUIRED');
+    return this.runtimeRouter.hostOverlayReady(this.mainWindow, senderId);
+  }
+
+  finishHostOverlay(senderId: number) {
+    if (!this.mainWindow) return;
+    this.runtimeRouter.finishHostOverlay(this.mainWindow, senderId);
+  }
+
+  dispatchHostOverlayAction(senderId: number, action: HostOverlayAction) {
+    if (!this.mainWindow) throw new Error('MAIN_WINDOW_REQUIRED');
+    return this.runtimeRouter.dispatchHostOverlayAction(this.mainWindow, senderId, action);
+  }
+
   async mountKnowledgeEditor(input: PluginKnowledgeEditorViewInput) {
     if (!this.mainWindow) throw new Error('Main window is not bound to plugin host');
     const record = this.registry.get(input.pluginId);
@@ -893,11 +1362,7 @@ export class PluginHost {
     });
     return this.runtimeRouter.mountKnowledgeEditor(this.mainWindow, record, input, session);
   }
-  async updateKnowledgeEditorView(
-    mountId: string,
-    bounds: PluginViewportBounds,
-    visible: boolean
-  ) {
+  async updateKnowledgeEditorView(mountId: string, bounds: PluginViewportBounds, visible: boolean) {
     if (!this.mainWindow) throw new Error('Main window is not bound to plugin host');
     return this.runtimeRouter.updateKnowledgeEditorView(this.mainWindow, mountId, bounds, visible);
   }
@@ -911,7 +1376,8 @@ export class PluginHost {
   }
   openDevTools(pluginId: string, pageId: string) {
     const record = this.registry.get(pluginId);
-    if (!this.mainWindow || !record?.enabled || record.manifest.ui?.showDevToolsButton !== true) throw new Error('PLUGIN_DEVTOOLS_DISABLED');
+    if (!this.mainWindow || !record?.enabled || record.manifest.ui?.showDevToolsButton !== true)
+      throw new Error('PLUGIN_DEVTOOLS_DISABLED');
     this.runtimeRouter.openMountedDevTools(this.mainWindow, pluginId, pageId);
   }
 

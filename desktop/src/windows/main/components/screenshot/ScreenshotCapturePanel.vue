@@ -101,7 +101,7 @@ async function saveToKnowledge() {
 }
 
 async function createAiAttachment() {
-  await store.createLatestAiAttachment();
+  await store.sendLatestToAi();
 }
 </script>
 
@@ -251,13 +251,13 @@ async function createAiAttachment() {
         <UiButton
           size="sm"
           variant="primary"
-          :disabled="store.creatingAiAttachment"
+          :disabled="store.creatingAiAttachment || store.sendingToAi"
           @click="createAiAttachment"
         >
           <template #prefix>
             <IconRenderer icon="iconify:lucide:paperclip" :size="13" />
           </template>
-          {{ store.creatingAiAttachment ? '创建中' : 'AI 附件' }}
+          {{ store.sendingToAi ? '发送中' : '发送到 AI' }}
         </UiButton>
       </footer>
     </section>

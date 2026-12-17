@@ -4,7 +4,11 @@ import type { AppTheme } from '@/contracts/app_config';
 export const PLUGIN_UI_TOKENS_VERSION = '1.0.0';
 
 export function toPluginThemeDescriptor(theme: AppTheme): PluginThemeDescriptor {
-  return { mode: theme, tokensVersion: PLUGIN_UI_TOKENS_VERSION };
+  return {
+    mode: theme,
+    tokensVersion: PLUGIN_UI_TOKENS_VERSION,
+    tokenSnapshotId: `@guyantools/ui-core@${PLUGIN_UI_TOKENS_VERSION}`,
+  };
 }
 
 export function isPluginThemeDescriptor(value: unknown): value is PluginThemeDescriptor {

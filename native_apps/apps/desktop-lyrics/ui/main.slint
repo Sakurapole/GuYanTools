@@ -1,0 +1,119 @@
+import { UiTheme, Surface, NativeText, NativeButton, NativeIconButton } from "../../../crates/native-ui-kit-slint/ui/components.slint";
+export { UiTheme }
+
+export component LyricsWindow inherits Window {
+    title: "桌面歌词 · GuYanTools";
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    width: 672px;
+    height: 184px;
+    in property <string> track: "桌面歌词";
+    in property <string> status;
+    in property <string> current;
+    in property <string> following;
+    in property <string> error;
+    in property <bool> browsing;
+    in property <bool> can-prev;
+    in property <bool> can-next;
+    in property <bool> loaded;
+    in property <bool> busy;
+    in property <bool> dark;
+    in property <bool> playing;
+    callback open-file();
+    callback toggle-theme();
+    callback step(int);
+    callback drag();
+    callback close();
+    forward-focus: shortcuts;
+
+    shortcuts := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Escape) { root.close(); return accept; }
+            if (event.modifiers.control && (event.text == "o" || event.text == "O")) {
+                if (!root.busy && !event.repeat) { root.open-file(); }
+                return accept;
+            }
+            if (event.text == Key.LeftArrow && root.can-prev) { root.step(-1); return accept; }
+            if (event.text == Key.RightArrow && root.can-next) { root.step(1); return accept; }
+            return reject;
+        }
+        Surface {
+            border-radius: 20px;
+            background: UiTheme.surface.with-alpha(0.95);
+            border-color: UiTheme.text.with-alpha(0.16);
+            TouchArea {
+                mouse-cursor: move;
+                pointer-event(event) => {
+                    if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) { root.drag(); }
+                }
+            }
+            for h[i] in [8, 16, 23, 13, 6] : Rectangle {
+                x: 22px + i * 5px; y: 30px - self.height / 2;
+                width: 3px; height: h * 1px;
+                border-radius: 1.5px;
+                background: root.dark ? UiTheme.primary-action : UiTheme.primary;
+            }
+            NativeText {
+                x: 56px; y: 14px; width: 238px; height: 32px;
+                vertical-alignment: center; overflow: elide;
+                text: root.track; font-weight: 600;
+            }
+            NativeText {
+                x: 296px; y: 14px; width: 160px; height: 32px;
+                horizontal-alignment: right; vertical-alignment: center;
+                font-size: UiTheme.font-size-sm;
+                color: root.playing && root.dark ? UiTheme.primary-action : UiTheme.text-muted;
+                text: root.status; overflow: elide;
+            }
+            NativeIconButton {
+                x: 470px; y: 15px; size: "sm";
+                icon: root.dark ? @image-url("sun.svg") : @image-url("moon.svg");
+                aria-label: root.dark ? "切换浅色主题" : "切换深色主题";
+                clicked => { root.toggle-theme(); }
+            }
+            NativeButton {
+                x: 510px; y: 15px; width: 100px; size: "sm";
+                label: root.busy ? "载入中" : "载入 LRC";
+                icon: @image-url("folder.svg");
+                disabled: root.busy;
+                clicked => { root.open-file(); }
+            }
+            NativeIconButton {
+                x: 622px; y: 15px; size: "sm";
+                icon: @image-url("close.svg"); aria-label: "关闭桌面歌词";
+                clicked => { root.close(); }
+            }
+            Rectangle {
+                x: 20px; y: 58px; width: parent.width - 40px; height: 1px;
+                background: UiTheme.border;
+            }
+            NativeText {
+                x: 58px; y: 68px; width: parent.width - 116px; height: 60px;
+                text: root.current;
+                horizontal-alignment: center; vertical-alignment: center;
+                font-size: !root.loaded ? 24px : root.current.character-count > 24 ? 20px : root.current.character-count > 17 ? 24px : 31px;
+                font-weight: 700;
+                color: root.dark && root.loaded ? UiTheme.primary-action : UiTheme.text;
+                overflow: elide;
+            }
+            NativeText {
+                x: 42px; y: 129px; width: parent.width - 84px; height: 32px;
+                text: root.error != "" ? root.error : root.following;
+                color: root.error != "" ? UiTheme.danger : UiTheme.text-muted;
+                horizontal-alignment: center; vertical-alignment: center;
+                overflow: elide; font-size: UiTheme.font-size-lg;
+            }
+            if root.browsing : NativeIconButton {
+                x: 18px; y: 84px; icon: @image-url("left.svg");
+                aria-label: "上一行"; disabled: !root.can-prev;
+                clicked => { root.step(-1); }
+            }
+            if root.browsing : NativeIconButton {
+                x: parent.width - self.width - 18px; y: 84px; icon: @image-url("right.svg");
+                aria-label: "下一行"; disabled: !root.can-next;
+                clicked => { root.step(1); }
+            }
+        }
+    }
+}

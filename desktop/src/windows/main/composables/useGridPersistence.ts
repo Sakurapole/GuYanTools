@@ -246,6 +246,7 @@ function toGridItem(widget: HomeWidgetDto): GridItem {
     widgetType: widget.widgetType ?? 'shortcut',
     sizePreset: widget.sizePreset,
     widgetConfig: widget.widgetConfig,
+    responsiveSizes: widget.responsiveSizes,
     col: widget.col,
     row: widget.row,
     colSpan: widget.colSpan,
@@ -300,6 +301,7 @@ function toWidgetUpdatePayload(item: GridItem, categoryId: string) {
     widgetType: item.widgetType,
     sizePreset: item.sizePreset,
     widgetConfig: item.widgetConfig ? toPlainJson(item.widgetConfig) : undefined,
+    responsiveSizes: item.responsiveSizes ? toPlainJson(item.responsiveSizes) : undefined,
     col: item.col,
     row: item.row,
     colSpan: item.colSpan,
@@ -524,6 +526,7 @@ export function useGridPersistence(storageKey: string) {
       ...input,
       action: input.action ? toPlainJson(input.action) : undefined,
       widgetConfig: input.widgetConfig ? toPlainJson(input.widgetConfig) : undefined,
+      responsiveSizes: input.responsiveSizes ? toPlainJson(input.responsiveSizes) : undefined,
       backgroundStyle: toPlainBackgroundStyle(input.backgroundStyle),
     });
   }

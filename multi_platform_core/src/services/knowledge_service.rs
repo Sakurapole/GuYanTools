@@ -4063,7 +4063,11 @@ mod tests {
 
         assert_eq!(imported.document.node.node_type, "document");
         assert_eq!(imported.document.page.page_type, "external_document");
-        assert!(imported.document.page.content_markdown.contains("meeting-notes.md"));
+        assert!(imported
+            .document
+            .page
+            .content_markdown
+            .contains("meeting-notes.md"));
         assert!(imported.document.page.content_text.is_empty());
         assert_eq!(
             imported.document.page.source_asset_id.as_deref(),

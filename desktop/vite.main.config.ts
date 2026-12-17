@@ -31,10 +31,11 @@ export default defineConfig({
         'electron',
         '@guyantools/core'
       ],
-      output: isBuilderElectron ? {
+      // Forge 8 defaults to .cjs. Both build paths use package.json's CommonJS entry.
+      output: {
         format: 'cjs',
         entryFileNames: 'index.js',
-      } : undefined,
+      },
     }
   },
   define: isBuilderElectron ? {

@@ -185,3 +185,25 @@ button:disabled {
   justify-content: center;
   min-width: 0;
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  button {
+    transition: scale var(--gt-motion-press) var(--gt-motion-settle);
+  }
+  :host(:active:not([disabled])) button {
+    scale: 0.97;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :host,
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+  :host(:hover) {
+    transform: none !important;
+  }
+}

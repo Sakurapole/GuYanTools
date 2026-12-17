@@ -1,0 +1,91 @@
+import { Chevron, UiTheme, NativeButton, NativeText, Surface, View, Pressable } from "base.slint";
+
+export component NativeModal inherits Rectangle {
+    in property <View> v;
+    callback send(string,string);
+    private property <bool> drawer: v.kind == "drawer";
+    private property <bool> popup: v.kind == "popup-surface";
+    private property <bool> side: drawer && (v.position == "left" || v.position == "right");
+    private property <bool> showing: v.open;
+    changed showing => { if !root.showing { trigger.focus(); } }
+    trigger := NativeButton {
+        visible: !root.showing;
+        width: self.preferred-width; height: 36px;
+        label: root.v.heading; disabled: root.v.disabled || root.showing;
+        clicked => { root.send("activate", ""); }
+    }
+    if v.open: scope := FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.Tab || e.text == Key.Backtab {
+                if close.has-key-focus && !root.popup { done.focus(); } else { close.focus(); }
+                return accept;
+            }
+            reject
+        }
+        Rectangle {
+            background: root.popup || !root.v.modal ? transparent : UiTheme.overlay;
+            TouchArea { clicked => { root.send("close",root.popup ? "outside" : "mask"); } }
+            Surface {
+                width: root.side ? min(parent.width, root.v.extent*1px) : root.drawer ? parent.width : min(parent.width - 32px,root.popup ? 260px : 380px);
+                height: root.side ? parent.height : min(parent.height,root.popup ? 74px : 198px);
+                x: root.side ? (root.v.position == "right" ? parent.width - self.width : 0px) : (parent.width - self.width)/2;
+                y: root.drawer ? (root.v.position == "bottom" ? parent.height - self.height : 0px) : (parent.height - self.height)/2;
+                border-radius: root.drawer ? 0px : UiTheme.radius-lg;
+                drop-shadow-blur: 22px; drop-shadow-color: UiTheme.overlay; drop-shadow-offset-y: 6px;
+                accessible-role: groupbox; accessible-label: root.v.aria-label;
+                TouchArea {}
+                VerticalLayout {
+                    padding: 20px; spacing: 12px;
+                    HorizontalLayout {
+                        height: 32px;
+                        NativeText { text: root.popup ? root.v.description : root.v.heading; font-size: UiTheme.font-size-lg; font-weight: 600; }
+                        close := NativeButton {
+                            width: 32px; label: "×"; aria-label: "Close"; variant: "ghost";
+                            init => { self.focus(); }
+                            clicked => { root.send("close", ""); }
+                        }
+                    }
+                    if !root.popup: NativeText { text: root.v.description; wrap: word-wrap; vertical-alignment: top; tone: "muted"; }
+                    HorizontalLayout {
+                        visible: !root.popup; height: root.popup ? 0px : 36px; alignment: end;
+                        done := NativeButton { disabled: root.popup; label: root.v.action-label; variant: "primary"; clicked => { root.send("close", ""); } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component NativeTooltip inherits Rectangle {
+    in property <View> v;
+    callback send(string,string);
+    target := NativeButton {
+        label: root.v.label; size: "sm"; disabled: root.v.disabled; width: self.preferred-width; height: 32px;
+        clicked => { root.send("activate", ""); }
+    }
+    private property <bool> hover: target.hovered || target.has-key-focus;
+    changed hover => { if !hover && root.v.open { root.send("close", ""); } }
+    Timer { running: root.hover && !root.v.open; interval: root.v.delay * 1ms; triggered => { root.send("open", ""); } }
+    if v.open && !v.disabled: Rectangle {
+        private property <bool> side: root.v.position == "left" || root.v.position == "right";
+        width: min(parent.width - 20px, hint.preferred-width + 24px); height: 34px;
+        x: clamp(self.side ? (root.v.position == "left" ? target.x - self.width - 8px : target.x + target.width + 8px) : (parent.width - self.width)/2, 6px, parent.width - self.width - 6px);
+        y: self.side ? target.y : root.v.position == "bottom" ? target.y + target.height + 8px : target.y - self.height - 8px;
+        background: UiTheme.text; border-radius: UiTheme.radius-sm;
+        hint := NativeText { text: root.v.description; color: UiTheme.surface; font-size: UiTheme.font-size-sm; }
+    }
+}
+
+export component NativeDisclosure inherits Surface {
+    in property <View> v;
+    callback clicked();
+    height: v.open ? 120px : 48px;
+    animate height { duration: UiTheme.reduced-motion ? 0ms : 200ms; easing: ease-out; }
+    clip: true;
+    NativeButton {
+        y: 0; height: 48px; label: root.v.heading; align-left: true; variant: "ghost"; disabled: root.v.disabled;
+        clicked => { root.clicked(); }
+        Chevron { x: parent.width - 24px; up: root.v.open; }
+    }
+    NativeText { x: 12px; width: parent.width - 24px; y: 55px; text: root.v.description; tone: "muted"; wrap: word-wrap; }
+}

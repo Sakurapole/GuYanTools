@@ -1328,9 +1328,6 @@ class SyncService {
     if (object.collection === 'app.appearance') {
       return { appearance: object.payload as AppConfig['appearance'] };
     }
-    if (object.collection === 'app.bottom_bar') {
-      return { bottomBar: object.payload as AppConfig['bottomBar'] };
-    }
     if (object.collection === 'app.shortcuts') {
       return { shortcuts: object.payload as AppConfig['shortcuts'] };
     }
@@ -1910,7 +1907,6 @@ function getKnowledgeLinkType(payload: unknown): string {
 function isAppConfigCollection(collection: SyncCollectionKind): boolean {
   return (
     collection === 'app.appearance' ||
-    collection === 'app.bottom_bar' ||
     collection === 'app.shortcuts' ||
     collection === 'app.features' ||
     collection === 'app.profile'
@@ -1928,12 +1924,6 @@ function createRemoteConfigForKeepBoth(
     return {
       ...config,
       appearance: remoteObject.payload as AppConfig['appearance'],
-    };
-  }
-  if (remoteObject.collection === 'app.bottom_bar') {
-    return {
-      ...config,
-      bottomBar: remoteObject.payload as AppConfig['bottomBar'],
     };
   }
   if (remoteObject.collection === 'app.shortcuts') {

@@ -15,9 +15,12 @@ describe('SecretService', () => {
       },
     };
     const storage = {
-      isEncryptionAvailable: () => true,
-      encryptString: (value: string) => Buffer.from(`encrypted:${value}`),
-      decryptString: (value: Buffer) => value.toString().replace(/^encrypted:/, ''),
+      isAsyncEncryptionAvailable: async () => true,
+      encryptStringAsync: async (value: string) => Buffer.from(`encrypted:${value}`),
+      decryptStringAsync: async (value: Buffer) => ({
+        result: value.toString().replace(/^encrypted:/, ''),
+        shouldReEncrypt: false,
+      }),
     };
     const service = new SecretService(() => store, storage);
     await service.set('plugin.one', 'token', 'secret-value');

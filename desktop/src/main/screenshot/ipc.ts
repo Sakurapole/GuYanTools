@@ -4,13 +4,13 @@ import path from 'node:path';
 import {
   app,
   BrowserWindow,
-  clipboard,
   desktopCapturer,
   dialog,
   ipcMain,
   nativeImage,
   screen,
 } from 'electron';
+import { writeClipboardImage } from '@/main/clipboard/clipboard_api';
 import type {
   ScreenshotCaptureImage,
   ScreenshotCaptureRequest,
@@ -20,7 +20,7 @@ import type {
 import type { AiChatAttachment } from '@/contracts/ai';
 import type { CreateKnowledgeAssetPayload, KnowledgeAsset } from '@/contracts/knowledge';
 import { dbManager } from '@/core/database';
-import { captureScreenshotRegion, captureRegionFromPreloaded } from './capture';
+import { captureScreenshotRegion, captureScreenshotRegionNative } from './capture';
 import { recognizeScreenshotUiBlocksNative } from './native_recognition';
 import {
   closeScreenshotWindow,
@@ -29,6 +29,8 @@ import {
   showScreenshotWindow,
 } from './window';
 import { detectVisibleWindows } from './window_detection';
+import { pluginHost } from '@/main/plugin-host';
+import { startScreenshotCaptureWithFallback } from './capture_start';
 
 let registered = false;
 
@@ -38,20 +40,56 @@ export function registerScreenshotIpcHandlers() {
 
   registerScreenshotWindowEvents();
 
-  ipcMain.handle('screenshot:start-capture', async (_event, input?: ScreenshotCaptureRequest) =>
-    showScreenshotWindow(input ?? { mode: 'region', recognize: true })
-  );
+  ipcMain.handle('screenshot:start-capture', async (_event, input?: ScreenshotCaptureRequest) => {
+    const request = input ?? { mode: 'region', recognize: true };
+    return startScreenshotCaptureFromHost(request, true);
+  });
 
   ipcMain.handle('screenshot:capture-region', async (event, region, displayId: number) => {
-    // 优先使用预截取缓存，避免隐藏窗口→等待→desktopCapturer→恢复窗口的链路延迟
+    const sourceWindow = BrowserWindow.fromWebContents(event.sender);
+    const nativeStartedAt = Date.now();
     try {
-      return captureRegionFromPreloaded(region, displayId);
-    } catch {
-      // 预截取不可用时回退到原始方式
+      const result = await captureRegionWithoutOverlay(
+        region,
+        displayId,
+        sourceWindow,
+        () => captureScreenshotRegionNative(region, displayId),
+        0,
+        false
+      );
+      console.info('[screenshot] cached native region cropped', {
+        elapsedMs: Date.now() - nativeStartedAt,
+      });
+      return result;
+    } catch (cachedFrameError) {
+      console.warn(
+        '[screenshot] cached frame unavailable; taking a fresh native region',
+        cachedFrameError
+      );
+    }
+
+    try {
+      const freshNative = await captureRegionWithoutOverlay(
+        region,
+        displayId,
+        sourceWindow,
+        () => captureScreenshotRegionNative(region, displayId, true),
+        16,
+        true
+      );
+      return freshNative;
+    } catch (nativeError) {
+      console.warn(
+        '[screenshot] native region capture failed; using Electron fallback',
+        nativeError
+      );
       return captureRegionWithoutOverlay(
         region,
         displayId,
-        BrowserWindow.fromWebContents(event.sender)
+        sourceWindow,
+        () => captureScreenshotRegion(region, displayId),
+        80,
+        true
       );
     }
   });
@@ -98,6 +136,19 @@ export function registerScreenshotIpcHandlers() {
   registerScreenshotOutputHandlers();
 }
 
+export async function startScreenshotCaptureFromHost(
+  request: ScreenshotCaptureRequest,
+  preferNative = false
+) {
+  return startScreenshotCaptureWithFallback(request, {
+    useNative: preferNative || process.env.GUYANTOOLS_NATIVE_SCREENSHOT === '1',
+    startNative: (captureRequest) => pluginHost.startNativeScreenshot(captureRequest),
+    startElectron: (captureRequest) => showScreenshotWindow(captureRequest),
+    onNativeFailure: (error) =>
+      console.warn('[screenshot] native built-in unavailable; using Electron fallback', error),
+  });
+}
+
 async function recognizeImage(
   image: ScreenshotCaptureImage,
   options?: ScreenshotRecognitionOptions
@@ -113,32 +164,41 @@ async function recognizeImage(
   };
 }
 
-async function captureRegionWithoutOverlay(
+async function captureRegionWithoutOverlay<T>(
   region: ScreenshotCaptureImage['region'],
   displayId: number,
-  sourceWindow: BrowserWindow | null
-) {
+  sourceWindow: BrowserWindow | null,
+  capture: () => Promise<T>,
+  compositorWaitMs: number,
+  hideOverlay: boolean
+): Promise<T> {
   const shouldRestoreWindow = Boolean(
     isScreenshotWindow(sourceWindow) && sourceWindow?.isVisible()
   );
-  if (sourceWindow && shouldRestoreWindow) {
+  if (sourceWindow && shouldRestoreWindow && hideOverlay) {
     sourceWindow.hide();
-    await waitForWindowCompositor();
+    await waitForWindowCompositor(compositorWaitMs);
   }
 
+  const captureStartedAt = Date.now();
   try {
-    return await captureScreenshotRegion(region, displayId);
+    const result = await capture();
+    console.info('[screenshot] region capture callback completed', {
+      elapsedMs: Date.now() - captureStartedAt,
+      overlayHidden: hideOverlay && shouldRestoreWindow,
+    });
+    return result;
   } finally {
-    if (sourceWindow && shouldRestoreWindow && !sourceWindow.isDestroyed()) {
+    if (sourceWindow && shouldRestoreWindow && hideOverlay && !sourceWindow.isDestroyed()) {
       sourceWindow.show();
       sourceWindow.focus();
     }
   }
 }
 
-function waitForWindowCompositor() {
+function waitForWindowCompositor(delayMs: number) {
   return new Promise<void>((resolve) => {
-    setTimeout(resolve, 80);
+    setTimeout(resolve, delayMs);
   });
 }
 
@@ -208,7 +268,7 @@ function registerScreenshotOutputHandlers() {
     if (img.isEmpty()) {
       throw new Error('截图图像解码失败');
     }
-    clipboard.writeImage(img);
+    await writeClipboardImage(img.toPNG());
   });
 
   ipcMain.handle(

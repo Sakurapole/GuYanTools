@@ -30,6 +30,12 @@ export const PLUGIN_PERMISSION_META: readonly PluginPermissionMeta[] = [
     description: '在应用内注册页面、组件或命令入口',
   },
   {
+    permission: 'ui.native-window',
+    tier: 'builtin',
+    title: '运行原生窗口',
+    description: '仅允许受宿主信任的内置 Rust 原生窗口进程创建声明的窗口',
+  },
+  {
     permission: 'observability.logs',
     tier: 'default',
     title: '写入插件日志',
@@ -262,11 +268,11 @@ export function getAllowedPermissionsForTrust(trustLevel: PluginTrustLevel): Plu
   );
 }
 
-/** Permissions pre-checked in the install dialog. Elevated items stay opt-in. */
+/** Permissions selected by default in the install dialog; builtin-only entries remain excluded. */
 export function getDefaultApprovedSuggestions(
   declared: readonly PluginPermission[]
 ): PluginPermission[] {
-  return declared.filter((permission) => getPermissionTier(permission) === 'default');
+  return declared.filter((permission) => getPermissionTier(permission) !== 'builtin');
 }
 
 export function diffPermissionSets(

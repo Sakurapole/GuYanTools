@@ -2,11 +2,22 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  HOST_OVERLAY_FADE_MS,
+  TASK_SWITCHER_ENTER_MS,
+  TASK_SWITCHER_LEAVE_MS,
   TASK_SWITCHER_TRANSITION_MS,
+  getHostOverlayTransitionDuration,
+  getHostOverlayTransitionName,
   getTaskCardMove,
   isTaskSwitcherMounted,
   runAfterTaskSwitcherClose,
 } from './task_switcher_transition';
+import { getTaskSwitcherVortexFocus } from './task_switcher_particles';
+import {
+  captureTaskSwitcherContentLeaveState,
+  createTaskSwitcherContentParticles,
+  stepTaskSwitcherContentParticles,
+} from './task_switcher_content_particles';
 
 describe('task switcher transition state', () => {
   it('rotates between stage-manager lists with a reduced-motion fallback', () => {
@@ -38,8 +49,58 @@ describe('task switcher transition state', () => {
     expect(isTaskSwitcherMounted(true)).toBe(true);
   });
 
-  it('uses a short shared duration for overlay and page handoff', () => {
-    expect(TASK_SWITCHER_TRANSITION_MS).toBe(220);
+  it('opens a host overlay synchronously without waiting for an animation frame', () => {
+    const component = readFileSync(
+      resolve(process.cwd(), 'src/windows/main/components/taskswitcher/TaskSwitcher.vue'),
+      'utf8'
+    );
+
+    expect(component).toMatch(
+      /if \(props\.overlayControlled\) \{\s*open\.value = true;\s*return;\s*\}/
+    );
+  });
+
+  it('configures swirling particle vortex durations for enter and leave while keeping non-switcher overlays fast', () => {
+    expect(TASK_SWITCHER_ENTER_MS).toBe(520);
+    expect(TASK_SWITCHER_LEAVE_MS).toBe(420);
+    expect(TASK_SWITCHER_TRANSITION_MS).toBe(TASK_SWITCHER_LEAVE_MS);
+
+    expect(getHostOverlayTransitionName('task-switcher')).toBe('host-overlay-vortex');
+    expect(getHostOverlayTransitionName('task-manager')).toBe('host-overlay-fade');
+    expect(getHostOverlayTransitionName('plugin-app-menu')).toBe('host-overlay-fade');
+
+    expect(getHostOverlayTransitionDuration('task-switcher', false)).toEqual({
+      enter: TASK_SWITCHER_ENTER_MS,
+      leave: TASK_SWITCHER_LEAVE_MS,
+    });
+    expect(getHostOverlayTransitionDuration('task-manager', false)).toEqual({
+      enter: HOST_OVERLAY_FADE_MS,
+      leave: HOST_OVERLAY_FADE_MS,
+    });
+    expect(getHostOverlayTransitionDuration('task-switcher', true)).toEqual({
+      enter: 1,
+      leave: 1,
+    });
+  });
+
+  it('wires particle canvas and vortex classes in OverlayApp and TaskSwitcher', () => {
+    const overlayApp = readFileSync(
+      resolve(process.cwd(), 'src/windows/main/OverlayApp.vue'),
+      'utf8'
+    );
+    const taskSwitcher = readFileSync(
+      resolve(process.cwd(), 'src/windows/main/components/taskswitcher/TaskSwitcher.vue'),
+      'utf8'
+    );
+    const styles = readFileSync(
+      resolve(process.cwd(), 'src/windows/main/components/taskswitcher/task_switcher.scss'),
+      'utf8'
+    );
+
+    expect(overlayApp).toContain('<TaskSwitcherParticleCanvas');
+    expect(taskSwitcher).toContain('<TaskSwitcherParticleCanvas');
+    expect(styles).toContain('.host-overlay-vortex-enter-from');
+    expect(styles).toContain('.host-overlay-vortex-leave-to');
   });
 
   it('calculates the inverse position and size for tab layout movement', () => {
@@ -61,5 +122,49 @@ describe('task switcher transition state', () => {
       called = true;
     });
     expect(called).toBe(true);
+  });
+});
+
+describe('task switcher content particles', () => {
+  const focus = getTaskSwitcherVortexFocus(1440, 900, 'grid');
+
+  function sampleSurface() {
+    return {
+      width: 1,
+      height: 1,
+      getContext: () => ({ getImageData: () => ({ data: [50, 100, 150, 255] }) }),
+    } as unknown as HTMLCanvasElement;
+  }
+
+  it('centers grid content and uses the right rail for stage-manager', () => {
+    expect(focus.cx).toBeCloseTo(720, 1);
+    expect(getTaskSwitcherVortexFocus(1440, 900, 'stage-manager').cx).toBeGreaterThan(1200);
+  });
+
+  it('assembles only sampled pixels at their original position and color', () => {
+    const particles = createTaskSwitcherContentParticles(sampleSurface(), focus, 42);
+    stepTaskSwitcherContentParticles(particles, 'entering', 1, focus);
+    expect(particles).toHaveLength(1);
+    expect(particles[0]).toMatchObject({
+      x: 0.5,
+      y: 0.5,
+      red: 50,
+      green: 100,
+      blue: 150,
+      alpha: 1,
+      scale: 1,
+      rotation: 0,
+    });
+  });
+
+  it('disperses from the current position when interrupted mid-entry', () => {
+    const particles = createTaskSwitcherContentParticles(sampleSurface(), focus, 42);
+    stepTaskSwitcherContentParticles(particles, 'entering', 0.45, focus);
+    const { x, y, alpha } = particles[0];
+    captureTaskSwitcherContentLeaveState(particles, focus);
+    stepTaskSwitcherContentParticles(particles, 'leaving', 0, focus);
+    expect(particles[0]).toMatchObject({ x, y, alpha });
+    stepTaskSwitcherContentParticles(particles, 'leaving', 1, focus);
+    expect(particles[0].alpha).toBe(0);
   });
 });
