@@ -7,15 +7,55 @@
   "description": "GuYanTools 插件开发示例：页面、命令、私有存储、工作区和受控网络请求。",
   "pluginApiVersion": "1.0.0",
   "uiApiVersion": "1.0.0",
-  "hostVersionRange": ">=1.0.0",
+  "hostVersionRange": ">=1.2.0",
   "trustLevel": "sandboxed",
-  "runtime": "hybrid",
+  "runtime": "worker",
+  "workerRuntime": "pooled",
+  "executionApiVersion": 1,
   "ui": { "theme": "guyantools", "components": "@guyantools/plugin-ui" },
-  "entry": { "ui": "dist/index.html", "worker": "dist/worker.html" },
-  "permissions": ["ui.contribute", "storage.self", "commands.execute", "workspace.read", "network.fetch"],
+  "entry": { "worker": "dist/worker.js" },
+  "permissions": ["ui.contribute", "storage.self", "settings.self", "commands.execute", "workspace.read", "network.fetch"],
   "capabilities": [],
+  "settings": {
+    "greetingName": {
+      "type": "string", "title": "问候对象", "description": "问候语中的称呼。",
+      "default": "朋友", "minLength": 1, "maxLength": 24
+    },
+    "greetingStyle": {
+      "type": "select", "title": "问候语气", "default": "friendly",
+      "options": [{ "label": "亲切", "value": "friendly" }, { "label": "正式", "value": "formal" }]
+    },
+    "repeatCount": {
+      "type": "number", "title": "问候次数", "default": 1, "minimum": 1, "maximum": 5
+    },
+    "showCount": {
+      "type": "boolean", "title": "显示问候统计", "default": true
+    }
+  },
   "contributes": {
     "pages": [{ "id": "main", "title": "Hello Plugin", "routePath": "/plugins/guyantools.hello-plugin/main" }],
-    "commands": [{ "id": "guyantools.hello-plugin.greet", "title": "生成问候语", "description": "由沙箱 worker 执行问候命令" }]
+    "widgets": [
+      {
+        "id": "greeting", "target": "home", "title": "快捷问候",
+        "description": "点击按钮，向沙箱 Worker 发送问候。",
+        "layout": "fixed", "size": { "colSpan": 3, "rowSpan": 2 },
+        "actionId": "guyantools.hello-plugin.greet", "actionLabel": "发送问候"
+      },
+      {
+        "id": "stats", "target": "home", "title": "问候统计",
+        "description": "显示首页卡片和插件页面的问候次数。",
+        "layout": "responsive",
+        "responsiveSizes": {
+          "narrow": { "colSpan": 2, "rowSpan": 2 },
+          "standard": { "colSpan": 4, "rowSpan": 2 },
+          "wide": { "colSpan": 4, "rowSpan": 3 }
+        },
+        "dataCommandId": "guyantools.hello-plugin.stats"
+      }
+    ],
+    "commands": [
+      { "id": "guyantools.hello-plugin.greet", "title": "生成问候语", "visibility": "public", "keywords": ["你好", "打招呼"], "description": "由沙箱 worker 执行问候命令" },
+      { "id": "guyantools.hello-plugin.stats", "title": "读取问候次数", "visibility": "widget" }
+    ]
   }
 }

@@ -1,0 +1,15 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "skipLibCheck": true,
+    "lib": ["ES2022", "WebWorker"],
+    "types": [],
+    "paths": {
+      "@guyantools/plugin-sdk": ["../../packages/plugin-sdk/dist/index.d.ts"]
+    }
+  },
+  "include": ["src/**/*.ts", "widgets/**/*.ts"]
+}

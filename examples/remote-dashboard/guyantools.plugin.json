@@ -1,0 +1,74 @@
+{
+  "schemaVersion": "1.1",
+  "id": "guyantools.remote-dashboard",
+  "name": "guyantools-remote-dashboard",
+  "displayName": "Remote Dashboard",
+  "version": "0.1.0",
+  "description": "Offline dashboard for recurring tasks using Remote UI v1",
+  "pluginApiVersion": "1.0.0",
+  "uiApiVersion": "1.0.0",
+  "hostVersionRange": ">=1.2.0",
+  "trustLevel": "sandboxed",
+  "runtime": "worker",
+  "workerRuntime": "pooled",
+  "activationEvents": [
+    "onWidgetVisible:panel",
+    "onPage:main"
+  ],
+  "entry": {
+    "worker": "dist/worker.js"
+  },
+  "permissions": [
+    "ui.contribute",
+    "storage.self",
+    "workspace.read"
+  ],
+  "capabilities": [],
+  "contributes": {
+    "widgets": [
+      {
+        "id": "panel",
+        "target": "home",
+        "title": "Daily tasks",
+        "layout": "responsive",
+        "size": {
+          "colSpan": 3,
+          "rowSpan": 2
+        },
+        "render": "remote",
+        "remoteUiVersion": 1,
+        "entry": "dist/widgets/panel.js",
+        "minSize": {
+          "colSpan": 2,
+          "rowSpan": 2
+        },
+        "maxSize": {
+          "colSpan": 6,
+          "rowSpan": 4
+        },
+        "responsiveSizes": {
+          "narrow": {
+            "colSpan": 2,
+            "rowSpan": 2
+          },
+          "standard": {
+            "colSpan": 3,
+            "rowSpan": 2
+          },
+          "wide": {
+            "colSpan": 5,
+            "rowSpan": 3
+          }
+        },
+        "pageId": "main"
+      }
+    ],
+    "pages": [
+      {
+        "id": "main",
+        "title": "Remote Dashboard"
+      }
+    ]
+  },
+  "executionApiVersion": 1
+}

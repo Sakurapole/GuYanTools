@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "test": "guyantools-plugin test",
     "dev": "guyantools-plugin dev",
     "validate": "guyantools-plugin validate",
     "build": "guyantools-plugin build",
