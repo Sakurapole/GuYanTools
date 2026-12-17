@@ -2206,10 +2206,13 @@ impl JsDatabase {
         tokio::task::spawn_blocking(move || {
             db.with_connection(|conn| {
                 let mut stmt = conn.prepare(
-                    "SELECT manifest, enabled, status, install_source, resolved_entry_path, package_name, local_path, error, installed_at, updated_at FROM plugins ORDER BY updated_at DESC"
+                    "SELECT manifest, enabled, status, install_source, resolved_entry_path, package_name,
+                            local_path, error, installed_at, updated_at, resolved_entry_paths_json,
+                            approved_permissions_json FROM plugins ORDER BY updated_at DESC"
                 ).map_err(|e| crate::db::DbError::QueryFailed(e.to_string()))?;
                 let rows = stmt.query_map([], |row| {
-                    let manifest: String = row.get(0)?;
+                    let manifest = serde_json::from_str::<serde_json::Value>(&row.get::<_, String>(0)?)
+                        .unwrap_or(serde_json::Value::Null);
                     let enabled: i64 = row.get(1)?;
                     let status: String = row.get(2)?;
                     let install_source: String = row.get(3)?;
@@ -2219,16 +2222,22 @@ impl JsDatabase {
                     let error: Option<String> = row.get(7)?;
                     let installed_at: String = row.get(8)?;
                     let updated_at: String = row.get(9)?;
+                    let paths = row.get::<_, Option<String>>(10)?
+                        .and_then(|json| serde_json::from_str::<serde_json::Value>(&json).ok())
+                        .filter(|paths| paths.is_object())
+                        .unwrap_or_else(|| serde_json::json!({ "ui": resolved_entry_path }));
+                    let approved = match row.get::<_, Option<String>>(11)? {
+                        Some(json) => serde_json::from_str::<Vec<String>>(&json).unwrap_or_default(),
+                        // Legacy rows had no separate approval list. Preserve their previous grants.
+                        None => serde_json::from_value(manifest["permissions"].clone()).unwrap_or_default(),
+                    };
                     let obj = serde_json::json!({
-                        "manifest": serde_json::from_str::<serde_json::Value>(&manifest).unwrap_or(serde_json::Value::Null),
+                        "manifest": manifest,
                         "enabled": enabled != 0,
                         "status": status,
                         "installSource": serde_json::from_str::<serde_json::Value>(&install_source).unwrap_or(serde_json::Value::Null),
-                        "resolvedEntryPaths": serde_json::json!({ "ui": resolved_entry_path }),
-                        "approvedPermissions": serde_json::from_str::<serde_json::Value>(&manifest)
-                            .ok()
-                            .and_then(|value| value.get("permissions").cloned())
-                            .unwrap_or_else(|| serde_json::json!([])),
+                        "resolvedEntryPaths": paths,
+                        "approvedPermissions": approved,
                         "packageName": package_name,
                         "localPath": local_path,
                         "error": error,
@@ -2263,6 +2272,8 @@ impl JsDatabase {
                 .or_else(|| v["resolvedEntryPath"].as_str())
                 .unwrap_or("")
                 .to_string();
+            let paths_json = v["resolvedEntryPaths"].as_object().map(|_| v["resolvedEntryPaths"].to_string());
+            let approved_json = v["approvedPermissions"].to_string();
             let package_name: Option<String> = v["packageName"].as_str().map(|s| s.to_string());
             let local_path: Option<String> = v["localPath"].as_str().map(|s| s.to_string());
             let error: Option<String> = v["error"].as_str().map(|s| s.to_string());
@@ -2270,21 +2281,26 @@ impl JsDatabase {
 
             db.with_connection(|conn| {
                 conn.execute(
-                    "INSERT INTO plugins (id, manifest, enabled, status, install_source, resolved_entry_path, package_name, local_path, error, installed_at, updated_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, datetime('now'))
+                    "INSERT INTO plugins (id, manifest, enabled, status, install_source, resolved_entry_path,
+                                          package_name, local_path, error, installed_at, updated_at,
+                                          resolved_entry_paths_json, approved_permissions_json)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, datetime('now'), ?11, ?12)
                      ON CONFLICT(id) DO UPDATE SET
                          manifest = excluded.manifest,
                          enabled = excluded.enabled,
                          status = excluded.status,
                          install_source = excluded.install_source,
                          resolved_entry_path = excluded.resolved_entry_path,
+                         resolved_entry_paths_json = excluded.resolved_entry_paths_json,
+                         approved_permissions_json = excluded.approved_permissions_json,
                          package_name = excluded.package_name,
                          local_path = excluded.local_path,
                          error = excluded.error,
                          updated_at = datetime('now')",
                     rusqlite::params![
                         plugin_id, manifest_str, enabled, status, install_source_str,
-                        resolved_entry_path, package_name, local_path, error, installed_at
+                        resolved_entry_path, package_name, local_path, error, installed_at,
+                        paths_json, approved_json
                     ],
                 ).map_err(|e| crate::db::DbError::QueryFailed(e.to_string()))?;
                 Ok(())

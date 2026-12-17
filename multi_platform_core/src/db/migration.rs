@@ -159,6 +159,10 @@ pub fn run_migrations(conn: &Connection) -> DbResult<()> {
             "036_add_home_widget_responsive_sizes",
             include_str!("../../migrations/036_add_home_widget_responsive_sizes.sql"),
         ),
+        (
+            "037_preserve_plugin_runtime_entries",
+            include_str!("../../migrations/037_preserve_plugin_runtime_entries.sql"),
+        ),
     ];
 
     // 执行每个迁移
@@ -330,6 +334,8 @@ mod tests {
     #[test]
     fn test_repair_ai_canvas_tables_when_024_was_already_applied() {
         let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(include_str!("../../migrations/009_add_plugins_table.sql"))
+            .unwrap();
         conn.execute_batch(
             r#"
             CREATE TABLE _migrations (
