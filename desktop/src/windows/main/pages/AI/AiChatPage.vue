@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch, type CSSProperties } 
 import AiAgentReservedPanel from './components/AiAgentReservedPanel.vue';
 import AiAssistantSettingsDialog from './components/AiAssistantSettingsDialog.vue';
 import AiCanvasPanel from './components/AiCanvasPanel.vue';
+import PluginAIToolsChat from '../Plugins/PluginAIToolsChat.vue';
 import AiComposer from './components/AiComposer.vue';
 import AiContextPanel from './components/AiContextPanel.vue';
 import AiMessageList from './components/AiMessageList.vue';
@@ -17,7 +18,7 @@ import UiPersonalizationConfig from '@/windows/main/components/ui/UiPersonalizat
 import UiTabs, { type UiTabItem } from '@/windows/main/components/ui/UiTabs.vue';
 import type { UiSelectOption } from '@/windows/main/components/ui/UiSelect.vue';
 import EditIcon from '@/windows/main/components/svgs/icons/EditIcon.vue';
-import { useContextMenu, type ContextMenuItem } from '@/windows/main/composables/useContextMenu';
+import { textMenuSelection, useContextMenu, type ContextMenuItem } from '@/windows/main/composables/useContextMenu';
 import { buildBackgroundTextVars } from '@/windows/main/utils/backgroundTextColor';
 import {
   resolveThemeBackground,
@@ -311,7 +312,10 @@ function openBackgroundContextMenu(event: MouseEvent, region: keyof AiChatBackgr
       },
     },
   ];
-  contextMenu.open(event.clientX, event.clientY, items);
+  contextMenu.open(
+    event.clientX, event.clientY, items,
+    region === 'conversation' || region === 'composer' ? textMenuSelection(event) : undefined
+  );
 }
 
 async function handleBackgroundConfirm(payload: BackgroundConfirmPayload) {
@@ -835,6 +839,12 @@ async function deleteAssistant(assistantId: string) {
           <AiResearchPanel v-else-if="aiPageMode === 'research'" />
           <AiAgentReservedPanel v-else />
 
+          <PluginAIToolsChat
+            v-if="aiPageMode === 'chat' && aiChatStore.activeConversationId && selectedProvider && selectedModel && activeAssistant?.toolCallMode !== 'none'"
+            :conversation-id="aiChatStore.activeConversationId"
+            :provider-id="selectedProvider.id"
+            :model-id="selectedModel.id"
+          />
           <AiComposer
             ref="composerRef"
             v-if="aiPageMode === 'chat'"
@@ -944,7 +954,7 @@ async function deleteAssistant(assistantId: string) {
 
 .ai-chat-workspace__chat {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
   width: calc(100% - 8px);
   height: calc(100% - 6px);
   margin: 6px 0 0 8px;
