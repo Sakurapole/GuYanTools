@@ -4,6 +4,7 @@ import { EventEmitter } from 'node:events';
 import { promisify } from 'node:util';
 import * as nativeCore from '@guyantools/core';
 import { dbManager } from '../../core/database';
+import { emitPluginDomainEvent, isDomainIdentifier } from '../plugin-host/domain_events';
 import type {
   ConnectSshInput,
   CreateSshProfileInput,
@@ -35,6 +36,7 @@ const execFileAsync = promisify(execFile);
 
 type JsSshHostConstructor = new (db: unknown) => {
   registerEventSink(callback: (payload: string) => void): void;
+  unregisterEventSink?(): void;
   listProfiles(): Promise<SshProfile[]>;
   listFolders(): Promise<SshProfileFolder[]>;
   createFolder(input: unknown): Promise<SshProfileFolder>;
@@ -100,7 +102,9 @@ class SshHost {
     if (this.initialized) return;
     const db = dbManager.getDatabase();
     this.host = new JsSshHost(db);
-    this.host.registerEventSink((payload: string) => {
+    const host = this.host;
+    host.registerEventSink((payload: string) => {
+      if (!this.initialized || this.host !== host) return;
       try {
         const rawEvent = JSON.parse(payload) as SshEventEnvelope;
         const currentGeneration = this.bufferGenerations.get(rawEvent.sessionId) ?? 0;
@@ -109,6 +113,21 @@ class SshHost {
         this.bufferGenerations.set(rawEvent.sessionId, eventGeneration);
         this.updateSessionBuffer(rawEvent);
         const event = this.withAttachedTarget({ ...rawEvent, bufferGeneration: eventGeneration });
+        if (
+          (event.eventType === 'state' || event.eventType === 'exit') &&
+          isDomainIdentifier(event.sessionId)
+        ) {
+          const data = { sessionId: event.sessionId };
+          if (
+            event.eventType === 'exit' ||
+            event.status === 'exited' ||
+            event.status === 'disconnected'
+          ) {
+            emitPluginDomainEvent({ name: 'ssh.disconnected', data });
+          } else if (event.status === 'connected') {
+            emitPluginDomainEvent({ name: 'ssh.connected', data });
+          }
+        }
         this.emitter.emit('event', event);
         if (event.eventType === 'data') {
           this.queueDataBroadcast(event);
@@ -122,6 +141,19 @@ class SshHost {
     });
     this.initialized = true;
     console.log('[SshHost] Initialized');
+  }
+
+  dispose() {
+    if (!this.initialized) return;
+    this.initialized = false;
+    this.host.unregisterEventSink?.();
+    if (this.dataBroadcastTimer) clearTimeout(this.dataBroadcastTimer);
+    this.dataBroadcastTimer = null;
+    this.pendingDataBroadcasts.clear();
+    this.emitter.removeAllListeners();
+    this.sessionBuffers.clear();
+    this.bufferGenerations.clear();
+    this.attachedTargets.clear();
   }
 
   // ── Event subscription ───────────────────────────────────────

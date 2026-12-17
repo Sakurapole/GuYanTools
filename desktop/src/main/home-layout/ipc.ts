@@ -11,6 +11,7 @@ import type {
   UpdateHomeWidgetPayload,
   HomeLayoutMediaPayload,
 } from '@/contracts/home_layout';
+import { emitWidgetChanges, layoutWidgets, savedWidgets } from './events';
 import { getActiveHomeWorkspaceKey } from '../home-profile/ipc';
 
 let registered = false;
@@ -227,13 +228,20 @@ export function registerHomeLayoutIpcHandlers() {
   );
 
   ipcMain.handle('home-layout:delete-category', async (_event, categoryId: string) => {
+    const previous = await savedWidgets();
     await dbManager.getDatabase().deleteHomeCategory(categoryId);
+    if (previous)
+      emitWidgetChanges(
+        previous.workspaceKey,
+        previous.widgets.filter((w) => w.categoryId === categoryId),
+        []
+      );
   });
 
   ipcMain.handle('home-layout:create-widget', async (_event, input: CreateHomeWidgetPayload) => {
     const workspaceKey = await getActiveHomeWorkspaceKey();
     const background = await prepareBackground(input);
-    return dbManager.getDatabase().createHomeWidget({
+    const widget = await dbManager.getDatabase().createHomeWidget({
       id: input.id,
       workspaceKey,
       categoryId: input.categoryId,
@@ -257,13 +265,22 @@ export function registerHomeLayoutIpcHandlers() {
       backgroundStyle: serializeJson(background.backgroundStyle),
       hidden: input.hidden,
     });
+    emitWidgetChanges(workspaceKey, [], [widget]);
+    return widget;
   });
 
   ipcMain.handle(
     'home-layout:update-widget',
     async (_event, widgetId: string, input: UpdateHomeWidgetPayload) => {
       const background = await prepareBackground(input);
-      return dbManager.getDatabase().updateHomeWidget(widgetId, {
+      const track =
+        input.colSpan !== undefined ||
+        input.rowSpan !== undefined ||
+        input.responsiveSizes !== undefined ||
+        input.widgetConfig !== undefined ||
+        input.sourceType !== undefined;
+      const previous = track ? await savedWidgets() : undefined;
+      const widget = await dbManager.getDatabase().updateHomeWidget(widgetId, {
         categoryId: input.categoryId,
         label: input.label,
         icon: input.icon,
@@ -285,11 +302,21 @@ export function registerHomeLayoutIpcHandlers() {
         backgroundStyle: serializeJson(background.backgroundStyle),
         hidden: input.hidden,
       });
+      const old = previous?.widgets.find((w) => w.id === widgetId);
+      if (previous && old) emitWidgetChanges(previous.workspaceKey, [old], [widget]);
+      return widget;
     }
   );
 
   ipcMain.handle('home-layout:delete-widget', async (_event, widgetId: string) => {
+    const previous = await savedWidgets();
     await dbManager.getDatabase().deleteHomeWidget(widgetId);
+    if (previous)
+      emitWidgetChanges(
+        previous.workspaceKey,
+        previous.widgets.filter((w) => w.id === widgetId),
+        []
+      );
   });
 
   ipcMain.handle('home-layout:import-layout', async (_event, input: ImportHomeLayoutPayload) => {
@@ -335,8 +362,10 @@ export function registerHomeLayoutIpcHandlers() {
         };
       })
     );
-    const result = dbManager.getDatabase().importHomeLayout(workspaceKey, { categories });
-    return deserializeLayout(await result);
+    const previous = await savedWidgets(workspaceKey);
+    const result = await dbManager.getDatabase().importHomeLayout(workspaceKey, { categories });
+    if (previous) emitWidgetChanges(workspaceKey, previous.widgets, layoutWidgets(result));
+    return deserializeLayout(result);
   });
 
   registered = true;

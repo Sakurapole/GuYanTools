@@ -37,6 +37,13 @@ class TerminalHost {
     });
   }
 
+  dispose() {
+    this.host.unregisterEventSink?.();
+    this.emitter.removeAllListeners();
+    this.elevatedBroker.removeAllListeners('event');
+    this.sessionBuffers.clear();
+  }
+
   onEvent(listener: (event: TerminalEventEnvelope) => void) {
     this.emitter.on('event', listener);
     return () => this.emitter.off('event', listener);

@@ -60,6 +60,7 @@ class FtpSchedulerService {
   private readonly runningTaskMap = new Map<string, string>();
   private timer: NodeJS.Timeout | null = null;
   private initialized = false;
+  private unsubscribeEvents?: () => void;
   private readonly legacyStateFile = path.join(app.getPath('userData'), 'ftp_schedules.json');
 
   async initialize() {
@@ -75,7 +76,7 @@ class FtpSchedulerService {
         console.error('[FtpScheduler] Scheduled task tick failed:', error);
       });
     }, 30_000);
-    ftpHost.onEvent((event) => this.handleFtpEvent(event));
+    this.unsubscribeEvents = ftpHost.onEvent((event) => this.handleFtpEvent(event));
     this.initialized = true;
   }
 
@@ -141,6 +142,9 @@ class FtpSchedulerService {
   }
 
   dispose() {
+    this.unsubscribeEvents?.();
+    this.unsubscribeEvents = undefined;
+    this.initialized = false;
     if (this.timer) {
       clearInterval(this.timer);
       this.timer = null;

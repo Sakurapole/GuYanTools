@@ -1,3 +1,4 @@
+import { emitKnowledgeEvent } from './events';
 import { dialog } from 'electron';
 import { createHash, randomUUID } from 'node:crypto';
 import * as fs from 'node:fs/promises';
@@ -72,10 +73,11 @@ export async function createKnowledgeEditorSession(input: { pluginId: string; ed
         const next = await db().createKnowledgeAssetVersion({ assetId: asset.id, version: latest.version + 1, hash, storagePath: finalPath, sizeBytes: bytes.length, metadataJson: JSON.stringify({ pluginId: input.pluginId, editorId: input.editorId, formatId: input.formatId }) });
         if (next.storagePath !== finalPath) await fs.rm(finalPath, { force: true });
         currentVersion = next.version; context.currentVersion = currentVersion;
+        if (next.storagePath === finalPath) emitKnowledgeEvent('knowledge.updated', input.pageId);
         return { assetHandle: asset.id, version: next.version, hash };
       } catch (error) { await fs.rm(tempPath, { force: true }).catch((): void => undefined); await fs.rm(finalPath, { force: true }).catch((): void => undefined); throw error; }
     },
-    saveDerivedContent: async (derived) => { const nextProperties = { ...properties, schema: 'guyantools.external-editor-page', version: 1, pluginId: input.pluginId, editorId: input.editorId, formatId: input.formatId, originalAssetId: asset.id, workingAssetId: asset.id, currentVersion, derivedText: derived.contentText, derivedMarkdown: derived.contentMarkdown, pluginSchemaVersion: derived.pluginSchemaVersion, updatedAt: new Date().toISOString() }; await db().updateKnowledgePage(input.pageId, { contentText: derived.contentText, contentMarkdown: derived.contentMarkdown ?? '', propertiesJson: JSON.stringify(nextProperties) }); },
+    saveDerivedContent: async (derived) => { const nextProperties = { ...properties, schema: 'guyantools.external-editor-page', version: 1, pluginId: input.pluginId, editorId: input.editorId, formatId: input.formatId, originalAssetId: asset.id, workingAssetId: asset.id, currentVersion, derivedText: derived.contentText, derivedMarkdown: derived.contentMarkdown, pluginSchemaVersion: derived.pluginSchemaVersion, updatedAt: new Date().toISOString() }; await db().updateKnowledgePage(input.pageId, { contentText: derived.contentText, contentMarkdown: derived.contentMarkdown ?? '', propertiesJson: JSON.stringify(nextProperties) }); emitKnowledgeEvent('knowledge.updated', input.pageId); },
     exportFile: async (payload) => { const result = await dialog.showSaveDialog({ defaultPath: payload.fileName, filters: [{ name: payload.mimeType, extensions: [path.extname(payload.fileName).replace('.', '') || 'bin'] }] }); if (result.canceled || !result.filePath) return ''; await fs.writeFile(result.filePath, bytesFromBase64(payload.bytesBase64)); return path.basename(result.filePath); },
     setDirty: async () => undefined,
     setReady: async () => undefined,

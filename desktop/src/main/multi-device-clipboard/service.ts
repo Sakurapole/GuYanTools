@@ -24,6 +24,7 @@ import type {
 
 type NativeMultiDeviceClipboardHost = {
   registerEventSink(callback: (payload: string) => void): void;
+  unregisterEventSink?(): void;
   getOrCreateLocalDevice(name: string): Promise<MultiDeviceClipboardDevice>;
   startDiscovery(config: {
     deviceId: string;
@@ -93,13 +94,13 @@ class MultiDeviceClipboardService {
   private lastWindowsImageFileDropPaths: string[] = [];
   private captureInFlight = false;
   private initialized = false;
+  private discoveryGeneration = 0;
   private readonly pairingRequests = new Map<string, MultiDeviceClipboardPairingRequest>();
   private readonly notifiedDiscoveredDeviceIds = new Set<string>();
 
   async initialize() {
     if (this.initialized) return;
     this.host = new NativeMultiDeviceClipboardHostConstructor(dbManager.getDatabase());
-    this.host.registerEventSink((payload) => this.handleNativeEvent(payload));
     this.config = await appConfigManager.getConfig();
     this.unsubscribeConfig = appConfigManager.subscribe((config, patch) => {
       if (!patch?.features?.multiDeviceClipboard) {
@@ -114,7 +115,13 @@ class MultiDeviceClipboardService {
     this.initialized = true;
   }
 
+  disconnectEvents() {
+    this.discoveryGeneration++;
+    this.host?.unregisterEventSink?.();
+  }
+
   async dispose() {
+    this.disconnectEvents();
     this.unsubscribeConfig?.();
     this.unsubscribeConfig = undefined;
     this.stopPolling();
@@ -264,6 +271,7 @@ class MultiDeviceClipboardService {
     this.config = config;
     const feature = config.features.multiDeviceClipboard;
     if (!feature.enabled) {
+      this.disconnectEvents();
       this.stopPolling();
       this.host?.stopDiscovery();
       await this.stopServer();
@@ -271,12 +279,18 @@ class MultiDeviceClipboardService {
       return;
     }
 
+    const generation = ++this.discoveryGeneration;
     await this.ensureServer();
+    if (generation !== this.discoveryGeneration) return;
     const configuredName = feature.deviceName?.trim() || os.hostname() || 'GuYanTools';
     if (this.localDevice && this.localDevice.name !== configuredName) {
       this.localDevice = null;
     }
     const localDevice = await this.ensureLocalDevice();
+    if (generation !== this.discoveryGeneration) return;
+    this.requireHost().registerEventSink(payload => {
+      if (generation === this.discoveryGeneration) this.handleNativeEvent(payload);
+    });
     this.startDiscovery(localDevice, feature);
     this.startPolling();
     this.emit({ type: 'status-changed', enabled: true });

@@ -1,3 +1,4 @@
+import { emitPluginDomainEvent } from '../plugin-host/domain_events';
 import { ipcMain } from 'electron';
 import { dbManager } from '../../core/database';
 import type { DeleteHomeProfileResult, HomeProfileDto } from '@/contracts/home_profile';
@@ -39,6 +40,7 @@ export function registerHomeProfileIpcHandlers() {
 
   ipcMain.handle('home-profile:set-active', async (_event, key: string) => {
     const profile = await dbManager.getDatabase().setActiveHomeWorkspaceKey(key);
+    emitPluginDomainEvent({ name: 'workspace.changed', workspaceKey: profile.key, data: {} });
     return serializeProfile(profile);
   });
 
@@ -49,11 +51,20 @@ export function registerHomeProfileIpcHandlers() {
 
   ipcMain.handle('home-profile:rename', async (_event, key: string, name: string) => {
     const profile = await dbManager.getDatabase().renameHomeWorkspace(key, name);
+    if (key === (await getActiveHomeWorkspaceKey()))
+      emitPluginDomainEvent({ name: 'workspace.changed', workspaceKey: key, data: {} });
     return serializeProfile(profile);
   });
 
   ipcMain.handle('home-profile:delete', async (_event, key: string) => {
+    const previous = await getActiveHomeWorkspaceKey();
     const activeProfileKey = await dbManager.getDatabase().deleteHomeWorkspace(key);
+    if (previous !== activeProfileKey)
+      emitPluginDomainEvent({
+        name: 'workspace.changed',
+        workspaceKey: activeProfileKey,
+        data: {},
+      });
     const profiles = await listProfiles();
     return { activeProfileKey, profiles } satisfies DeleteHomeProfileResult;
   });

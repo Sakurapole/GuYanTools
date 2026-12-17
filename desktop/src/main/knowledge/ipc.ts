@@ -5,6 +5,7 @@ import * as fs from 'node:fs/promises';
 import path from 'node:path';
 import { dbManager, JsDatabase } from '../../core/database';
 import { appConfigManager } from '../app-config/manager';
+import { emitKnowledgeEvent } from './events';
 import { previewKnowledgeFile } from './text_extractor';
 import type {
   BindKnowledgeTagPayload,
@@ -365,6 +366,10 @@ async function importKnowledgeFiles(
         metadataJson: JSON.stringify(metadata),
       });
       imported.push(result);
+      emitKnowledgeEvent(
+        result.duplicateAsset ? 'knowledge.updated' : 'knowledge.created',
+        result.document.node.id
+      );
     } catch (error) {
       skipped.push(`${sourcePath}: ${error instanceof Error ? error.message : String(error)}`);
     }
@@ -570,9 +575,11 @@ export function registerKnowledgeIpcHandlers() {
     db().createKnowledgeFolder(input)
   );
 
-  ipcMain.handle('knowledge:create-page', async (_event, input: CreateKnowledgePagePayload) =>
-    db().createKnowledgePage(input)
-  );
+  ipcMain.handle('knowledge:create-page', async (_event, input: CreateKnowledgePagePayload) => {
+    const result = await db().createKnowledgePage(input);
+    emitKnowledgeEvent('knowledge.created', result.node.id);
+    return result;
+  });
 
   ipcMain.handle('knowledge:get-page', async (_event, pageId: string) =>
     db().getKnowledgePage(pageId)
@@ -580,8 +587,11 @@ export function registerKnowledgeIpcHandlers() {
 
   ipcMain.handle(
     'knowledge:update-page',
-    async (_event, pageId: string, input: UpdateKnowledgePagePayload) =>
-      db().updateKnowledgePage(pageId, input)
+    async (_event, pageId: string, input: UpdateKnowledgePagePayload) => {
+      const result = await db().updateKnowledgePage(pageId, input);
+      emitKnowledgeEvent('knowledge.updated', result.node.id);
+      return result;
+    }
   );
 
   ipcMain.handle(
@@ -699,27 +709,36 @@ export function registerKnowledgeIpcHandlers() {
 
   ipcMain.handle(
     'knowledge:move-node',
-    async (_event, nodeId: string, input: MoveKnowledgeNodePayload) =>
-      db().moveKnowledgeNode(nodeId, input)
+    async (_event, nodeId: string, input: MoveKnowledgeNodePayload) => {
+      const result = await db().moveKnowledgeNode(nodeId, input);
+      emitKnowledgeEvent('knowledge.updated', result.id);
+      return result;
+    }
   );
 
   ipcMain.handle(
     'knowledge:update-node',
-    async (_event, nodeId: string, input: UpdateKnowledgeNodePayload) =>
-      db().updateKnowledgeNode(nodeId, input)
+    async (_event, nodeId: string, input: UpdateKnowledgeNodePayload) => {
+      const result = await db().updateKnowledgeNode(nodeId, input);
+      emitKnowledgeEvent('knowledge.updated', result.id);
+      return result;
+    }
   );
 
-  ipcMain.handle('knowledge:archive-node', async (_event, nodeId: string) =>
-    db().archiveKnowledgeNode(nodeId)
-  );
+  ipcMain.handle('knowledge:archive-node', async (_event, nodeId: string) => {
+    const result = await db().archiveKnowledgeNode(nodeId);
+    emitKnowledgeEvent('knowledge.updated', result.id);
+    return result;
+  });
 
   ipcMain.handle('knowledge:toggle-favorite', async (_event, nodeId: string, favorite: boolean) =>
     db().toggleKnowledgeFavorite(nodeId, favorite)
   );
 
-  ipcMain.handle('knowledge:delete-node', async (_event, nodeId: string) =>
-    db().deleteKnowledgeNode(nodeId)
-  );
+  ipcMain.handle('knowledge:delete-node', async (_event, nodeId: string) => {
+    await db().deleteKnowledgeNode(nodeId);
+    emitKnowledgeEvent('knowledge.deleted', nodeId);
+  });
 
   registered = true;
 }

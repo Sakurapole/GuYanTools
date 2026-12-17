@@ -7,6 +7,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as nativeCore from '@guyantools/core';
 import { dbManager } from '../../core/database';
+import { emitPluginDomainEvent, isDomainIdentifier } from '../plugin-host/domain_events';
 import type {
   ConnectFtpInput,
   CreateFtpSessionFolderInput,
@@ -32,6 +33,7 @@ import type {
 
 type JsFtpHostConstructor = new (db: unknown) => {
   registerEventSink(callback: (payload: string) => void): void;
+  unregisterEventSink?(): void;
   listProfiles(): Promise<FtpProfile[]>;
   listFolders(): Promise<FtpSessionFolder[]>;
   createFolder(input: unknown): Promise<FtpSessionFolder>;
@@ -123,9 +125,23 @@ class FtpHost {
     if (this.initialized) return;
     const db = dbManager.getDatabase();
     this.host = new JsFtpHost(db);
-    this.host.registerEventSink((payload: string) => {
+    const host = this.host;
+    host.registerEventSink((payload: string) => {
+      if (!this.initialized || this.host !== host) return;
       try {
         const event = JSON.parse(payload) as FtpEventEnvelope;
+        const task = event.task;
+        if (
+          event.eventType === 'taskState' &&
+          task?.status === 'completed' &&
+          isDomainIdentifier(task.id) &&
+          (task.direction === 'upload' || task.direction === 'download')
+        ) {
+          emitPluginDomainEvent({
+            name: task.direction === 'upload' ? 'ftp.uploaded' : 'ftp.downloaded',
+            data: { taskId: task.id },
+          });
+        }
         this.emitter.emit('event', event);
         this.broadcast(event);
       } catch (error) {
@@ -133,6 +149,16 @@ class FtpHost {
       }
     });
     this.initialized = true;
+  }
+
+  dispose() {
+    if (!this.initialized) return;
+    this.initialized = false;
+    this.host.unregisterEventSink?.();
+    this.emitter.removeAllListeners();
+    for (const tempPath of this.externalDraftWatchers.keys()) {
+      void this.disposeExternalDraft(tempPath, false);
+    }
   }
 
   async listProfiles() {

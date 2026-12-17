@@ -1,6 +1,9 @@
 import { ipcMain } from 'electron';
 import { dbManager, JsDatabase } from '../../core/database';
+import { emitTodoEvent } from './events';
 import type {
+  CompleteTodoResult,
+  Todo,
   CreateTodoListPayload,
   UpdateTodoListPayload,
   CreateTodoPayload,
@@ -204,7 +207,7 @@ export function registerTodoIpcHandlers() {
   // ==================== 任务 ====================
 
   ipcMain.handle('todo:create-todo', async (_event, input: CreateTodoPayload) => {
-    return db().createTodo({
+    const todo: Todo = await db().createTodo({
       id: input.id,
       listId: input.listId,
       title: input.title,
@@ -215,6 +218,8 @@ export function registerTodoIpcHandlers() {
       repeatRule: input.repeatRule,
       sortOrder: input.sortOrder,
     });
+    emitTodoEvent('todo.created', todo);
+    return todo;
   });
 
   ipcMain.handle('todo:update-todo', async (_event, todoId: string, input: UpdateTodoPayload) => {
@@ -236,7 +241,10 @@ export function registerTodoIpcHandlers() {
   });
 
   ipcMain.handle('todo:complete-todo', async (_event, todoId: string) => {
-    return db().completeTodo(todoId);
+    const result: CompleteTodoResult = await db().completeTodo(todoId);
+    emitTodoEvent('todo.completed', result.completedTodo);
+    if (result.nextTodo) emitTodoEvent('todo.created', result.nextTodo);
+    return result;
   });
 
   ipcMain.handle('todo:uncomplete-todo', async (_event, todoId: string) => {
