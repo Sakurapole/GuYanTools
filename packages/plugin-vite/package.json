@@ -8,5 +8,5 @@
   "files": ["dist"],
   "scripts": { "build": "tsc --emitDeclarationOnly --outDir dist && vite build", "prepack": "pnpm run build" },
   "dependencies": { "@vitejs/plugin-react": "^4.3.4", "@vitejs/plugin-vue": "^6.0.1", "vite": "^7.0.4" },
-  "devDependencies": { "typescript": "^5.8.3" }
+  "devDependencies": { "@guyantools/plugin-sdk": "workspace:*", "typescript": "^5.8.3" }
 }

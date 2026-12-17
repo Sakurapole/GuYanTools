@@ -529,6 +529,9 @@ importers:
         specifier: ^7.0.4
         version: 7.3.1(@types/node@24.19.2)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(terser@5.46.1)(yaml@2.8.2)
     devDependencies:
+      '@guyantools/plugin-sdk':
+        specifier: workspace:*
+        version: link:../plugin-sdk
       typescript:
         specifier: ^5.8.3
         version: 5.9.2

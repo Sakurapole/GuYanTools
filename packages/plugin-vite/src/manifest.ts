@@ -1,5 +1,7 @@
+import type { PluginWidgetContribution } from '@guyantools/plugin-sdk';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { POOLED_WORKER_ENTRY, validateCapabilityDeclarations, validateCapabilityDependencies, validateActivationPolicy, validateCommandBindings, validatePluginSettings, validateRemoteWidgetRuntime } from '@guyantools/plugin-sdk';
 
 const DEV_FIELDS = ['dev', 'devServer', 'uiUrl', 'workerUrl'] as const;
 
@@ -9,12 +11,14 @@ export function validateProductionManifest(
   if (!manifest || typeof manifest !== 'object')
     throw new Error('PLUGIN_MANIFEST_INVALID: manifest must be an object');
   const value = manifest as Record<string, any>;
-  if (value.workerRuntime !== undefined && value.workerRuntime !== 'browser')
-    throw new Error('PLUGIN_RUNTIME_INVALID: third-party workerRuntime must be browser');
   if (value.trustLevel !== undefined && value.trustLevel !== 'sandboxed')
     throw new Error('PLUGIN_TRUST_UNSUPPORTED: third-party plugins must be sandboxed');
+  validateActivationPolicy(manifest);
+  validateCapabilityDeclarations(value.capabilities ?? [], value.id);
+  validateCapabilityDependencies(value.dependencies);
+  validatePluginSettings(value.settings);
   const allowedContributions = new Set([
-    'pages', 'widgets', 'commands', 'menus', 'shortcuts', 'backgroundTasks', 'knowledgeEditors',
+    'pages', 'widgets', 'commands', 'menus', 'shortcuts', 'backgroundTasks', 'events', 'aiTools', 'extensions', 'quickLaunch', 'knowledgeEditors',
   ]);
   if (value.contributes !== undefined) {
     if (!value.contributes || typeof value.contributes !== 'object' || Array.isArray(value.contributes))
@@ -30,6 +34,7 @@ export function validateProductionManifest(
         throw new Error('PLUGIN_CONTRIBUTION_INVALID: invalid or duplicate command');
       commandIds.add(command.id);
     }
+    validateCommandBindings(value.id, value.permissions, value.contributes);
     for (const field of ['menus', 'shortcuts', 'backgroundTasks']) {
       const entries = value.contributes[field] ?? [];
       if (!Array.isArray(entries)) throw new Error(`PLUGIN_CONTRIBUTION_INVALID: ${field} must be an array`);
@@ -80,6 +85,7 @@ export function validateProductionManifest(
       }
     }
   }
+  validateRemoteWidgetRuntime(value);
   for (const field of DEV_FIELDS)
     if (field in value)
       throw new Error(`PLUGIN_MANIFEST_DEV_FIELD: ${field} is not allowed in production`);
@@ -90,7 +96,7 @@ export function validateProductionManifest(
       entry.split(/[\\/]/).includes('..') || /^[a-z][a-z\d+.-]*:/i.test(entry))
       throw new Error(`PLUGIN_ENTRY_INVALID: entry.${kind} must be relative`);
   }
-  if (value.entry.worker !== undefined && !/\.html?$/i.test(value.entry.worker))
+  if (value.workerRuntime !== 'pooled' && value.entry.worker !== undefined && !/\.html?$/i.test(value.entry.worker))
     throw new Error('PLUGIN_ENTRY_INVALID: entry.worker must be HTML');
 }
 
@@ -110,6 +116,20 @@ export async function copyProductionManifest(
       ...(entries.worker ? { worker: entries.worker } : {}),
     },
   };
+  const widgets: PluginWidgetContribution[] = input.contributes?.widgets ?? [];
+  const remote = widgets.filter(widget => widget.render === 'remote');
+  if (input.workerRuntime === 'pooled') {
+    validateProductionManifest(output);
+    if (!(await fs.lstat(path.join(outDir, 'worker.js')).catch(() => undefined))?.isFile())
+      throw new Error('PLUGIN_BUILD_ENTRY_MISSING: ' + POOLED_WORKER_ENTRY);
+  } else if (remote.length) {
+    for (const entry of [output.entry.worker, ...remote.map(widget => widget.entry)]) {
+      const relative = entry.replace(/^\.\//, '');
+      const file = path.join(outDir, relative.slice('dist/'.length));
+      if (!relative.startsWith('dist/') || !(await fs.lstat(file).catch(() => undefined))?.isFile())
+        throw new Error('PLUGIN_BUILD_ENTRY_MISSING: ' + entry);
+    }
+  }
   await fs.writeFile(
     path.join(outDir, 'guyantools.plugin.json'),
     `${JSON.stringify(output, null, 2)}\n`,
