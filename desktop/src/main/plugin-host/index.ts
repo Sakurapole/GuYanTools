@@ -1,11 +1,41 @@
+import { getPluginStartupPage, supportsStandaloneWindow } from '@/contracts/plugin_host';
+import { refreshExtensionWindows } from './extension_windows';
+import { createWorkflowRuntime } from './workflow_runtime';
+import { PluginAiToolBridge } from './ai_tools';
+import { MarketplaceManagementService } from './marketplace_management';
+import { PluginStartupPolicy } from './safe_mode';
+import { PluginExtensionRegistry } from './extension_registry';
+import {
+  shouldActivateOnStartup,
+  matchesActivationEvent,
+  type PluginActivationEvent,
+  type PluginSettingScope,
+  type PluginWidgetSize,
+  type PluginCommandContext,
+  type PluginCapabilityRequest,
+} from '@guyantools/plugin-sdk';
+import { PluginActivationManager } from './activation_manager';
+import { samplePluginRuntimeMetrics } from './runtime_metrics';
+import { PluginBackupService } from './services/plugin_backup';
+import { RemoteWidgetSessions } from './remote_widget_sessions';
+import { PluginWidgetRuntime } from './widget_runtime';
+import { PluginContextManager } from './context_manager';
+import { PluginRuntimeExtensions } from './runtime_extensions';
+import { PluginApiError } from './plugin_api_error';
 import path from 'path';
+import { isDeepStrictEqual } from 'node:util';
 import fs from 'fs-extra';
-import { app, BrowserWindow, dialog, webContents } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, powerMonitor, webContents } from 'electron';
+import { PlaybackService } from './services/playback_service';
+import type { RouteWorker } from './pool/broker';
+import { prepareWorker } from './execution/admission';
+import { getPluginResourceRoot } from './runtime_security';
 import { PLUGIN_INSTALL_DIR } from '../constants/paths';
 import PluginManager from '../../core/plugin_core/plugin_manager';
 import { appConfigManager } from '../app-config/manager';
 import type {
   InstalledPluginRecord,
+  PluginWidgetViewInput,
   PluginHostSummary,
   PluginInstallProgress,
   PluginPermission,
@@ -41,7 +71,7 @@ import { assertPluginDependencies, orderPluginActivations } from './dependency_r
 import { verifyCatalogSignature } from './plugin_signature';
 import { PluginBackgroundTaskScheduler } from './background_task_scheduler';
 import { isLegacyBuiltinModelSource, ModelRuntimeService } from './services/model_runtime_service';
-import type { JobRecord } from '@/contracts/plugin_media';
+import type { JobRecord, PlaybackRequest } from '@/contracts/plugin_media';
 import type {
   NativeRuntimeHandleSummary,
   NativeRuntimeManifest,
@@ -78,15 +108,128 @@ export function isBundledModelPluginRecord(
 
 export class PluginHost {
   private readonly pluginManager = new PluginManager({ baseDir: PLUGIN_INSTALL_DIR });
+  private readonly startup = new PluginStartupPolicy();
   private readonly registry = new PluginRegistry(REGISTRY_FILE);
   private readonly hostServices = new HostServiceRegistry(path.join(PLUGIN_INSTALL_DIR, 'data'));
-  private readonly utilityWorkers = new UtilityWorkerHost(this.hostServices, () =>
-    this.getJobService()
+  readonly backups = new PluginBackupService(
+    this.hostServices.storage,
+    (id) => this.registry.get(id)?.manifest,
+    (id) => this.uninstallPlugin(id)
+  );
+  private readonly activation = new PluginActivationManager({
+    authorize: (id) => {
+      const record = this.registry.get(id);
+      return this.starting.has(id) || (record?.enabled && record.status === 'enabled');
+    },
+    start: async (id, event, signal) => {
+      const record = this.registry.get(id);
+      if (!record) throw new PluginApiError('PLUGIN_NOT_FOUND', 'Plugin unavailable');
+      const resolved = await this.lifecycleManager.restoreWorkerEntry(record);
+      signal.throwIfAborted();
+      if (event === 'onStartup' || event.startsWith('onEvent:'))
+        await this.runtimeRouter.startWorker(resolved, signal, 'background');
+      else await this.runtimeRouter.startWorker(resolved, signal);
+    },
+    stop: async (id) => {
+      this.remoteWidgets.freezePlugin(id);
+      await this.runtimeRouter.suspendWorker(id);
+    },
+    hasActivePlayback: (id) => this.playback.hasActivePlayback(id),
+    hasRunningJobs: async (id) =>
+      (await this.getJobService().list(id)).some(
+        (job) => job.status === 'running' || job.status === 'queued'
+      ),
+    hasActivePages: (id) => this.runtimeRouter.hasActivePages(id),
+    isResidentApproved: (id) =>
+      this.registry.get(id)?.approvedPermissions.includes('background.resident') === true,
+  });
+  private readonly contexts = new PluginContextManager(this.hostServices.files);
+  private readonly starting = new Set<string>();
+  private unsubscribeConfig?: () => void;
+  private unsubscribeProviders?: () => void;
+  private workflowRuntime?: ReturnType<typeof createWorkflowRuntime>;
+  get workflows() {
+    if (this.startup.safeMode || !this.extensions.currentWorkspace) {
+      throw new PluginApiError('PLUGIN_DISABLED', 'Workflows are not available');
+    }
+    return (this.workflowRuntime ??= createWorkflowRuntime({
+      directory: path.join(PLUGIN_INSTALL_DIR, 'workflows'),
+      workspace: this.extensions.currentWorkspace,
+      services: this.hostServices,
+      record: (id) => this.registry.get(id),
+      invokeCapability: (request) =>
+        this.invokePluginCapability(
+          request.pluginId,
+          {
+            providerPluginId: request.pluginId,
+            capabilityId: request.capabilityId!,
+            operation: request.operation!,
+            payload: request.payload,
+          },
+          request.signal,
+          request.runId
+        ),
+    }));
+  }
+  private readonly extensions: PluginRuntimeExtensions = new PluginRuntimeExtensions({
+    services: this.hostServices,
+    confirmClipboard: async (name) =>
+      (
+        await dialog.showMessageBox({
+          type: 'question',
+          message: '允许将当前剪贴板文本发送给「' + name + '」？',
+          detail: '仅发送这一次。请确认文本中没有敏感信息。',
+          buttons: ['取消', '发送文本'],
+          defaultId: 0,
+          cancelId: 0,
+        })
+      ).response === 1,
+    readClipboard: () => clipboard.readText(),
+    runtimeActive: (id, pluginId): boolean => this.getRuntimeContext(id)?.pluginId === pluginId,
+    locale: () => appConfigManager.getCachedConfig().appearance.language,
+    refresh: (target) => this.mainWindow?.webContents.send('plugin-host:widget-updated', target),
+    record: (pluginId) => {
+      const record = this.registry.get(pluginId);
+      if (record && this.starting.has(pluginId)) return { ...record, enabled: true };
+      return record;
+    },
+    send: (runtimeId, event) => {
+      const context = this.getRuntimeContext(runtimeId);
+      if (!context) return;
+      if (runtimeId < 0)
+        this.utilityWorkers.broadcast(context.pluginId, 'plugin-runtime:events:delivery', event);
+      else this.runtimeRouter.sendToRuntime(runtimeId, 'plugin-runtime:events:delivery', event);
+    },
+    onPublished: (event) => {
+      if (!this.initialized || this.startup.safeMode || event.name === 'app.exiting') return;
+      void this.workflows
+        .handleEvent(event)
+        .catch(() => console.warn('Workflow event dispatch failed', event.name));
+    },
+    workspaceChanged: () => {
+      void this.workflowRuntime?.dispose().catch(() => console.warn('Workflow shutdown failed'));
+      this.workflowRuntime = undefined;
+      this.aiTools.clear();
+      this.remoteWidgets.closeAll('workspace');
+      this.playback.stopAll();
+      this.runtimeRouter.invalidateWorkspace();
+      this.widgets.closeAll();
+      this.widgetSizes.clear();
+    },
+    settingChanged: (pluginId) =>
+      this.mainWindow?.webContents.send('plugin-host:settings-changed', pluginId),
+    log: (owner, event) =>
+      this.hostServices.observability.error(owner, 'Event dispatch failed: ' + event),
+  });
+  private readonly utilityWorkers = new UtilityWorkerHost(
+    this.hostServices,
+    () => this.getJobService(),
+    undefined,
+    this.extensions
   );
   private nativePlugins?: BuiltinNativePlugins;
   private readonly activeNativePlugins = new Set<string>();
   private readonly nativeLaunches = new Map<string, Promise<NativeRuntimeHandle>>();
-  private unsubscribeTheme?: () => void;
   private readonly nativeServices: NativeServices = new NativeServices(this.hostServices, () => this.getJobService(),
     (pluginId, generation, channel, payload) => {
       const runtime = this.nativeRuntimes.get(pluginId);
@@ -141,7 +284,10 @@ export class PluginHost {
   private readonly auditStore = new PluginAuditStore();
   private readonly crashPolicy = new PluginCrashPolicy();
   private readonly backgroundTasks = new PluginBackgroundTaskScheduler(
-    (pluginId, commandId) => this.hostServices.commands.execute(pluginId, commandId),
+    (pluginId, commandId) =>
+      this.hostServices.commandRouter.execute(pluginId, commandId, undefined, {
+        source: 'background',
+      }),
     (pluginId, commandId, error) =>
       this.hostServices.observability.error(pluginId, `Background task failed: ${commandId}`, error)
   );
@@ -190,8 +336,178 @@ export class PluginHost {
     (pluginId) => {
       void this.handleUnexpectedWorkerExit(pluginId);
     },
-    this.utilityWorkers
+    this.utilityWorkers,
+    undefined,
+    (runtimeId) => {
+      this.playback.disposeRuntime(runtimeId);
+      this.remoteWidgets.clearRuntime(runtimeId);
+      this.extensions.clearRuntime(runtimeId);
+    },
+    (pluginId) => this.remoteWidgets.clearPlugin(pluginId)
   );
+  private readonly mediaLeases = new Map<number, AbortController>();
+  private syncPlaybackLease(runtimeId: number, active: boolean) {
+    const previous = this.mediaLeases.get(runtimeId);
+    if (!active) {
+      previous?.abort();
+      this.mediaLeases.delete(runtimeId);
+      return;
+    }
+    const owner = this.getRuntimeContext(runtimeId);
+    if (!owner || previous) return;
+    const controller = new AbortController();
+    this.mediaLeases.set(runtimeId, controller);
+    // The playback guard covers the interval before the async lease is granted.
+    void this.activation
+      .acquireLease(owner.pluginId, 'manual', {
+        kind: 'media',
+        owner: owner.pluginId,
+        signal: controller.signal,
+      })
+      .catch(() => {
+        if (this.mediaLeases.get(runtimeId) !== controller) return;
+        this.mediaLeases.delete(runtimeId);
+        this.playback.disposeRuntime(runtimeId);
+      });
+  }
+  private readonly playback = new PlaybackService({
+    files: this.hostServices.files,
+    media: this.hostServices.media,
+    network: this.hostServices.network,
+    send: (id, channel, state) => this.runtimeRouter.sendToRuntime(id, channel, state),
+    lease: (id, active) => this.syncPlaybackLease(id, active),
+  });
+  private readonly unsubscribePlayback: (() => void)[] = [];
+  private readonly resume = () => this.activation.resume();
+  private readonly pressure = () => {
+    this.remoteWidgets.memoryPressure();
+    void this.runtimeRouter
+      .memoryPressure()
+      .catch(() => console.warn('Plugin memory reclamation failed'));
+  };
+  constructor() {
+    this.runtimeRouter.configureExecutions({
+      record: (id) => {
+        const record = this.registry.get(id);
+        if (
+          record &&
+          this.startup.allowed(record) &&
+          (this.starting.has(id) || (record.enabled && record.status === 'enabled'))
+        )
+          return record;
+      },
+      workspaceKey: () => this.extensions.currentWorkspace,
+      memoryPressure: this.pressure,
+      onLost: (id) => this.activation.markStopped(id),
+      onInterrupted: (runtimeId) => this.remoteWidgets.interruptRuntime(runtimeId),
+      onRecovered: (id) => {
+        this.activation.markRecovered(id);
+        this.remoteWidgets.recoverPlugin(id);
+      },
+      mayMigrate: (id) => {
+        const state = this.activation.snapshot(id);
+        return (
+          !!state?.idle &&
+          !state.leases &&
+          !this.hostServices.quota.hasActiveJob(id) &&
+          !this.registry.get(id)?.manifest.keepAlive &&
+          !this.playback.hasActivePlayback(id) &&
+          !this.runtimeRouter.hasActivePages(id)
+        );
+      },
+    });
+  }
+  setWorkerDispatch(handler: RouteWorker) {
+    this.runtimeRouter.setWorkerDispatch(handler);
+  }
+  pooledEndpoints() {
+    return this.runtimeRouter.pooledEndpoints();
+  }
+  handlePlayback(runtimeId: number, request: PlaybackRequest) {
+    const owner = this.getRuntimeContext(runtimeId);
+    const record = owner && this.registry.get(owner.pluginId);
+    const workspaceId = this.extensions.currentWorkspace;
+    if (!owner || !record || !workspaceId)
+      throw new PluginApiError('STALE_CONTEXT', 'STALE_CONTEXT');
+    return this.playback.handle(
+      {
+        runtimeId,
+        workspaceId,
+        pluginId: owner.pluginId,
+        pluginRoot: getPluginResourceRoot(record, 'worker'),
+        assertPermission: (permission) => {
+          const current = this.registry.get(owner.pluginId);
+          if (
+            this.getRuntimeContext(runtimeId) !== owner ||
+            this.extensions.currentWorkspace !== workspaceId ||
+            !current ||
+            !this.startup.allowed(current) ||
+            (!this.starting.has(owner.pluginId) &&
+              (!current.enabled || current.status !== 'enabled')) ||
+            !owner.permissions.includes(permission) ||
+            !current.approvedPermissions.includes(permission)
+          )
+            throw new PluginApiError('PERMISSION_DENIED', 'PLAYBACK_REVOKED');
+        },
+      },
+      request
+    );
+  }
+  readonly remoteWidgets = new RemoteWidgetSessions({
+    host: () => this.mainWindow?.webContents,
+    worker: (id) => this.runtimeRouter.getRemoteWorker(id),
+    record: (id) => {
+      const record = this.registry.get(id);
+      return record && this.startup.allowed(record) ? record : undefined;
+    },
+    workspaceKey: () => this.extensions.currentWorkspace,
+    workspace: this.hostServices.workspace,
+    activation: this.activation,
+    quota: this.hostServices.quota,
+    audit: this.auditStore,
+    appearance: () => {
+      const { theme, language } = appConfigManager.getCachedConfig().appearance;
+      return { theme, locale: language };
+    },
+  });
+  readonly extensionRegistry = new PluginExtensionRegistry({
+    listPlugins: () => this.listPlugins(),
+    getWorkspaceKey: () => this.extensions.currentWorkspace,
+    invoke: (id, commandId, source) =>
+      this.hostServices.commandRouter.execute(id, commandId, undefined, { source }),
+  });
+  private readonly widgetSizes = new Map<
+    string,
+    PluginWidgetSize & { pluginId: string; widgetId: string; instanceId: string }
+  >();
+  private readonly widgets = new PluginWidgetRuntime({
+    preloadPath: resolvePluginPreloadPath(path.join(__dirname, '..', '..', '.vite', 'build')),
+    getPlugin: (pluginId) => this.listPlugins().find((record) => record.manifest.id === pluginId),
+    requireWidgetOwner: (workspace, pluginId, instanceId, widgetId) =>
+      this.hostServices.workspace.requireWidgetOwner(workspace, pluginId, instanceId, widgetId),
+    registerContext: (id, context) => {
+      const { widgetId, instanceId } = context;
+      const size = this.widgetSizes.get(instanceId);
+      if (!size) throw new PluginApiError('PLUGIN_DISABLED', 'Widget unmounted');
+      if (size.widgetId !== widgetId || size.pluginId !== context.pluginId)
+        throw new PluginApiError('OWNER_MISMATCH', 'Widget changed');
+      this.runtimeRouter.registerWidgetRuntime(id, { ...context, widget: size });
+    },
+    unregisterContext: (id) => this.runtimeRouter.unregisterWidgetRuntime(id),
+    onVisibilityChange: ({ pluginId, widgetId, instanceId, workspaceKey }, visible) =>
+      this.extensions.events.publish(
+        visible ? 'widget.visible' : 'widget.hidden',
+        { widgetId, instanceId },
+        { pluginId, workspaceKey }
+      ),
+  });
+  readonly aiTools = new PluginAiToolBridge({
+    listPlugins: () => this.listPlugins(),
+    getWorkspaceKey: () => this.extensions.currentWorkspace,
+    invoke: (owner, id, payload, signal) =>
+      this.hostServices.commandRouter.execute(owner, id, payload, { source: 'automation', signal }),
+    audit: (event) => this.auditStore.record(event),
+  });
   private readonly devChannel = new LocalPluginDevChannel((session) => {
     this.runtimeRouter.connectDevSession(session);
   });
@@ -237,17 +553,47 @@ export class PluginHost {
     return () => this.contributionListeners.delete(listener);
   }
 
+  readonly marketplace = new MarketplaceManagementService({
+    resolver: this.marketplaceResolver,
+    installed: () => this.listPlugins(),
+    refresh: (input) => this.refreshMarketplace(input),
+    network: this.hostServices.network,
+    install: (marketplaceId, entry, approvedPermissions) =>
+      this.installFromGit({
+        url: entry.repository,
+        ref: entry.ref,
+        refType: entry.refType,
+        expected: entry,
+        marketplaceId,
+        approvedPermissions,
+      }),
+    enable: (id) => this.enablePlugin(id),
+  });
+
   private notifyContributionsChanged() {
+    this.remoteWidgets.revalidate();
     for (const listener of this.contributionListeners) listener();
     this.mainWindow?.webContents.send('plugin-host:contributions-changed');
+    refreshExtensionWindows();
   }
 
   async dispose() {
-    this.unsubscribeTheme?.();
     this.activeNativePlugins.clear();
     this.nativeLaunches.clear();
     this.nativeServices.dispose();
+    for (const unsubscribe of this.unsubscribePlayback.splice(0)) unsubscribe();
+    this.playback.dispose();
+    this.remoteWidgets.dispose();
+    this.unsubscribeConfig?.();
+    this.unsubscribeProviders?.();
+    await this.workflowRuntime?.dispose();
+    this.aiTools.clear();
+    this.widgets.dispose();
+    this.widgetSizes.clear();
+    this.contexts.dispose();
     this.backgroundTasks.dispose();
+    await this.extensions.dispose();
+    await this.activation.dispose();
     for (const record of this.registry.list())
       await this.modelRuntime.disposePlugin(record.manifest.id);
     await this.runtimeRouter.stopAll();
@@ -290,11 +636,58 @@ export class PluginHost {
       });
       this.marketplaceResolver.hydrate(validCached);
     }
+    await this.extensions.initialize();
+    const revoke = (owner: string, id: string) => this.playback.revokeGrant(owner, id);
+    this.unsubscribePlayback.push(
+      this.hostServices.files.subscribePlaybackRevocation(revoke),
+      this.hostServices.media.subscribePlaybackRevocation(revoke)
+    );
+    powerMonitor.on('resume', this.resume);
+    this.unsubscribePlayback.push(() => powerMonitor.off('resume', this.resume));
+    this.unsubscribeProviders = this.hostServices.capabilities.onAvailabilityChanged((event) => {
+      for (const { pluginId, runtimeId } of this.runtimeRouter.listRuntimeInventory()) {
+        const caller = this.registry.get(pluginId);
+        if (!caller?.enabled || !caller.approvedPermissions.includes('commands.execute')) continue;
+        if (
+          event.pluginId !== pluginId &&
+          !caller.manifest.dependencies?.some(
+            (dep) =>
+              (!dep.providerPluginId || dep.providerPluginId === event.pluginId) &&
+              (dep.capability === event.qualifiedId ||
+                event.qualifiedId === event.pluginId + '.' + dep.capability)
+          )
+        )
+          continue;
+        if (runtimeId < 0)
+          this.utilityWorkers.broadcast(pluginId, 'plugin-runtime:capabilities:changed', event);
+        else
+          this.runtimeRouter.sendToRuntime(runtimeId, 'plugin-runtime:capabilities:changed', event);
+      }
+    });
     await this.restoreEnabledPlugins();
     this.initialized = true;
-    await this.devChannel.start();
-    this.unsubscribeTheme = appConfigManager.subscribe((config) => {
+    this.extensions.events.publish('app.started');
+    if (!this.startup.safeMode) {
+      await this.devChannel.start();
+      void this.marketplace
+        .runStartupChecks()
+        .catch(() => console.warn('Plugin update check failed'));
+    }
+    let language = appConfigManager.getCachedConfig().appearance.language;
+    let previousTheme = appConfigManager.getCachedConfig().appearance.theme;
+    this.unsubscribeConfig = appConfigManager.subscribe((config) => {
+      if (language !== config.appearance.language) {
+        language = config.appearance.language;
+        for (const { runtimeId, pluginId } of this.runtimeRouter.listRuntimeInventory()) {
+          if (runtimeId < 0)
+            this.utilityWorkers.broadcast(pluginId, 'plugin-runtime:i18n:changed', language);
+          else this.runtimeRouter.sendToRuntime(runtimeId, 'plugin-runtime:i18n:changed', language);
+        }
+      }
       const theme = toPluginThemeDescriptor(config.appearance.theme);
+      if (previousTheme !== theme.mode)
+        this.extensions.events.publish('theme.changed', { mode: theme.mode });
+      previousTheme = theme.mode;
       this.runtimeRouter.broadcastTheme(theme);
       this.nativeRuntimes.broadcast('theme.changed', theme);
     });
@@ -401,14 +794,50 @@ export class PluginHost {
       : path.join(app.getAppPath(), 'resources', 'plugin-development-demo');
   }
 
+  private async isDevelopmentDemo(record: InstalledPluginRecord, root: string) {
+    const { type, value } = record.installSource;
+    if (type !== 'local' || !value || !path.isAbsolute(value)) return false;
+    if (!path.relative(root, value)) return true;
+    // On Windows the workspace can be opened through a junction or its physical path.
+    try {
+      const directory = await this.manifestResolver.resolveDirectory(value);
+      return !path.relative(await fs.realpath(root), await fs.realpath(directory));
+    } catch {
+      return false;
+    }
+  }
+
+  private async refreshDevelopmentDemo(record: InstalledPluginRecord) {
+    const root = path.resolve(this.getPluginDevelopmentDemoRoot());
+    if (!(await this.isDevelopmentDemo(record, root))) return record;
+    // The bundled demo can be rebuilt with new commands without changing its version.
+    const { manifest, resolvedEntryPaths } = await this.manifestResolver.resolveFromDirectory(root);
+    if (manifest.id !== record.manifest.id || manifest.trustLevel !== 'sandboxed') {
+      throw new Error('PLUGIN_DEVELOPMENT_DEMO_MANIFEST_INVALID');
+    }
+    this.permissionManager.validateManifest(manifest);
+    this.permissionManager.validateCompatibility(manifest);
+    if (
+      isDeepStrictEqual(record.manifest, manifest) &&
+      isDeepStrictEqual(record.resolvedEntryPaths, resolvedEntryPaths)
+    )
+      return record;
+    return this.registry.upsert({
+      ...record,
+      manifest,
+      resolvedEntryPaths,
+      approvedPermissions: record.approvedPermissions.filter((p) =>
+        manifest.permissions.includes(p)
+      ),
+    });
+  }
+
   async prepareDevelopmentDemo() {
     const root = path.resolve(this.getPluginDevelopmentDemoRoot());
     const existing = this.registry.get('guyantools.hello-plugin');
     if (existing) {
-      const sameLocalDemo = existing.installSource.type === 'local' &&
-        path.resolve(existing.installSource.value ?? '') === root &&
-        existing.manifest.id === 'guyantools.hello-plugin';
-      if (!sameLocalDemo) throw new Error('PLUGIN_DEVELOPMENT_DEMO_ID_CONFLICT');
+      if (!(await this.isDevelopmentDemo(existing, root)))
+        throw new Error('PLUGIN_DEVELOPMENT_DEMO_ID_CONFLICT');
       return existing;
     }
 
@@ -447,7 +876,16 @@ export class PluginHost {
     this.activeNativePlugins.delete(pluginId);
     this.nativeLaunches.delete(pluginId);
     this.nativeServices.disposePlugin(pluginId);
+    this.playback.disposePlugin(pluginId);
+    this.remoteWidgets.clearPlugin(pluginId);
+    this.aiTools.clearPlugin(pluginId);
+    this.widgets.clearPlugin(pluginId);
+    for (const [id, widget] of this.widgetSizes)
+      if (widget.pluginId === pluginId) this.widgetSizes.delete(id);
+    this.contexts.clearPlugin(pluginId);
+    this.extensions.clearPlugin(pluginId);
     this.backgroundTasks.unregister(pluginId);
+    await this.activation.unregister(pluginId);
     await this.modelRuntime.disposePlugin(pluginId);
     await this.hostServices.android.stopSessionsForOwner(pluginId);
     await this.runtimeRouter.stopWorker(pluginId).catch((): void => undefined);
@@ -463,13 +901,18 @@ export class PluginHost {
   private async handleUnexpectedWorkerExit(pluginId: string) {
     const record = this.registry.get(pluginId);
     const fallbackRequest =
-      pluginId === NATIVE_SCREENSHOT_PLUGIN_ID ? this.nativeScreenshotHost.getActiveRequest() : undefined;
+      pluginId === NATIVE_SCREENSHOT_PLUGIN_ID
+        ? this.nativeScreenshotHost.getActiveRequest()
+        : undefined;
     await this.cleanupPluginRuntime(pluginId);
     if (pluginId === NATIVE_SCREENSHOT_PLUGIN_ID) {
       await this.nativeScreenshotHost.dispose();
       if (fallbackRequest) {
         await showScreenshotWindow(fallbackRequest).catch((error) => {
-          console.warn('[screenshot] Electron fallback could not be shown after native crash', error);
+          console.warn(
+            '[screenshot] Electron fallback could not be shown after native crash',
+            error
+          );
         });
       }
     }
@@ -479,6 +922,7 @@ export class PluginHost {
         new Error('PLUGIN_RUNTIME_EXITED')
       );
       await this.registry.updateStatus(pluginId, 'errored', false, failure.message);
+      this.notifyContributionsChanged();
       await this.registry.updateStartFailures(
         pluginId,
         failure.consecutiveFailures,
@@ -624,7 +1068,10 @@ export class PluginHost {
       await this.nativeScreenshotHost.cancel(input.sessionId).catch((): void => undefined);
       await this.nativeRuntimes.stop(pluginId, 'screenshot-completion-failed');
       await showScreenshotWindow(request).catch((fallbackError) => {
-        console.error('[screenshot] Electron fallback could not recover failed native completion', fallbackError);
+        console.error(
+          '[screenshot] Electron fallback could not recover failed native completion',
+          fallbackError
+        );
       });
       return;
     }
@@ -677,7 +1124,20 @@ export class PluginHost {
     await this.nativeScreenshotHost.dispose();
   }
 
-  private async activateRuntime(record: InstalledPluginRecord) {
+  private async activateRuntime(installed: InstalledPluginRecord) {
+    const pluginId = installed.manifest.id;
+    this.starting.add(pluginId);
+    try {
+      await this.startPluginRuntime(installed);
+      this.extensions.events.registerPlugin(pluginId);
+    } finally {
+      this.starting.delete(pluginId);
+    }
+  }
+
+  private async startPluginRuntime(installed: InstalledPluginRecord) {
+    this.startup.assertAllowed(installed);
+    const record = await this.lifecycleManager.restoreWorkerEntry(installed);
     const pluginId = record.manifest.id;
     assertPluginDependencies(record, this.hostServices.capabilities);
     if (record.manifest.nativeUi) {
@@ -686,16 +1146,47 @@ export class PluginHost {
       this.activeNativePlugins.add(pluginId);
     }
     this.hostServices.capabilities.register(pluginId, record.manifest.capabilities ?? []);
+    const managed = record.manifest.runtime === 'hybrid' || record.manifest.runtime === 'worker';
+    if (managed) {
+      if (this.activation.snapshot(pluginId)) await this.activation.unregister(pluginId);
+      this.activation.register(pluginId, record.manifest);
+    }
     for (const command of record.manifest.contributes.commands ?? []) {
-      this.hostServices.commandRouter.register(pluginId, command.id, (payload) =>
-        record.manifest.nativeUi && !this.runtimeRouter.hasWorkerCommand(pluginId, command.id)
-          ? this.invokeNativeCommand(pluginId, command.id, payload)
-          : this.runtimeRouter.invokeCommand(pluginId, command.id, payload)
-      );
+      this.hostServices.commandRouter.register(pluginId, command, async (payload, execution) => {
+        const event: PluginActivationEvent =
+          execution.source === 'event'
+            ? (('onEvent:' + (payload as { name: string }).name) as PluginActivationEvent)
+            : execution.source === 'widget' && payload
+              ? (('onWidgetVisible:' +
+                  (payload as { widgetId: string }).widgetId) as PluginActivationEvent)
+              : (('onCommand:' + command.id) as PluginActivationEvent);
+        const wake = matchesActivationEvent(record.manifest, event)
+          ? event
+          : (('onCommand:' + command.id) as PluginActivationEvent);
+        const release = managed
+          ? await this.activation.acquire(pluginId, wake, {
+              kind: execution.source === 'event' ? 'background' : 'command',
+              owner: command.id,
+              signal: execution.signal,
+            })
+          : undefined;
+        try {
+          execution.signal.throwIfAborted();
+          if (record.manifest.nativeUi && !this.runtimeRouter.hasWorkerCommand(pluginId, command.id)) {
+            return await this.invokeNativeCommand(pluginId, command.id, payload);
+          }
+          return await this.runtimeRouter.invokeCommand(pluginId, command.id, payload, execution);
+        } finally {
+          release?.();
+        }
+      });
     }
     this.attachJobEventBridge(pluginId);
-    // A hybrid worker starts on enable. Tool windows only start on an explicit user action.
-    if (record.manifest.runtime !== 'native-ui') await this.runtimeRouter.startWorker(record);
+    if (record.manifest.runtime === 'native-hybrid') {
+      await this.runtimeRouter.startWorker(record);
+    } else if (managed && shouldActivateOnStartup(record.manifest)) {
+      await this.activation.wake(pluginId, 'onStartup');
+    }
     this.backgroundTasks.register(
       pluginId,
       record.manifest.contributes,
@@ -703,10 +1194,28 @@ export class PluginHost {
     );
   }
 
+  async openNativeWindow(pluginId: string) {
+    const record = this.registry.get(pluginId);
+    this.startup.assertAllowed(record);
+    if (!record?.enabled || record.status !== 'enabled')
+      throw new PluginApiError('PLUGIN_DISABLED', 'Plugin inactive');
+    if (pluginId === NATIVE_SCREENSHOT_PLUGIN_ID || !supportsStandaloneWindow(record))
+      throw new PluginApiError('PERMISSION_DENIED', 'Standalone window unavailable');
+    await this.ensureNativeRuntime(record);
+  }
+
   private async restoreEnabledPlugins() {
-    const enabled = this.registry
-      .list()
-      .filter((record) => record.enabled && record.status === 'enabled');
+    const demo = this.registry.get('guyantools.hello-plugin');
+    if (demo && this.startup.allowed(demo)) {
+      try {
+        await this.refreshDevelopmentDemo(demo);
+      } catch (error) {
+        await this.registry.updateStatus(demo.manifest.id, 'errored', false, String(error));
+      }
+    }
+    const enabled = this.listPlugins().filter(
+      (record) => record.enabled && record.status === 'enabled'
+    );
     let ordered = enabled;
     try {
       ordered = orderPluginActivations(enabled);
@@ -733,6 +1242,14 @@ export class PluginHost {
             record.approvedPermissions
           );
           await this.activateRuntime(record);
+          // Enabling restores contributions. Opening a window requires a separate user preference.
+          if (
+            !this.startup.safeMode &&
+            supportsStandaloneWindow(record) &&
+            appConfigManager.getCachedConfig().plugins.items[pluginId]?.openWindowOnStartup === true
+          ) {
+            await this.openNativeWindow(pluginId);
+          }
           this.crashPolicy.recordStartSuccess(pluginId);
           await this.registry.updateStartFailures(pluginId, 0);
         } catch (error) {
@@ -760,29 +1277,58 @@ export class PluginHost {
     return this.hostServices.capabilities;
   }
 
+  discoverProviders(
+    pluginId: string,
+    query?: import('@guyantools/plugin-sdk').PluginCapabilityQuery
+  ) {
+    return this.hostServices.capabilities.discover(this.requireCommandOwner(pluginId), query);
+  }
+
+  setDefaultProvider(pluginId: string, capabilityId: string, providerPluginId?: string) {
+    const matches = this.discoverProviders(pluginId, { capabilityId, providerPluginId });
+    if (providerPluginId && !matches.length)
+      throw new PluginApiError('PERMISSION_DENIED', 'Undeclared capability provider');
+    this.hostServices.capabilities.setDefaultProvider(pluginId, capabilityId, providerPluginId);
+  }
+
   async invokePluginCapability(
     requesterPluginId: string,
-    input: { capabilityId: string; operation: string; payload?: unknown }
+    input: PluginCapabilityRequest,
+    signal?: AbortSignal,
+    traceId?: string
   ) {
-    const candidate = this.hostServices.capabilities
-      .list()
-      .find(
-        (item) =>
-          item.qualifiedId === input.capabilityId ||
-          (item.pluginId === requesterPluginId && item.id === input.capabilityId)
-      );
-    if (!candidate) throw new Error(`PLUGIN_CAPABILITY_NOT_FOUND: ${input.capabilityId}`);
-    if (candidate.pluginId !== requesterPluginId) {
-      const requester = this.registry.get(requesterPluginId);
-      const declared = requester?.manifest.dependencies?.some(
-        (dependency) =>
-          dependency.capability === candidate.qualifiedId || dependency.capability === candidate.id
-      );
-      if (!declared) throw new Error('PLUGIN_CAPABILITY_DEPENDENCY_NOT_DECLARED');
-    }
-    return this.hostServices.capabilities.invoke(candidate.pluginId, {
-      ...input,
-      capabilityId: candidate.qualifiedId,
+    const owner = this.requireCommandOwner(requesterPluginId);
+    return this.hostServices.capabilities.invokeFor(owner, input, {
+      signal,
+      traceId,
+      getPlugin: (id) => this.registry.get(id),
+      files: this.hostServices.files,
+      acquire: async (provider, request) => {
+        if (!this.activation.snapshot(provider)) return () => {};
+        const event: PluginActivationEvent = ('onCommand:' +
+          request.operation) as PluginActivationEvent;
+        const policy = this.settingsRecord(provider).manifest;
+        return this.activation.acquire(
+          provider,
+          matchesActivationEvent(policy, event) ? event : 'manual',
+          { kind: 'capability', owner: requesterPluginId }
+        );
+      },
+      trace: (event) =>
+        this.auditStore.record({
+          pluginId: requesterPluginId,
+          runtime: 'host',
+          operation:
+            'capability.' +
+            event.phase +
+            '.' +
+            event.qualifiedId +
+            '.' +
+            event.operation +
+            '.' +
+            event.traceId,
+          result: event.phase === 'error' ? 'denied' : 'allowed',
+        }),
     });
   }
 
@@ -790,15 +1336,268 @@ export class PluginHost {
     return this.hostServices.commandRouter;
   }
 
-  async executePluginCommand(pluginId: string, commandId: string, payload?: unknown) {
+  async executePluginCommand(
+    pluginId: string,
+    commandId: string,
+    payload?: unknown,
+    query?: { signal: AbortSignal; timeoutMs: number }
+  ) {
+    this.requireCommandOwner(pluginId);
+    if (query)
+      return this.hostServices.commandRouter.execute(pluginId, commandId, payload, {
+        source: 'quick-launch',
+        signal: query.signal,
+        timeoutMs: query.timeoutMs,
+      });
     return this.hostServices.commands.executeHost(pluginId, commandId, payload);
+  }
+
+  private requireCommandOwner(pluginId: string) {
+    const record = this.registry.get(pluginId);
+    this.startup.assertAllowed(record);
+    if (!record?.enabled || record.status !== 'enabled')
+      throw new PluginApiError('PLUGIN_DISABLED', 'Plugin inactive');
+    if (!record.approvedPermissions.includes('commands.execute'))
+      throw new PluginApiError('PERMISSION_DENIED', 'Command access denied');
+    return record;
+  }
+
+  async executeMenuCommand(pluginId: string, menuId: string, context: PluginCommandContext) {
+    const record = this.requireCommandOwner(pluginId);
+    const menu = record.manifest.contributes.menus?.find((item) => item.id === menuId);
+    if (!menu) throw new PluginApiError('INVALID_INPUT', 'Unknown plugin menu');
+    const recheck = async () => {
+      const { workspaceKey } = await this.hostServices.workspace.getCurrentWorkspace();
+      const current = this.requireCommandOwner(pluginId);
+      if (
+        current.manifest !== record.manifest ||
+        !current.approvedPermissions.includes('ui.contribute')
+      ) {
+        throw new PluginApiError('PERMISSION_DENIED', 'Plugin contribution changed');
+      }
+      if (context.widget?.pluginId)
+        await this.hostServices.workspace.requireWidgetOwner(
+          workspaceKey,
+          context.widget.pluginId,
+          context.widget.instanceId,
+          context.widget.widgetId
+        );
+      return { workspaceKey, permissions: current.approvedPermissions };
+    };
+    return this.contexts.execute(
+      {
+        pluginId,
+        menu,
+        context,
+        recheck,
+        confirmText: async () =>
+          (
+            await dialog.showMessageBox({
+              type: 'question',
+              buttons: ['取消', '发送选中文本'],
+              defaultId: 0,
+              cancelId: 0,
+              message: '将选中的文本发送给「' + record.manifest.displayName + '」？',
+              detail: menu.title,
+            })
+          ).response === 1,
+        pickFile: async () => {
+          const result = await dialog.showOpenDialog({
+            title: '确认向「' + record.manifest.displayName + '」发送所选文件',
+            properties: ['openFile'],
+          });
+          return result.canceled ? null : (result.filePaths[0] ?? null);
+        },
+      },
+      (payload) =>
+        this.hostServices.commandRouter.execute(pluginId, menu.commandId, payload, {
+          source: menu.target === 'app' ? 'menu' : 'context',
+        })
+    );
+  }
+
+  private async wakeView(record: InstalledPluginRecord, event: PluginActivationEvent) {
+    const id = record.manifest.id;
+    if (this.activation.snapshot(id) && matchesActivationEvent(record.manifest, event)) {
+      await this.activation.wake(id, event);
+    }
+  }
+
+  async retryPluginRuntime(pluginId: string) {
+    if (typeof pluginId !== 'string' || !this.runtimeRouter.resetQuarantine(pluginId))
+      throw new PluginApiError('TOOL_UNAVAILABLE', 'PLUGIN_RETRY_UNAVAILABLE');
+    await this.activation.wake(pluginId, 'manual');
+  }
+  stopPluginPlayback(id: string) {
+    if (typeof id !== 'string' || !this.registry.get(id))
+      throw new PluginApiError('INVALID_INPUT', 'Unknown plugin');
+    this.playback.stopPlugin(id);
+  }
+  pluginProcessLabels() {
+    const labels = new Map<number, string>();
+    for (const slot of this.runtimeRouter.poolDiagnostics()?.slots ?? []) {
+      if (slot.pid)
+        labels.set(slot.pid, '共享插件宿主 · ' + slot.id + ' · ' + slot.active + ' 个上下文');
+    }
+    const playback = this.playback.outputProcessId;
+    if (playback) labels.set(playback, '共享媒体播放');
+    return labels;
+  }
+  listPluginRuntimeMetrics() {
+    return samplePluginRuntimeMetrics({
+      records: this.registry.list(),
+      getRuntimeContext: (id) => this.getRuntimeContext(id),
+      getActivation: (id) => this.activation.snapshot(id),
+      getRemoteSessionCount: (id) => this.remoteWidgets.count(id),
+      getRemoteSessions: (id) => this.remoteWidgets.metrics(id),
+      additionalProcesses: this.runtimeRouter
+        .listRuntimeInventory()
+        .filter((item) => item.kind === 'utility' || item.kind === 'pooled'),
+      poolStats: this.runtimeRouter.poolDiagnostics(),
+      playbackPid: this.playback.outputProcessId,
+      hasActivePlayback: (id: string) => this.playback.hasActivePlayback(id),
+    });
+  }
+
+  async setPluginSuspended(pluginId: string, suspended: boolean) {
+    if (typeof suspended !== 'boolean' || !this.registry.get(pluginId)?.enabled)
+      throw new PluginApiError('INVALID_INPUT', 'Plugin inactive');
+    if (!suspended) return this.activation.wake(pluginId, 'manual');
+    if (!(await this.activation.suspend(pluginId)))
+      throw new PluginApiError('TOOL_UNAVAILABLE', '插件仍有活动页面、任务或常驻授权');
+  }
+
+  async mountWidget(window: BrowserWindow, input: PluginWidgetViewInput) {
+    this.runtimeRouter.assertLegacyTransport();
+    const { workspaceKey } = await this.hostServices.workspace.getCurrentWorkspace();
+    await this.hostServices.workspace.requireWidgetOwner(
+      workspaceKey,
+      input.pluginId,
+      input.instanceId,
+      input.widgetId
+    );
+    await this.wakeView(
+      this.settingsRecord(input.pluginId),
+      ('onWidgetVisible:' + input.widgetId) as PluginActivationEvent
+    );
+    const size = {
+      pluginId: input.pluginId,
+      widgetId: input.widgetId,
+      instanceId: input.instanceId,
+      colSpan: input.colSpan,
+      rowSpan: input.rowSpan,
+    };
+    this.widgetSizes.set(input.instanceId, size);
+    try {
+      await this.widgets.mount(window, { ...input, workspaceKey });
+    } catch (error) {
+      if (this.widgetSizes.get(input.instanceId) === size)
+        this.widgetSizes.delete(input.instanceId);
+      throw error;
+    }
+  }
+
+  updateWidgetBounds(window: BrowserWindow, input: PluginWidgetViewInput) {
+    this.widgets.update(window, { ...input, workspaceKey: this.extensions.currentWorkspace });
+    // The registered runtime keeps this object alive across in-place grid changes.
+    const size = this.widgetSizes.get(input.instanceId);
+    if (size && size.pluginId === input.pluginId && size.widgetId === input.widgetId) {
+      size.colSpan = input.colSpan;
+      size.rowSpan = input.rowSpan;
+    }
+  }
+
+  unmountWidget(window: BrowserWindow, instanceId: string) {
+    this.widgets.close(window, instanceId);
+    this.widgetSizes.delete(instanceId);
+  }
+
+  async widgetVisibility(
+    window: BrowserWindow,
+    pluginId: string,
+    widgetId: string,
+    instanceId: string,
+    visible: boolean
+  ) {
+    if (this.widgetSizes.has(instanceId))
+      return this.widgets.setVisible(window, instanceId, visible);
+    const workspaceKey = this.extensions.currentWorkspace;
+    await this.hostServices.workspace.requireWidgetOwner(
+      workspaceKey,
+      pluginId,
+      instanceId,
+      widgetId
+    );
+    this.extensions.events.publish(
+      visible ? 'widget.visible' : 'widget.hidden',
+      { widgetId, instanceId },
+      { pluginId, workspaceKey }
+    );
+  }
+
+  async executeWidgetCommand(
+    pluginId: string,
+    widgetId: string,
+    instanceId: string,
+    trigger: 'load' | 'action',
+    size: PluginWidgetSize,
+    actionId?: string
+  ) {
+    const { workspaceKey } = await this.hostServices.workspace.getCurrentWorkspace();
+    await this.hostServices.workspace.requireWidgetOwner(
+      workspaceKey,
+      pluginId,
+      instanceId,
+      widgetId
+    );
+    const record = this.requireCommandOwner(pluginId);
+    const card = record.manifest.contributes.widgets?.find(
+      (item) => item.id === widgetId && (item.target ?? 'home') === 'home'
+    );
+    const action =
+      actionId === undefined
+        ? card?.actionId
+        : card?.actions?.find((item) => item.id === actionId)?.commandId;
+    const command =
+      trigger === 'load' ? card?.dataCommandId : trigger === 'action' ? action : undefined;
+    if (!command || !record.approvedPermissions.includes('ui.contribute'))
+      throw new PluginApiError('PERMISSION_DENIED', 'Widget action unavailable');
+    if (![size?.colSpan, size?.rowSpan].every((n) => Number.isInteger(n) && n >= 1 && n <= 12))
+      throw new PluginApiError('INVALID_INPUT', 'Invalid widget size');
+    return this.hostServices.commandRouter.execute(
+      pluginId,
+      command,
+      {
+        widgetId,
+        instanceId,
+        trigger,
+        colSpan: size.colSpan,
+        rowSpan: size.rowSpan,
+      },
+      { source: 'widget' }
+    );
+  }
+
+  runtimeExtension(runtimeId: number, channel: string, args: unknown[]) {
+    const context = this.getRuntimeContext(runtimeId);
+    if (!context) throw new PluginApiError('PLUGIN_NOT_FOUND', 'Unknown plugin runtime');
+    return this.extensions.dispatch(runtimeId, context, channel, args);
+  }
+
+  reportCommandProgress(runtimeId: number, requestId: string, update: unknown) {
+    this.runtimeRouter.reportCommandProgress(runtimeId, requestId, update);
   }
 
   registerPluginCommandRuntime(runtimeId: number, commandId: string) {
     const context = this.runtimeRouter.getRuntimeContext(runtimeId);
     const record = context && this.registry.get(context.pluginId);
     if (!record?.manifest.contributes.commands?.some((command) => command.id === commandId)) {
-      throw new Error(`PLUGIN_COMMAND_NOT_DECLARED: ${commandId}`);
+      const error = new PluginApiError(
+        'INVALID_INPUT',
+        `PLUGIN_COMMAND_NOT_DECLARED: ${commandId}`
+      );
+      this.runtimeRouter.rejectWorkerStartup(runtimeId, error);
+      throw error;
     }
     this.runtimeRouter.registerCommandRuntime(runtimeId, commandId);
   }
@@ -843,8 +1642,23 @@ export class PluginHost {
   }
 
   bindMainWindow(mainWindow: BrowserWindow) {
+    if (this.mainWindow !== mainWindow) this.remoteWidgets.closeAll('window');
     this.mainWindow = mainWindow;
+    const hostId = mainWindow.webContents?.id;
+    mainWindow.webContents?.once?.('destroyed', () => this.remoteWidgets.clearRuntime(hostId));
+    mainWindow.webContents?.on?.('render-process-gone', () =>
+      this.remoteWidgets.clearRuntime(hostId)
+    );
     this.hostServices.bindMainWindow(mainWindow);
+    mainWindow.webContents?.on?.('did-start-navigation', (_event, _url, inPlace, mainFrame) => {
+      if (mainFrame && !inPlace) {
+        this.remoteWidgets.clearRuntime(hostId);
+        this.widgets.closeAll(mainWindow);
+        this.widgetSizes.clear();
+      }
+    });
+    mainWindow.on?.('focus', () => this.extensions.events.publish('app.foreground'));
+    mainWindow.on?.('blur', () => this.extensions.events.publish('app.background'));
     void this.runtimeRouter.warmHostOverlay(mainWindow);
     if (typeof (mainWindow as unknown as { once?: unknown }).once === 'function') {
       mainWindow.once('closed', () => {
@@ -889,6 +1703,8 @@ export class PluginHost {
   getHostSummary(): PluginHostSummary {
     return {
       apiVersion: '1.0.0',
+      safeMode: this.startup.safeMode,
+      sharedRuntimeOnly: true,
       pluginDirectory: PLUGIN_INSTALL_DIR,
       registryFile: REGISTRY_FILE,
       capabilities: this.hostServices.getCapabilitySummary(),
@@ -896,15 +1712,25 @@ export class PluginHost {
   }
 
   listPlugins(): InstalledPluginRecord[] {
-    return this.registry.list();
+    return this.startup.visible(this.registry.list());
   }
 
   listPages(): PluginPageDescriptor[] {
-    return this.contributionAssembler.listPages(this.registry.list());
+    return this.contributionAssembler.listPages(this.listPlugins());
+  }
+
+  listStartupPages(): PluginPageDescriptor[] {
+    if (this.startup.safeMode) return [];
+    const { items } = appConfigManager.getCachedConfig().plugins;
+    return this.listPages().filter(({ pluginId, pageId }) => {
+      if (items[pluginId]?.openWindowOnStartup !== true) return false;
+      const record = this.registry.get(pluginId);
+      return record && getPluginStartupPage(record)?.id === pageId;
+    });
   }
 
   listContributions(): PluginContributionsSummary {
-    return this.contributionAssembler.listAll(this.registry.list());
+    return this.contributionAssembler.listAll(this.listPlugins());
   }
 
   listAuditEvents(pluginId?: string): PluginAuditEvent[] {
@@ -928,16 +1754,26 @@ export class PluginHost {
     return (dbManager.getDatabase() as any).listPluginJobs(pluginId);
   }
 
+  private async publishContributionChange<T>(operation: Promise<T>) {
+    const result = await operation;
+    this.notifyContributionsChanged();
+    return result;
+  }
+
   async installPluginFromPackage(packageName: string, approvedPermissions?: PluginPermission[]) {
-    return this.lifecycleManager.installFromPackage(packageName, {
-      approvedPermissions: approvedPermissions ?? [],
-    });
+    return this.publishContributionChange(
+      this.lifecycleManager.installFromPackage(packageName, {
+        approvedPermissions: approvedPermissions ?? [],
+      })
+    );
   }
 
   async registerLocalPlugin(inputPath: string, approvedPermissions?: PluginPermission[]) {
-    const record = await this.lifecycleManager.registerLocalPlugin(inputPath, {
-      approvedPermissions: approvedPermissions ?? [],
-    });
+    const record = await this.publishContributionChange(
+      this.lifecycleManager.registerLocalPlugin(inputPath, {
+        approvedPermissions: approvedPermissions ?? [],
+      })
+    );
     // The bundled model can be selected through the local-plugin picker during
     // development. Keep its execution trust equivalent to the startup builtin
     // registration, while leaving arbitrary local model plugins untrusted.
@@ -953,17 +1789,32 @@ export class PluginHost {
   }
 
   async approvePermissions(pluginId: string, approvedPermissions: PluginPermission[]) {
-    return this.lifecycleManager.approvePermissions(pluginId, approvedPermissions);
+    const previous = this.registry.get(pluginId);
+    const next = await this.lifecycleManager.approvePermissions(pluginId, approvedPermissions);
+    // A running preload retains its original permission snapshot. Replace it before notifying views.
+    if (
+      previous?.enabled &&
+      this.startup.allowed(previous) &&
+      (previous.approvedPermissions.length !== next.approvedPermissions.length ||
+        previous.approvedPermissions.some((p) => !next.approvedPermissions.includes(p)))
+    ) {
+      await this.cleanupPluginRuntime(pluginId);
+      return this.enablePlugin(pluginId);
+    }
+    this.notifyContributionsChanged();
+    return next;
   }
 
   async installFromGit(input: GitPluginInstallInput) {
     try {
-      return await this.lifecycleManager.installFromGit(
-        {
-          ...input,
-          approvedPermissions: input.approvedPermissions ?? [],
-        },
-        (progress) => this.publishInstallProgress(progress)
+      return await this.publishContributionChange(
+        this.lifecycleManager.installFromGit(
+          {
+            ...input,
+            approvedPermissions: input.approvedPermissions ?? [],
+          },
+          (progress) => this.publishInstallProgress(progress)
+        )
       );
     } catch (error) {
       this.publishInstallProgress({
@@ -981,10 +1832,7 @@ export class PluginHost {
     approvedPermissions: PluginPermission[]
   ) {
     this.publishInstallProgress({ phase: 'resolving-marketplace', progress: 0.05, pluginId });
-    const entry = this.marketplaceResolver
-      .list()
-      .find((marketplace) => marketplace.marketplaceId === marketplaceId)
-      ?.catalog.plugins.find((plugin) => plugin.id === pluginId);
+    const entry = await this.marketplace.resolveRelease(marketplaceId, pluginId);
     if (!entry) {
       const error = new Error(`PLUGIN_MARKETPLACE_ENTRY_NOT_FOUND: ${marketplaceId}/${pluginId}`);
       this.publishInstallProgress({ phase: 'failed', progress: 1, pluginId, error: error.message });
@@ -1017,10 +1865,12 @@ export class PluginHost {
       );
     }
     try {
-      return await this.lifecycleManager.update(
-        pluginId,
-        (progress) => this.publishInstallProgress(progress),
-        approvedPermissions
+      return await this.publishContributionChange(
+        this.lifecycleManager.update(
+          pluginId,
+          (progress) => this.publishInstallProgress(progress),
+          approvedPermissions
+        )
       );
     } catch (error) {
       this.publishInstallProgress({
@@ -1034,12 +1884,18 @@ export class PluginHost {
   }
 
   async rollbackPlugin(pluginId: string) {
-    return this.lifecycleManager.rollback(pluginId);
+    await this.marketplace.assertRollbackAllowed(pluginId);
+    return this.publishContributionChange(
+      this.lifecycleManager.rollback(pluginId, async (candidate) => {
+        await prepareWorker(candidate, this.extensions.currentWorkspace, 0);
+        await this.cleanupPluginRuntime(pluginId);
+      })
+    );
   }
 
   async uninstallPlugin(pluginId: string) {
     await this.cleanupPluginRuntime(pluginId);
-    return this.lifecycleManager.uninstall(pluginId);
+    return this.publishContributionChange(this.lifecycleManager.uninstall(pluginId));
   }
 
   listMarketplaces() {
@@ -1068,9 +1924,14 @@ export class PluginHost {
   }
 
   async enablePlugin(pluginId: string) {
+    this.startup.assertAllowed(this.registry.get(pluginId));
     try {
-      const record = this.registry.get(pluginId);
-      if (!record) throw new Error(`Plugin ${pluginId} is not registered`);
+      const installed = this.registry.get(pluginId);
+      if (!installed) throw new Error(`Plugin ${pluginId} is not registered`);
+      const record =
+        pluginId === 'guyantools.hello-plugin'
+          ? await this.refreshDevelopmentDemo(installed)
+          : installed;
       this.permissionManager.validateManifest(record.manifest);
       this.permissionManager.validateCompatibility(record.manifest);
       this.permissionManager.validateApprovedPermissions(
@@ -1195,45 +2056,34 @@ export class PluginHost {
     };
   }
 
-  async getPluginSettings(pluginId: string): Promise<Record<string, unknown>> {
+  private settingsRecord(pluginId: string) {
     const record = this.registry.get(pluginId);
-    if (!record) {
-      throw new Error(`Plugin ${pluginId} is not registered`);
-    }
-    const schema = record.manifest.settings ?? {};
-    const values: Record<string, unknown> = {};
-    for (const [key, definition] of Object.entries(schema)) {
-      const stored = await this.hostServices.storage.getPluginState(pluginId, `settings.${key}`);
-      values[key] = stored === null || stored === undefined ? definition.default : stored;
-    }
-    return values;
+    if (!record) throw new PluginApiError('PLUGIN_NOT_FOUND', 'Unknown plugin');
+    return record;
   }
 
-  async setPluginSetting(pluginId: string, key: string, value: unknown) {
-    const record = this.registry.get(pluginId);
-    if (!record) {
-      throw new Error(`Plugin ${pluginId} is not registered`);
-    }
-    const definition = record.manifest.settings?.[key];
-    if (!definition) {
-      throw new Error(`PLUGIN_SETTING_UNKNOWN: ${key}`);
-    }
-    if (definition.type === 'boolean' && typeof value !== 'boolean') {
-      throw new Error('PLUGIN_SETTING_INVALID');
-    }
-    if (definition.type === 'number' && typeof value !== 'number') {
-      throw new Error('PLUGIN_SETTING_INVALID');
-    }
-    if (definition.type === 'string' && typeof value !== 'string') {
-      throw new Error('PLUGIN_SETTING_INVALID');
-    }
-    if (definition.type === 'select') {
-      const allowed = (definition.options ?? []).map((option) => option.value);
-      if (!allowed.includes(value as string | number)) {
-        throw new Error('PLUGIN_SETTING_INVALID');
-      }
-    }
-    await this.hostServices.storage.setPluginState(pluginId, `settings.${key}`, value);
+  async getPluginSettings(pluginId: string, scope?: PluginSettingScope) {
+    const record = this.settingsRecord(pluginId);
+    return this.hostServices.settings.list(pluginId, record.manifest.settings ?? {}, scope);
+  }
+
+  async setPluginSetting(
+    pluginId: string,
+    key: string,
+    value: unknown,
+    scope?: PluginSettingScope
+  ) {
+    return this.extensions.changeSetting(this.settingsRecord(pluginId), key, value, scope);
+  }
+
+  async resetPluginSetting(pluginId: string, key: string, scope?: PluginSettingScope) {
+    return this.extensions.changeSetting(
+      this.settingsRecord(pluginId),
+      key,
+      undefined,
+      scope,
+      true
+    );
   }
 
   broadcastJobEvent(pluginId: string, job: JobRecord) {
@@ -1261,6 +2111,7 @@ export class PluginHost {
     }
 
     const record = this.registry.get(pluginId);
+    this.startup.assertAllowed(record);
     if (!record) {
       throw new Error(`Plugin ${pluginId} is not registered`);
     }
@@ -1287,6 +2138,7 @@ export class PluginHost {
         throw new Error('KNOWLEDGE_EDITOR_PERMISSION_REQUIRED');
     }
 
+    await this.wakeView(record, ('onPage:' + pageId) as PluginActivationEvent);
     await this.runtimeRouter.mountUiPage(this.mainWindow, record, pageId, bounds, knowledgeEditor);
   }
 
@@ -1328,6 +2180,8 @@ export class PluginHost {
   }
 
   async mountKnowledgeEditor(input: PluginKnowledgeEditorViewInput) {
+    this.runtimeRouter.assertLegacyTransport();
+    this.startup.assertAllowed(this.registry.get(input.pluginId));
     if (!this.mainWindow) throw new Error('Main window is not bound to plugin host');
     const record = this.registry.get(input.pluginId);
     if (!record || !record.enabled || record.status !== 'enabled') {
@@ -1360,6 +2214,7 @@ export class PluginHost {
       readOnly: !contribution.capabilities.includes('save'),
       capabilities: contribution.capabilities,
     });
+    await this.wakeView(record, ('onPage:' + input.pageId) as PluginActivationEvent);
     return this.runtimeRouter.mountKnowledgeEditor(this.mainWindow, record, input, session);
   }
   async updateKnowledgeEditorView(mountId: string, bounds: PluginViewportBounds, visible: boolean) {
@@ -1395,6 +2250,7 @@ export class PluginHost {
 
   async setPluginStorageValue(pluginId: string, key: string, value: unknown) {
     await this.hostServices.storage.setPluginState(pluginId, key, value);
+    this.extensions.events.publish('plugin.stateChanged', {}, { pluginId });
   }
 
   getHostServices() {

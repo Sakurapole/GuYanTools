@@ -7,6 +7,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { Readable } from 'node:stream';
 import { dbManager } from '../core/database';
+import { aiChatService } from './ai/chat_service';
 import { registerAiIpcHandlers } from './ai/ipc';
 import { registerAppConfigIpcHandlers } from './app-config/ipc';
 import { appConfigManager } from './app-config/manager';
@@ -39,6 +40,7 @@ import { syncWorkerClient } from './sync/sync_worker_client';
 import { registerQuickLaunchIpcHandlers } from './quick-launch/ipc';
 import { quickLaunchService } from './quick-launch/service';
 import { preloadQuickLaunchWindow, toggleQuickLaunchWindow } from './quick-launch/window';
+import { terminalHost } from './terminal/host';
 import { registerTerminalIpcHandlers } from './terminal/ipc';
 import { registerTodoIpcHandlers, initializeTodoData } from './todo/ipc';
 import { startTodoScheduler, stopTodoScheduler } from './todo/scheduler';
@@ -193,7 +195,7 @@ class App {
     });
     registerWorkspaceWindowIpcHandlers();
     registerWebScriptBridge();
-    registerProcessManagerIpcHandlers();
+    registerProcessManagerIpcHandlers(() => pluginHost.pluginProcessLabels());
     registerAndroidToolsIpcHandlers();
     registerAndroidInputIpcHandlers();
 
@@ -328,6 +330,7 @@ class App {
         // Stage 4: Plugin host discovery and extension manifests
         this.splashWindowCreator.updateProgress('plugin-host');
         await pluginHost.initialize();
+        aiChatService.setPluginAiTools(pluginHost.aiTools);
 
         // Stage 5: Multi-device clipboard, global shortcuts, and quick launch prewarm
         this.splashWindowCreator.updateProgress('clipboard-shortcuts');
@@ -400,7 +403,8 @@ class App {
           ipcMain.on('splash:main-renderer-progress', onMainRendererProgress);
 
           const mainRendererReadyPromise = new Promise<void>((resolve) => {
-            const onReady = () => {
+            const onReady = (event: Electron.IpcMainEvent) => {
+              if (event.sender !== mainWindow.webContents) return;
               ipcMain.removeListener('splash:main-renderer-ready', onReady);
               resolve();
             };
@@ -428,6 +432,15 @@ class App {
           }
 
           pluginHost.bindMainWindow(mainWindow);
+          // The renderer may finish after the splash timeout. Wait for its router before opening tabs.
+          void mainRendererReadyPromise.then(() => {
+            if (!mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed()) {
+              mainWindow.webContents.send(
+                'plugin-host:startup-pages',
+                pluginHost.listStartupPages()
+              );
+            }
+          });
           mainWindow.webContents.on(
             'did-start-navigation',
             (_event, _url, isInPlace, isMainFrame) => {
@@ -514,23 +527,37 @@ class App {
       // Windows/Linux: keep process alive (tray icon remains)
     });
 
+    const disconnectNativeEvents = () => {
+      ftpSchedulerService.dispose();
+      ftpHost.dispose();
+      sshHost.dispose();
+      terminalHost.dispose();
+      multiDeviceClipboardService.disconnectEvents();
+    };
+    app.once('quit', disconnectNativeEvents);
+
     app.on('will-quit', (event) => {
       if (this.pluginQuitCleanupStarted) return;
       this.pluginQuitCleanupStarted = true;
       event.preventDefault();
       stopTodoScheduler();
-      ftpSchedulerService.dispose();
+      disconnectNativeEvents();
+      aiChatService.setPluginAiTools(undefined);
       shortcutService.dispose();
       destroyTray();
       syncWorkerClient.dispose();
       void (async () => {
-        await Promise.allSettled([
+        const results = await Promise.allSettled([
           pluginHost.dispose(),
           multiDeviceClipboardService.dispose(),
           disposeAndroidTools(),
           disposeAndroidInput(),
         ]);
-        app.quit();
+        for (const result of results) {
+          if (result.status === 'rejected') console.error('[shutdown] Cleanup failed', result.reason);
+        }
+        // Leave the cancelled will-quit event before asking Electron to quit again.
+        setImmediate(() => app.quit());
       })();
     });
   }

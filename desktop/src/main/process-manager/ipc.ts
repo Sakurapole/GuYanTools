@@ -7,7 +7,7 @@ let registered = false;
  * 将 Electron ProcessMetric 转换为 renderer 友好的 ProcessInfo，
  * 同时关联 BrowserWindow 信息（仅 Tab 类型）。
  */
-function buildProcessInfoList(): ProcessInfo[] {
+function buildProcessInfoList(labels: ReadonlyMap<number, string>): ProcessInfo[] {
   const metrics = app.getAppMetrics();
   const windows = BrowserWindow.getAllWindows();
 
@@ -29,7 +29,7 @@ function buildProcessInfoList(): ProcessInfo[] {
     const info: ProcessInfo = {
       pid: m.pid,
       type: m.type,
-      name: m.name || m.serviceName || m.type,
+      name: labels.get(m.pid) || m.name || m.serviceName || m.type,
       serviceName: m.serviceName,
       cpuPercent: m.cpu.percentCPUUsage ?? 0,
       cpuIdleWakeups: m.cpu.idleWakeupsPerSecond ?? 0,
@@ -59,11 +59,13 @@ function buildProcessInfoList(): ProcessInfo[] {
   });
 }
 
-export function registerProcessManagerIpcHandlers() {
+export function registerProcessManagerIpcHandlers(
+  pluginLabels: () => ReadonlyMap<number, string> = () => new Map()
+) {
   if (registered) return;
 
   ipcMain.handle('process-manager:list', async () => {
-    return buildProcessInfoList();
+    return buildProcessInfoList(pluginLabels());
   });
 
   ipcMain.handle('process-manager:gpu-info', async () => {
@@ -88,6 +90,10 @@ export function registerProcessManagerIpcHandlers() {
       return { ok: false, message: '无效的进程 ID' };
     }
 
+    // Ending a shared renderer here would also evict unrelated plugins.
+    if (pluginLabels().has(pid)) {
+      return { ok: false, message: '此进程由多个插件共享，请在插件管理中单独停用插件或停止播放。' };
+    }
     // 优先通过窗口关闭渲染进程（更安全）
     const windows = BrowserWindow.getAllWindows();
     for (const win of windows) {

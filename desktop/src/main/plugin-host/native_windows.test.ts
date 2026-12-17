@@ -38,6 +38,7 @@ vi.mock('./plugin_registry', () => ({
 }));
 vi.mock('./runtime_router', () => ({
   PluginRuntimeRouter: class {
+    configureExecutions = vi.fn();
     async warmHostOverlay() {}
     async stopAll() {}
     async stopWorker() {}

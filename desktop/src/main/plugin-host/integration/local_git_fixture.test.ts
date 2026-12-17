@@ -1,10 +1,10 @@
 import fs from 'fs-extra';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { InstalledPluginRecord } from '@/contracts/plugin_host';
 import { GitPluginInstaller } from '../git_installer';
-import { PluginLifecycleManager } from '../lifecycle_manager';
+import { PluginLifecycleManager, validateMarketplaceSummary } from '../lifecycle_manager';
 import { PluginManifestResolver } from '../manifest_resolver';
 import { PluginPermissionManager } from '../permission_manager';
 import { PluginPaths } from '../plugin_paths';
@@ -81,7 +81,14 @@ describe('local Git plugin lifecycle', () => {
     expect((await lifecycle.enable('guyantools.fixture')).enabled).toBe(true);
     const updated = await lifecycle.update('guyantools.fixture');
     expect(updated.manifest.version).toBe('1.1.0');
-    expect(await lifecycle.rollback('guyantools.fixture')).toMatchObject({
+    await expect(
+      lifecycle.rollback('guyantools.fixture', async (candidate) => {
+        expect(candidate.manifest.version).toBe('1.0.0');
+        throw new Error('ISOLATION_UNAVAILABLE');
+      })
+    ).rejects.toThrow('ISOLATION_UNAVAILABLE');
+    expect(registry.get('guyantools.fixture')?.manifest.version).toBe('1.1.0');
+    expect(await lifecycle.rollback('guyantools.fixture', async () => {})).toMatchObject({
       enabled: false,
       status: 'disabled',
       manifest: { version: '1.0.0' },
@@ -150,5 +157,107 @@ describe('local Git plugin lifecycle', () => {
     );
 
     expect(phases).toEqual(['cloning', 'validating', 'activating', 'registering', 'completed']);
+  });
+});
+
+describe('marketplace checkout integrity', () => {
+  const id = 'guyantools.fixture';
+  const input = {
+    url: 'https://example.invalid/fixture.git',
+    ref: 'v1.0.0',
+    refType: 'tag' as const,
+  };
+  async function fixture() {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'guyantools-digest-'));
+    const paths = new PluginPaths(root);
+    const registry = new MemoryRegistry();
+    const source = path.join(root, 'source');
+    await fs.copy(path.join(fixtures, 'valid'), source);
+    // Only Git transport is simulated. Hash the actual fixture with the production installer.
+    const installer = new GitPluginInstaller(async (args) => {
+      if (args[0] === 'clone') await fs.copy(source, args[4]);
+      return args[0] === 'rev-parse' ? commits[0] : '';
+    });
+    const result = await installer.install({ ...input, destination: path.join(root, 'reference') });
+    const lifecycle = new PluginLifecycleManager(
+      registry as never,
+      new PluginManifestResolver(),
+      new PluginPermissionManager(),
+      {} as never,
+      root,
+      paths,
+      installer,
+      () => 'off'
+    );
+    const expected = { id, version: '1.0.0', ...result };
+    return { root, source, paths, registry, lifecycle, expected };
+  }
+  it('rejects altered checkout bytes before caching, activation or registration even with signatures off', async () => {
+    const { root, source, paths, registry, lifecycle, expected } = await fixture();
+    try {
+      const activate = vi.spyOn(paths, 'activate');
+      const upsert = vi.spyOn(registry, 'upsert');
+      await fs.appendFile(path.join(source, 'worker.html'), '<!-- changed -->');
+      await expect(
+        lifecycle.installFromGit({ ...input, expected, marketplaceId: 'test' })
+      ).rejects.toThrow('PLUGIN_CATALOG_MISMATCH: packageSha256');
+      expect(activate).not.toHaveBeenCalled();
+      expect(upsert).not.toHaveBeenCalled();
+      expect(await fs.pathExists(paths.packageVersion(id, expected.resolvedCommit))).toBe(false);
+    } finally {
+      await fs.remove(root);
+    }
+  });
+  it('activates the verified checkout when a stale directory exists at the same commit', async () => {
+    const { root, paths, registry, lifecycle, expected } = await fixture();
+    try {
+      const cached = paths.packageVersion(id, expected.resolvedCommit);
+      await fs.outputFile(path.join(cached, 'worker.html'), 'stale');
+      const installed = await lifecycle.installFromGit({
+        ...input,
+        marketplaceId: 'test',
+        expected: { ...expected, packageSha256: expected.packageSha256.toUpperCase() },
+      });
+      expect(installed.packageSha256).toBe(expected.packageSha256);
+      expect(await fs.readFile(installed.resolvedEntryPaths.worker!, 'utf8')).toEqual(
+        await fs.readFile(path.join(fixtures, 'valid', 'worker.html'), 'utf8')
+      );
+      await expect(lifecycle.installFromGit(input)).rejects.toThrow('SOURCE_CONFLICT');
+      expect(registry.get(id)).toBe(installed);
+      expect(() =>
+        validateMarketplaceSummary(installed.manifest, expected.resolvedCommit, expected)
+      ).toThrow('packageSha256');
+      expect(() =>
+        validateMarketplaceSummary(
+          installed.manifest,
+          expected.resolvedCommit,
+          { ...expected, packageSha256: 'bad' },
+          'bad'
+        )
+      ).toThrow('packageSha256');
+    } finally {
+      await fs.remove(root);
+    }
+  });
+  it('drops removed permissions on Git update and never restores grants or verification metadata on rollback', async () => {
+    const { root, source, lifecycle } = await fixture();
+    try {
+      await lifecycle.installFromGit({ ...input, approvedPermissions: ['storage.self'] });
+      const file = path.join(source, 'guyantools.plugin.json');
+      const manifest = await fs.readJSON(file);
+      await fs.writeJSON(file, { ...manifest, permissions: ['workspace.read'], version: '1.1.0' });
+      expect((await lifecycle.update(id)).approvedPermissions).toEqual([]);
+      await lifecycle.approvePermissions(id, ['workspace.read']);
+      const reverted = await lifecycle.rollback(id, async (candidate) => {
+        expect(candidate.signatureVerified).toBe(false);
+        expect(candidate.packageSha256).toBeUndefined();
+      });
+      expect(reverted.approvedPermissions).toEqual([]);
+      expect(reverted.signatureVerified).toBe(false);
+      expect(reverted.installSource.resolvedCommit).toBeUndefined();
+      expect(reverted.packageSha256).toBeUndefined();
+    } finally {
+      await fs.remove(root);
+    }
   });
 });

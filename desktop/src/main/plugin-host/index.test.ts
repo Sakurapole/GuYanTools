@@ -20,7 +20,8 @@ vi.mock('./host_services', () => ({
 }));
 vi.mock('./runtime_router', () => ({
   PluginRuntimeRouter: class {
-    async warmHostOverlay() {}
+    configureExecutions = vi.fn();
+    warmHostOverlay = vi.fn();
   },
 }));
 vi.mock('./contribution_assembler', () => ({ PluginContributionAssembler: class {} }));

@@ -131,6 +131,25 @@ describe('NativeRuntimeManager', () => {
     await manager.stop('guyantools.test', 'test');
   });
 
+  it.each(['tool-window', 'desktop-widget', 'overlay'] as const)(
+    'treats a clean exit of a ready %s according to its session role',
+    async (role) => {
+      const fake = fakeProcess();
+      const exits: string[] = [];
+      const manager = new NativeRuntimeManager({
+        createProcess: async () => fake.process,
+        onUnexpectedExit: (id) => exits.push(id),
+      });
+      const handle = await manager.start('guyantools.test', {
+        ...manifest, windows: [{ id: 'test', role }],
+      }, 1);
+      fake.exit(0);
+      expect(handle.summary().state).toBe(role === 'overlay' ? 'crashed' : 'stopped');
+      expect(manager.get('guyantools.test')).toBeNull();
+      expect(exits).toHaveLength(role === 'overlay' ? 1 : 0);
+    }
+  );
+
   it('cleans up when the process exits unexpectedly', async () => {
     const fake = fakeProcess();
     const exits: Array<{ pluginId: string; generation: number }> = [];

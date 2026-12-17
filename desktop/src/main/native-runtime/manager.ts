@@ -75,7 +75,12 @@ class RuntimeHandle implements NativeRuntimeHandle {
   ) {
     this.detachExit = process.onExit((code) => {
       this.rejectPending(new Error(`NATIVE_RUNTIME_UNAVAILABLE: ${code ?? 'terminated'}`));
-      if (this.state === 'draining' || this.state === 'stopped' || code === 0) {
+      // Closing the last tool window normally ends its process. Session overlays still need recovery.
+      const closedWindow =
+        code === 0 &&
+        (this.state === 'ready' || this.state === 'visible' || this.state === 'hidden') &&
+        this.manifest.windows.every(({ role }) => role !== 'overlay');
+      if (closedWindow || this.state === 'draining' || this.state === 'stopped') {
         this.transition('stopped');
       } else {
         this.transition('crashed');

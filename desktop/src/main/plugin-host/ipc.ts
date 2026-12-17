@@ -1,3 +1,8 @@
+import type { ExecutionEndpoint } from './execution/registry';
+import { emitPluginDomainEvent } from './domain_events';
+import { isExtensionWindow } from './extension_windows';
+import { marketplaceManagementChannels } from '@/contracts/plugin_marketplace_management';
+import { runtimeExtensionChannels } from './runtime_extensions';
 import { BrowserWindow, ipcMain, webContents } from 'electron';
 import { pluginHost } from './index';
 import { PluginContextGuard } from './context_guard';
@@ -5,7 +10,8 @@ import { toPluginThemeDescriptor } from './theme_bridge';
 import { appConfigManager } from '../app-config/manager';
 import { androidAdbService, androidScrcpyService } from '../android-tools';
 import type { AndroidDeviceEvent, AndroidSessionEvent } from '@/contracts/android-tools';
-import type { PluginPermission } from '@/contracts/plugin_host';
+import type { FileGrant } from '@/contracts/plugin_media';
+import type { PluginPermission, PluginRuntimeContext } from '@/contracts/plugin_host';
 import type {
   ModelInferenceInput,
   ModelFileHandle,
@@ -19,6 +25,11 @@ import { knowledgeEditorSessions } from './knowledge_editor_sessions';
 let registered = false;
 const guard = new PluginContextGuard();
 
+function requireTopFrame(event: Electron.IpcMainInvokeEvent) {
+  if (!event.senderFrame || event.senderFrame !== event.sender.mainFrame)
+    throw new PluginApiError('PERMISSION_DENIED', 'REMOTE_FRAME_DENIED');
+}
+
 function getSenderPluginContext(senderId: number) {
   const context = pluginHost.getRuntimeContext(senderId);
   if (!context) {
@@ -28,8 +39,33 @@ function getSenderPluginContext(senderId: number) {
   return context;
 }
 
+function requireFileAccess(
+  context: PluginRuntimeContext,
+  requested?: unknown
+): FileGrant['accessMode'] {
+  // Legacy callers omit the mode. Limit their grant to the approved scopes.
+  let mode = requested;
+  if (mode === undefined) {
+    mode = context.permissions.includes('files.read')
+      ? context.permissions.includes('files.write')
+        ? 'read-write'
+        : 'read'
+      : 'write';
+  }
+  if (mode !== 'read' && mode !== 'write' && mode !== 'read-write') {
+    throw new PluginApiError('INVALID_INPUT', 'Invalid file grant access mode');
+  }
+  if (mode !== 'write') guard.requirePermission(context, 'files.read');
+  if (mode !== 'read') guard.requirePermission(context, 'files.write');
+  return mode;
+}
+
+function runtimeTargets() {
+  return [...webContents.getAllWebContents(), ...(pluginHost.pooledEndpoints?.() ?? [])];
+}
+
 function broadcastPluginDevices(event: AndroidDeviceEvent) {
-  for (const target of webContents.getAllWebContents()) {
+  for (const target of runtimeTargets()) {
     const context = pluginHost.getRuntimeContext(target.id);
     if (!context || !context.permissions.includes('android.devices.read') || target.isDestroyed())
       continue;
@@ -38,7 +74,7 @@ function broadcastPluginDevices(event: AndroidDeviceEvent) {
 }
 
 function broadcastPluginSession(event: AndroidSessionEvent) {
-  for (const target of webContents.getAllWebContents()) {
+  for (const target of runtimeTargets()) {
     const context = pluginHost.getRuntimeContext(target.id);
     if (
       !context ||
@@ -52,7 +88,7 @@ function broadcastPluginSession(event: AndroidSessionEvent) {
 }
 
 type RuntimeHandler = (
-  event: Electron.IpcMainInvokeEvent,
+  event: { sender: ExecutionEndpoint },
   ...args: any[]
 ) => Promise<unknown> | unknown;
 
@@ -227,16 +263,20 @@ const runtimeRoutes: Record<
   'plugin-runtime:knowledge-editor:set-ready': {
     handler: (event, input) => knowledgeEditorSessions.setReady(event.sender.id, input),
   },
+  'plugin-runtime:remote-ui:frame': {
+    permission: 'ui.contribute',
+    handler: (event, frame) => pluginHost.remoteWidgets.frame(event.sender, frame),
+  },
+  'plugin-runtime:media:playback': {
+    permission: 'media.playback',
+    handler: (event, request) => pluginHost.handlePlayback(event.sender.id, request),
+  },
   'plugin-runtime:worker:ready': {
     handler: (event) => pluginHost.markPluginWorkerReady(event.sender.id),
   },
   'plugin-runtime:workspace:get-current': {
     permission: 'workspace.read',
     handler: () => pluginHost.getHostServices().workspace.getCurrentWorkspace(),
-  },
-  'plugin-runtime:data:get-capabilities': {
-    permission: 'data.user.read',
-    handler: () => pluginHost.getHostServices().data.getCapabilities(),
   },
   'plugin-runtime:storage:get': {
     permission: 'storage.self',
@@ -263,7 +303,9 @@ const runtimeRoutes: Record<
     permission: 'commands.execute',
     handler: (event, commandId: string, payload?: unknown) => {
       const context = getSenderPluginContext(event.sender.id);
-      return pluginHost.getHostServices().commands.execute(context.pluginId, commandId, payload);
+      return pluginHost
+        .getCommandRouter()
+        .execute(context.pluginId, commandId, payload, { source: 'internal' });
     },
   },
   'plugin-runtime:commands:register': {
@@ -271,6 +313,11 @@ const runtimeRoutes: Record<
     handler: (event, commandId: string) => {
       pluginHost.registerPluginCommandRuntime(event.sender.id, commandId);
     },
+  },
+  'plugin-runtime:commands:progress': {
+    permission: 'commands.execute',
+    handler: (event, requestId: string, update: unknown) =>
+      pluginHost.reportCommandProgress(event.sender.id, requestId, update),
   },
   'plugin-runtime:commands:respond': {
     permission: 'commands.execute',
@@ -332,22 +379,25 @@ const runtimeRoutes: Record<
   'plugin-runtime:files:create-data-grant': {
     handler: (event, accessMode) => {
       const context = getSenderPluginContext(event.sender.id);
-      guard.requirePermission(context, accessMode === 'read' ? 'files.read' : 'files.write');
-      return pluginHost.getHostServices().createPluginDataGrant(context.pluginId, accessMode);
+      const mode = requireFileAccess(context, accessMode);
+      return pluginHost.getHostServices().createPluginDataGrant(context.pluginId, mode);
     },
   },
   'plugin-runtime:files:pick-directory-grant': {
-    permission: ['system.dialog', 'files.write'],
-    handler: (event) => {
+    permission: 'system.dialog',
+    handler: (event, accessMode) => {
       const context = getSenderPluginContext(event.sender.id);
-      return pluginHost.getHostServices().pickPluginDirectoryGrant(context.pluginId);
+      const mode = requireFileAccess(context, accessMode);
+      return pluginHost.getHostServices().pickPluginDirectoryGrant(context.pluginId, mode);
     },
   },
   'plugin-runtime:files:revoke': {
-    permission: 'files.write',
     handler: async (event, grantId: string) => {
       const context = getSenderPluginContext(event.sender.id);
-      await pluginHost.getHostServices().revokePluginDataGrant(context.pluginId, grantId);
+      const services = pluginHost.getHostServices();
+      const mode = services.files.getAccessMode(context.pluginId, grantId);
+      guard.requirePermission(context, mode === 'read' ? 'files.read' : 'files.write');
+      await services.revokePluginDataGrant(context.pluginId, grantId);
     },
   },
   'plugin-runtime:files:read': {
@@ -431,6 +481,23 @@ const runtimeRoutes: Record<
       getSenderPluginContext(event.sender.id);
       return pluginHost.getCapabilityRouter().findByUrl(url);
     },
+  },
+  'plugin-runtime:capabilities:discover': {
+    permission: 'commands.execute',
+    handler: (event, query) =>
+      pluginHost.discoverProviders(getSenderPluginContext(event.sender.id).pluginId, query),
+  },
+  'plugin-runtime:capabilities:default': {
+    permission: 'commands.execute',
+    handler: (event, id: string, provider?: string) =>
+      pluginHost.setDefaultProvider(getSenderPluginContext(event.sender.id).pluginId, id, provider),
+  },
+  'plugin-runtime:capabilities:read-grant': {
+    permission: 'files.read',
+    handler: (event, handle, offset, length) =>
+      pluginHost
+        .getCapabilityRouter()
+        .readGrant(getSenderPluginContext(event.sender.id).pluginId, handle, offset, length),
   },
   'plugin-runtime:capabilities:invoke': {
     permission: 'commands.execute',
@@ -582,6 +649,17 @@ export function registerPluginHostIpcHandlers(getMainWindow: () => BrowserWindow
     return;
   }
 
+  const requireMain = (event: Electron.IpcMainInvokeEvent) => {
+    const host = getMainWindow();
+    if (!host || event.sender.id !== host.webContents.id)
+      throw new PluginApiError('PERMISSION_DENIED', 'PLUGIN_HOST_ONLY');
+    return host;
+  };
+  ipcMain.on('plugin-host:network-state', (event, online) => {
+    if (event.sender.id === getMainWindow()?.webContents.id && typeof online === 'boolean') {
+      emitPluginDomainEvent({ name: 'network.changed', data: { online } });
+    }
+  });
   ipcMain.handle('plugin-host:get-summary', async () => pluginHost.getHostSummary());
   ipcMain.handle('plugin-host:prepare-development-demo', async (event) => {
     const mainWindow = getMainWindow();
@@ -598,14 +676,147 @@ export function registerPluginHostIpcHandlers(getMainWindow: () => BrowserWindow
   ipcMain.handle('plugin-host:get-plugin-debug-info', async (_event, pluginId: string) =>
     pluginHost.getPluginDebugInfo(pluginId)
   );
-  ipcMain.handle('plugin-host:get-plugin-settings', async (_event, pluginId: string) =>
-    pluginHost.getPluginSettings(pluginId)
+  ipcMain.handle('plugin-host:list-extensions', (event, location, context) => {
+    if (!isExtensionWindow(event.sender.id, location)) requireMain(event);
+    return pluginHost.extensionRegistry.list(location, context);
+  });
+  ipcMain.handle('plugin-host:execute-extension', (event, owner, id, location, context) => {
+    if (!isExtensionWindow(event.sender.id, location)) requireMain(event);
+    return pluginHost.extensionRegistry.execute(owner, id, location, context);
+  });
+  ipcMain.handle('plugin-host:ai-list', (event, id, scope) => {
+    requireMain(event);
+    return pluginHost.aiTools.list(id, scope);
+  });
+  ipcMain.handle('plugin-host:ai-approval', (event, id, toolId, approved) => {
+    requireMain(event);
+    return pluginHost.aiTools.setApproval(id, toolId, approved);
+  });
+  ipcMain.handle('plugin-host:ai-chat-tools', (event, scope, tools) => {
+    requireMain(event);
+    return pluginHost.aiTools.setChatTools(scope, tools);
+  });
+  for (const [method, channel] of Object.entries(marketplaceManagementChannels)) {
+    ipcMain.handle(channel, (event, input) => {
+      requireMain(event);
+      return pluginHost.marketplace[method as keyof typeof marketplaceManagementChannels](input);
+    });
+  }
+  ipcMain.handle(
+    'plugin-host:workflow-list',
+    (event, ...args: Parameters<typeof pluginHost.workflows.listDefinitions>) => {
+      requireMain(event);
+      return pluginHost.workflows.listDefinitions(...args);
+    }
   );
   ipcMain.handle(
-    'plugin-host:set-plugin-setting',
-    async (_event, pluginId: string, key: string, value: unknown) =>
-      pluginHost.setPluginSetting(pluginId, key, value)
+    'plugin-host:workflow-save',
+    (event, ...args: Parameters<typeof pluginHost.workflows.saveDefinition>) => {
+      requireMain(event);
+      return pluginHost.workflows.saveDefinition(...args);
+    }
   );
+  ipcMain.handle(
+    'plugin-host:workflow-delete',
+    (event, ...args: Parameters<typeof pluginHost.workflows.deleteDefinition>) => {
+      requireMain(event);
+      return pluginHost.workflows.deleteDefinition(...args);
+    }
+  );
+  ipcMain.handle(
+    'plugin-host:workflow-validate',
+    (event, ...args: Parameters<typeof pluginHost.workflows.validate>) => {
+      requireMain(event);
+      return pluginHost.workflows.validate(...args);
+    }
+  );
+  ipcMain.handle(
+    'plugin-host:workflow-run',
+    (event, ...args: Parameters<typeof pluginHost.workflows.run>) => {
+      requireMain(event);
+      return pluginHost.workflows.run(...args);
+    }
+  );
+  ipcMain.handle(
+    'plugin-host:workflow-trial',
+    (event, ...args: Parameters<typeof pluginHost.workflows.trial>) => {
+      requireMain(event);
+      return pluginHost.workflows.trial(...args);
+    }
+  );
+  ipcMain.handle(
+    'plugin-host:workflow-cancel',
+    (event, ...args: Parameters<typeof pluginHost.workflows.cancel>) => {
+      requireMain(event);
+      return pluginHost.workflows.cancel(...args);
+    }
+  );
+  ipcMain.handle(
+    'plugin-host:workflow-history',
+    (event, ...args: Parameters<typeof pluginHost.workflows.listRuns>) => {
+      requireMain(event);
+      return pluginHost.workflows.listRuns(...args);
+    }
+  );
+  ipcMain.handle(
+    'plugin-host:workflow-status',
+    (event, ...args: Parameters<typeof pluginHost.workflows.getRun>) => {
+      requireMain(event);
+      return pluginHost.workflows.getRun(...args);
+    }
+  );
+  ipcMain.handle('plugin-host:runtime-metrics', (event) => {
+    requireMain(event);
+    return pluginHost.listPluginRuntimeMetrics();
+  });
+  ipcMain.handle('plugin-host:retry-runtime', (event, id) => {
+    requireMain(event);
+    return pluginHost.retryPluginRuntime(id);
+  });
+  ipcMain.handle('plugin-host:stop-playback', (event, id) => {
+    requireMain(event);
+    return pluginHost.stopPluginPlayback(id);
+  });
+  ipcMain.handle('plugin-host:runtime-suspension', (event, id, suspended) => {
+    requireMain(event);
+    return pluginHost.setPluginSuspended(id, suspended);
+  });
+  ipcMain.handle('plugin-host:state-stats', (event, id) => {
+    requireMain(event);
+    return pluginHost.backups.getPluginStateStats(id);
+  });
+  ipcMain.handle('plugin-host:state-export', (event, id) => {
+    requireMain(event);
+    return pluginHost.backups.exportPluginState(id);
+  });
+  ipcMain.handle('plugin-host:state-import', async (event, id) => {
+    const window = requireMain(event);
+    const result = await pluginHost.backups.importPluginState(id);
+    if (result) window.webContents.send('plugin-host:settings-changed', id);
+    return result;
+  });
+  ipcMain.handle('plugin-host:state-reset', async (event, id, target) => {
+    const window = requireMain(event);
+    const result = await pluginHost.backups.resetPluginState(id, target);
+    window.webContents.send('plugin-host:settings-changed', id);
+    return result;
+  });
+  ipcMain.handle('plugin-host:uninstall-with-state', (event, id, retention) => {
+    requireMain(event);
+    return pluginHost.backups.uninstallPluginWithState(id, retention);
+  });
+  ipcMain.handle('plugin-host:get-plugin-settings', (event, pluginId, scope) => {
+    requireMain(event);
+    return pluginHost.getPluginSettings(pluginId, scope);
+  });
+  ipcMain.handle('plugin-host:set-plugin-setting', (event, pluginId, key, value, scope) => {
+    requireMain(event);
+    return pluginHost.setPluginSetting(pluginId, key, value, scope);
+  });
+  ipcMain.handle('plugin-host:reset-plugin-setting', (event, pluginId, key, scope) => {
+    requireMain(event);
+    return pluginHost.resetPluginSetting(pluginId, key, scope);
+  });
   ipcMain.handle('plugin-host:get-permission-copy', async () => pluginHost.getPermissionCopy());
   ipcMain.handle('plugin-host:list-jobs', async (_event, pluginId: string) =>
     pluginHost.listPluginJobs(pluginId)
@@ -614,13 +825,64 @@ export function registerPluginHostIpcHandlers(getMainWindow: () => BrowserWindow
   ipcMain.handle('plugin-host:control-native-window', async (event, pluginId: string, action: import('@/contracts/native_runtime').NativeWindowAction) =>
     pluginHost.controlNativeWindow(event.sender.id, pluginId, action)
   );
+  ipcMain.handle('plugin-host:open-native-window', (event, pluginId: string) => {
+    requireMain(event);
+    return pluginHost.openNativeWindow(pluginId);
+  });
   ipcMain.handle('plugin-host:stop-native-runtime', async (_event, pluginId: string) =>
     pluginHost.stopNativeRuntime(pluginId)
   );
+  ipcMain.handle('plugin-host:execute-command', (event, pluginId, commandId, payload) => {
+    requireMain(event);
+    return pluginHost.executePluginCommand(pluginId, commandId, payload);
+  });
+  ipcMain.handle('plugin-host:execute-menu', (event, pluginId, menuId, context) => {
+    requireMain(event);
+    return pluginHost.executeMenuCommand(pluginId, menuId, context);
+  });
+  const remoteHost = (event: Electron.IpcMainInvokeEvent) => {
+    requireTopFrame(event);
+    return requireMain(event).webContents;
+  };
+  ipcMain.handle('plugin-host:remote-ui:page', (event, input) =>
+    pluginHost.remoteWidgets.mountPage(remoteHost(event), input)
+  );
+  ipcMain.handle('plugin-host:remote-ui:mount', (event, input) =>
+    pluginHost.remoteWidgets.mount(remoteHost(event), input)
+  );
+  ipcMain.handle('plugin-host:remote-ui:input', (event, input) =>
+    pluginHost.remoteWidgets.send(remoteHost(event), input)
+  );
+  ipcMain.handle('plugin-host:remote-ui:asset', (event, sessionId, asset) =>
+    pluginHost.remoteWidgets.readAsset(remoteHost(event), sessionId, asset)
+  );
+  ipcMain.handle('plugin-host:mount-widget', (event, input) =>
+    pluginHost.mountWidget(requireMain(event), input)
+  );
+  ipcMain.handle('plugin-host:widget-bounds', (event, input) =>
+    pluginHost.updateWidgetBounds(requireMain(event), input)
+  );
+  ipcMain.handle('plugin-host:unmount-widget', (event, instanceId) =>
+    pluginHost.unmountWidget(requireMain(event), instanceId)
+  );
   ipcMain.handle(
-    'plugin-host:execute-command',
-    async (_event, pluginId: string, commandId: string, payload?: unknown) =>
-      pluginHost.executePluginCommand(pluginId, commandId, payload)
+    'plugin-host:widget-visibility',
+    (event, pluginId, widgetId, instanceId, visible) =>
+      pluginHost.widgetVisibility(requireMain(event), pluginId, widgetId, instanceId, visible)
+  );
+  ipcMain.handle(
+    'plugin-host:execute-widget',
+    (event, pluginId, widgetId, instanceId, trigger, size, actionId) => {
+      requireMain(event);
+      return pluginHost.executeWidgetCommand(
+        pluginId,
+        widgetId,
+        instanceId,
+        trigger,
+        size,
+        actionId
+      );
+    }
   );
   ipcMain.handle(
     'plugin-host:install-package',
@@ -736,22 +998,42 @@ export function registerPluginHostIpcHandlers(getMainWindow: () => BrowserWindow
     return pluginHost.openDevTools(pluginId, pageId);
   });
 
-  for (const [channel, route] of Object.entries(runtimeRoutes)) {
+  for (const channel of runtimeExtensionChannels) {
+    runtimeRoutes[channel] = {
+      handler: (event, ...args) => pluginHost.runtimeExtension(event.sender.id, channel, args),
+    };
+  }
+  // The port, never an id in a request, selects the sender. Administrative routes
+  // are deliberately absent from this table for both transports.
+  const dispatch = async (sender: ExecutionEndpoint, channel: string, args: unknown[]) => {
+    try {
+      if (!Object.hasOwn(runtimeRoutes, channel))
+        throw new PluginApiError('PERMISSION_DENIED', 'UNKNOWN_RUNTIME_ROUTE');
+      const route = runtimeRoutes[channel];
+      const context = getSenderPluginContext(sender.id);
+      if (route.permission) {
+        const permissions = Array.isArray(route.permission) ? route.permission : [route.permission];
+        for (const permission of permissions) guard.requirePermission(context, permission);
+      }
+      return await route.handler({ sender }, ...args);
+    } catch (error) {
+      const payload = toPluginApiErrorPayload(error);
+      throw new PluginApiError(payload.code, payload.message);
+    }
+  };
+  pluginHost.setWorkerDispatch?.(dispatch);
+  for (const channel of Object.keys(runtimeRoutes)) {
     ipcMain.handle(channel, async (event, ...args) => {
+      requireTopFrame(event);
       try {
         const context = getSenderPluginContext(event.sender.id);
-        if (route.permission) {
-          const permissions = Array.isArray(route.permission)
-            ? route.permission
-            : [route.permission];
-          for (const permission of permissions) {
-            guard.requirePermission(context, permission);
-          }
-        }
-        return await route.handler(event, ...args);
+        const answer = await dispatch(event.sender, channel, args);
+        if (getSenderPluginContext(event.sender.id) !== context)
+          throw new PluginApiError('STALE_CONTEXT', 'STALE_CONTEXT');
+        return answer;
       } catch (error) {
         const payload = toPluginApiErrorPayload(error);
-        throw new Error(`${payload.code}: ${payload.message}`);
+        throw new Error(payload.code + ': ' + payload.message);
       }
     });
   }
