@@ -58,6 +58,19 @@ describe('permission matrix', () => {
     ]);
   });
 
+  it('requires separate playback approval even with preview or Android audio', () => {
+    expect(getPermissionTier('media.playback')).toBe('elevated');
+    expect(getAllowedPermissionsForTrust('sandboxed')).toContain('media.playback');
+    const existing = ['media.preview', 'android.audio.playback'] as const;
+    const next = [...existing, 'media.playback'] as const;
+    expect(getDefaultApprovedSuggestions(next)).toEqual(existing);
+    expect(diffPermissionSets(next, existing)).toEqual(['media.playback']);
+  });
+
+  it('requires an explicit opt-in to remain resident', () => {
+    expect(getDefaultApprovedSuggestions(['background.run', 'background.resident'])).toEqual(['background.run']);
+  });
+
   it('diffs newly declared permissions for re-approval', () => {
     expect(
       diffPermissionSets(['workspace.read', 'storage.self', 'files.write'], ['workspace.read'])

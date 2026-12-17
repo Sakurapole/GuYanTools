@@ -1,3 +1,4 @@
+import { validateRemoteWidgetRuntime, validateWidgetContributions } from '@guyantools/plugin-sdk';
 import type {
   InstalledPluginRecord,
   PluginBackgroundTaskContribution,
@@ -5,7 +6,6 @@ import type {
   PluginMenuContribution,
   PluginPageDescriptor,
   PluginShortcutContribution,
-  PluginWidgetContribution,
   PluginKnowledgeEditorDescriptor,
 } from '../../contracts/plugin_host';
 import { getPluginPageRoutePath, isEmbeddedOnlyPluginPage } from '../../contracts/plugin_host';
@@ -45,10 +45,37 @@ export class PluginContributionAssembler {
     return pages.sort((a, b) => a.title.localeCompare(b.title));
   }
 
-  listWidgets(
-    records: InstalledPluginRecord[]
-  ): QualifiedPluginContribution<PluginWidgetContribution>[] {
-    return this.collect(records, (record) => record.manifest.contributes.widgets ?? []);
+  listWidgets(records: InstalledPluginRecord[]) {
+    return records.flatMap((record) => {
+      const { manifest, approvedPermissions } = record;
+      if (!this.isEnabled(record) || !approvedPermissions?.includes('ui.contribute')) return [];
+      const { widgets, commands } = manifest.contributes;
+      if (!Array.isArray(widgets)) return [];
+      // Restored registry records may predate the current manifest validation policy.
+      const ids = new Set(commands?.map(command => command.id));
+      try {
+        validateWidgetContributions(
+          widgets, ids, manifest.permissions, new Set(manifest.contributes.pages?.map(page => page.id))
+        );
+        validateRemoteWidgetRuntime(manifest);
+      } catch {
+        return [];
+      }
+      const canRun = (id?: string) =>
+        id === undefined ||
+        (approvedPermissions.includes('commands.execute') && ids.has(id));
+      return widgets
+        .filter((widget) =>
+          widget && (widget.target ?? 'home') === 'home' &&
+          canRun(widget.actionId) && canRun(widget.dataCommandId) &&
+          (widget.actions ?? []).every((action) => canRun(action.commandId))
+        )
+        .map((contribution) => ({
+          pluginId: manifest.id,
+          pluginName: manifest.displayName || manifest.name,
+          contribution,
+        }));
+    });
   }
 
   listCommands(
@@ -80,7 +107,9 @@ export class PluginContributionAssembler {
     for (const record of records) {
       if (!this.isEnabled(record)) continue;
       for (const contribution of record.manifest.contributes.knowledgeEditors ?? []) {
-        const page = record.manifest.contributes.pages?.find((item) => item.id === contribution.pageId);
+        const page = record.manifest.contributes.pages?.find(
+          (item) => item.id === contribution.pageId
+        );
         if (!page) continue;
         result.push({
           pluginId: record.manifest.id,

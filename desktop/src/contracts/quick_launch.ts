@@ -1,3 +1,4 @@
+import type { PluginCommandArgument } from '@guyantools/plugin-sdk';
 import type { BackgroundStyleConfig, BackgroundType } from './background';
 
 export type QuickLaunchProviderId =
@@ -28,6 +29,7 @@ export const QUICK_LAUNCH_PROVIDER_SECTION_LABELS: Record<QuickLaunchProviderId,
 };
 
 export type QuickLaunchAction =
+  | { type: 'plugin-selection'; token: string }
   | { type: 'open-route'; route: string }
   | { type: 'open-terminal-profile'; profileId: string }
   | { type: 'open-ssh-profile'; profileId: string }
@@ -53,6 +55,19 @@ export type QuickLaunchExecutionMode =
 
 export interface QuickLaunchExecuteOptions {
   mode?: QuickLaunchExecutionMode;
+  arguments?: Record<string, unknown>;
+}
+
+export interface QuickLaunchFeedback {
+  output?: string;
+  live?: { token: string; label: string };
+}
+
+export type QuickLaunchPick = 'file' | 'directory' | 'image' | 'window';
+
+export interface QuickLaunchPluginSelection {
+  label: string;
+  action: QuickLaunchAction;
 }
 
 export interface QuickLaunchResizeInput {
@@ -83,6 +98,9 @@ export interface QuickLaunchSearchInput {
   limit?: number;
   providers?: QuickLaunchProviderId[];
   sessionId?: string;
+  pick?: QuickLaunchPick;
+  liveToken?: string;
+  cancel?: boolean;
 }
 
 export interface QuickLaunchHighlightRange {
@@ -97,6 +115,11 @@ export interface QuickLaunchResult {
   subtitle?: string;
   detail?: string;
   iconDataUrl?: string;
+  glyph?: string;
+  arguments?: PluginCommandArgument[];
+  primaryLabel?: string;
+  confirmation?: string;
+  extraActions?: QuickLaunchPluginSelection[];
   keywords?: string[];
   score: number;
   lastUsedAt?: number;
@@ -109,6 +132,7 @@ export interface QuickLaunchResult {
 }
 
 export interface QuickLaunchSearchResponse {
+  inputLabel?: string;
   query: string;
   sessionId: string;
   results: QuickLaunchResult[];
@@ -158,7 +182,7 @@ export interface QuickLaunchStartEverythingResponse {
 
 export interface QuickLaunchApi {
   search: (input: QuickLaunchSearchInput) => Promise<QuickLaunchSearchResponse>;
-  execute: (result: QuickLaunchResult, options?: QuickLaunchExecuteOptions) => Promise<void>;
+  execute: (result: QuickLaunchResult, options?: QuickLaunchExecuteOptions) => Promise<void | QuickLaunchFeedback>;
   refreshIndex: (input?: QuickLaunchRefreshInput) => Promise<QuickLaunchRefreshResponse>;
   startEverything: () => Promise<QuickLaunchStartEverythingResponse>;
   setGameMode: (enabled: boolean) => Promise<boolean>;

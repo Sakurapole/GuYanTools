@@ -97,3 +97,39 @@ export interface PluginApiErrorShape {
   message: string;
   retryable?: boolean;
 }
+
+export type PlaybackSource =
+  | { kind: 'asset'; id: string }
+  | { kind: 'file'; grantId: string; path: string }
+  | { kind: 'preview'; grantId: string };
+
+export interface PlaybackOptions {
+  source: PlaybackSource;
+  volume?: number;
+  muted?: boolean;
+}
+
+export interface PlaybackState {
+  playerId: string;
+  sourceRevision: number;
+  sequence: number;
+  status: 'ready' | 'loading' | 'playing' | 'paused' | 'ended' | 'stopped' | 'error' | 'disposed';
+  /** Seconds, sampled at sampledAt (Unix milliseconds). */
+  position: number;
+  duration?: number;
+  seekable: boolean;
+  rate: number;
+  volume: number;
+  muted: boolean;
+  sampledAt: number;
+  reason?: 'focus-lost' | 'device-change';
+  error?: { code: string; message: string };
+}
+
+export type PlaybackRequest =
+  | { action: 'createPlayer'; options: PlaybackOptions }
+  | { action: 'play' | 'pause' | 'stop' | 'dispose' | 'getState'; playerId: string }
+  | { action: 'seek'; playerId: string; position: number }
+  | { action: 'setSource'; playerId: string; source: PlaybackSource }
+  | { action: 'setVolume'; playerId: string; volume: number }
+  | { action: 'setMuted'; playerId: string; muted: boolean };

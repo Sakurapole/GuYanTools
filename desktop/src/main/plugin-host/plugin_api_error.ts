@@ -19,6 +19,13 @@ export type PluginApiErrorCode =
   | 'PLUGIN_DISABLED'
   | 'PLUGIN_NOT_FOUND'
   | 'OWNER_MISMATCH'
+  | 'ISOLATION_UNAVAILABLE'
+  | 'STALE_CONTEXT'
+  | 'RUNTIME_INCOMPATIBLE'
+  | 'RUNTIME_BUSY'
+  | 'MEDIA_SOURCE_EXPIRED'
+  | 'MEDIA_FOCUS_LOST'
+  | 'MEDIA_UNAVAILABLE'
   | 'INTERNAL';
 
 export interface PluginApiErrorPayload {
@@ -29,6 +36,7 @@ export interface PluginApiErrorPayload {
 }
 
 const RETRYABLE_CODES = new Set<PluginApiErrorCode>([
+  'RUNTIME_BUSY',
   'NETWORK_FAILED',
   'TOOL_FAILED',
   'QUOTA_EXCEEDED',

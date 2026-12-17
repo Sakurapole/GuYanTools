@@ -102,6 +102,57 @@ describe('PluginContributionAssembler', () => {
     ).toBe(true);
   });
 
+  it('requires only UI approval for remote widgets and checks every declarative action', () => {
+    const plugin = record();
+    plugin.manifest.entry.worker = 'dist/worker.html';
+    plugin.manifest.permissions.push('commands.execute');
+    plugin.manifest.contributes.widgets = [
+      { id: 'player', title: 'Player', render: 'remote', target: 'home', remoteUiVersion: 1,
+        entry: 'dist/widgets/player.js' },
+      { id: 'other', title: 'Other', target: 'sidebar' },
+      { id: 'run', title: 'Run', actions: [{ id: 'go', label: 'Go', commandId: 'guyantools.demo.resolve' }] },
+    ];
+    const ids = () => assembler.listWidgets([plugin]).map(item => item.contribution.id);
+    expect(ids()).toEqual(['player']);
+    plugin.approvedPermissions = ['ui.contribute', 'commands.execute'];
+    expect(ids()).toEqual(['player', 'run']);
+    plugin.approvedPermissions = ['commands.execute'];
+    expect(ids()).toEqual([]);
+  });
+
+  it('keeps identical widget ids scoped to each plugin and ignores stale invalid registrations', () => {
+    const first = record();
+    const second = record();
+    second.manifest.id = 'guyantools.second';
+    const list = () => assembler.listWidgets([first, second]).map(item => item.pluginId);
+    expect(list()).toEqual(['guyantools.demo', 'guyantools.second']);
+    const widgets = second.manifest.contributes.widgets!;
+    widgets.push(widgets[0]);
+    expect(list()).toEqual(['guyantools.demo']);
+    widgets.pop();
+    Object.assign(widgets[0], { render: 'unknown' });
+    expect(list()).toEqual(['guyantools.demo']);
+    Object.assign(widgets[0], { render: 'remote', remoteUiVersion: 1, entry: 'dist/card.js' });
+    // This record has a JS worker instead of the required sandboxed HTML document.
+    expect(list()).toEqual(['guyantools.demo']);
+  });
+
+  it('publishes only enabled home widgets with approved command permissions', () => {
+    const plugin = record();
+    plugin.manifest.permissions.push('commands.execute');
+    plugin.manifest.contributes.widgets!.push({ id: 'run', title: 'Run', actionId: 'guyantools.demo.resolve' });
+    const widgets = () => assembler.listWidgets([plugin]);
+    expect(widgets().map((w) => w.contribution.id)).toEqual(['status']);
+    plugin.approvedPermissions.push('commands.execute');
+    expect(widgets().map((w) => w.contribution.id)).toEqual(['status', 'run']);
+    expect(widgets()[1]).toMatchObject({ pluginName: 'Demo', pluginId: 'guyantools.demo' });
+    plugin.enabled = false;
+    expect(widgets()).toEqual([]);
+    plugin.enabled = true;
+    plugin.approvedPermissions = [];
+    expect(widgets()).toEqual([]);
+  });
+
   it('namespaces contributions with pluginId', () => {
     const commands = assembler.listCommands([record()]);
     expect(commands[0].pluginId).toBe('guyantools.demo');

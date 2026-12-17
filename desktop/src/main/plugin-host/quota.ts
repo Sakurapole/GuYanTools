@@ -1,3 +1,7 @@
+import { REMOTE_UI_LIMITS } from '@guyantools/plugin-sdk';
+
+export const REMOTE_ASSET_LIMITS = { bytes: 4 * 1024 * 1024, pixels: 4096 * 1024, side: 4096 };
+
 export interface QuotaDecision {
   allowed: boolean;
   remaining: number;
@@ -82,6 +86,10 @@ export class PluginQuotaService {
     return this.hitWindow(this.logWindows, pluginId, this.limits.logsPerMinute, now);
   }
 
+  hasActiveJob(pluginId: string) {
+    return (this.jobCounts.get(pluginId) ?? 0) > 0;
+  }
+
   tryAcquireJobSlot(pluginId: string): boolean {
     const current = this.jobCounts.get(pluginId) ?? 0;
     if (current >= this.limits.jobConcurrency) return false;
@@ -125,14 +133,23 @@ export class PluginQuotaService {
     this.jobIds.delete(pluginId);
   }
 
+  /** Counters belong to the lease. Dropping the session drops its entire budget. */
+  remoteSession() {
+    const counters = new Map<string, WindowCounter>();
+    const rates = { frame: REMOTE_UI_LIMITS.batchesPerSecond, input: 180, asset: 16 };
+    return (kind: keyof typeof rates) =>
+      this.hitWindow(counters, kind, rates[kind], Date.now(), 1000);
+  }
+
   private hitWindow(
     map: Map<string, WindowCounter>,
     key: string,
     limit: number,
-    now: number
+    now: number,
+    interval = 60_000
   ): boolean {
     const entry = map.get(key);
-    if (!entry || now - entry.windowStart >= 60_000) {
+    if (!entry || now - entry.windowStart >= interval) {
       map.set(key, { windowStart: now, count: 1 });
       return true;
     }

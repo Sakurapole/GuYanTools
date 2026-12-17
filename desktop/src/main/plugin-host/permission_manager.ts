@@ -1,8 +1,9 @@
+import { validateWorkerProtocol } from '@guyantools/plugin-sdk';
 import type { PluginManifest, PluginPermission, PluginTrustLevel } from '@/contracts/plugin_host';
 import { getAllowedPermissionsForTrust } from './permission_matrix';
 
 // Plugin compatibility follows the host platform API version, independent of the app package version.
-export const HOST_VERSION = '1.1.0';
+export const HOST_VERSION = '1.2.0';
 export const PLUGIN_API_VERSION = '1.0.0';
 export const PLUGIN_UI_API_VERSION = '1.0.0';
 /** Bumped when install-time authorization policy becomes stricter. */
@@ -68,6 +69,7 @@ export class PluginPermissionManager {
   }
 
   validateCompatibility(manifest: PluginManifest) {
+    validateWorkerProtocol(manifest);
     if (!satisfiesRange(HOST_VERSION, manifest.hostVersionRange)) {
       throw new Error(`PLUGIN_HOST_VERSION_UNSUPPORTED: ${manifest.hostVersionRange}`);
     }

@@ -1,3 +1,16 @@
+import { createHash } from 'node:crypto';
+import {
+  POOLED_BUNDLE_INDEX,
+  POOLED_WORKER_ENTRY,
+  resolveActivationEvents,
+  verifyPooledBundleIndex,
+  validateCapabilityDeclarations,
+  validateCapabilityDependencies,
+  validateActivationPolicy,
+  validateCommandBindings,
+  validatePluginSettings,
+  validateRemoteWidgetRuntime,
+} from '@guyantools/plugin-sdk';
 import fs from 'fs-extra';
 import path from 'path';
 import type {
@@ -44,6 +57,8 @@ const VALID_PERMISSIONS = new Set<PluginPermission>([
   'system.clipboard',
   'system.notifications',
   'system.shortcuts',
+  'background.resident',
+  'settings.self',
   'background.run',
   'network.fetch',
   'downloads.manage',
@@ -51,6 +66,7 @@ const VALID_PERMISSIONS = new Set<PluginPermission>([
   'files.read',
   'files.write',
   'tools.ffmpeg',
+  'media.playback',
   'media.preview',
   'media.transcode',
   'media.tag',
@@ -66,12 +82,6 @@ const VALID_PERMISSIONS = new Set<PluginPermission>([
   'android.fastboot.reboot',
 ]);
 
-const VALID_CAPABILITY_KINDS = new Set([
-  'media-source',
-  'metadata-provider',
-  'transformer',
-  'importer',
-]);
 const VALID_KNOWLEDGE_EDITOR_CAPABILITIES = new Set<PluginKnowledgeEditorCapability>([
   'open',
   'edit',
@@ -145,6 +155,10 @@ export function validatePluginManifest(
       'menus',
       'shortcuts',
       'backgroundTasks',
+      'events',
+      'quickLaunch',
+      'extensions',
+      'aiTools',
       'knowledgeEditors',
     ]);
     for (const key of Object.keys(contributions)) {
@@ -169,6 +183,7 @@ export function validatePluginManifest(
       }
       commandIds.add(command.id);
     }
+    validateCommandBindings(manifest.id, manifest.permissions, contributions);
     for (const field of ['menus', 'shortcuts', 'backgroundTasks'] as const) {
       const entries = contributions[field] ?? [];
       if (!Array.isArray(entries))
@@ -341,6 +356,8 @@ export function validatePluginManifest(
     }
   }
 
+  validateCapabilityDeclarations(manifest.capabilities, manifest.id);
+  validateCapabilityDependencies(manifest.dependencies);
   const capabilityIds = new Set<string>();
   for (const capability of manifest.capabilities) {
     if (
@@ -356,7 +373,6 @@ export function validatePluginManifest(
     }
     capabilityIds.add(capability.id);
     if (
-      !VALID_CAPABILITY_KINDS.has(capability.kind) ||
       !Array.isArray(capability.operations) ||
       capability.operations.length === 0 ||
       capability.operations.some(
@@ -406,6 +422,8 @@ export function validatePluginManifest(
     }
   }
 
+  validateRemoteWidgetRuntime(manifest);
+  const pooled = manifest.workerRuntime === 'pooled';
   const entry = manifest.entry;
   if (!entry || typeof entry !== 'object') {
     fail('PLUGIN_ENTRY_INVALID', 'entry must declare ui and/or worker paths');
@@ -417,7 +435,7 @@ export function validatePluginManifest(
     fail('PLUGIN_ENTRY_INVALID', 'worker runtime requires entry.worker');
   }
   if (
-    manifest.runtime === 'hybrid' &&
+    manifest.runtime === 'hybrid' && !pooled &&
     (typeof entry.ui !== 'string' || typeof entry.worker !== 'string')
   ) {
     fail('PLUGIN_ENTRY_INVALID', 'hybrid runtime requires entry.ui and entry.worker');
@@ -457,10 +475,12 @@ export function validatePluginManifest(
   } else if (manifest.nativeUi !== undefined) {
     fail('PLUGIN_NATIVE_UI_INVALID', 'nativeUi requires native-ui or native-hybrid runtime');
   }
-  if (typeof entry.worker === 'string' && !/\.html?$/i.test(entry.worker)) {
+  if (!pooled && typeof entry.worker === 'string' && !/\.html?$/i.test(entry.worker)) {
     fail('PLUGIN_ENTRY_INVALID', 'entry.worker must be a sandboxed HTML document');
   }
 
+  validateActivationPolicy(manifest);
+  validatePluginSettings(manifest.settings);
   if (manifest.settings !== undefined) {
     if (
       !manifest.settings ||
@@ -489,10 +509,6 @@ export function validatePluginManifest(
         fail('PLUGIN_SETTINGS_INVALID', `settings.${key}.options is required for select`);
       }
     }
-  }
-
-  if (manifest.workerRuntime !== undefined && manifest.workerRuntime !== 'browser') {
-    fail('PLUGIN_RUNTIME_INVALID', 'third-party workerRuntime must be browser');
   }
 
   if (manifest.dependencies !== undefined) {
@@ -548,8 +564,12 @@ function toManifestShape(
     hostVersionRange: input.hostVersionRange ?? DEFAULT_HOST_VERSION_RANGE,
     trustLevel: (input.trustLevel ?? 'sandboxed') as PluginTrustLevel,
     runtime: (input.runtime ?? 'ui') as PluginRuntimeKind,
-    ...(input.workerRuntime ? { workerRuntime: input.workerRuntime } : {}),
+    ...(input.workerRuntime !== undefined ? { workerRuntime: input.workerRuntime } : {}),
+    ...(input.executionApiVersion !== undefined ? { executionApiVersion: input.executionApiVersion } : {}),
     entry,
+    ...(input.activationEvents !== undefined ? {activationEvents:input.activationEvents} : {}),
+    ...(input.keepAlive !== undefined ? {keepAlive:input.keepAlive} : {}),
+    ...(input.idleTimeoutMs !== undefined ? {idleTimeoutMs:input.idleTimeoutMs} : {}),
     permissions: ensureArray(input.permissions) as PluginPermission[],
     capabilities: ensureArray(input.capabilities),
     contributes: input.contributes ?? {},
@@ -600,29 +620,45 @@ export class PluginManifestResolver {
       };
     }
 
+    if (manifestSource.workerRuntime === 'pooled') {
+      for (const field of ['dev', 'devServer', 'workerUrl', 'uiUrl', 'isolation']) {
+        if (field in manifestSource) fail('PLUGIN_RUNTIME_INVALID', 'pooled cannot declare ' + field);
+      }
+    }
     const manifest = toManifestShape(manifestSource, packageJson);
     validatePluginManifest(manifest, options);
+    if (manifest.workerRuntime === 'pooled' && manifest.activationEvents === undefined)
+      manifest.activationEvents = resolveActivationEvents(manifest)?.slice();
+    const resolvedEntryPaths = await this.resolveEntryPaths(directoryPath, manifest);
+    return { manifest, resolvedEntryPaths };
+  }
+
+  async resolveEntryPaths(directoryPath: string, manifest: PluginManifest) {
     const resolvedEntryPaths: ResolvedPluginEntryPaths = {};
     const rootPath = path.resolve(directoryPath);
     const rootPrefix = `${rootPath}${path.sep}`;
     const realRoot = await fs.realpath(rootPath);
-    for (const [kind, relativeEntry] of Object.entries(manifest.entry)) {
-      if (!relativeEntry) {
-        continue;
-      }
+    const checkEntry = async (kind: string, relativeEntry: string) => {
+      const field = manifest.id + ' ' + kind + ': ';
       const resolvedEntryPath = path.resolve(rootPath, relativeEntry);
       if (resolvedEntryPath !== rootPath && !resolvedEntryPath.startsWith(rootPrefix)) {
-        fail('PLUGIN_ENTRY_INVALID', `entry.${kind} escapes the plugin directory`);
+        fail('PLUGIN_ENTRY_INVALID', field + 'escapes the plugin directory');
       }
       if (!(await fs.pathExists(resolvedEntryPath))) {
-        throw new Error(`Plugin entry not found: ${resolvedEntryPath}`);
+        fail('PLUGIN_ENTRY_MISSING', field + 'Plugin entry not found: ' + resolvedEntryPath);
+      }
+      let parent = rootPath;
+      for (const segment of path.relative(rootPath, resolvedEntryPath).split(path.sep).slice(0, -1)) {
+        parent = path.join(parent, segment);
+        if ((await fs.lstat(parent)).isSymbolicLink())
+          fail('PLUGIN_ENTRY_INVALID', field + 'entry has a symbolic link parent');
       }
       const entryStats = await fs.lstat(resolvedEntryPath);
       if (entryStats.isSymbolicLink()) {
-        throw new Error(`Plugin entry must not be a symbolic link: ${resolvedEntryPath}`);
+        fail('PLUGIN_ENTRY_INVALID', field + 'Plugin entry must not be a symbolic link: ' + resolvedEntryPath);
       }
       if (!entryStats.isFile()) {
-        throw new Error(`Plugin entry is not a file: ${resolvedEntryPath}`);
+        fail('PLUGIN_ENTRY_INVALID', field + 'Plugin entry is not a file: ' + resolvedEntryPath);
       }
       const realEntry = await fs.realpath(resolvedEntryPath);
       const realRelative = path.relative(realRoot, realEntry);
@@ -633,10 +669,43 @@ export class PluginManifestResolver {
       ) {
         fail(
           'PLUGIN_ENTRY_INVALID',
-          `entry.${kind} escapes the plugin directory through a symlink`
+          field + 'escapes the plugin directory through a symlink'
         );
       }
-      resolvedEntryPaths[kind as 'ui' | 'worker'] = resolvedEntryPath;
+      return resolvedEntryPath;
+    };
+    for (const [kind, entry] of Object.entries(manifest.entry)) {
+      if (entry) resolvedEntryPaths[kind as 'ui' | 'worker'] = await checkEntry('entry.' + kind, entry);
+    }
+    if (manifest.workerRuntime === 'pooled') {
+      const worker = await fs.readFile(resolvedEntryPaths.worker!);
+      const source = worker.toString('utf8');
+      if (/^\s*</.test(source) || !/\bexport\b/.test(source) || !/\bactivate\b/.test(source))
+        fail('PLUGIN_ENTRY_INVALID', 'pooled entry.worker must export activate, not HTML');
+      // Hand-authored modules may omit build metadata. A supplied index must match the package.
+      const contents = await fs.readdir(path.dirname(resolvedEntryPaths.worker!));
+      if (contents.includes(path.basename(POOLED_BUNDLE_INDEX))) {
+        const index = await checkEntry('bundle', POOLED_BUNDLE_INDEX);
+        await verifyPooledBundleIndex(
+          await fs.readJson(index),
+          manifest.contributes?.widgets,
+          async (entry) => {
+            const hash = createHash('sha256');
+            if (entry === POOLED_WORKER_ENTRY) hash.update(worker);
+            else {
+              const file = await checkEntry('bundle', entry);
+              for await (const chunk of fs.createReadStream(file)) hash.update(chunk);
+            }
+            return hash.digest('hex');
+          }
+        );
+      }
+      return resolvedEntryPaths;
+    }
+    // Widget modules are loaded by the worker and never become host runtime URLs.
+    for (const widget of manifest.contributes?.widgets ?? []) {
+      if (widget.render === 'remote' || widget.render === 'custom')
+        await checkEntry('widgets.' + widget.id + '.entry', widget.entry);
     }
     if (manifest.nativeUi) {
       const nativeEntries: Record<string, string> = {};
@@ -662,19 +731,23 @@ export class PluginManifestResolver {
       resolvedEntryPaths.native = nativeEntries;
     }
 
-    return { manifest, resolvedEntryPaths };
+    return resolvedEntryPaths;
   }
 
-  async resolveFromPath(inputPath: string) {
+  async resolveDirectory(inputPath: string) {
     const stats = await fs.stat(inputPath);
     if (stats.isDirectory()) {
-      return this.resolveFromDirectory(inputPath);
+      return inputPath;
     }
 
     if (!['guyantools.plugin.json', 'plugin.json'].includes(path.basename(inputPath))) {
       throw new Error('Local plugin input must be a plugin directory or guyantools.plugin.json');
     }
 
-    return this.resolveFromDirectory(path.dirname(inputPath));
+    return path.dirname(inputPath);
+  }
+
+  async resolveFromPath(inputPath: string) {
+    return this.resolveFromDirectory(await this.resolveDirectory(inputPath));
   }
 }

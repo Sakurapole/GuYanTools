@@ -1,3 +1,28 @@
+import type { PluginMarketplaceManagementApi } from './plugin_marketplace_management';
+import type { PluginStateManagementApi } from './plugin_state_management';
+import type { PluginRuntimeMetrics, PluginRuntimeMetricsApi } from './plugin_runtime_metrics';
+import type {
+  RemoteHostApi,
+  PluginExtensionLocation,
+  PluginExtensionItem,
+  PluginExtensionContext,
+  PluginExtensionContribution,
+  PluginActivationPolicy,
+  PluginCommandContext,
+  PluginCommandContribution,
+  PluginEventContribution,
+  PluginMenuContribution,
+  PluginSettingSchema,
+  PluginWidgetContribution,
+} from '@guyantools/plugin-sdk';
+export type {
+  PluginCommandContext,
+  PluginCommandContribution,
+  PluginEventContribution,
+  PluginMenuContribution,
+  PluginSettingSchema,
+  PluginWidgetContribution,
+} from '@guyantools/plugin-sdk';
 import type {
   AndroidDevice,
   AndroidDeviceEvent,
@@ -7,7 +32,7 @@ import type {
 
 export type PluginTrustLevel = 'sandboxed' | 'trusted';
 export type PluginRuntimeKind = 'ui' | 'worker' | 'hybrid' | 'host' | 'native-ui' | 'native-hybrid';
-export type PluginWorkerRuntimeKind = 'browser' | 'utility';
+export type PluginWorkerRuntimeKind = 'browser' | 'utility' | 'pooled';
 export type PluginLifecycleState =
   'discovered' | 'installed' | 'resolved' | 'enabled' | 'disabled' | 'errored' | 'incompatible';
 
@@ -27,6 +52,8 @@ export type PluginPermission =
   | 'system.clipboard'
   | 'system.notifications'
   | 'system.shortcuts'
+  | 'background.resident'
+  | 'settings.self'
   | 'background.run'
   | 'network.fetch'
   | 'downloads.manage'
@@ -34,6 +61,7 @@ export type PluginPermission =
   | 'files.read'
   | 'files.write'
   | 'tools.ffmpeg'
+  | 'media.playback'
   | 'media.preview'
   | 'media.transcode'
   | 'media.tag'
@@ -48,21 +76,10 @@ export type PluginPermission =
   | 'android.fastboot.read'
   | 'android.fastboot.reboot';
 
-export interface PluginCapabilityDeclaration {
-  id: string;
-  kind: 'media-source' | 'metadata-provider' | 'transformer' | 'importer';
-  operations: string[];
-  match?: {
-    hosts?: string[];
-    schemes?: string[];
-    mimeTypes?: string[];
-  };
-}
-
-export interface PluginCapabilityDependency {
-  capability: string;
-  optional?: boolean;
-}
+export type PluginCapabilityDeclaration =
+  import('@guyantools/plugin-sdk').PluginCapabilityDeclaration;
+export type PluginCapabilityDependency =
+  import('@guyantools/plugin-sdk').PluginCapabilityDependency;
 
 export interface PluginPageContribution {
   id: string;
@@ -70,27 +87,6 @@ export interface PluginPageContribution {
   routePath?: string;
   icon?: string;
   description?: string;
-}
-
-export interface PluginWidgetContribution {
-  id: string;
-  title: string;
-  description?: string;
-  target?: 'home' | 'sidebar' | 'settings';
-  actionId?: string;
-}
-
-export interface PluginCommandContribution {
-  id: string;
-  title: string;
-  description?: string;
-}
-
-export interface PluginMenuContribution {
-  id: string;
-  title: string;
-  target: 'app' | 'context';
-  commandId: string;
 }
 
 export interface PluginShortcutContribution {
@@ -130,22 +126,14 @@ export interface PluginContributes {
   pages?: PluginPageContribution[];
   widgets?: PluginWidgetContribution[];
   commands?: PluginCommandContribution[];
+  events?: PluginEventContribution[];
+  extensions?: PluginExtensionContribution[];
+  aiTools?: import('@guyantools/plugin-sdk').PluginAiToolContribution[];
+  quickLaunch?: import('@guyantools/plugin-sdk').PluginQuickLaunchContribution[];
   menus?: PluginMenuContribution[];
   shortcuts?: PluginShortcutContribution[];
   backgroundTasks?: PluginBackgroundTaskContribution[];
   knowledgeEditors?: PluginKnowledgeEditorContribution[];
-}
-
-export interface PluginSettingSchema {
-  type: 'string' | 'number' | 'boolean' | 'select';
-  title: string;
-  description?: string;
-  default?: string | number | boolean;
-  options?: Array<{ label: string; value: string | number }>;
-  minLength?: number;
-  maxLength?: number;
-  minimum?: number;
-  maximum?: number;
 }
 
 export interface PluginModelRuntime {
@@ -176,7 +164,7 @@ export interface PluginNativeUiDeclaration {
   }>;
 }
 
-export interface PluginManifest {
+export interface PluginManifest extends PluginActivationPolicy {
   schemaVersion: '1.0' | '1.1';
   id: string;
   name: string;
@@ -191,9 +179,11 @@ export interface PluginManifest {
   /**
    * How the worker entry is hosted.
    * - browser: sandboxed WebContentsView (legacy default)
-   * - utility: Electron utilityProcess (preferred for pure JS workers)
+   * - pooled: a host-approved, DOM-free execution module
+   * - utility: internal host services only
    */
   workerRuntime?: PluginWorkerRuntimeKind;
+  executionApiVersion?: 1;
   entry: {
     ui?: string;
     worker?: string;
@@ -297,6 +287,7 @@ export interface MarketplaceCacheRecord {
 }
 
 export interface PluginRuntimeContext {
+  widget?: { widgetId: string; instanceId: string; colSpan: number; rowSpan: number };
   pluginId: string;
   pageId?: string;
   trustLevel: PluginTrustLevel;
@@ -378,16 +369,50 @@ export interface PluginKnowledgeEditorDescriptor {
   contribution: PluginKnowledgeEditorContribution;
 }
 
+/** Standalone tools can be opened by the user. Overlays require a host session. */
+export function supportsStandaloneWindow(record: InstalledPluginRecord): boolean {
+  const { manifest } = record;
+  const windows = manifest.nativeUi?.windows;
+  return (
+    record.installSource.type === 'builtin' &&
+    manifest.trustLevel === 'trusted' &&
+    (manifest.runtime === 'native-ui' || manifest.runtime === 'native-hybrid') &&
+    manifest.permissions.includes('ui.native-window') &&
+    record.approvedPermissions.includes('ui.native-window') &&
+    !!windows?.length &&
+    windows.every(({ role }) => role === 'tool-window' || role === 'desktop-widget')
+  );
+}
+
+/** A startup preference may only target a normal, user-facing plugin page. */
+export function getPluginStartupPage(record: InstalledPluginRecord) {
+  const { manifest } = record;
+  if (
+    (manifest.workerRuntime !== 'pooled' && ((manifest.runtime !== 'ui' && manifest.runtime !== 'hybrid') || !manifest.entry.ui)) ||
+    !manifest.permissions.includes('ui.contribute') ||
+    !record.approvedPermissions.includes('ui.contribute')
+  )
+    return undefined;
+  const pages = manifest.contributes.pages?.filter(
+    (page) => !isEmbeddedOnlyPluginPage(record, page.id)
+  );
+  return pages?.find((page) => page.id === 'main') ?? pages?.[0];
+}
+
 export function getPluginPageRoutePath(pluginId: string, pageId: string): string {
   return `/plugins/runtime/${encodeURIComponent(pluginId)}/${encodeURIComponent(pageId)}`;
 }
 
 export function isEmbeddedOnlyPluginPage(record: InstalledPluginRecord, pageId: string): boolean {
   if (record.installSource?.type !== 'builtin') return false;
-  return (record.manifest.contributes.knowledgeEditors ?? []).some((editor) => editor.pageId === pageId);
+  return (record.manifest.contributes.knowledgeEditors ?? []).some(
+    (editor) => editor.pageId === pageId
+  );
 }
 
 export interface PluginHostSummary {
+  sharedRuntimeOnly?: boolean;
+  safeMode?: boolean;
   apiVersion: string;
   pluginDirectory: string;
   registryFile: string;
@@ -410,7 +435,7 @@ export interface PluginPermissionCopy {
 
 export interface PluginContributionsSummary {
   pages: PluginPageDescriptor[];
-  widgets: Array<{ pluginId: string; contribution: PluginWidgetContribution }>;
+  widgets: Array<{ pluginId: string; pluginName: string; contribution: PluginWidgetContribution }>;
   commands: Array<{ pluginId: string; contribution: PluginCommandContribution }>;
   menus: Array<{ pluginId: string; contribution: PluginMenuContribution }>;
   shortcuts: Array<{ pluginId: string; contribution: PluginShortcutContribution }>;
@@ -426,9 +451,55 @@ export interface PluginAuditEvent {
   at?: string;
 }
 
-export interface PluginHostApi {
+export interface PluginWidgetViewInput {
+  pluginId: string;
+  widgetId: string;
+  instanceId: string;
+  colSpan: number;
+  rowSpan: number;
+  bounds: PluginViewportBounds;
+  clipBounds?: PluginViewportBounds;
+  visible?: boolean;
+  dragging?: boolean;
+  overlayOpen?: boolean;
+}
+
+export interface PluginHostRuntimeMetrics extends PluginRuntimeMetrics {
+  /** Logical cards share their worker and never count as processes. */
+  remoteSessionCount: number;
+}
+
+export interface PluginHostApi
+  extends PluginStateManagementApi, PluginRuntimeMetricsApi, PluginMarketplaceManagementApi, RemoteHostApi {
+  mountRemotePage(input: {pluginId:string;pageId:string;width:number;height:number}): Promise<string>;
+  stopPluginPlayback(pluginId: string): Promise<void>;
+  listPluginRuntimeMetrics: () => Promise<PluginHostRuntimeMetrics[]>;
+  onWidgetUpdated: (
+    listener: (target: { pluginId: string; widgetId: string; instanceId: string }) => void
+  ) => () => void;
+  mountWidget: (input: PluginWidgetViewInput) => Promise<void>;
+  updateWidgetBounds: (input: PluginWidgetViewInput) => Promise<void>;
+  unmountWidget: (instanceId: string) => Promise<void>;
+  widgetVisibility: (
+    pluginId: string,
+    widgetId: string,
+    instanceId: string,
+    visible: boolean
+  ) => Promise<void>;
   prepareDevelopmentDemo: () => Promise<InstalledPluginRecord>;
   getHostSummary: () => Promise<PluginHostSummary>;
+  aiTools: import('./plugin_ai_tools').PluginAiToolsApi;
+  workflows: import('./plugin_workflow').PluginWorkflowApi;
+  listExtensions: (
+    location: PluginExtensionLocation,
+    context?: PluginExtensionContext
+  ) => Promise<PluginExtensionItem[]>;
+  executeExtension: (
+    pluginId: string,
+    id: string,
+    location: PluginExtensionLocation,
+    context?: PluginExtensionContext
+  ) => Promise<void>;
   listPlugins: () => Promise<InstalledPluginRecord[]>;
   listPages: () => Promise<PluginPageDescriptor[]>;
   listContributions: () => Promise<PluginContributionsSummary>;
@@ -436,7 +507,21 @@ export interface PluginHostApi {
   listNativeRuntimes: () => Promise<import('./native_runtime').NativeRuntimeHandleSummary[]>;
   controlNativeWindow: (pluginId: string, action: import('./native_runtime').NativeWindowAction) => Promise<void>;
   onNativeRuntimesChanged: (listener: (runtimes: import('./native_runtime').NativeRuntimeHandleSummary[]) => void) => () => void;
+  openNativeWindow: (pluginId: string) => Promise<void>;
   stopNativeRuntime: (pluginId: string) => Promise<void>;
+  executeMenuCommand: (
+    pluginId: string,
+    menuId: string,
+    context: PluginCommandContext
+  ) => Promise<{ accepted: boolean; result?: unknown }>;
+  executeWidgetCommand: (
+    pluginId: string,
+    widgetId: string,
+    instanceId: string,
+    trigger: 'load' | 'action',
+    size: import('@guyantools/plugin-sdk').PluginWidgetSize,
+    actionId?: string
+  ) => Promise<{ accepted: boolean; result?: unknown }>;
   executePluginCommand: (
     pluginId: string,
     commandId: string,
@@ -457,8 +542,22 @@ export interface PluginHostApi {
     }>;
     consecutiveStartFailures: number;
   }>;
-  getPluginSettings: (pluginId: string) => Promise<Record<string, unknown>>;
-  setPluginSetting: (pluginId: string, key: string, value: unknown) => Promise<void>;
+  getPluginSettings: (
+    pluginId: string,
+    scope?: import('@guyantools/plugin-sdk').PluginSettingScope
+  ) => Promise<Record<string, unknown>>;
+  resetPluginSetting: (
+    pluginId: string,
+    key: string,
+    scope?: import('@guyantools/plugin-sdk').PluginSettingScope
+  ) => Promise<void>;
+  onPluginSettingChanged: (listener: (pluginId: string) => void) => () => void;
+  setPluginSetting: (
+    pluginId: string,
+    key: string,
+    value: unknown,
+    scope?: import('@guyantools/plugin-sdk').PluginSettingScope
+  ) => Promise<void>;
   installPluginFromPackage: (
     packageName: string,
     approvedPermissions?: PluginPermission[]
@@ -474,12 +573,17 @@ export interface PluginHostApi {
   ) => Promise<InstalledPluginRecord>;
   enablePlugin: (pluginId: string) => Promise<InstalledPluginRecord>;
   disablePlugin: (pluginId: string) => Promise<InstalledPluginRecord>;
-  mountPage: (pluginId: string, pageId: string, bounds: PluginViewportBounds, knowledgeEditor?: {
-    pageId: string;
-    assetId: string;
-    editorId: string;
-    formatId: string;
-  }) => Promise<void>;
+  mountPage: (
+    pluginId: string,
+    pageId: string,
+    bounds: PluginViewportBounds,
+    knowledgeEditor?: {
+      pageId: string;
+      assetId: string;
+      editorId: string;
+      formatId: string;
+    }
+  ) => Promise<void>;
   mountKnowledgeEditor: (input: PluginKnowledgeEditorViewInput) => Promise<{ mountId: string }>;
   updateKnowledgeEditorView: (
     mountId: string,
@@ -489,6 +593,7 @@ export interface PluginHostApi {
   unmountKnowledgeEditor: (mountId: string) => Promise<void>;
   getKnowledgeEditorDirty: (mountId: string) => Promise<boolean>;
   onKnowledgeEditorDirty: (listener: (mountId: string, dirty: boolean) => void) => () => void;
+  onStartupPages: (listener: (pages: PluginPageDescriptor[]) => void) => () => void;
   onContributionsChanged: (listener: () => void) => () => void;
   updateMountedPageBounds: (bounds: PluginViewportBounds) => Promise<void>;
   unmountPage: (pluginId?: string, pageId?: string) => Promise<void>;
@@ -541,16 +646,18 @@ export interface PluginRuntimeStorageApi {
 }
 
 export interface PluginRuntimeApi {
+  i18n: import('@guyantools/plugin-sdk').PluginRuntimeApi['i18n'];
+  widgets: import('@guyantools/plugin-sdk').PluginRuntimeApi['widgets'];
   getContext: () => Promise<PluginRuntimeContext>;
   lifecycle: { ready: () => Promise<void> };
   models: import('./plugin_model').ModelRuntimeApi;
   workspace: {
     getCurrent: () => Promise<{ workspaceKey: string; name: string }>;
   };
-  data: {
-    getCapabilities: () => Promise<PluginCapabilitySummary['data']>;
-  };
-  storage: PluginRuntimeStorageApi;
+  data: import('@guyantools/plugin-sdk').PluginRuntimeApi['data'];
+  storage: import('@guyantools/plugin-sdk').PluginRuntimeApi['storage'];
+  events: import('@guyantools/plugin-sdk').PluginRuntimeApi['events'];
+  settings: import('@guyantools/plugin-sdk').PluginRuntimeApi['settings'];
   navigation: {
     openRoute: (route: string) => Promise<void>;
   };
@@ -561,6 +668,7 @@ export interface PluginRuntimeApi {
   };
   system: {
     getCapabilities: () => Promise<PluginCapabilitySummary['system']>;
+    requestClipboardText: () => Promise<string | null>;
     showNotification: (payload: import('./notification').NotificationPayload) => Promise<void>;
     openExternal: (url: string) => Promise<void>;
   };
@@ -574,10 +682,14 @@ export interface PluginRuntimeApi {
     ) => Promise<import('./plugin_media').NetworkResponse>;
   };
   files: {
+    watch: (grantId: string) => Promise<void>;
+    unwatch: (grantId: string) => Promise<void>;
     createDataGrant: (
       accessMode?: import('./plugin_media').FileGrant['accessMode']
     ) => Promise<import('./plugin_media').FileGrant>;
-    pickDirectoryGrant: () => Promise<import('./plugin_media').FileGrant | null>;
+    pickDirectoryGrant: (
+      accessMode?: import('./plugin_media').FileGrant['accessMode']
+    ) => Promise<import('./plugin_media').FileGrant | null>;
     revoke: (grantId: string) => Promise<void>;
     read: (grantId: string, targetPath: string) => Promise<string>;
     write: (grantId: string, targetPath: string, bytesBase64: string) => Promise<void>;
@@ -603,46 +715,8 @@ export interface PluginRuntimeApi {
     retry: (sourceId: string) => Promise<import('./plugin_media').JobRecord>;
     onEvent: (listener: (job: import('./plugin_media').JobRecord) => void) => () => void;
   };
-  capabilities: {
-    register: (
-      capabilityId: string,
-      handler: (operation: string, payload?: unknown) => unknown | Promise<unknown>
-    ) => Promise<void>;
-    list: () => Promise<
-      Array<{
-        pluginId: string;
-        id: string;
-        qualifiedId: string;
-        kind: string;
-        operations: string[];
-        match?: { hosts?: string[]; schemes?: string[]; mimeTypes?: string[] };
-      }>
-    >;
-    resolveByUrl: (
-      url: string
-    ) => Promise<
-      Array<{
-        pluginId: string;
-        id: string;
-        qualifiedId: string;
-        kind: string;
-        operations: string[];
-      }>
-    >;
-    invoke: (input: {
-      capabilityId: string;
-      operation: string;
-      payload?: unknown;
-    }) => Promise<unknown>;
-  };
-  commands: {
-    execute: (
-      commandId: string,
-      payload?: unknown
-    ) => Promise<{ accepted: boolean; result?: unknown }>;
-    register: (commandId: string) => Promise<void>;
-  };
-  media: {
+  capabilities: import('@guyantools/plugin-sdk').PluginRuntimeApi['capabilities'];
+  media: import('@guyantools/plugin-sdk').MediaPlaybackApi & {
     probe: (grantId: string, targetPath: string) => Promise<import('./plugin_media').MediaProbe>;
     transcode: (input: {
       inputGrantId: string;

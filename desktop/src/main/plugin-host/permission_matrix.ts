@@ -102,6 +102,12 @@ export const PLUGIN_PERMISSION_META: readonly PluginPermissionMeta[] = [
     description: '创建、查询、取消和重试插件自己的任务',
   },
   {
+    permission: 'media.playback',
+    tier: 'elevated',
+    title: '播放音频',
+    description: '通过平台播放已授权的音频，关闭插件页面后仍可继续播放',
+  },
+  {
     permission: 'media.preview',
     tier: 'elevated',
     title: '媒体预览',
@@ -130,6 +136,18 @@ export const PLUGIN_PERMISSION_META: readonly PluginPermissionMeta[] = [
     tier: 'elevated',
     title: '保存插件密钥',
     description: '加密保存插件私有密钥，不会明文导出',
+  },
+  {
+    permission: 'background.resident',
+    tier: 'elevated',
+    title: '保持插件常驻',
+    description: '允许已声明常驻需求的插件在没有活动页面或任务时继续运行',
+  },
+  {
+    permission: 'settings.self',
+    tier: 'default',
+    title: '管理插件自身偏好',
+    description: '读取和更改本插件声明的设置，不能访问应用或其他插件的设置',
   },
   {
     permission: 'background.run',
@@ -268,11 +286,16 @@ export function getAllowedPermissionsForTrust(trustLevel: PluginTrustLevel): Plu
   );
 }
 
-/** Permissions selected by default in the install dialog; builtin-only entries remain excluded. */
+/** Playback and residency need explicit consent even for otherwise allowed installs. */
 export function getDefaultApprovedSuggestions(
   declared: readonly PluginPermission[]
 ): PluginPermission[] {
-  return declared.filter((permission) => getPermissionTier(permission) !== 'builtin');
+  return declared.filter(
+    (permission) =>
+      permission !== 'background.resident' &&
+      permission !== 'media.playback' &&
+      getPermissionTier(permission) !== 'builtin'
+  );
 }
 
 export function diffPermissionSets(

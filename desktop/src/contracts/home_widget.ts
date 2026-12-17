@@ -81,7 +81,14 @@ export type ConnectionLayoutWidgetConfig = {
   layoutId: string;
 };
 
+export type PluginWidgetConfig = {
+  pluginId: string;
+  widgetId: string;
+  layout: 'fixed' | 'responsive';
+};
+
 export type WidgetConfig =
+  | PluginWidgetConfig
   | PomodoroWidgetConfig
   | DateWidgetConfig
   | WeatherWidgetConfig
@@ -99,6 +106,7 @@ export type WidgetAction = {
   pluginId?: string;
   pageId?: string;
   commandId?: string;
+  payload?: unknown;
   url?: string;
   openMode?: WebpageOpenMode;
 };
