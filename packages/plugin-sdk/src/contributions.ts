@@ -1,0 +1,64 @@
+import { validateAiToolContributions } from './ai_tools.js';
+import { validateExtensionContributions, type PluginExtensionContribution } from './extensions.js';
+import { validateQuickLaunchContributions } from './quick_launch.js';
+import {
+  isCommandAllowed,
+  validateCommandContributions,
+  type PluginCommandSource,
+} from './commands.js';
+import { validateMenuContributions, type PluginMenuContribution } from './context.js';
+import { validateEventContributions, type PluginEventContribution } from './events.js';
+import { validateWidgetContributions, type PluginWidgetContribution } from './widgets.js';
+
+export function validateCommandBindings(
+  pluginId: string,
+  permissions: readonly string[] | undefined,
+  input: {
+    commands?: unknown;
+    pages?: { id: string }[];
+    quickLaunch?: unknown;
+    aiTools?: unknown;
+    extensions?: PluginExtensionContribution[];
+    widgets?: PluginWidgetContribution[];
+    menus?: PluginMenuContribution[];
+    events?: PluginEventContribution[];
+    backgroundTasks?: { id: string }[];
+    shortcuts?: { commandId: string }[];
+  }
+) {
+  validateCommandContributions(input.commands, pluginId);
+  const commands = new Map(input.commands?.map((command) => [command.id, command] as const));
+  const ids = new Set(commands.keys());
+  validateQuickLaunchContributions(input.quickLaunch, input.commands);
+  validateAiToolContributions(input.aiTools, input.commands, permissions);
+  validateExtensionContributions(input.extensions, ids, permissions);
+  validateWidgetContributions(
+    input.widgets,
+    ids,
+    permissions,
+    new Set(input.pages?.map((page) => page.id))
+  );
+  validateMenuContributions(input.menus, ids);
+  validateEventContributions(input.events, ids, permissions);
+  const check = (id: string | undefined, source: PluginCommandSource) => {
+    if (id === undefined) return;
+    const command = commands.get(id);
+    if (!command || !isCommandAllowed(command, source)) {
+      throw new Error('PLUGIN_CONTRIBUTION_INVALID: command ' + id + ' unavailable for ' + source);
+    }
+  };
+  for (const widget of input.widgets ?? []) {
+    if (widget.target !== undefined && widget.target !== 'home') continue;
+    check(widget.actionId, 'widget');
+    for (const action of widget.actions ?? []) check(action.commandId, 'widget');
+    check(widget.dataCommandId, 'widget');
+  }
+  for (const extension of input.extensions ?? []) check(extension.commandId, 'menu');
+  for (const menu of input.menus ?? [])
+    check(menu.commandId, menu.target === 'context' ? 'context' : 'menu');
+  for (const trigger of input.events ?? []) check(trigger.commandId, 'event');
+  if (Array.isArray(input.backgroundTasks))
+    for (const task of input.backgroundTasks) check(task?.id, 'background');
+  if (Array.isArray(input.shortcuts))
+    for (const shortcut of input.shortcuts) check(shortcut?.commandId, 'shortcut');
+}

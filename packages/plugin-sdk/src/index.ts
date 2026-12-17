@@ -1,2 +1,17 @@
+export * from './ai_tools.js';
+export * from './capability_contract.js';
+export * from './testing.js';
+export * from './extensions.js';
+export * from './activation.js';
+export * from './quick_launch.js';
 export * from './contracts.js';
+export * from './widgets.js';
+export * from './commands.js';
+export * from './contributions.js';
+export * from './context.js';
+export * from './events.js';
+export * from './settings.js';
 export * from './runtime.js';
+export * from './remote_ui.js';
+export * from './media_playback.js';
+export type { PooledPluginActivation } from './worker.js';

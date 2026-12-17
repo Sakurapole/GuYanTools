@@ -3,10 +3,11 @@ import { defineConfig } from 'vite';
 export default defineConfig({
   build: {
     lib: {
-      entry: 'src/index.ts',
+      entry: { index: 'src/index.ts', vue: 'src/remote_vue.ts' },
       formats: ['es'],
-      fileName: 'index',
+      fileName: (_format, name) => `${name}.js`,
     },
+    rollupOptions: { external: ['vue'] },
     outDir: 'dist',
     emptyOutDir: false,
   },

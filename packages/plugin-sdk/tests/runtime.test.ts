@@ -2,6 +2,17 @@ import { describe, expect, it, vi } from 'vitest';
 import { createPluginApi } from '../src/runtime';
 
 describe('plugin runtime SDK', () => {
+  it('forwards a read-only directory request and revokes the selected grant', async () => {
+    const invoke = vi.fn().mockResolvedValueOnce({ id: 'grant' }).mockResolvedValueOnce(undefined);
+    const api = createPluginApi(invoke);
+    const grant = await api.files.pickDirectoryGrant('read');
+    await api.files.revoke(grant!.id);
+    expect(invoke.mock.calls).toEqual([
+      ['plugin-runtime:files:pick-directory-grant', 'read'],
+      ['plugin-runtime:files:revoke', 'grant'],
+    ]);
+  });
+
   it('routes knowledge editor operations through scoped channels', async () => {
     const calls: Array<[string, ...unknown[]]> = [];
     const api = createPluginApi((channel, ...args) => {

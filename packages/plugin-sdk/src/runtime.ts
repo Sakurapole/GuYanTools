@@ -1,4 +1,7 @@
-import type { PluginCommandHandler, PluginRuntimeApi, PluginThemeDescriptor } from './contracts';
+import { createPlaybackApi } from './media_playback.js';
+import { createPluginEvents } from './event_client.js';
+import { createCommandTransport } from './command_transport.js';
+import type { PluginRuntimeApi, PluginThemeDescriptor } from './contracts';
 
 export type PluginRuntimeInvoke = (channel: string, ...args: unknown[]) => Promise<unknown>;
 export type PluginRuntimeSubscribe = (
@@ -11,32 +14,11 @@ export function createPluginApi(
   subscribe?: PluginRuntimeSubscribe
 ): PluginRuntimeApi {
   const call = <T>(channel: string, ...args: unknown[]) => invoke(channel, ...args) as Promise<T>;
-  const commandHandlers = new Map<string, PluginCommandHandler>();
+  const commandHandlers = createCommandTransport(invoke, subscribe);
   const capabilityHandlers = new Map<
     string,
     (operation: string, payload?: unknown) => unknown | Promise<unknown>
   >();
-  subscribe?.('plugin-runtime:command:invoke', (payload) => {
-    const input = payload as { requestId?: string; commandId?: string; payload?: unknown };
-    if (!input?.requestId || !input.commandId) return;
-    const handler = commandHandlers.get(input.commandId);
-    if (!handler) return;
-    Promise.resolve()
-      .then(() => handler(input.payload))
-      .then((result) =>
-        call('plugin-runtime:commands:respond', input.requestId, { ok: true, result })
-      )
-      .catch((error: unknown) =>
-        call('plugin-runtime:commands:respond', input.requestId, {
-          ok: false,
-          error: {
-            code: 'INTERNAL',
-            message: error instanceof Error ? error.message : String(error),
-            retryable: false,
-          },
-        })
-      );
-  });
   subscribe?.('plugin-runtime:capability:invoke', (payload) => {
     const input = payload as {
       requestId?: string;
@@ -63,14 +45,41 @@ export function createPluginApi(
         })
       );
   });
+  const events = createPluginEvents(invoke, subscribe);
   return {
+    events,
+    remoteUI: {
+      onMessage: listener => subscribe?.('plugin-runtime:remote-ui:message', message =>
+        listener(message as import('./remote_ui.js').RemoteHostMessage)) ?? (() => {}),
+      send: frame => call('plugin-runtime:remote-ui:frame', frame),
+    },
+    settings: {
+      get: (key, scope) => call('plugin-runtime:settings:get', key, scope),
+      list: (scope) => call('plugin-runtime:settings:list', scope),
+      set: (key, value, scope) => call('plugin-runtime:settings:set', key, value, scope),
+      reset: (key, scope) => call('plugin-runtime:settings:reset', key, scope),
+      onChanged: (listener) => events.on('settings.changed', (event) => listener(event.data)),
+    },
+    i18n: {
+      getLocale: () => call('plugin-runtime:i18n:locale'),
+      onLocaleChanged: (listener) =>
+        subscribe?.('plugin-runtime:i18n:changed', (locale) => {
+          if (typeof locale === 'string') listener(locale);
+        }) ?? (() => {}),
+    },
+    widgets: {
+      refresh: (widgetId, instanceId) =>
+        call('plugin-runtime:widgets:refresh', widgetId, instanceId),
+    },
     getContext: () => call('plugin-runtime:get-context'),
     lifecycle: { ready: () => call('plugin-runtime:worker:ready') },
     knowledgeEditor: {
       getDocumentContext: () => call('plugin-runtime:knowledge-editor:get-context'),
       readWorkingAsset: () => call('plugin-runtime:knowledge-editor:read-working-asset'),
-      saveWorkingAsset: (input) => call('plugin-runtime:knowledge-editor:save-working-asset', input),
-      saveDerivedContent: (input) => call('plugin-runtime:knowledge-editor:save-derived-content', input),
+      saveWorkingAsset: (input) =>
+        call('plugin-runtime:knowledge-editor:save-working-asset', input),
+      saveDerivedContent: (input) =>
+        call('plugin-runtime:knowledge-editor:save-derived-content', input),
       exportFile: (input) => call('plugin-runtime:knowledge-editor:export-file', input),
       setDirty: (dirty) => call('plugin-runtime:knowledge-editor:set-dirty', dirty),
       setReady: (input) => call('plugin-runtime:knowledge-editor:set-ready', input),
@@ -86,7 +95,8 @@ export function createPluginApi(
               url.pathname.startsWith('/libraries/') &&
               !url.username &&
               !url.password
-            ) listener(url.toString());
+            )
+              listener(url.toString());
           } catch {
             return;
           }
@@ -118,9 +128,16 @@ export function createPluginApi(
       cancel: (jobId) => call('plugin-runtime:models:cancel', jobId),
     },
     workspace: { getCurrent: () => call('plugin-runtime:workspace:get-current') },
-    data: { getCapabilities: () => call('plugin-runtime:data:get-capabilities') },
+    data: {
+      getCapabilities: () => call('plugin-runtime:data:get-capabilities'),
+      listUsers: (offset, limit) => call('plugin-runtime:data:list-users', offset, limit),
+      listProjects: (offset, limit) => call('plugin-runtime:data:list-projects', offset, limit),
+    },
     storage: {
       get: (key) => call('plugin-runtime:storage:get', key),
+      delete: (key) => call('plugin-runtime:storage:delete', key),
+      keys: (prefix) => call('plugin-runtime:storage:keys', prefix),
+      batch: (operations) => call('plugin-runtime:storage:batch', operations),
       set: (key, value) => call('plugin-runtime:storage:set', key, value),
     },
     navigation: { openRoute: (route) => call('plugin-runtime:navigation:open-route', route) },
@@ -141,6 +158,7 @@ export function createPluginApi(
     },
     system: {
       getCapabilities: () => call('plugin-runtime:system:get-capabilities'),
+      requestClipboardText: () => call('plugin-runtime:system:request-clipboard-text'),
       showNotification: (payload) => call('plugin-runtime:system:show-notification', payload),
       openExternal: (url) => call('plugin-runtime:system:open-external', url),
     },
@@ -150,8 +168,11 @@ export function createPluginApi(
     },
     network: { fetch: (input) => call('plugin-runtime:network:fetch', input) },
     files: {
+      watch: (grantId) => call('plugin-runtime:files:watch', grantId),
+      unwatch: (grantId) => call('plugin-runtime:files:unwatch', grantId),
       createDataGrant: (accessMode) => call('plugin-runtime:files:create-data-grant', accessMode),
-      pickDirectoryGrant: () => call('plugin-runtime:files:pick-directory-grant'),
+      pickDirectoryGrant: (accessMode) =>
+        call('plugin-runtime:files:pick-directory-grant', accessMode),
       revoke: (grantId) => call('plugin-runtime:files:revoke', grantId),
       read: (grantId, targetPath) => call('plugin-runtime:files:read', grantId, targetPath),
       write: (grantId, targetPath, bytesBase64) =>
@@ -172,6 +193,15 @@ export function createPluginApi(
         ) ?? (() => undefined),
     },
     capabilities: {
+      discover: (query) => call('plugin-runtime:capabilities:discover', query),
+      setDefaultProvider: (id, provider) =>
+        call('plugin-runtime:capabilities:default', id, provider),
+      readGrant: (handle, offset, length) =>
+        call('plugin-runtime:capabilities:read-grant', handle, offset, length),
+      onAvailabilityChanged: (listener) =>
+        subscribe?.('plugin-runtime:capabilities:changed', (data) =>
+          listener(data as import('./capability_contract.js').PluginCapabilityAvailability)
+        ) ?? (() => {}),
       register: async (capabilityId, handler) => {
         capabilityHandlers.set(capabilityId, handler);
         try {
@@ -186,6 +216,7 @@ export function createPluginApi(
       invoke: (input) => call('plugin-runtime:capabilities:invoke', input),
     },
     media: {
+      ...createPlaybackApi(invoke, subscribe),
       probe: (grantId, targetPath) => call('plugin-runtime:media:probe', grantId, targetPath),
       transcode: (input) => call('plugin-runtime:media:transcode', input),
       preview: (url, mimeType, headers, credential) =>

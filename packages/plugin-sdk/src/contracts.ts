@@ -1,3 +1,6 @@
+import type { PluginEventEnvelope, PluginEventName } from './events.js';
+import type { PluginSettingScope } from './settings.js';
+
 export type PluginTrustLevel = 'sandboxed' | 'trusted';
 export type PluginRuntimeKind = 'ui' | 'worker' | 'hybrid' | 'host' | 'native-ui' | 'native-hybrid';
 export type PluginPermission = string;
@@ -18,6 +21,7 @@ export interface PluginDevSession {
   startedAt: string;
 }
 export interface PluginRuntimeContext {
+  widget?: { widgetId: string; instanceId: string; colSpan: number; rowSpan: number };
   pluginId: string;
   pageId?: string;
   trustLevel: PluginTrustLevel;
@@ -56,12 +60,20 @@ export interface KnowledgeEditorHostApi {
     contentMarkdown?: string;
     pluginSchemaVersion?: string;
   }) => Promise<void>;
-  exportFile: (input: { bytesBase64: string; fileName: string; mimeType: string }) => Promise<string>;
+  exportFile: (input: {
+    bytesBase64: string;
+    fileName: string;
+    mimeType: string;
+  }) => Promise<string>;
   setDirty: (dirty: boolean) => Promise<void>;
   setReady: (input: { canEdit: boolean; canSave: boolean }) => Promise<void>;
   onLibraryImport: (listener: (libraryUrl: string) => void) => () => void;
 }
-export type PluginCommandHandler = (payload?: unknown) => unknown | Promise<unknown>;
+export type { PluginCommandExecution } from './command_transport.js';
+export type PluginCommandHandler = (
+  payload: unknown,
+  execution: import('./command_transport.js').PluginCommandExecution
+) => unknown | Promise<unknown>;
 export interface PluginCapabilitySummary {
   [key: string]: string[];
 }
@@ -277,7 +289,33 @@ export interface AndroidSessionEvent {
   timestamp: string;
 }
 
+export type PluginStorageOperation =
+  { type: 'set'; key: string; value: unknown } | { type: 'delete'; key: string };
+
 export interface PluginRuntimeApi {
+  remoteUI: import('./remote_ui.js').RemoteWorkerApi;
+  events: {
+    on: <N extends PluginEventName>(
+      name: N,
+      listener: (event: PluginEventEnvelope<N>) => void
+    ) => () => void;
+  };
+  settings: {
+    get: (key: string, scope?: PluginSettingScope) => Promise<unknown>;
+    list: (scope?: PluginSettingScope) => Promise<Record<string, unknown>>;
+    set: (key: string, value: unknown, scope?: PluginSettingScope) => Promise<void>;
+    reset: (key: string, scope?: PluginSettingScope) => Promise<void>;
+    onChanged: (
+      listener: (change: PluginEventEnvelope<'settings.changed'>['data']) => void
+    ) => () => void;
+  };
+  i18n: {
+    getLocale: () => Promise<string>;
+    onLocaleChanged: (listener: (locale: string) => void) => () => void;
+  };
+  widgets: {
+    refresh: (widgetId: string, instanceId?: string) => Promise<void>;
+  };
   getContext: () => Promise<PluginRuntimeContext>;
   lifecycle: { ready: () => Promise<void> };
   knowledgeEditor?: KnowledgeEditorHostApi;
@@ -307,8 +345,18 @@ export interface PluginRuntimeApi {
     cancel: (jobId: string) => Promise<JobRecord>;
   };
   workspace: { getCurrent: () => Promise<{ workspaceKey: string; name: string }> };
-  data: { getCapabilities: () => Promise<string[]> };
+  data: {
+    getCapabilities: () => Promise<string[]>;
+    listUsers: (offset?: number, limit?: number) => Promise<Array<{ id: number; name: string }>>;
+    listProjects: (
+      offset?: number,
+      limit?: number
+    ) => Promise<Array<{ id: number; name: string; status: string }>>;
+  };
   storage: {
+    delete: (key: string) => Promise<void>;
+    keys: (prefix?: string) => Promise<string[]>;
+    batch: (operations: PluginStorageOperation[]) => Promise<void>;
     get: (key: string) => Promise<unknown>;
     set: (key: string, value: unknown) => Promise<void>;
   };
@@ -327,6 +375,7 @@ export interface PluginRuntimeApi {
   };
   system: {
     getCapabilities: () => Promise<string[]>;
+    requestClipboardText: () => Promise<string | null>;
     showNotification: (payload: NotificationPayload) => Promise<void>;
     openExternal: (url: string) => Promise<void>;
   };
@@ -336,14 +385,21 @@ export interface PluginRuntimeApi {
   };
   network: { fetch: (input: NetworkRequest) => Promise<NetworkResponse> };
   files: {
+    watch: (grantId: string) => Promise<void>;
+    unwatch: (grantId: string) => Promise<void>;
     createDataGrant: (accessMode?: FileGrant['accessMode']) => Promise<FileGrant>;
-    pickDirectoryGrant: () => Promise<FileGrant | null>;
+    pickDirectoryGrant: (accessMode?: FileGrant['accessMode']) => Promise<FileGrant | null>;
     revoke: (grantId: string) => Promise<void>;
     read: (grantId: string, targetPath: string) => Promise<string>;
     write: (grantId: string, targetPath: string, bytesBase64: string) => Promise<void>;
   };
   downloads: {
-    direct: (input: { url: string; grantId: string; fileName: string; headers?: Record<string, string> }) => Promise<string>;
+    direct: (input: {
+      url: string;
+      grantId: string;
+      fileName: string;
+      headers?: Record<string, string>;
+    }) => Promise<string>;
   };
   jobs: {
     create: (kind: string, input: unknown, parentJobId?: string) => Promise<JobRecord>;
@@ -355,6 +411,14 @@ export interface PluginRuntimeApi {
     onEvent: (listener: (job: JobRecord) => void) => () => void;
   };
   capabilities: {
+    discover: (
+      query?: import('./capability_contract.js').PluginCapabilityQuery
+    ) => Promise<import('./capability_contract.js').PluginCapabilityProviderSummary[]>;
+    setDefaultProvider: (capabilityId: string, providerPluginId?: string) => Promise<void>;
+    readGrant: (handle: string, offset: number, length: number) => Promise<Uint8Array>;
+    onAvailabilityChanged: (
+      listener: (event: import('./capability_contract.js').PluginCapabilityAvailability) => void
+    ) => () => void;
     register: (
       capabilityId: string,
       handler: (operation: string, payload?: unknown) => unknown | Promise<unknown>
@@ -378,13 +442,9 @@ export interface PluginRuntimeApi {
         operations: string[];
       }>
     >;
-    invoke: (input: {
-      capabilityId: string;
-      operation: string;
-      payload?: unknown;
-    }) => Promise<unknown>;
+    invoke: (input: import('./capability_contract.js').PluginCapabilityRequest) => Promise<unknown>;
   };
-  media: {
+  media: import('./media_playback.js').MediaPlaybackApi & {
     probe: (grantId: string, targetPath: string) => Promise<MediaProbe>;
     transcode: (input: unknown) => Promise<string>;
     preview: (
