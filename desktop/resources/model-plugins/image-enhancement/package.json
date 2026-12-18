@@ -1,0 +1,13 @@
+{
+  "name": "guyantools-image-enhancement",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node ../../../../scripts/build-image-enhancement.cjs",
+    "validate": "node ../../../../packages/plugin-cli/dist/index.js validate",
+    "doctor": "node ../../../../packages/plugin-cli/dist/index.js doctor",
+    "test": "node ../../../../packages/plugin-cli/dist/index.js test",
+    "typecheck": "node ../../../../node_modules/vue-tsc/bin/vue-tsc.js --noEmit -p tsconfig.json"
+  }
+}

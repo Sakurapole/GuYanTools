@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { cp, mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { setImmediate as settle } from 'node:timers/promises';
@@ -10,7 +10,6 @@ import {
   validateActivationPolicy,
   validateRemoteWidgetRuntime,
 } from '../../../packages/plugin-sdk/dist/index.js';
-import prepareBrowserFixture from '../prepare.cjs';
 import poolFixture from '../../../desktop/test/plugin-platform/pool-fixture/package.cjs';
 
 const example = resolve(import.meta.dirname, '..');
@@ -148,15 +147,21 @@ test('pooled dashboard: Home cards, workspace page, disposal and cold restore', 
   assert(mock.calls.every((call) => call.outcome === 'ok'));
 });
 
-test('legacy browser fixture and pooled benchmark extraction keep their original contracts', async (t) => {
+test('legacy browser package is rejected while pooled benchmark remains valid', async (t) => {
   const root = await sandbox(t);
-  const directory = join(root, 'browser');
-  const browser = prepareBrowserFixture(directory, '-test');
-  assert.equal(browser.workerRuntime, 'browser');
-  assert.equal(browser.executionApiVersion, undefined);
-  assert.equal(browser.entry.worker, 'dist/worker.html');
-  assert.equal(browser.contributes.widgets[0].pageId, undefined);
-  assert.deepEqual(browser, await validatePlugin(directory));
+  const directory = join(root, 'legacy');
+  await mkdir(join(directory, 'dist'), { recursive: true });
+  const legacy = JSON.parse(await readFile(join(example, 'guyantools.plugin.json'), 'utf8'));
+  legacy.runtime = 'hybrid';
+  delete legacy.workerRuntime;
+  delete legacy.executionApiVersion;
+  legacy.entry = { ui: 'dist/index.html', worker: 'dist/worker.html' };
+  legacy.contributes.widgets[0].render = 'custom';
+  legacy.contributes.widgets[0].entry = 'dist/panel.html';
+  await writeFile(join(directory, 'guyantools.plugin.json'), JSON.stringify(legacy));
+  await writeFile(join(directory, 'dist', 'worker.html'), '<!doctype html>');
+  await assert.rejects(() => validatePlugin(directory), /PLUGIN_RUNTIME_INCOMPATIBLE/);
+
   const fixture = poolFixture.manifestFor(1);
   validateActivationPolicy(fixture);
   validateRemoteWidgetRuntime(fixture);

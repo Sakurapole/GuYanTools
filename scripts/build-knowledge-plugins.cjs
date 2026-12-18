@@ -19,7 +19,6 @@ function run(commandArgs, cwd = root) {
 
 async function main() {
   run(['--filter', '@guyantools/plugin-sdk', 'run', 'build']);
-  run(['--filter', '@guyantools/plugin-ui', 'run', 'build']);
   run(['--filter', '@guyantools/plugin-vite', 'run', 'build']);
   run(['--filter', '@guyantools/plugin-cli', 'run', 'build']);
   const cli = path.join(root, 'packages', 'plugin-cli', 'dist', 'index.js');

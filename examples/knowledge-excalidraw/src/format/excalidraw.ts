@@ -32,13 +32,13 @@ export function parse(source: string): Document {
     source: input.source || 'guyantools',
     appState: input.appState || {},
     elements: input.elements.map((item, index) => ({
+      ...item,
       id: item.id || 'element-' + index,
       type: item.type || 'rectangle',
       x: Number(item.x) || 0,
       y: Number(item.y) || 0,
       width: Math.max(1, Number(item.width) || 180),
       height: Math.max(1, Number(item.height) || 100),
-      ...item,
     })),
   };
 }
@@ -46,8 +46,8 @@ export function parse(source: string): Document {
 export function serialize(value: Document) { return JSON.stringify(value, null, 2); }
 
 export function derive(value: Document) {
-  const text = value.elements.map((item) => item.text || '').filter(Boolean).join('\\n');
-  return { contentText: text || 'Excalidraw diagram', contentMarkdown: text ? '# Excalidraw\\n\\n' + text : '# Excalidraw' };
+  const text = value.elements.map((item) => item.text || '').filter(Boolean).join('\n');
+  return { contentText: text || 'Excalidraw diagram', contentMarkdown: text ? '# Excalidraw\n\n' + text : '# Excalidraw' };
 }
 
 function xml(value: string) {
@@ -55,10 +55,10 @@ function xml(value: string) {
 }
 
 export function renderElement(item: Element) {
-  const stroke = item.strokeColor || '#1f2937';
-  const fill = item.backgroundColor || 'transparent';
-  if (item.type === 'text') return '<text x="' + item.x + '" y="' + (item.y + (item.fontSize || 20)) + '" fill="' + stroke + '" font-size="' + (item.fontSize || 20) + '">' + xml(item.text || '') + '</text>';
-  if (item.type === 'ellipse') return '<ellipse cx="' + (item.x + item.width / 2) + '" cy="' + (item.y + item.height / 2) + '" rx="' + item.width / 2 + '" ry="' + item.height / 2 + '" fill="' + fill + '" stroke="' + stroke + '" stroke-width="' + (item.strokeWidth || 2) + '"/>';
+  const stroke = xml(item.strokeColor || '#1f2937');
+  const fill = xml(item.backgroundColor || 'transparent');
+  if (item.type === 'text') return '<text x="' + item.x + '" y="' + (item.y + (Number(item.fontSize) || 20)) + '" fill="' + stroke + '" font-size="' + (Number(item.fontSize) || 20) + '">' + xml(item.text || '') + '</text>';
+  if (item.type === 'ellipse') return '<ellipse cx="' + (item.x + item.width / 2) + '" cy="' + (item.y + item.height / 2) + '" rx="' + item.width / 2 + '" ry="' + item.height / 2 + '" fill="' + fill + '" stroke="' + stroke + '" stroke-width="' + (Number(item.strokeWidth) || 2) + '"/>';
   return '<rect x="' + item.x + '" y="' + item.y + '" width="' + item.width + '" height="' + item.height + '" fill="' + fill + '" stroke="' + stroke + '" stroke-width="' + (item.strokeWidth || 2) + '"/>';
 }
 

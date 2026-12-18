@@ -1,48 +1,20 @@
-// The two historical browser benchmarks require this synchronous factory and their
-// original HTML fixture. It is NOT a fallback for the production pooled entry.
-const fs = require('node:fs');
-const path = require('node:path');
-const template = require('./guyantools.plugin.json');
-
-function prepareBrowserFixture(directory, suffix = '') {
-  const panel = { ...template.contributes.widgets[0] };
-  delete panel.pageId;
-  const manifest = {
-    ...template,
-    hostVersionRange: '>=1.1.0',
-    workerRuntime: 'browser',
-    entry: { worker: 'dist/worker.html' },
-    permissions: ['ui.contribute'],
-    activationEvents: ['onWidgetVisible:panel'],
-    contributes: { widgets: [panel] },
-    id: template.id + suffix,
-    name: template.name + suffix,
-    displayName: template.displayName + suffix,
-  };
-  delete manifest.executionApiVersion;
-  fs.mkdirSync(directory);
-  for (const file of ['worker.html', 'widgets/panel.js']) {
-    fs.cpSync(path.join(__dirname, 'src', file), path.join(directory, 'dist', file));
+// Production dashboard packages are pooled Worker + Remote UI only.
+// Legacy browser fixture generation was intentionally removed; old packages are rejected at registration.
+const fs=require('node:fs');const path=require('node:path');const crypto=require('node:crypto');
+function preparePooledFixture(directory,suffix=''){
+  const sourceRoot=path.join(__dirname,'dist');
+  const manifest=JSON.parse(fs.readFileSync(path.join(sourceRoot,'guyantools.plugin.json'),'utf8'));
+  if(suffix){
+    manifest.id += suffix;
+    manifest.name += suffix;
+    manifest.displayName += suffix;
   }
-  fs.writeFileSync(
-    path.join(directory, 'guyantools.plugin.json'),
-    JSON.stringify(manifest, null, 2)
-  );
-  return manifest;
+  fs.mkdirSync(path.join(directory,'dist'),{recursive:true});
+  fs.copyFileSync(path.join(sourceRoot,'worker.js'),path.join(directory,'dist','worker.js'));
+  fs.copyFileSync(path.join(sourceRoot,'worker.bundle.json'),path.join(directory,'dist','worker.bundle.json'));
+  fs.writeFileSync(path.join(directory,'guyantools.plugin.json'),JSON.stringify(manifest,null,2)+'\n');
+  const sha256=crypto.createHash('sha256').update(fs.readFileSync(path.join(directory,'dist','worker.js'))).digest('hex');
+  return {...manifest,workerSha256:sha256};
 }
-module.exports = prepareBrowserFixture;
-if (require.main === module) {
-  if (!process.argv[2]) throw Error('Usage: node prepare.cjs <new-plugin-directory>');
-  const directory = path.resolve(process.argv[2]);
-  const dist = path.join(__dirname, 'dist');
-  if (!fs.existsSync(path.join(dist, 'worker.bundle.json')))
-    throw Error('Run the pooled build first');
-  fs.mkdirSync(directory);
-  fs.mkdirSync(path.join(directory, 'dist'));
-  for (const file of ['worker.js', 'worker.bundle.json'])
-    fs.copyFileSync(path.join(dist, file), path.join(directory, 'dist', file));
-  fs.copyFileSync(
-    path.join(dist, 'guyantools.plugin.json'),
-    path.join(directory, 'guyantools.plugin.json')
-  );
-}
+module.exports=preparePooledFixture;
+if(require.main===module){if(!process.argv[2])throw Error('Usage: node prepare.cjs <new-plugin-directory> [suffix]');preparePooledFixture(path.resolve(process.argv[2]),process.argv[3]||'');}

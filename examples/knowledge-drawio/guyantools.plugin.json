@@ -1,1 +1,33 @@
-{"schemaVersion":"1.1","id":"guyantools.knowledge-drawio","name":"guyantools-knowledge-drawio","displayName":"知识库 Drawio 编辑器","version":"0.2.0","description":"在知识库内容区域中编辑 Drawio XML 图表。","pluginApiVersion":"1.0.0","uiApiVersion":"1.0.0","hostVersionRange":">=1.0.0","trustLevel":"sandboxed","runtime":"ui","ui":{"theme":"guyantools","components":"@guyantools/plugin-ui"},"entry":{"ui":"dist/index.html"},"permissions":["ui.contribute","files.read","files.write"],"capabilities":[],"contributes":{"pages":[{"id":"viewer","title":"Drawio 编辑器","routePath":"/plugins/runtime/guyantools.knowledge-drawio/viewer"}],"knowledgeEditors":[{"id":"drawio","title":"Drawio","pageId":"viewer","workerRequired":false,"formats":[{"id":"drawio-xml","displayName":"Drawio XML","extensions":[".drawio",".xml"],"mimeTypes":["application/vnd.jgraph.mxfile","application/xml","text/xml"]}],"capabilities":["open","edit","save","export","derive"]}]}}
+{
+  "schemaVersion": "1.1",
+  "id": "guyantools.knowledge-drawio",
+  "name": "guyantools-knowledge-drawio",
+  "displayName": "知识库 Drawio 编辑器",
+  "version": "1.0.0",
+  "description": "使用 Remote UI 编辑并保存轻量 Drawio XML 图表草稿。",
+  "pluginApiVersion": "1.0.0",
+  "uiApiVersion": "1.0.0",
+  "hostVersionRange": ">=1.2.0",
+  "trustLevel": "sandboxed",
+  "runtime": "worker",
+  "workerRuntime": "pooled",
+  "executionApiVersion": 1,
+  "entry": { "worker": "dist/worker.js" },
+  "permissions": ["ui.contribute", "storage.self"],
+  "capabilities": [],
+  "contributes": {
+    "pages": [{ "id": "editor", "title": "Drawio 图表编辑器", "routePath": "/plugins/runtime/guyantools.knowledge-drawio/editor" }],
+    "widgets": [{
+      "id": "drawio-summary",
+      "target": "home",
+      "title": "Drawio 图表",
+      "description": "显示私有存储中的 Drawio 图表摘要。",
+      "layout": "responsive",
+      "size": { "colSpan": 3, "rowSpan": 2 },
+      "render": "remote",
+      "remoteUiVersion": 1,
+      "entry": "dist/widgets/drawio-summary.js",
+      "pageId": "editor"
+    }]
+  }
+}

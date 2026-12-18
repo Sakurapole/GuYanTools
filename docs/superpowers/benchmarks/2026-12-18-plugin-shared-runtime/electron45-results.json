@@ -1,0 +1,6159 @@
+{
+  "environment": {
+    "os": [
+      "win32",
+      "10.0.26300",
+      "x64"
+    ],
+    "cpu": "AMD Ryzen 9 9950X 16-Core Processor            ",
+    "ramBytes": 50587467776,
+    "electron": "45.7.0",
+    "chrome": "156.0.8078.129",
+    "desktop": "0.1.0",
+    "buildSha256": "305ddc477ce383b761a1304b6d77c54fea31ba299d127ed70c005b02419fe754",
+    "workerSha256": "7aaf16bf9b971521f988621242012221a79557509b734b07ce24b0d36d577a29",
+    "cohort": "test",
+    "offline": true,
+    "contentSize": [
+      1200,
+      821
+    ],
+    "devicePixelRatio": 1.25,
+    "maxSlots": 3,
+    "capacity": 16,
+    "cdpScope": "home and broker targets; not individual Worker heaps",
+    "queueWaitScope": "observed lower bounds"
+  },
+  "runs": [
+    {
+      "time": "2026-12-18T00:48:27.818Z",
+      "round": 1,
+      "workload": "dashboard",
+      "registeredIds": 1,
+      "instances": 30,
+      "allVisible": false,
+      "zoom": 1,
+      "lifecycle": false,
+      "reclaim": false,
+      "verifiedIds": 1,
+      "slotsPeak": 1,
+      "contextsPeak": 1,
+      "waitingPeak": 0,
+      "rendererExits": 0,
+      "remainingSlots": 1,
+      "requests": {
+        "success": 2,
+        "pending": 0,
+        "rejected": 0,
+        "expired": 0
+      },
+      "commandMs": {
+        "n": 2,
+        "median": 1.39,
+        "p95": 6.42,
+        "max": 6.42
+      },
+      "measurements": [
+        {
+          "phase": "enabled-untriggered",
+          "active": 0,
+          "waiting": null,
+          "homeAndBrokerPids": 1,
+          "privateMiB": {
+            "n": 7,
+            "median": 62.95,
+            "p95": 63.25,
+            "max": 63.25
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 139.96,
+            "p95": 140.21,
+            "max": 140.21
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 657.86,
+            "p95": 662.16,
+            "max": 662.16
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.56,
+            "p95": 0.79,
+            "max": 0.79
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 9.22,
+            "p95": 9.25,
+            "max": 9.25
+          },
+          "frameBytes": 0
+        },
+        {
+          "phase": "first-screen",
+          "visible": 15,
+          "active": 1,
+          "waiting": 0,
+          "homeAndBrokerPids": 2,
+          "privateMiB": {
+            "n": 7,
+            "median": 161.33,
+            "p95": 161.41,
+            "max": 161.41
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 317.11,
+            "p95": 317.29,
+            "max": 317.29
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 758.05,
+            "p95": 758.14,
+            "max": 758.14
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.67,
+            "p95": 3.29,
+            "max": 3.29
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 21.63,
+            "p95": 21.7,
+            "max": 21.7
+          },
+          "firstFrameMs": {
+            "n": 15,
+            "median": 90,
+            "p95": 91,
+            "max": 91
+          },
+          "frameBytes": 37911,
+          "layoutToFirstScreenMs": 305.36
+        },
+        {
+          "phase": "returned-top",
+          "active": 1,
+          "waiting": 0,
+          "homeAndBrokerPids": 2,
+          "privateMiB": {
+            "n": 7,
+            "median": 166.17,
+            "p95": 166.65,
+            "max": 166.65
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 322.39,
+            "p95": 322.79,
+            "max": 322.79
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 712.79,
+            "p95": 718.48,
+            "max": 718.48
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.78,
+            "p95": 0.89,
+            "max": 0.89
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 24.51,
+            "p95": 24.61,
+            "max": 24.61
+          },
+          "firstFrameMs": {
+            "n": 30,
+            "median": 18,
+            "p95": 90,
+            "max": 91
+          },
+          "frameBytes": 84483,
+          "inputMs": {
+            "n": 42,
+            "median": 4.100000008940697,
+            "p95": 5,
+            "max": 7.5999999940395355
+          }
+        },
+        {
+          "phase": "all-interacted",
+          "active": 1,
+          "waiting": 0,
+          "homeAndBrokerPids": 2,
+          "privateMiB": {
+            "n": 7,
+            "median": 166.97,
+            "p95": 167.01,
+            "max": 167.01
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 323.02,
+            "p95": 323.16,
+            "max": 323.16
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 713.3,
+            "p95": 713.49,
+            "max": 713.49
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.67,
+            "p95": 0.73,
+            "max": 0.73
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 24.77,
+            "p95": 24.87,
+            "max": 24.87
+          },
+          "firstFrameMs": {
+            "n": 30,
+            "median": 18,
+            "p95": 90,
+            "max": 91
+          },
+          "frameBytes": 84483
+        },
+        {
+          "phase": "shutdown",
+          "active": 0,
+          "waiting": 0,
+          "homeAndBrokerPids": 2,
+          "privateMiB": {
+            "n": 1,
+            "median": 168.73,
+            "p95": 168.73,
+            "max": 168.73
+          },
+          "workingSetMiB": {
+            "n": 1,
+            "median": 325.14,
+            "p95": 325.14,
+            "max": 325.14
+          },
+          "wholeAppPrivateMiB": {
+            "n": 1,
+            "median": 716.8,
+            "p95": 716.8,
+            "max": 716.8
+          },
+          "cpuPercent": {
+            "n": 1,
+            "median": 0.41,
+            "p95": 0.41,
+            "max": 0.41
+          },
+          "heapMiB": {
+            "n": 1,
+            "median": 26.59,
+            "p95": 26.59,
+            "max": 26.59
+          },
+          "frameBytes": 0
+        }
+      ]
+    },
+    {
+      "time": "2026-12-18T00:48:33.901Z",
+      "round": 1,
+      "workload": "dashboard",
+      "registeredIds": 3,
+      "instances": 30,
+      "allVisible": false,
+      "zoom": 1,
+      "lifecycle": false,
+      "reclaim": false,
+      "verifiedIds": 3,
+      "slotsPeak": 1,
+      "contextsPeak": 3,
+      "waitingPeak": 0,
+      "rendererExits": 0,
+      "remainingSlots": 1,
+      "requests": {
+        "success": 6,
+        "pending": 0,
+        "rejected": 0,
+        "expired": 0
+      },
+      "commandMs": {
+        "n": 6,
+        "median": 1.57,
+        "p95": 13.46,
+        "max": 13.46
+      },
+      "measurements": [
+        {
+          "phase": "enabled-untriggered",
+          "active": 0,
+          "waiting": null,
+          "homeAndBrokerPids": 1,
+          "privateMiB": {
+            "n": 7,
+            "median": 65.05,
+            "p95": 65.23,
+            "max": 65.23
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 141.63,
+            "p95": 141.7,
+            "max": 141.7
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 647.48,
+            "p95": 649.64,
+            "max": 649.64
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.55,
+            "p95": 0.64,
+            "max": 0.64
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 9.4,
+            "p95": 9.43,
+            "max": 9.43
+          },
+          "frameBytes": 0
+        },
+        {
+          "phase": "first-screen",
+          "visible": 15,
+          "active": 3,
+          "waiting": 0,
+          "homeAndBrokerPids": 2,
+          "privateMiB": {
+            "n": 7,
+            "median": 168.62,
+            "p95": 168.65,
+            "max": 168.65
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 319.94,
+            "p95": 320.05,
+            "max": 320.05
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 754.59,
+            "p95": 754.62,
+            "max": 754.62
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.68,
+            "p95": 0.73,
+            "max": 0.73
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 21.72,
+            "p95": 21.8,
+            "max": 21.8
+          },
+          "firstFrameMs": {
+            "n": 15,
+            "median": 80,
+            "p95": 84,
+            "max": 84
+          },
+          "frameBytes": 37911,
+          "layoutToFirstScreenMs": 288.14
+        },
+        {
+          "phase": "returned-top",
+          "active": 3,
+          "waiting": 0,
+          "homeAndBrokerPids": 2,
+          "privateMiB": {
+            "n": 7,
+            "median": 173.58,
+            "p95": 174.04,
+            "max": 174.04
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 324.45,
+            "p95": 325.01,
+            "max": 325.01
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 706.07,
+            "p95": 706.6,
+            "max": 706.6
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.77,
+            "p95": 1.21,
+            "max": 1.21
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 24.61,
+            "p95": 24.72,
+            "max": 24.72
+          },
+          "firstFrameMs": {
+            "n": 30,
+            "median": 18,
+            "p95": 81,
+            "max": 84
+          },
+          "frameBytes": 84483,
+          "inputMs": {
+            "n": 42,
+            "median": 4.100000008940697,
+            "p95": 7.5999999940395355,
+            "max": 8.200000002980232
+          }
+        },
+        {
+          "phase": "all-interacted",
+          "active": 3,
+          "waiting": 0,
+          "homeAndBrokerPids": 2,
+          "privateMiB": {
+            "n": 7,
+            "median": 174.31,
+            "p95": 174.4,
+            "max": 174.4
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 325.32,
+            "p95": 325.5,
+            "max": 325.5
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 706.91,
+            "p95": 710.72,
+            "max": 710.72
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.75,
+            "p95": 1.09,
+            "max": 1.09
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 24.92,
+            "p95": 25.05,
+            "max": 25.05
+          },
+          "firstFrameMs": {
+            "n": 30,
+            "median": 18,
+            "p95": 81,
+            "max": 84
+          },
+          "frameBytes": 84483
+        },
+        {
+          "phase": "shutdown",
+          "active": 0,
+          "waiting": 0,
+          "homeAndBrokerPids": 2,
+          "privateMiB": {
+            "n": 1,
+            "median": 180.61,
+            "p95": 180.61,
+            "max": 180.61
+          },
+          "workingSetMiB": {
+            "n": 1,
+            "median": 330.8,
+            "p95": 330.8,
+            "max": 330.8
+          },
+          "wholeAppPrivateMiB": {
+            "n": 1,
+            "median": 711.42,
+            "p95": 711.42,
+            "max": 711.42
+          },
+          "cpuPercent": {
+            "n": 1,
+            "median": 5.01,
+            "p95": 5.01,
+            "max": 5.01
+          },
+          "heapMiB": {
+            "n": 1,
+            "median": 27.31,
+            "p95": 27.31,
+            "max": 27.31
+          },
+          "frameBytes": 0
+        }
+      ]
+    },
+    {
+      "time": "2026-12-18T00:48:40.078Z",
+      "round": 1,
+      "workload": "dashboard",
+      "registeredIds": 30,
+      "instances": 30,
+      "allVisible": false,
+      "zoom": 1,
+      "lifecycle": false,
+      "reclaim": false,
+      "verifiedIds": 30,
+      "slotsPeak": 2,
+      "contextsPeak": 30,
+      "waitingPeak": 0,
+      "rendererExits": 0,
+      "remainingSlots": 2,
+      "requests": {
+        "success": 60,
+        "pending": 0,
+        "rejected": 0,
+        "expired": 0
+      },
+      "commandMs": {
+        "n": 60,
+        "median": 3.17,
+        "p95": 62.67,
+        "max": 88.62
+      },
+      "measurements": [
+        {
+          "phase": "enabled-untriggered",
+          "active": 0,
+          "waiting": null,
+          "homeAndBrokerPids": 1,
+          "privateMiB": {
+            "n": 7,
+            "median": 65.72,
+            "p95": 66,
+            "max": 66
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 142.61,
+            "p95": 142.73,
+            "max": 142.73
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 623.04,
+            "p95": 623.56,
+            "max": 623.56
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.83,
+            "p95": 0.97,
+            "max": 0.97
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 10.3,
+            "p95": 10.45,
+            "max": 10.45
+          },
+          "frameBytes": 0
+        },
+        {
+          "phase": "first-screen",
+          "visible": 15,
+          "active": 15,
+          "waiting": 0,
+          "homeAndBrokerPids": 3,
+          "privateMiB": {
+            "n": 7,
+            "median": 246.57,
+            "p95": 246.63,
+            "max": 246.63
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 459.27,
+            "p95": 459.48,
+            "max": 459.48
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 794.8,
+            "p95": 849.64,
+            "max": 849.64
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.81,
+            "p95": 0.91,
+            "max": 0.91
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 23.84,
+            "p95": 24.07,
+            "max": 24.07
+          },
+          "firstFrameMs": {
+            "n": 15,
+            "median": 109,
+            "p95": 120,
+            "max": 120
+          },
+          "frameBytes": 37911,
+          "layoutToFirstScreenMs": 330.03
+        },
+        {
+          "phase": "returned-top",
+          "active": 30,
+          "waiting": 0,
+          "homeAndBrokerPids": 3,
+          "privateMiB": {
+            "n": 7,
+            "median": 328.13,
+            "p95": 328.99,
+            "max": 328.99
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 502.41,
+            "p95": 503.11,
+            "max": 503.11
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 887.51,
+            "p95": 888.44,
+            "max": 888.44
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.91,
+            "p95": 1.39,
+            "max": 1.39
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 27.23,
+            "p95": 27.54,
+            "max": 27.54
+          },
+          "firstFrameMs": {
+            "n": 30,
+            "median": 38,
+            "p95": 113,
+            "max": 120
+          },
+          "frameBytes": 84483,
+          "inputMs": {
+            "n": 42,
+            "median": 4.0999999940395355,
+            "p95": 4.799999997019768,
+            "max": 5.299999997019768
+          }
+        },
+        {
+          "phase": "all-interacted",
+          "active": 30,
+          "waiting": 0,
+          "homeAndBrokerPids": 3,
+          "privateMiB": {
+            "n": 7,
+            "median": 329.46,
+            "p95": 329.55,
+            "max": 329.55
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 506.5,
+            "p95": 506.63,
+            "max": 506.63
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 894.13,
+            "p95": 894.29,
+            "max": 894.29
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.86,
+            "p95": 0.99,
+            "max": 0.99
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 28.21,
+            "p95": 28.51,
+            "max": 28.51
+          },
+          "firstFrameMs": {
+            "n": 30,
+            "median": 38,
+            "p95": 113,
+            "max": 120
+          },
+          "frameBytes": 84483
+        },
+        {
+          "phase": "shutdown",
+          "active": 0,
+          "waiting": 0,
+          "homeAndBrokerPids": 3,
+          "privateMiB": {
+            "n": 1,
+            "median": 261.81,
+            "p95": 261.81,
+            "max": 261.81
+          },
+          "workingSetMiB": {
+            "n": 1,
+            "median": 475.68,
+            "p95": 475.68,
+            "max": 475.68
+          },
+          "wholeAppPrivateMiB": {
+            "n": 1,
+            "median": 821.74,
+            "p95": 821.74,
+            "max": 821.74
+          },
+          "cpuPercent": {
+            "n": 1,
+            "median": 0.78,
+            "p95": 0.78,
+            "max": 0.78
+          },
+          "heapMiB": {
+            "n": 1,
+            "median": 30.26,
+            "p95": 30.26,
+            "max": 30.26
+          },
+          "frameBytes": 0
+        }
+      ]
+    },
+    {
+      "time": "2026-12-18T00:48:47.181Z",
+      "round": 1,
+      "workload": "rotation+contention",
+      "registeredIds": 50,
+      "instances": 0,
+      "allVisible": false,
+      "zoom": 1,
+      "lifecycle": false,
+      "reclaim": false,
+      "verifiedIds": 50,
+      "slotsPeak": 3,
+      "contextsPeak": 48,
+      "waitingPeak": 2,
+      "rendererExits": 0,
+      "remainingSlots": 3,
+      "requests": {
+        "success": 198,
+        "pending": 0,
+        "rejected": 0,
+        "expired": 0
+      },
+      "commandMs": {
+        "n": 198,
+        "median": 25.25,
+        "p95": 1510.84,
+        "max": 1524.99
+      },
+      "contention": {
+        "overflow": 2,
+        "queued": 2,
+        "observedQueueWaitMs": {
+          "n": 2,
+          "median": 1504,
+          "p95": 1504,
+          "max": 1504
+        },
+        "completed": 2
+      },
+      "measurements": [
+        {
+          "phase": "enabled-untriggered",
+          "active": 0,
+          "waiting": null,
+          "homeAndBrokerPids": 1,
+          "privateMiB": {
+            "n": 7,
+            "median": 74.04,
+            "p95": 74.22,
+            "max": 74.22
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 149.9,
+            "p95": 150.05,
+            "max": 150.05
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 659.43,
+            "p95": 661.17,
+            "max": 661.17
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.91,
+            "p95": 7.58,
+            "max": 7.58
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 12.01,
+            "p95": 15.22,
+            "max": 15.22
+          },
+          "frameBytes": 0
+        },
+        {
+          "phase": "saturated",
+          "active": 48,
+          "waiting": 0,
+          "homeAndBrokerPids": 4,
+          "privateMiB": {
+            "n": 7,
+            "median": 365.84,
+            "p95": 368.59,
+            "max": 368.59
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 599.19,
+            "p95": 601.33,
+            "max": 601.33
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 949.68,
+            "p95": 952.47,
+            "max": 952.47
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.96,
+            "p95": 7.29,
+            "max": 7.29
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 19.07,
+            "p95": 19.43,
+            "max": 19.43
+          },
+          "frameBytes": 0
+        },
+        {
+          "phase": "overflow-before-release",
+          "active": 48,
+          "waiting": 2,
+          "homeAndBrokerPids": 4,
+          "privateMiB": {
+            "n": 1,
+            "median": 368.81,
+            "p95": 368.81,
+            "max": 368.81
+          },
+          "workingSetMiB": {
+            "n": 1,
+            "median": 601.77,
+            "p95": 601.77,
+            "max": 601.77
+          },
+          "wholeAppPrivateMiB": {
+            "n": 1,
+            "median": 952.8,
+            "p95": 952.8,
+            "max": 952.8
+          },
+          "cpuPercent": {
+            "n": 1,
+            "median": 1.08,
+            "p95": 1.08,
+            "max": 1.08
+          },
+          "heapMiB": {
+            "n": 1,
+            "median": 17.26,
+            "p95": 17.26,
+            "max": 17.26
+          },
+          "frameBytes": 0
+        },
+        {
+          "phase": "overflow-drained",
+          "active": 48,
+          "waiting": 0,
+          "homeAndBrokerPids": 4,
+          "privateMiB": {
+            "n": 7,
+            "median": 391.13,
+            "p95": 391.59,
+            "max": 391.59
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 606.61,
+            "p95": 606.85,
+            "max": 606.85
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 969.05,
+            "p95": 969.77,
+            "max": 969.77
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 1.03,
+            "p95": 1.11,
+            "max": 1.11
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 18.17,
+            "p95": 18.52,
+            "max": 18.52
+          },
+          "frameBytes": 0
+        },
+        {
+          "phase": "shutdown",
+          "active": 0,
+          "waiting": 0,
+          "homeAndBrokerPids": 4,
+          "privateMiB": {
+            "n": 1,
+            "median": 281.37,
+            "p95": 281.37,
+            "max": 281.37
+          },
+          "workingSetMiB": {
+            "n": 1,
+            "median": 553.57,
+            "p95": 553.57,
+            "max": 553.57
+          },
+          "wholeAppPrivateMiB": {
+            "n": 1,
+            "median": 858.91,
+            "p95": 858.91,
+            "max": 858.91
+          },
+          "cpuPercent": {
+            "n": 1,
+            "median": 1.28,
+            "p95": 1.28,
+            "max": 1.28
+          },
+          "heapMiB": {
+            "n": 1,
+            "median": 22.41,
+            "p95": 22.41,
+            "max": 22.41
+          },
+          "frameBytes": 0
+        }
+      ]
+    },
+    {
+      "time": "2026-12-18T00:48:56.658Z",
+      "round": 1,
+      "workload": "rotation+contention",
+      "registeredIds": 100,
+      "instances": 0,
+      "allVisible": false,
+      "zoom": 1,
+      "lifecycle": false,
+      "reclaim": false,
+      "verifiedIds": 100,
+      "slotsPeak": 3,
+      "contextsPeak": 48,
+      "waitingPeak": 52,
+      "rendererExits": 0,
+      "remainingSlots": 3,
+      "requests": {
+        "success": 348,
+        "pending": 0,
+        "rejected": 0,
+        "expired": 0
+      },
+      "commandMs": {
+        "n": 348,
+        "median": 33.31,
+        "p95": 1651.35,
+        "max": 1670.04
+      },
+      "contention": {
+        "overflow": 52,
+        "queued": 52,
+        "observedQueueWaitMs": {
+          "n": 52,
+          "median": 1491,
+          "p95": 1624,
+          "max": 1624
+        },
+        "completed": 52
+      },
+      "measurements": [
+        {
+          "phase": "enabled-untriggered",
+          "active": 0,
+          "waiting": null,
+          "homeAndBrokerPids": 1,
+          "privateMiB": {
+            "n": 7,
+            "median": 83.41,
+            "p95": 83.95,
+            "max": 83.95
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 161.06,
+            "p95": 161.66,
+            "max": 161.66
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 657.54,
+            "p95": 658.24,
+            "max": 658.24
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 1.03,
+            "p95": 1.18,
+            "max": 1.18
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 25.47,
+            "p95": 25.94,
+            "max": 25.94
+          },
+          "frameBytes": 0
+        },
+        {
+          "phase": "saturated",
+          "active": 48,
+          "waiting": 0,
+          "homeAndBrokerPids": 4,
+          "privateMiB": {
+            "n": 7,
+            "median": 382.46,
+            "p95": 382.53,
+            "max": 382.53
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 625.08,
+            "p95": 625.24,
+            "max": 625.24
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 945.27,
+            "p95": 945.36,
+            "max": 945.36
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 1.05,
+            "p95": 1.12,
+            "max": 1.12
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 24.7,
+            "p95": 25.28,
+            "max": 25.28
+          },
+          "frameBytes": 0
+        },
+        {
+          "phase": "overflow-before-release",
+          "active": 48,
+          "waiting": 52,
+          "homeAndBrokerPids": 4,
+          "privateMiB": {
+            "n": 1,
+            "median": 383.13,
+            "p95": 383.13,
+            "max": 383.13
+          },
+          "workingSetMiB": {
+            "n": 1,
+            "median": 625.83,
+            "p95": 625.83,
+            "max": 625.83
+          },
+          "wholeAppPrivateMiB": {
+            "n": 1,
+            "median": 949.45,
+            "p95": 949.45,
+            "max": 949.45
+          },
+          "cpuPercent": {
+            "n": 1,
+            "median": 1.11,
+            "p95": 1.11,
+            "max": 1.11
+          },
+          "heapMiB": {
+            "n": 1,
+            "median": 26.24,
+            "p95": 26.24,
+            "max": 26.24
+          },
+          "frameBytes": 0
+        },
+        {
+          "phase": "overflow-drained",
+          "active": 44,
+          "waiting": 0,
+          "homeAndBrokerPids": 4,
+          "privateMiB": {
+            "n": 7,
+            "median": 401.98,
+            "p95": 402.16,
+            "max": 402.16
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 646.18,
+            "p95": 646.34,
+            "max": 646.34
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 978.28,
+            "p95": 978.94,
+            "max": 978.94
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 1,
+            "p95": 1.18,
+            "max": 1.18
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 28.61,
+            "p95": 29.18,
+            "max": 29.18
+          },
+          "frameBytes": 0
+        },
+        {
+          "phase": "shutdown",
+          "active": 0,
+          "waiting": 0,
+          "homeAndBrokerPids": 4,
+          "privateMiB": {
+            "n": 1,
+            "median": 297.09,
+            "p95": 297.09,
+            "max": 297.09
+          },
+          "workingSetMiB": {
+            "n": 1,
+            "median": 587.51,
+            "p95": 587.51,
+            "max": 587.51
+          },
+          "wholeAppPrivateMiB": {
+            "n": 1,
+            "median": 875.66,
+            "p95": 875.66,
+            "max": 875.66
+          },
+          "cpuPercent": {
+            "n": 1,
+            "median": 1.75,
+            "p95": 1.75,
+            "max": 1.75
+          },
+          "heapMiB": {
+            "n": 1,
+            "median": 29.48,
+            "p95": 29.48,
+            "max": 29.48
+          },
+          "frameBytes": 0
+        }
+      ]
+    },
+    {
+      "time": "2026-12-18T00:49:09.963Z",
+      "round": 2,
+      "workload": "dashboard",
+      "registeredIds": 1,
+      "instances": 30,
+      "allVisible": false,
+      "zoom": 1,
+      "lifecycle": false,
+      "reclaim": false,
+      "verifiedIds": 1,
+      "slotsPeak": 1,
+      "contextsPeak": 1,
+      "waitingPeak": 0,
+      "rendererExits": 0,
+      "remainingSlots": 1,
+      "requests": {
+        "success": 2,
+        "pending": 0,
+        "rejected": 0,
+        "expired": 0
+      },
+      "commandMs": {
+        "n": 2,
+        "median": 1.54,
+        "p95": 8.27,
+        "max": 8.27
+      },
+      "measurements": [
+        {
+          "phase": "enabled-untriggered",
+          "active": 0,
+          "waiting": null,
+          "homeAndBrokerPids": 1,
+          "privateMiB": {
+            "n": 7,
+            "median": 60.22,
+            "p95": 60.26,
+            "max": 60.26
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 143.76,
+            "p95": 143.94,
+            "max": 143.94
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 651.42,
+            "p95": 653.82,
+            "max": 653.82
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.51,
+            "p95": 0.68,
+            "max": 0.68
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 9.2,
+            "p95": 9.22,
+            "max": 9.22
+          },
+          "frameBytes": 0
+        },
+        {
+          "phase": "first-screen",
+          "visible": 15,
+          "active": 1,
+          "waiting": 0,
+          "homeAndBrokerPids": 2,
+          "privateMiB": {
+            "n": 7,
+            "median": 156.94,
+            "p95": 157.05,
+            "max": 157.05
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 317.9,
+            "p95": 318.21,
+            "max": 318.21
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 753.11,
+            "p95": 753.22,
+            "max": 753.22
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.71,
+            "p95": 0.85,
+            "max": 0.85
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 21.62,
+            "p95": 21.69,
+            "max": 21.69
+          },
+          "firstFrameMs": {
+            "n": 15,
+            "median": 86,
+            "p95": 93,
+            "max": 93
+          },
+          "frameBytes": 37911,
+          "layoutToFirstScreenMs": 295
+        },
+        {
+          "phase": "returned-top",
+          "active": 1,
+          "waiting": 0,
+          "homeAndBrokerPids": 2,
+          "privateMiB": {
+            "n": 7,
+            "median": 161.66,
+            "p95": 162.04,
+            "max": 162.04
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 322.84,
+            "p95": 323.26,
+            "max": 323.26
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 706.75,
+            "p95": 707.14,
+            "max": 707.14
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.72,
+            "p95": 1.79,
+            "max": 1.79
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 24.47,
+            "p95": 24.57,
+            "max": 24.57
+          },
+          "firstFrameMs": {
+            "n": 30,
+            "median": 18,
+            "p95": 93,
+            "max": 93
+          },
+          "frameBytes": 84483,
+          "inputMs": {
+            "n": 42,
+            "median": 4.0999999940395355,
+            "p95": 4.9000000059604645,
+            "max": 7.4000000059604645
+          }
+        },
+        {
+          "phase": "all-interacted",
+          "active": 1,
+          "waiting": 0,
+          "homeAndBrokerPids": 2,
+          "privateMiB": {
+            "n": 7,
+            "median": 162.34,
+            "p95": 162.45,
+            "max": 162.45
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 323.55,
+            "p95": 323.72,
+            "max": 323.72
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 707.54,
+            "p95": 714.25,
+            "max": 714.25
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.84,
+            "p95": 1.02,
+            "max": 1.02
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 24.74,
+            "p95": 24.85,
+            "max": 24.85
+          },
+          "firstFrameMs": {
+            "n": 30,
+            "median": 18,
+            "p95": 93,
+            "max": 93
+          },
+          "frameBytes": 84483
+        },
+        {
+          "phase": "shutdown",
+          "active": 0,
+          "waiting": 0,
+          "homeAndBrokerPids": 2,
+          "privateMiB": {
+            "n": 1,
+            "median": 160.28,
+            "p95": 160.28,
+            "max": 160.28
+          },
+          "workingSetMiB": {
+            "n": 1,
+            "median": 322.99,
+            "p95": 322.99,
+            "max": 322.99
+          },
+          "wholeAppPrivateMiB": {
+            "n": 1,
+            "median": 714.55,
+            "p95": 714.55,
+            "max": 714.55
+          },
+          "cpuPercent": {
+            "n": 1,
+            "median": 0.6,
+            "p95": 0.6,
+            "max": 0.6
+          },
+          "heapMiB": {
+            "n": 1,
+            "median": 26.57,
+            "p95": 26.57,
+            "max": 26.57
+          },
+          "frameBytes": 0
+        }
+      ]
+    },
+    {
+      "time": "2026-12-18T00:49:16.345Z",
+      "round": 2,
+      "workload": "dashboard",
+      "registeredIds": 3,
+      "instances": 30,
+      "allVisible": false,
+      "zoom": 1,
+      "lifecycle": false,
+      "reclaim": false,
+      "verifiedIds": 3,
+      "slotsPeak": 1,
+      "contextsPeak": 3,
+      "waitingPeak": 0,
+      "rendererExits": 0,
+      "remainingSlots": 1,
+      "requests": {
+        "success": 6,
+        "pending": 0,
+        "rejected": 0,
+        "expired": 0
+      },
+      "commandMs": {
+        "n": 6,
+        "median": 1.94,
+        "p95": 14.82,
+        "max": 14.82
+      },
+      "measurements": [
+        {
+          "phase": "enabled-untriggered",
+          "active": 0,
+          "waiting": null,
+          "homeAndBrokerPids": 1,
+          "privateMiB": {
+            "n": 7,
+            "median": 61.36,
+            "p95": 61.39,
+            "max": 61.39
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 145.16,
+            "p95": 145.23,
+            "max": 145.23
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 660.53,
+            "p95": 661.59,
+            "max": 661.59
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.66,
+            "p95": 0.79,
+            "max": 0.79
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 9.43,
+            "p95": 9.47,
+            "max": 9.47
+          },
+          "frameBytes": 0
+        },
+        {
+          "phase": "first-screen",
+          "visible": 15,
+          "active": 3,
+          "waiting": 0,
+          "homeAndBrokerPids": 2,
+          "privateMiB": {
+            "n": 7,
+            "median": 169.22,
+            "p95": 169.25,
+            "max": 169.25
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 327.98,
+            "p95": 328.11,
+            "max": 328.11
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 769.62,
+            "p95": 769.67,
+            "max": 769.67
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.78,
+            "p95": 3.64,
+            "max": 3.64
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 21.73,
+            "p95": 21.81,
+            "max": 21.81
+          },
+          "firstFrameMs": {
+            "n": 15,
+            "median": 92,
+            "p95": 94,
+            "max": 94
+          },
+          "frameBytes": 37911,
+          "layoutToFirstScreenMs": 307.02
+        },
+        {
+          "phase": "returned-top",
+          "active": 3,
+          "waiting": 0,
+          "homeAndBrokerPids": 2,
+          "privateMiB": {
+            "n": 7,
+            "median": 175.45,
+            "p95": 175.87,
+            "max": 175.87
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 333.46,
+            "p95": 333.81,
+            "max": 333.81
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 728.52,
+            "p95": 733.94,
+            "max": 733.94
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.72,
+            "p95": 0.82,
+            "max": 0.82
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 24.63,
+            "p95": 24.74,
+            "max": 24.74
+          },
+          "firstFrameMs": {
+            "n": 30,
+            "median": 14,
+            "p95": 93,
+            "max": 94
+          },
+          "frameBytes": 84483,
+          "inputMs": {
+            "n": 42,
+            "median": 4.0999999940395355,
+            "p95": 4.5,
+            "max": 7.199999988079071
+          }
+        },
+        {
+          "phase": "all-interacted",
+          "active": 3,
+          "waiting": 0,
+          "homeAndBrokerPids": 2,
+          "privateMiB": {
+            "n": 7,
+            "median": 176.16,
+            "p95": 176.21,
+            "max": 176.21
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 334.1,
+            "p95": 334.18,
+            "max": 334.18
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 728.96,
+            "p95": 729.07,
+            "max": 729.07
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.77,
+            "p95": 0.93,
+            "max": 0.93
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 24.94,
+            "p95": 25.05,
+            "max": 25.05
+          },
+          "firstFrameMs": {
+            "n": 30,
+            "median": 14,
+            "p95": 93,
+            "max": 94
+          },
+          "frameBytes": 84483
+        },
+        {
+          "phase": "shutdown",
+          "active": 0,
+          "waiting": 0,
+          "homeAndBrokerPids": 2,
+          "privateMiB": {
+            "n": 1,
+            "median": 178.55,
+            "p95": 178.55,
+            "max": 178.55
+          },
+          "workingSetMiB": {
+            "n": 1,
+            "median": 338.22,
+            "p95": 338.22,
+            "max": 338.22
+          },
+          "wholeAppPrivateMiB": {
+            "n": 1,
+            "median": 730.86,
+            "p95": 730.86,
+            "max": 730.86
+          },
+          "cpuPercent": {
+            "n": 1,
+            "median": 4.95,
+            "p95": 4.95,
+            "max": 4.95
+          },
+          "heapMiB": {
+            "n": 1,
+            "median": 27.32,
+            "p95": 27.32,
+            "max": 27.32
+          },
+          "frameBytes": 0
+        }
+      ]
+    },
+    {
+      "time": "2026-12-18T00:49:22.594Z",
+      "round": 2,
+      "workload": "dashboard",
+      "registeredIds": 30,
+      "instances": 30,
+      "allVisible": false,
+      "zoom": 1,
+      "lifecycle": false,
+      "reclaim": false,
+      "verifiedIds": 30,
+      "slotsPeak": 2,
+      "contextsPeak": 30,
+      "waitingPeak": 0,
+      "rendererExits": 0,
+      "remainingSlots": 2,
+      "requests": {
+        "success": 60,
+        "pending": 0,
+        "rejected": 0,
+        "expired": 0
+      },
+      "commandMs": {
+        "n": 60,
+        "median": 2.94,
+        "p95": 62.17,
+        "max": 87.93
+      },
+      "measurements": [
+        {
+          "phase": "enabled-untriggered",
+          "active": 0,
+          "waiting": null,
+          "homeAndBrokerPids": 1,
+          "privateMiB": {
+            "n": 7,
+            "median": 66.44,
+            "p95": 66.59,
+            "max": 66.59
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 150.12,
+            "p95": 150.3,
+            "max": 150.3
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 640.55,
+            "p95": 640.95,
+            "max": 640.95
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.92,
+            "p95": 0.97,
+            "max": 0.97
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 10.28,
+            "p95": 10.43,
+            "max": 10.43
+          },
+          "frameBytes": 0
+        },
+        {
+          "phase": "first-screen",
+          "visible": 15,
+          "active": 15,
+          "waiting": 0,
+          "homeAndBrokerPids": 3,
+          "privateMiB": {
+            "n": 7,
+            "median": 247.43,
+            "p95": 247.48,
+            "max": 247.48
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 468.37,
+            "p95": 468.56,
+            "max": 468.56
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 796.43,
+            "p95": 848.61,
+            "max": 848.61
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.8,
+            "p95": 0.94,
+            "max": 0.94
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 23.77,
+            "p95": 24,
+            "max": 24
+          },
+          "firstFrameMs": {
+            "n": 15,
+            "median": 108,
+            "p95": 121,
+            "max": 121
+          },
+          "frameBytes": 37911,
+          "layoutToFirstScreenMs": 324.45
+        },
+        {
+          "phase": "returned-top",
+          "active": 30,
+          "waiting": 0,
+          "homeAndBrokerPids": 3,
+          "privateMiB": {
+            "n": 7,
+            "median": 331.58,
+            "p95": 332.43,
+            "max": 332.43
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 513.67,
+            "p95": 514.22,
+            "max": 514.22
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 895.16,
+            "p95": 900.8,
+            "max": 900.8
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.84,
+            "p95": 1.4,
+            "max": 1.4
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 27.18,
+            "p95": 27.48,
+            "max": 27.48
+          },
+          "firstFrameMs": {
+            "n": 30,
+            "median": 41,
+            "p95": 109,
+            "max": 121
+          },
+          "frameBytes": 84483,
+          "inputMs": {
+            "n": 42,
+            "median": 4.100000008940697,
+            "p95": 5.200000002980232,
+            "max": 9.399999991059303
+          }
+        },
+        {
+          "phase": "all-interacted",
+          "active": 30,
+          "waiting": 0,
+          "homeAndBrokerPids": 3,
+          "privateMiB": {
+            "n": 7,
+            "median": 332.95,
+            "p95": 333.06,
+            "max": 333.06
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 517.72,
+            "p95": 517.88,
+            "max": 517.88
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 893.22,
+            "p95": 893.76,
+            "max": 893.76
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.97,
+            "p95": 1.12,
+            "max": 1.12
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 28.14,
+            "p95": 28.44,
+            "max": 28.44
+          },
+          "firstFrameMs": {
+            "n": 30,
+            "median": 41,
+            "p95": 109,
+            "max": 121
+          },
+          "frameBytes": 84483
+        },
+        {
+          "phase": "shutdown",
+          "active": 0,
+          "waiting": 0,
+          "homeAndBrokerPids": 3,
+          "privateMiB": {
+            "n": 1,
+            "median": 266.45,
+            "p95": 266.45,
+            "max": 266.45
+          },
+          "workingSetMiB": {
+            "n": 1,
+            "median": 488.8,
+            "p95": 488.8,
+            "max": 488.8
+          },
+          "wholeAppPrivateMiB": {
+            "n": 1,
+            "median": 827.73,
+            "p95": 827.73,
+            "max": 827.73
+          },
+          "cpuPercent": {
+            "n": 1,
+            "median": 2.67,
+            "p95": 2.67,
+            "max": 2.67
+          },
+          "heapMiB": {
+            "n": 1,
+            "median": 30.18,
+            "p95": 30.18,
+            "max": 30.18
+          },
+          "frameBytes": 0
+        }
+      ]
+    },
+    {
+      "time": "2026-12-18T00:49:29.519Z",
+      "round": 2,
+      "workload": "rotation+contention",
+      "registeredIds": 50,
+      "instances": 0,
+      "allVisible": false,
+      "zoom": 1,
+      "lifecycle": false,
+      "reclaim": false,
+      "verifiedIds": 50,
+      "slotsPeak": 3,
+      "contextsPeak": 48,
+      "waitingPeak": 2,
+      "rendererExits": 0,
+      "remainingSlots": 3,
+      "requests": {
+        "success": 198,
+        "pending": 0,
+        "rejected": 0,
+        "expired": 0
+      },
+      "commandMs": {
+        "n": 198,
+        "median": 34.04,
+        "p95": 1511.03,
+        "max": 1527.31
+      },
+      "contention": {
+        "overflow": 2,
+        "queued": 2,
+        "observedQueueWaitMs": {
+          "n": 2,
+          "median": 1507,
+          "p95": 1507,
+          "max": 1507
+        },
+        "completed": 2
+      },
+      "measurements": [
+        {
+          "phase": "enabled-untriggered",
+          "active": 0,
+          "waiting": null,
+          "homeAndBrokerPids": 1,
+          "privateMiB": {
+            "n": 7,
+            "median": 71.32,
+            "p95": 71.49,
+            "max": 71.49
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 155.05,
+            "p95": 155.19,
+            "max": 155.19
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 652.64,
+            "p95": 653.3,
+            "max": 653.3
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 1.02,
+            "p95": 7.5,
+            "max": 7.5
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 12.01,
+            "p95": 15.26,
+            "max": 15.26
+          },
+          "frameBytes": 0
+        },
+        {
+          "phase": "saturated",
+          "active": 48,
+          "waiting": 0,
+          "homeAndBrokerPids": 4,
+          "privateMiB": {
+            "n": 7,
+            "median": 358.57,
+            "p95": 361.48,
+            "max": 361.48
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 610.04,
+            "p95": 612.22,
+            "max": 612.22
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 933.1,
+            "p95": 934.52,
+            "max": 934.52
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 1.04,
+            "p95": 10.57,
+            "max": 10.57
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 19.07,
+            "p95": 19.42,
+            "max": 19.42
+          },
+          "frameBytes": 0
+        },
+        {
+          "phase": "overflow-before-release",
+          "active": 48,
+          "waiting": 2,
+          "homeAndBrokerPids": 4,
+          "privateMiB": {
+            "n": 1,
+            "median": 361.71,
+            "p95": 361.71,
+            "max": 361.71
+          },
+          "workingSetMiB": {
+            "n": 1,
+            "median": 612.64,
+            "p95": 612.64,
+            "max": 612.64
+          },
+          "wholeAppPrivateMiB": {
+            "n": 1,
+            "median": 935.73,
+            "p95": 935.73,
+            "max": 935.73
+          },
+          "cpuPercent": {
+            "n": 1,
+            "median": 1.2,
+            "p95": 1.2,
+            "max": 1.2
+          },
+          "heapMiB": {
+            "n": 1,
+            "median": 17.26,
+            "p95": 17.26,
+            "max": 17.26
+          },
+          "frameBytes": 0
+        },
+        {
+          "phase": "overflow-drained",
+          "active": 48,
+          "waiting": 0,
+          "homeAndBrokerPids": 4,
+          "privateMiB": {
+            "n": 7,
+            "median": 384.84,
+            "p95": 385.3,
+            "max": 385.3
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 617.77,
+            "p95": 618.04,
+            "max": 618.04
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 954.59,
+            "p95": 955.06,
+            "max": 955.06
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.97,
+            "p95": 1.02,
+            "max": 1.02
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 18.16,
+            "p95": 18.52,
+            "max": 18.52
+          },
+          "frameBytes": 0
+        },
+        {
+          "phase": "shutdown",
+          "active": 0,
+          "waiting": 0,
+          "homeAndBrokerPids": 4,
+          "privateMiB": {
+            "n": 1,
+            "median": 264.75,
+            "p95": 264.75,
+            "max": 264.75
+          },
+          "workingSetMiB": {
+            "n": 1,
+            "median": 557.41,
+            "p95": 557.41,
+            "max": 557.41
+          },
+          "wholeAppPrivateMiB": {
+            "n": 1,
+            "median": 834.38,
+            "p95": 834.38,
+            "max": 834.38
+          },
+          "cpuPercent": {
+            "n": 1,
+            "median": 3.6,
+            "p95": 3.6,
+            "max": 3.6
+          },
+          "heapMiB": {
+            "n": 1,
+            "median": 22.37,
+            "p95": 22.37,
+            "max": 22.37
+          },
+          "frameBytes": 0
+        }
+      ]
+    },
+    {
+      "time": "2026-12-18T00:49:39.490Z",
+      "round": 2,
+      "workload": "rotation+contention",
+      "registeredIds": 100,
+      "instances": 0,
+      "allVisible": false,
+      "zoom": 1,
+      "lifecycle": false,
+      "reclaim": false,
+      "verifiedIds": 100,
+      "slotsPeak": 3,
+      "contextsPeak": 48,
+      "waitingPeak": 52,
+      "rendererExits": 0,
+      "remainingSlots": 3,
+      "requests": {
+        "success": 348,
+        "pending": 0,
+        "rejected": 0,
+        "expired": 0
+      },
+      "commandMs": {
+        "n": 348,
+        "median": 30.24,
+        "p95": 1640.83,
+        "max": 1661.99
+      },
+      "contention": {
+        "overflow": 52,
+        "queued": 52,
+        "observedQueueWaitMs": {
+          "n": 52,
+          "median": 1493,
+          "p95": 1622,
+          "max": 1622
+        },
+        "completed": 52
+      },
+      "measurements": [
+        {
+          "phase": "enabled-untriggered",
+          "active": 0,
+          "waiting": null,
+          "homeAndBrokerPids": 1,
+          "privateMiB": {
+            "n": 7,
+            "median": 87.64,
+            "p95": 88.3,
+            "max": 88.3
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 175.54,
+            "p95": 176.04,
+            "max": 176.04
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 612.89,
+            "p95": 664.16,
+            "max": 664.16
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 1.03,
+            "p95": 1.23,
+            "max": 1.23
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 25.48,
+            "p95": 25.93,
+            "max": 25.93
+          },
+          "frameBytes": 0
+        },
+        {
+          "phase": "saturated",
+          "active": 48,
+          "waiting": 0,
+          "homeAndBrokerPids": 4,
+          "privateMiB": {
+            "n": 7,
+            "median": 384.54,
+            "p95": 384.61,
+            "max": 384.61
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 657.98,
+            "p95": 658.14,
+            "max": 658.14
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 965.47,
+            "p95": 965.61,
+            "max": 965.61
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.98,
+            "p95": 1.2,
+            "max": 1.2
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 26.4,
+            "p95": 26.97,
+            "max": 26.97
+          },
+          "frameBytes": 0
+        },
+        {
+          "phase": "overflow-before-release",
+          "active": 48,
+          "waiting": 52,
+          "homeAndBrokerPids": 4,
+          "privateMiB": {
+            "n": 1,
+            "median": 385.18,
+            "p95": 385.18,
+            "max": 385.18
+          },
+          "workingSetMiB": {
+            "n": 1,
+            "median": 658.72,
+            "p95": 658.72,
+            "max": 658.72
+          },
+          "wholeAppPrivateMiB": {
+            "n": 1,
+            "median": 968.54,
+            "p95": 968.54,
+            "max": 968.54
+          },
+          "cpuPercent": {
+            "n": 1,
+            "median": 0.97,
+            "p95": 0.97,
+            "max": 0.97
+          },
+          "heapMiB": {
+            "n": 1,
+            "median": 27.93,
+            "p95": 27.93,
+            "max": 27.93
+          },
+          "frameBytes": 0
+        },
+        {
+          "phase": "overflow-drained",
+          "active": 48,
+          "waiting": 0,
+          "homeAndBrokerPids": 4,
+          "privateMiB": {
+            "n": 7,
+            "median": 426.04,
+            "p95": 426.24,
+            "max": 426.24
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 694.63,
+            "p95": 694.75,
+            "max": 694.75
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 1013.88,
+            "p95": 1014.55,
+            "max": 1014.55
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 1.03,
+            "p95": 2.18,
+            "max": 2.18
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 30.11,
+            "p95": 30.69,
+            "max": 30.69
+          },
+          "frameBytes": 0
+        },
+        {
+          "phase": "shutdown",
+          "active": 0,
+          "waiting": 0,
+          "homeAndBrokerPids": 4,
+          "privateMiB": {
+            "n": 1,
+            "median": 317.47,
+            "p95": 317.47,
+            "max": 317.47
+          },
+          "workingSetMiB": {
+            "n": 1,
+            "median": 633.52,
+            "p95": 633.52,
+            "max": 633.52
+          },
+          "wholeAppPrivateMiB": {
+            "n": 1,
+            "median": 907.59,
+            "p95": 907.59,
+            "max": 907.59
+          },
+          "cpuPercent": {
+            "n": 1,
+            "median": 2.62,
+            "p95": 2.62,
+            "max": 2.62
+          },
+          "heapMiB": {
+            "n": 1,
+            "median": 31.57,
+            "p95": 31.57,
+            "max": 31.57
+          },
+          "frameBytes": 0
+        }
+      ]
+    },
+    {
+      "time": "2026-12-18T00:49:52.180Z",
+      "round": 3,
+      "workload": "dashboard",
+      "registeredIds": 1,
+      "instances": 30,
+      "allVisible": false,
+      "zoom": 1,
+      "lifecycle": false,
+      "reclaim": false,
+      "verifiedIds": 1,
+      "slotsPeak": 1,
+      "contextsPeak": 1,
+      "waitingPeak": 0,
+      "rendererExits": 0,
+      "remainingSlots": 1,
+      "requests": {
+        "success": 2,
+        "pending": 0,
+        "rejected": 0,
+        "expired": 0
+      },
+      "commandMs": {
+        "n": 2,
+        "median": 1.36,
+        "p95": 6.73,
+        "max": 6.73
+      },
+      "measurements": [
+        {
+          "phase": "enabled-untriggered",
+          "active": 0,
+          "waiting": null,
+          "homeAndBrokerPids": 1,
+          "privateMiB": {
+            "n": 7,
+            "median": 61.05,
+            "p95": 61.34,
+            "max": 61.34
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 153.12,
+            "p95": 153.28,
+            "max": 153.28
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 646.09,
+            "p95": 646.55,
+            "max": 646.55
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.63,
+            "p95": 1.01,
+            "max": 1.01
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 9.22,
+            "p95": 9.25,
+            "max": 9.25
+          },
+          "frameBytes": 0
+        },
+        {
+          "phase": "first-screen",
+          "visible": 15,
+          "active": 1,
+          "waiting": 0,
+          "homeAndBrokerPids": 2,
+          "privateMiB": {
+            "n": 7,
+            "median": 154.14,
+            "p95": 154.24,
+            "max": 154.24
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 331.15,
+            "p95": 331.31,
+            "max": 331.31
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 738.93,
+            "p95": 739.11,
+            "max": 739.11
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.71,
+            "p95": 0.84,
+            "max": 0.84
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 21.6,
+            "p95": 21.66,
+            "max": 21.66
+          },
+          "firstFrameMs": {
+            "n": 15,
+            "median": 100,
+            "p95": 100,
+            "max": 100
+          },
+          "frameBytes": 37911,
+          "layoutToFirstScreenMs": 321.36
+        },
+        {
+          "phase": "returned-top",
+          "active": 1,
+          "waiting": 0,
+          "homeAndBrokerPids": 2,
+          "privateMiB": {
+            "n": 7,
+            "median": 157.79,
+            "p95": 158.2,
+            "max": 158.2
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 335,
+            "p95": 335.45,
+            "max": 335.45
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 686.79,
+            "p95": 687.21,
+            "max": 687.21
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.74,
+            "p95": 0.8,
+            "max": 0.8
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 24.45,
+            "p95": 24.55,
+            "max": 24.55
+          },
+          "firstFrameMs": {
+            "n": 30,
+            "median": 19,
+            "p95": 100,
+            "max": 100
+          },
+          "frameBytes": 84483,
+          "inputMs": {
+            "n": 42,
+            "median": 4.0999999940395355,
+            "p95": 4.299999997019768,
+            "max": 4.299999997019768
+          }
+        },
+        {
+          "phase": "all-interacted",
+          "active": 1,
+          "waiting": 0,
+          "homeAndBrokerPids": 2,
+          "privateMiB": {
+            "n": 7,
+            "median": 158.47,
+            "p95": 158.58,
+            "max": 158.58
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 335.63,
+            "p95": 335.79,
+            "max": 335.79
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 687.68,
+            "p95": 695.04,
+            "max": 695.04
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.8,
+            "p95": 1.04,
+            "max": 1.04
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 24.71,
+            "p95": 24.83,
+            "max": 24.83
+          },
+          "firstFrameMs": {
+            "n": 30,
+            "median": 19,
+            "p95": 100,
+            "max": 100
+          },
+          "frameBytes": 84483
+        },
+        {
+          "phase": "shutdown",
+          "active": 0,
+          "waiting": 0,
+          "homeAndBrokerPids": 2,
+          "privateMiB": {
+            "n": 1,
+            "median": 160.16,
+            "p95": 160.16,
+            "max": 160.16
+          },
+          "workingSetMiB": {
+            "n": 1,
+            "median": 337.29,
+            "p95": 337.29,
+            "max": 337.29
+          },
+          "wholeAppPrivateMiB": {
+            "n": 1,
+            "median": 692.26,
+            "p95": 692.26,
+            "max": 692.26
+          },
+          "cpuPercent": {
+            "n": 1,
+            "median": 3.07,
+            "p95": 3.07,
+            "max": 3.07
+          },
+          "heapMiB": {
+            "n": 1,
+            "median": 26.55,
+            "p95": 26.55,
+            "max": 26.55
+          },
+          "frameBytes": 0
+        }
+      ]
+    },
+    {
+      "time": "2026-12-18T00:49:58.534Z",
+      "round": 3,
+      "workload": "dashboard",
+      "registeredIds": 3,
+      "instances": 30,
+      "allVisible": false,
+      "zoom": 1,
+      "lifecycle": false,
+      "reclaim": false,
+      "verifiedIds": 3,
+      "slotsPeak": 1,
+      "contextsPeak": 3,
+      "waitingPeak": 0,
+      "rendererExits": 0,
+      "remainingSlots": 1,
+      "requests": {
+        "success": 6,
+        "pending": 0,
+        "rejected": 0,
+        "expired": 0
+      },
+      "commandMs": {
+        "n": 6,
+        "median": 1.52,
+        "p95": 15.31,
+        "max": 15.31
+      },
+      "measurements": [
+        {
+          "phase": "enabled-untriggered",
+          "active": 0,
+          "waiting": null,
+          "homeAndBrokerPids": 1,
+          "privateMiB": {
+            "n": 7,
+            "median": 61.92,
+            "p95": 63.27,
+            "max": 63.27
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 146.19,
+            "p95": 147.94,
+            "max": 147.94
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 648.04,
+            "p95": 652.68,
+            "max": 652.68
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.7,
+            "p95": 9.78,
+            "max": 9.78
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 9.43,
+            "p95": 9.47,
+            "max": 9.47
+          },
+          "frameBytes": 0
+        },
+        {
+          "phase": "first-screen",
+          "visible": 15,
+          "active": 3,
+          "waiting": 0,
+          "homeAndBrokerPids": 2,
+          "privateMiB": {
+            "n": 7,
+            "median": 160.69,
+            "p95": 160.71,
+            "max": 160.71
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 320.77,
+            "p95": 320.87,
+            "max": 320.87
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 759.53,
+            "p95": 759.57,
+            "max": 759.57
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.81,
+            "p95": 0.92,
+            "max": 0.92
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 21.72,
+            "p95": 21.8,
+            "max": 21.8
+          },
+          "firstFrameMs": {
+            "n": 15,
+            "median": 83,
+            "p95": 86,
+            "max": 86
+          },
+          "frameBytes": 37911,
+          "layoutToFirstScreenMs": 314.37
+        },
+        {
+          "phase": "returned-top",
+          "active": 3,
+          "waiting": 0,
+          "homeAndBrokerPids": 2,
+          "privateMiB": {
+            "n": 7,
+            "median": 165.38,
+            "p95": 165.77,
+            "max": 165.77
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 324.73,
+            "p95": 325.14,
+            "max": 325.14
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 718.43,
+            "p95": 723.93,
+            "max": 723.93
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.7,
+            "p95": 0.88,
+            "max": 0.88
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 24.62,
+            "p95": 24.74,
+            "max": 24.74
+          },
+          "firstFrameMs": {
+            "n": 30,
+            "median": 17,
+            "p95": 84,
+            "max": 86
+          },
+          "frameBytes": 84483,
+          "inputMs": {
+            "n": 42,
+            "median": 4.0999999940395355,
+            "p95": 5.299999997019768,
+            "max": 5.399999991059303
+          }
+        },
+        {
+          "phase": "all-interacted",
+          "active": 3,
+          "waiting": 0,
+          "homeAndBrokerPids": 2,
+          "privateMiB": {
+            "n": 7,
+            "median": 166.03,
+            "p95": 166.12,
+            "max": 166.12
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 325.44,
+            "p95": 325.55,
+            "max": 325.55
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 718.42,
+            "p95": 718.84,
+            "max": 718.84
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.82,
+            "p95": 0.99,
+            "max": 0.99
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 24.93,
+            "p95": 25.05,
+            "max": 25.05
+          },
+          "firstFrameMs": {
+            "n": 30,
+            "median": 17,
+            "p95": 84,
+            "max": 86
+          },
+          "frameBytes": 84483
+        },
+        {
+          "phase": "shutdown",
+          "active": 0,
+          "waiting": 0,
+          "homeAndBrokerPids": 2,
+          "privateMiB": {
+            "n": 1,
+            "median": 172.5,
+            "p95": 172.5,
+            "max": 172.5
+          },
+          "workingSetMiB": {
+            "n": 1,
+            "median": 330.98,
+            "p95": 330.98,
+            "max": 330.98
+          },
+          "wholeAppPrivateMiB": {
+            "n": 1,
+            "median": 725.21,
+            "p95": 725.21,
+            "max": 725.21
+          },
+          "cpuPercent": {
+            "n": 1,
+            "median": 6.36,
+            "p95": 6.36,
+            "max": 6.36
+          },
+          "heapMiB": {
+            "n": 1,
+            "median": 27.31,
+            "p95": 27.31,
+            "max": 27.31
+          },
+          "frameBytes": 0
+        }
+      ]
+    },
+    {
+      "time": "2026-12-18T00:50:04.726Z",
+      "round": 3,
+      "workload": "dashboard",
+      "registeredIds": 30,
+      "instances": 30,
+      "allVisible": false,
+      "zoom": 1,
+      "lifecycle": false,
+      "reclaim": false,
+      "verifiedIds": 30,
+      "slotsPeak": 2,
+      "contextsPeak": 30,
+      "waitingPeak": 0,
+      "rendererExits": 0,
+      "remainingSlots": 2,
+      "requests": {
+        "success": 60,
+        "pending": 0,
+        "rejected": 0,
+        "expired": 0
+      },
+      "commandMs": {
+        "n": 60,
+        "median": 2.62,
+        "p95": 60.85,
+        "max": 93.43
+      },
+      "measurements": [
+        {
+          "phase": "enabled-untriggered",
+          "active": 0,
+          "waiting": null,
+          "homeAndBrokerPids": 1,
+          "privateMiB": {
+            "n": 7,
+            "median": 64.23,
+            "p95": 64.39,
+            "max": 64.39
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 148.25,
+            "p95": 148.36,
+            "max": 148.36
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 640.14,
+            "p95": 642.43,
+            "max": 642.43
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.89,
+            "p95": 1.47,
+            "max": 1.47
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 10.27,
+            "p95": 10.42,
+            "max": 10.42
+          },
+          "frameBytes": 0
+        },
+        {
+          "phase": "first-screen",
+          "visible": 15,
+          "active": 15,
+          "waiting": 0,
+          "homeAndBrokerPids": 3,
+          "privateMiB": {
+            "n": 7,
+            "median": 241.6,
+            "p95": 241.67,
+            "max": 241.67
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 464.54,
+            "p95": 464.75,
+            "max": 464.75
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 788.02,
+            "p95": 843.01,
+            "max": 843.01
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.89,
+            "p95": 0.96,
+            "max": 0.96
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 23.74,
+            "p95": 23.97,
+            "max": 23.97
+          },
+          "firstFrameMs": {
+            "n": 15,
+            "median": 110,
+            "p95": 120,
+            "max": 120
+          },
+          "frameBytes": 37911,
+          "layoutToFirstScreenMs": 327.99
+        },
+        {
+          "phase": "returned-top",
+          "active": 30,
+          "waiting": 0,
+          "homeAndBrokerPids": 3,
+          "privateMiB": {
+            "n": 7,
+            "median": 326.33,
+            "p95": 327.08,
+            "max": 327.08
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 509.42,
+            "p95": 509.96,
+            "max": 509.96
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 884.15,
+            "p95": 885.03,
+            "max": 885.03
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.86,
+            "p95": 0.88,
+            "max": 0.88
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 27.13,
+            "p95": 27.44,
+            "max": 27.44
+          },
+          "firstFrameMs": {
+            "n": 30,
+            "median": 40,
+            "p95": 111,
+            "max": 120
+          },
+          "frameBytes": 84483,
+          "inputMs": {
+            "n": 42,
+            "median": 4.0999999940395355,
+            "p95": 7,
+            "max": 8
+          }
+        },
+        {
+          "phase": "all-interacted",
+          "active": 30,
+          "waiting": 0,
+          "homeAndBrokerPids": 3,
+          "privateMiB": {
+            "n": 7,
+            "median": 327.53,
+            "p95": 327.61,
+            "max": 327.61
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 513.38,
+            "p95": 513.5,
+            "max": 513.5
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 893.48,
+            "p95": 893.59,
+            "max": 893.59
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.96,
+            "p95": 1.03,
+            "max": 1.03
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 28.11,
+            "p95": 28.41,
+            "max": 28.41
+          },
+          "firstFrameMs": {
+            "n": 30,
+            "median": 40,
+            "p95": 111,
+            "max": 120
+          },
+          "frameBytes": 84483
+        },
+        {
+          "phase": "shutdown",
+          "active": 0,
+          "waiting": 0,
+          "homeAndBrokerPids": 3,
+          "privateMiB": {
+            "n": 1,
+            "median": 260.05,
+            "p95": 260.05,
+            "max": 260.05
+          },
+          "workingSetMiB": {
+            "n": 1,
+            "median": 483.77,
+            "p95": 483.77,
+            "max": 483.77
+          },
+          "wholeAppPrivateMiB": {
+            "n": 1,
+            "median": 819.43,
+            "p95": 819.43,
+            "max": 819.43
+          },
+          "cpuPercent": {
+            "n": 1,
+            "median": 3.52,
+            "p95": 3.52,
+            "max": 3.52
+          },
+          "heapMiB": {
+            "n": 1,
+            "median": 30.11,
+            "p95": 30.11,
+            "max": 30.11
+          },
+          "frameBytes": 0
+        }
+      ]
+    },
+    {
+      "time": "2026-12-18T00:50:11.644Z",
+      "round": 3,
+      "workload": "rotation+contention",
+      "registeredIds": 50,
+      "instances": 0,
+      "allVisible": false,
+      "zoom": 1,
+      "lifecycle": false,
+      "reclaim": false,
+      "verifiedIds": 50,
+      "slotsPeak": 3,
+      "contextsPeak": 48,
+      "waitingPeak": 2,
+      "rendererExits": 0,
+      "remainingSlots": 3,
+      "requests": {
+        "success": 198,
+        "pending": 0,
+        "rejected": 0,
+        "expired": 0
+      },
+      "commandMs": {
+        "n": 198,
+        "median": 28.69,
+        "p95": 1509.6,
+        "max": 1524.5
+      },
+      "contention": {
+        "overflow": 2,
+        "queued": 2,
+        "observedQueueWaitMs": {
+          "n": 2,
+          "median": 1505,
+          "p95": 1505,
+          "max": 1505
+        },
+        "completed": 2
+      },
+      "measurements": [
+        {
+          "phase": "enabled-untriggered",
+          "active": 0,
+          "waiting": null,
+          "homeAndBrokerPids": 1,
+          "privateMiB": {
+            "n": 7,
+            "median": 73.88,
+            "p95": 73.93,
+            "max": 73.93
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 158.02,
+            "p95": 158.1,
+            "max": 158.1
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 660.11,
+            "p95": 660.4,
+            "max": 660.4
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.96,
+            "p95": 7.18,
+            "max": 7.18
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 12,
+            "p95": 15.24,
+            "max": 15.24
+          },
+          "frameBytes": 0
+        },
+        {
+          "phase": "saturated",
+          "active": 48,
+          "waiting": 0,
+          "homeAndBrokerPids": 4,
+          "privateMiB": {
+            "n": 7,
+            "median": 370.44,
+            "p95": 372.95,
+            "max": 372.95
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 621.78,
+            "p95": 624.26,
+            "max": 624.26
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 955.53,
+            "p95": 958.05,
+            "max": 958.05
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 1.01,
+            "p95": 8.24,
+            "max": 8.24
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 19.06,
+            "p95": 19.41,
+            "max": 19.41
+          },
+          "frameBytes": 0
+        },
+        {
+          "phase": "overflow-before-release",
+          "active": 48,
+          "waiting": 2,
+          "homeAndBrokerPids": 4,
+          "privateMiB": {
+            "n": 1,
+            "median": 373.14,
+            "p95": 373.14,
+            "max": 373.14
+          },
+          "workingSetMiB": {
+            "n": 1,
+            "median": 624.48,
+            "p95": 624.48,
+            "max": 624.48
+          },
+          "wholeAppPrivateMiB": {
+            "n": 1,
+            "median": 958.33,
+            "p95": 958.33,
+            "max": 958.33
+          },
+          "cpuPercent": {
+            "n": 1,
+            "median": 1.1,
+            "p95": 1.1,
+            "max": 1.1
+          },
+          "heapMiB": {
+            "n": 1,
+            "median": 17.29,
+            "p95": 17.29,
+            "max": 17.29
+          },
+          "frameBytes": 0
+        },
+        {
+          "phase": "overflow-drained",
+          "active": 48,
+          "waiting": 0,
+          "homeAndBrokerPids": 4,
+          "privateMiB": {
+            "n": 7,
+            "median": 395.9,
+            "p95": 396.23,
+            "max": 396.23
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 629.63,
+            "p95": 629.81,
+            "max": 629.81
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 976.45,
+            "p95": 976.75,
+            "max": 976.75
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.89,
+            "p95": 1.07,
+            "max": 1.07
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 18.2,
+            "p95": 18.55,
+            "max": 18.55
+          },
+          "frameBytes": 0
+        },
+        {
+          "phase": "shutdown",
+          "active": 0,
+          "waiting": 0,
+          "homeAndBrokerPids": 4,
+          "privateMiB": {
+            "n": 1,
+            "median": 287.05,
+            "p95": 287.05,
+            "max": 287.05
+          },
+          "workingSetMiB": {
+            "n": 1,
+            "median": 576.34,
+            "p95": 576.34,
+            "max": 576.34
+          },
+          "wholeAppPrivateMiB": {
+            "n": 1,
+            "median": 868.35,
+            "p95": 868.35,
+            "max": 868.35
+          },
+          "cpuPercent": {
+            "n": 1,
+            "median": 1.75,
+            "p95": 1.75,
+            "max": 1.75
+          },
+          "heapMiB": {
+            "n": 1,
+            "median": 22.47,
+            "p95": 22.47,
+            "max": 22.47
+          },
+          "frameBytes": 0
+        }
+      ]
+    },
+    {
+      "time": "2026-12-18T00:50:21.024Z",
+      "round": 3,
+      "workload": "rotation+contention",
+      "registeredIds": 100,
+      "instances": 0,
+      "allVisible": false,
+      "zoom": 1,
+      "lifecycle": false,
+      "reclaim": false,
+      "verifiedIds": 100,
+      "slotsPeak": 3,
+      "contextsPeak": 48,
+      "waitingPeak": 52,
+      "rendererExits": 0,
+      "remainingSlots": 3,
+      "requests": {
+        "success": 348,
+        "pending": 0,
+        "rejected": 0,
+        "expired": 0
+      },
+      "commandMs": {
+        "n": 348,
+        "median": 30.12,
+        "p95": 1655.62,
+        "max": 1689.43
+      },
+      "contention": {
+        "overflow": 52,
+        "queued": 52,
+        "observedQueueWaitMs": {
+          "n": 52,
+          "median": 1494,
+          "p95": 1580,
+          "max": 1653
+        },
+        "completed": 52
+      },
+      "measurements": [
+        {
+          "phase": "enabled-untriggered",
+          "active": 0,
+          "waiting": null,
+          "homeAndBrokerPids": 1,
+          "privateMiB": {
+            "n": 7,
+            "median": 84.95,
+            "p95": 85.49,
+            "max": 85.49
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 168.63,
+            "p95": 169.14,
+            "max": 169.14
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 666.05,
+            "p95": 666.77,
+            "max": 666.77
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 1.1,
+            "p95": 1.41,
+            "max": 1.41
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 25.47,
+            "p95": 25.92,
+            "max": 25.92
+          },
+          "frameBytes": 0
+        },
+        {
+          "phase": "saturated",
+          "active": 48,
+          "waiting": 0,
+          "homeAndBrokerPids": 4,
+          "privateMiB": {
+            "n": 7,
+            "median": 381.63,
+            "p95": 381.7,
+            "max": 381.7
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 634.43,
+            "p95": 634.6,
+            "max": 634.6
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 962.84,
+            "p95": 962.91,
+            "max": 962.91
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.95,
+            "p95": 1.13,
+            "max": 1.13
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 26.4,
+            "p95": 26.97,
+            "max": 26.97
+          },
+          "frameBytes": 0
+        },
+        {
+          "phase": "overflow-before-release",
+          "active": 48,
+          "waiting": 52,
+          "homeAndBrokerPids": 4,
+          "privateMiB": {
+            "n": 1,
+            "median": 382.32,
+            "p95": 382.32,
+            "max": 382.32
+          },
+          "workingSetMiB": {
+            "n": 1,
+            "median": 635.23,
+            "p95": 635.23,
+            "max": 635.23
+          },
+          "wholeAppPrivateMiB": {
+            "n": 1,
+            "median": 966.02,
+            "p95": 966.02,
+            "max": 966.02
+          },
+          "cpuPercent": {
+            "n": 1,
+            "median": 1.26,
+            "p95": 1.26,
+            "max": 1.26
+          },
+          "heapMiB": {
+            "n": 1,
+            "median": 27.93,
+            "p95": 27.93,
+            "max": 27.93
+          },
+          "frameBytes": 0
+        },
+        {
+          "phase": "overflow-drained",
+          "active": 48,
+          "waiting": 0,
+          "homeAndBrokerPids": 4,
+          "privateMiB": {
+            "n": 7,
+            "median": 415.78,
+            "p95": 415.98,
+            "max": 415.98
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 664.28,
+            "p95": 664.47,
+            "max": 664.47
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 1008.68,
+            "p95": 1009.3,
+            "max": 1009.3
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 1.08,
+            "p95": 2.24,
+            "max": 2.24
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 30.08,
+            "p95": 30.65,
+            "max": 30.65
+          },
+          "frameBytes": 0
+        },
+        {
+          "phase": "shutdown",
+          "active": 0,
+          "waiting": 0,
+          "homeAndBrokerPids": 4,
+          "privateMiB": {
+            "n": 1,
+            "median": 309.32,
+            "p95": 309.32,
+            "max": 309.32
+          },
+          "workingSetMiB": {
+            "n": 1,
+            "median": 606.44,
+            "p95": 606.44,
+            "max": 606.44
+          },
+          "wholeAppPrivateMiB": {
+            "n": 1,
+            "median": 904.16,
+            "p95": 904.16,
+            "max": 904.16
+          },
+          "cpuPercent": {
+            "n": 1,
+            "median": 4.15,
+            "p95": 4.15,
+            "max": 4.15
+          },
+          "heapMiB": {
+            "n": 1,
+            "median": 31.91,
+            "p95": 31.91,
+            "max": 31.91
+          },
+          "frameBytes": 0
+        }
+      ]
+    },
+    {
+      "time": "2026-12-18T00:50:33.939Z",
+      "round": 1,
+      "workload": "dashboard",
+      "registeredIds": 1,
+      "instances": 30,
+      "allVisible": true,
+      "zoom": 0.25,
+      "lifecycle": false,
+      "reclaim": false,
+      "verifiedIds": 1,
+      "slotsPeak": 1,
+      "contextsPeak": 1,
+      "waitingPeak": 0,
+      "rendererExits": 0,
+      "remainingSlots": 1,
+      "requests": {
+        "success": 2,
+        "pending": 0,
+        "rejected": 0,
+        "expired": 0
+      },
+      "commandMs": {
+        "n": 2,
+        "median": 1.58,
+        "p95": 7.22,
+        "max": 7.22
+      },
+      "measurements": [
+        {
+          "phase": "enabled-untriggered",
+          "active": 0,
+          "waiting": null,
+          "homeAndBrokerPids": 1,
+          "privateMiB": {
+            "n": 7,
+            "median": 61.93,
+            "p95": 62.09,
+            "max": 62.09
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 145.8,
+            "p95": 145.85,
+            "max": 145.85
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 645.79,
+            "p95": 648.25,
+            "max": 648.25
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.55,
+            "p95": 0.6,
+            "max": 0.6
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 9.25,
+            "p95": 9.27,
+            "max": 9.27
+          },
+          "frameBytes": 0
+        },
+        {
+          "phase": "first-screen",
+          "visible": 30,
+          "active": 1,
+          "waiting": 0,
+          "homeAndBrokerPids": 2,
+          "privateMiB": {
+            "n": 7,
+            "median": 162.48,
+            "p95": 162.52,
+            "max": 162.52
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 326.09,
+            "p95": 326.31,
+            "max": 326.31
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 692.31,
+            "p95": 742.15,
+            "max": 742.15
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.72,
+            "p95": 0.78,
+            "max": 0.78
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 22.35,
+            "p95": 22.45,
+            "max": 22.45
+          },
+          "firstFrameMs": {
+            "n": 30,
+            "median": 108,
+            "p95": 109,
+            "max": 109
+          },
+          "frameBytes": 75831,
+          "layoutToFirstScreenMs": 326.06
+        },
+        {
+          "phase": "returned-top",
+          "active": 1,
+          "waiting": 0,
+          "homeAndBrokerPids": 2,
+          "privateMiB": {
+            "n": 7,
+            "median": 165.32,
+            "p95": 165.36,
+            "max": 165.36
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 329.11,
+            "p95": 329.15,
+            "max": 329.15
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 697.04,
+            "p95": 698.62,
+            "max": 698.62
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.71,
+            "p95": 0.9,
+            "max": 0.9
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 24.6,
+            "p95": 24.71,
+            "max": 24.71
+          },
+          "firstFrameMs": {
+            "n": 30,
+            "median": 108,
+            "p95": 109,
+            "max": 109
+          },
+          "frameBytes": 84483,
+          "inputMs": {
+            "n": 42,
+            "median": 4.100000008940697,
+            "p95": 5.899999991059303,
+            "max": 6.700000002980232
+          }
+        },
+        {
+          "phase": "all-interacted",
+          "active": 1,
+          "waiting": 0,
+          "homeAndBrokerPids": 2,
+          "privateMiB": {
+            "n": 7,
+            "median": 165.53,
+            "p95": 165.7,
+            "max": 165.7
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 329.23,
+            "p95": 329.36,
+            "max": 329.36
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 697.67,
+            "p95": 697.99,
+            "max": 697.99
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.76,
+            "p95": 1.53,
+            "max": 1.53
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 24.87,
+            "p95": 24.97,
+            "max": 24.97
+          },
+          "firstFrameMs": {
+            "n": 30,
+            "median": 108,
+            "p95": 109,
+            "max": 109
+          },
+          "frameBytes": 84483
+        },
+        {
+          "phase": "shutdown",
+          "active": 0,
+          "waiting": 0,
+          "homeAndBrokerPids": 2,
+          "privateMiB": {
+            "n": 1,
+            "median": 166.24,
+            "p95": 166.24,
+            "max": 166.24
+          },
+          "workingSetMiB": {
+            "n": 1,
+            "median": 330.48,
+            "p95": 330.48,
+            "max": 330.48
+          },
+          "wholeAppPrivateMiB": {
+            "n": 1,
+            "median": 703.15,
+            "p95": 703.15,
+            "max": 703.15
+          },
+          "cpuPercent": {
+            "n": 1,
+            "median": 1,
+            "p95": 1,
+            "max": 1
+          },
+          "heapMiB": {
+            "n": 1,
+            "median": 26.69,
+            "p95": 26.69,
+            "max": 26.69
+          },
+          "frameBytes": 0
+        }
+      ]
+    },
+    {
+      "time": "2026-12-18T00:50:40.049Z",
+      "round": 1,
+      "workload": "dashboard",
+      "registeredIds": 3,
+      "instances": 30,
+      "allVisible": true,
+      "zoom": 0.25,
+      "lifecycle": false,
+      "reclaim": false,
+      "verifiedIds": 3,
+      "slotsPeak": 1,
+      "contextsPeak": 3,
+      "waitingPeak": 0,
+      "rendererExits": 0,
+      "remainingSlots": 1,
+      "requests": {
+        "success": 6,
+        "pending": 0,
+        "rejected": 0,
+        "expired": 0
+      },
+      "commandMs": {
+        "n": 6,
+        "median": 2.62,
+        "p95": 10.76,
+        "max": 10.76
+      },
+      "measurements": [
+        {
+          "phase": "enabled-untriggered",
+          "active": 0,
+          "waiting": null,
+          "homeAndBrokerPids": 1,
+          "privateMiB": {
+            "n": 7,
+            "median": 61.95,
+            "p95": 61.98,
+            "max": 61.98
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 145.9,
+            "p95": 146,
+            "max": 146
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 661.22,
+            "p95": 665.02,
+            "max": 665.02
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.54,
+            "p95": 0.61,
+            "max": 0.61
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 9.41,
+            "p95": 9.45,
+            "max": 9.45
+          },
+          "frameBytes": 0
+        },
+        {
+          "phase": "first-screen",
+          "visible": 30,
+          "active": 3,
+          "waiting": 0,
+          "homeAndBrokerPids": 2,
+          "privateMiB": {
+            "n": 7,
+            "median": 179.6,
+            "p95": 179.63,
+            "max": 179.63
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 337.88,
+            "p95": 338.06,
+            "max": 338.06
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 727.3,
+            "p95": 780.73,
+            "max": 780.73
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.75,
+            "p95": 3.54,
+            "max": 3.54
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 22.45,
+            "p95": 22.56,
+            "max": 22.56
+          },
+          "firstFrameMs": {
+            "n": 30,
+            "median": 111,
+            "p95": 112,
+            "max": 118
+          },
+          "frameBytes": 75831,
+          "layoutToFirstScreenMs": 364.32
+        },
+        {
+          "phase": "returned-top",
+          "active": 3,
+          "waiting": 0,
+          "homeAndBrokerPids": 2,
+          "privateMiB": {
+            "n": 7,
+            "median": 181.26,
+            "p95": 181.31,
+            "max": 181.31
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 339.96,
+            "p95": 340.02,
+            "max": 340.02
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 730.6,
+            "p95": 737.37,
+            "max": 737.37
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.79,
+            "p95": 0.81,
+            "max": 0.81
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 24.73,
+            "p95": 24.86,
+            "max": 24.86
+          },
+          "firstFrameMs": {
+            "n": 30,
+            "median": 111,
+            "p95": 112,
+            "max": 118
+          },
+          "frameBytes": 84483,
+          "inputMs": {
+            "n": 42,
+            "median": 4.0999999940395355,
+            "p95": 4.300000011920929,
+            "max": 5.899999991059303
+          }
+        },
+        {
+          "phase": "all-interacted",
+          "active": 3,
+          "waiting": 0,
+          "homeAndBrokerPids": 2,
+          "privateMiB": {
+            "n": 7,
+            "median": 181.76,
+            "p95": 181.8,
+            "max": 181.8
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 340.25,
+            "p95": 340.34,
+            "max": 340.34
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 736.62,
+            "p95": 737.58,
+            "max": 737.58
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.76,
+            "p95": 0.89,
+            "max": 0.89
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 25.06,
+            "p95": 25.17,
+            "max": 25.17
+          },
+          "firstFrameMs": {
+            "n": 30,
+            "median": 111,
+            "p95": 112,
+            "max": 118
+          },
+          "frameBytes": 84483
+        },
+        {
+          "phase": "shutdown",
+          "active": 0,
+          "waiting": 0,
+          "homeAndBrokerPids": 2,
+          "privateMiB": {
+            "n": 1,
+            "median": 183.63,
+            "p95": 183.63,
+            "max": 183.63
+          },
+          "workingSetMiB": {
+            "n": 1,
+            "median": 342.86,
+            "p95": 342.86,
+            "max": 342.86
+          },
+          "wholeAppPrivateMiB": {
+            "n": 1,
+            "median": 725.79,
+            "p95": 725.79,
+            "max": 725.79
+          },
+          "cpuPercent": {
+            "n": 1,
+            "median": 3.73,
+            "p95": 3.73,
+            "max": 3.73
+          },
+          "heapMiB": {
+            "n": 1,
+            "median": 27.45,
+            "p95": 27.45,
+            "max": 27.45
+          },
+          "frameBytes": 0
+        }
+      ]
+    },
+    {
+      "time": "2026-12-18T00:50:46.210Z",
+      "round": 1,
+      "workload": "dashboard",
+      "registeredIds": 30,
+      "instances": 30,
+      "allVisible": true,
+      "zoom": 0.25,
+      "lifecycle": false,
+      "reclaim": false,
+      "verifiedIds": 30,
+      "slotsPeak": 2,
+      "contextsPeak": 30,
+      "waitingPeak": 0,
+      "rendererExits": 0,
+      "remainingSlots": 2,
+      "requests": {
+        "success": 60,
+        "pending": 0,
+        "rejected": 0,
+        "expired": 0
+      },
+      "commandMs": {
+        "n": 60,
+        "median": 2.82,
+        "p95": 42.5,
+        "max": 88.95
+      },
+      "measurements": [
+        {
+          "phase": "enabled-untriggered",
+          "active": 0,
+          "waiting": null,
+          "homeAndBrokerPids": 1,
+          "privateMiB": {
+            "n": 7,
+            "median": 64.18,
+            "p95": 64.33,
+            "max": 64.33
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 148.75,
+            "p95": 148.91,
+            "max": 148.91
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 643.12,
+            "p95": 643.52,
+            "max": 643.52
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.9,
+            "p95": 1,
+            "max": 1
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 10.27,
+            "p95": 10.42,
+            "max": 10.42
+          },
+          "frameBytes": 0
+        },
+        {
+          "phase": "first-screen",
+          "visible": 30,
+          "active": 30,
+          "waiting": 0,
+          "homeAndBrokerPids": 3,
+          "privateMiB": {
+            "n": 7,
+            "median": 315.84,
+            "p95": 316.03,
+            "max": 316.03
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 514.88,
+            "p95": 515.28,
+            "max": 515.28
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 870.04,
+            "p95": 870.23,
+            "max": 870.23
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.93,
+            "p95": 1.06,
+            "max": 1.06
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 24.66,
+            "p95": 24.96,
+            "max": 24.96
+          },
+          "firstFrameMs": {
+            "n": 30,
+            "median": 150,
+            "p95": 188,
+            "max": 188
+          },
+          "frameBytes": 75831,
+          "layoutToFirstScreenMs": 401.9
+        },
+        {
+          "phase": "returned-top",
+          "active": 30,
+          "waiting": 0,
+          "homeAndBrokerPids": 3,
+          "privateMiB": {
+            "n": 7,
+            "median": 333.71,
+            "p95": 333.97,
+            "max": 333.97
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 518.24,
+            "p95": 518.39,
+            "max": 518.39
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 896.42,
+            "p95": 896.63,
+            "max": 896.63
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.93,
+            "p95": 1.22,
+            "max": 1.22
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 27.38,
+            "p95": 27.69,
+            "max": 27.69
+          },
+          "firstFrameMs": {
+            "n": 30,
+            "median": 150,
+            "p95": 188,
+            "max": 188
+          },
+          "frameBytes": 84483,
+          "inputMs": {
+            "n": 42,
+            "median": 4.100000008940697,
+            "p95": 5,
+            "max": 6.100000008940697
+          }
+        },
+        {
+          "phase": "all-interacted",
+          "active": 30,
+          "waiting": 0,
+          "homeAndBrokerPids": 3,
+          "privateMiB": {
+            "n": 7,
+            "median": 333.02,
+            "p95": 333.07,
+            "max": 333.07
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 520.11,
+            "p95": 520.29,
+            "max": 520.29
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 894.34,
+            "p95": 894.93,
+            "max": 894.93
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.9,
+            "p95": 1,
+            "max": 1
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 28.35,
+            "p95": 28.66,
+            "max": 28.66
+          },
+          "firstFrameMs": {
+            "n": 30,
+            "median": 150,
+            "p95": 188,
+            "max": 188
+          },
+          "frameBytes": 84483
+        },
+        {
+          "phase": "shutdown",
+          "active": 0,
+          "waiting": 0,
+          "homeAndBrokerPids": 3,
+          "privateMiB": {
+            "n": 1,
+            "median": 270.2,
+            "p95": 270.2,
+            "max": 270.2
+          },
+          "workingSetMiB": {
+            "n": 1,
+            "median": 495.25,
+            "p95": 495.25,
+            "max": 495.25
+          },
+          "wholeAppPrivateMiB": {
+            "n": 1,
+            "median": 790.39,
+            "p95": 790.39,
+            "max": 790.39
+          },
+          "cpuPercent": {
+            "n": 1,
+            "median": 2.19,
+            "p95": 2.19,
+            "max": 2.19
+          },
+          "heapMiB": {
+            "n": 1,
+            "median": 30.46,
+            "p95": 30.46,
+            "max": 30.46
+          },
+          "frameBytes": 0
+        }
+      ]
+    },
+    {
+      "time": "2026-12-18T00:50:53.101Z",
+      "round": 2,
+      "workload": "dashboard",
+      "registeredIds": 1,
+      "instances": 30,
+      "allVisible": true,
+      "zoom": 0.25,
+      "lifecycle": false,
+      "reclaim": false,
+      "verifiedIds": 1,
+      "slotsPeak": 1,
+      "contextsPeak": 1,
+      "waitingPeak": 0,
+      "rendererExits": 0,
+      "remainingSlots": 1,
+      "requests": {
+        "success": 2,
+        "pending": 0,
+        "rejected": 0,
+        "expired": 0
+      },
+      "commandMs": {
+        "n": 2,
+        "median": 1.43,
+        "p95": 7.97,
+        "max": 7.97
+      },
+      "measurements": [
+        {
+          "phase": "enabled-untriggered",
+          "active": 0,
+          "waiting": null,
+          "homeAndBrokerPids": 1,
+          "privateMiB": {
+            "n": 7,
+            "median": 63.33,
+            "p95": 63.38,
+            "max": 63.38
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 146.97,
+            "p95": 147.02,
+            "max": 147.02
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 654.44,
+            "p95": 656.79,
+            "max": 656.79
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.51,
+            "p95": 0.74,
+            "max": 0.74
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 9.24,
+            "p95": 9.27,
+            "max": 9.27
+          },
+          "frameBytes": 0
+        },
+        {
+          "phase": "first-screen",
+          "visible": 30,
+          "active": 1,
+          "waiting": 0,
+          "homeAndBrokerPids": 2,
+          "privateMiB": {
+            "n": 7,
+            "median": 165.57,
+            "p95": 165.61,
+            "max": 165.61
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 329.65,
+            "p95": 329.86,
+            "max": 329.86
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 705.06,
+            "p95": 753.99,
+            "max": 753.99
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.8,
+            "p95": 3.84,
+            "max": 3.84
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 22.35,
+            "p95": 22.45,
+            "max": 22.45
+          },
+          "firstFrameMs": {
+            "n": 30,
+            "median": 99,
+            "p95": 100,
+            "max": 100
+          },
+          "frameBytes": 75831,
+          "layoutToFirstScreenMs": 332.48
+        },
+        {
+          "phase": "returned-top",
+          "active": 1,
+          "waiting": 0,
+          "homeAndBrokerPids": 2,
+          "privateMiB": {
+            "n": 7,
+            "median": 167.55,
+            "p95": 167.62,
+            "max": 167.62
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 331.74,
+            "p95": 331.82,
+            "max": 331.82
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 707.2,
+            "p95": 707.27,
+            "max": 707.27
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.83,
+            "p95": 0.98,
+            "max": 0.98
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 24.6,
+            "p95": 24.71,
+            "max": 24.71
+          },
+          "firstFrameMs": {
+            "n": 30,
+            "median": 99,
+            "p95": 100,
+            "max": 100
+          },
+          "frameBytes": 84483,
+          "inputMs": {
+            "n": 42,
+            "median": 4.200000002980232,
+            "p95": 7.899999991059303,
+            "max": 10
+          }
+        },
+        {
+          "phase": "all-interacted",
+          "active": 1,
+          "waiting": 0,
+          "homeAndBrokerPids": 2,
+          "privateMiB": {
+            "n": 7,
+            "median": 167.96,
+            "p95": 168,
+            "max": 168
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 331.99,
+            "p95": 332.07,
+            "max": 332.07
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 707.35,
+            "p95": 708.97,
+            "max": 708.97
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.85,
+            "p95": 1.04,
+            "max": 1.04
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 24.87,
+            "p95": 24.97,
+            "max": 24.97
+          },
+          "firstFrameMs": {
+            "n": 30,
+            "median": 99,
+            "p95": 100,
+            "max": 100
+          },
+          "frameBytes": 84483
+        },
+        {
+          "phase": "shutdown",
+          "active": 0,
+          "waiting": 0,
+          "homeAndBrokerPids": 2,
+          "privateMiB": {
+            "n": 1,
+            "median": 170.21,
+            "p95": 170.21,
+            "max": 170.21
+          },
+          "workingSetMiB": {
+            "n": 1,
+            "median": 333.47,
+            "p95": 333.47,
+            "max": 333.47
+          },
+          "wholeAppPrivateMiB": {
+            "n": 1,
+            "median": 712.1,
+            "p95": 712.1,
+            "max": 712.1
+          },
+          "cpuPercent": {
+            "n": 1,
+            "median": 0.71,
+            "p95": 0.71,
+            "max": 0.71
+          },
+          "heapMiB": {
+            "n": 1,
+            "median": 26.69,
+            "p95": 26.69,
+            "max": 26.69
+          },
+          "frameBytes": 0
+        }
+      ]
+    },
+    {
+      "time": "2026-12-18T00:50:59.348Z",
+      "round": 2,
+      "workload": "dashboard",
+      "registeredIds": 3,
+      "instances": 30,
+      "allVisible": true,
+      "zoom": 0.25,
+      "lifecycle": false,
+      "reclaim": false,
+      "verifiedIds": 3,
+      "slotsPeak": 1,
+      "contextsPeak": 3,
+      "waitingPeak": 0,
+      "rendererExits": 0,
+      "remainingSlots": 1,
+      "requests": {
+        "success": 6,
+        "pending": 0,
+        "rejected": 0,
+        "expired": 0
+      },
+      "commandMs": {
+        "n": 6,
+        "median": 1.9,
+        "p95": 86.82,
+        "max": 86.82
+      },
+      "measurements": [
+        {
+          "phase": "enabled-untriggered",
+          "active": 0,
+          "waiting": null,
+          "homeAndBrokerPids": 1,
+          "privateMiB": {
+            "n": 7,
+            "median": 61.73,
+            "p95": 61.78,
+            "max": 61.78
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 145,
+            "p95": 145.12,
+            "max": 145.12
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 656.03,
+            "p95": 657.69,
+            "max": 657.69
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.57,
+            "p95": 0.67,
+            "max": 0.67
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 9.43,
+            "p95": 9.46,
+            "max": 9.46
+          },
+          "frameBytes": 0
+        },
+        {
+          "phase": "first-screen",
+          "visible": 30,
+          "active": 3,
+          "waiting": 0,
+          "homeAndBrokerPids": 2,
+          "privateMiB": {
+            "n": 7,
+            "median": 178.99,
+            "p95": 179.08,
+            "max": 179.08
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 337.53,
+            "p95": 337.77,
+            "max": 337.77
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 721.61,
+            "p95": 722.69,
+            "max": 722.69
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.81,
+            "p95": 3.18,
+            "max": 3.18
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 22.54,
+            "p95": 22.65,
+            "max": 22.65
+          },
+          "firstFrameMs": {
+            "n": 30,
+            "median": 125,
+            "p95": 130,
+            "max": 130
+          },
+          "frameBytes": 75831,
+          "layoutToFirstScreenMs": 376.69
+        },
+        {
+          "phase": "returned-top",
+          "active": 3,
+          "waiting": 0,
+          "homeAndBrokerPids": 2,
+          "privateMiB": {
+            "n": 7,
+            "median": 181.87,
+            "p95": 181.92,
+            "max": 181.92
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 340.49,
+            "p95": 340.55,
+            "max": 340.55
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 725.16,
+            "p95": 726.16,
+            "max": 726.16
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.8,
+            "p95": 0.91,
+            "max": 0.91
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 24.82,
+            "p95": 24.94,
+            "max": 24.94
+          },
+          "firstFrameMs": {
+            "n": 30,
+            "median": 125,
+            "p95": 130,
+            "max": 130
+          },
+          "frameBytes": 84483,
+          "inputMs": {
+            "n": 42,
+            "median": 4.100000008940697,
+            "p95": 4.4000000059604645,
+            "max": 4.800000011920929
+          }
+        },
+        {
+          "phase": "all-interacted",
+          "active": 3,
+          "waiting": 0,
+          "homeAndBrokerPids": 2,
+          "privateMiB": {
+            "n": 7,
+            "median": 182.08,
+            "p95": 182.24,
+            "max": 182.24
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 340.64,
+            "p95": 340.71,
+            "max": 340.71
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 724.11,
+            "p95": 726.09,
+            "max": 726.09
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.75,
+            "p95": 1.17,
+            "max": 1.17
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 25.14,
+            "p95": 25.25,
+            "max": 25.25
+          },
+          "firstFrameMs": {
+            "n": 30,
+            "median": 125,
+            "p95": 130,
+            "max": 130
+          },
+          "frameBytes": 84483
+        },
+        {
+          "phase": "shutdown",
+          "active": 0,
+          "waiting": 0,
+          "homeAndBrokerPids": 2,
+          "privateMiB": {
+            "n": 1,
+            "median": 183.95,
+            "p95": 183.95,
+            "max": 183.95
+          },
+          "workingSetMiB": {
+            "n": 1,
+            "median": 343.99,
+            "p95": 343.99,
+            "max": 343.99
+          },
+          "wholeAppPrivateMiB": {
+            "n": 1,
+            "median": 723.08,
+            "p95": 723.08,
+            "max": 723.08
+          },
+          "cpuPercent": {
+            "n": 1,
+            "median": 6.17,
+            "p95": 6.17,
+            "max": 6.17
+          },
+          "heapMiB": {
+            "n": 1,
+            "median": 27.52,
+            "p95": 27.52,
+            "max": 27.52
+          },
+          "frameBytes": 0
+        }
+      ]
+    },
+    {
+      "time": "2026-12-18T00:51:05.956Z",
+      "round": 2,
+      "workload": "dashboard",
+      "registeredIds": 30,
+      "instances": 30,
+      "allVisible": true,
+      "zoom": 0.25,
+      "lifecycle": false,
+      "reclaim": false,
+      "verifiedIds": 30,
+      "slotsPeak": 2,
+      "contextsPeak": 30,
+      "waitingPeak": 0,
+      "rendererExits": 0,
+      "remainingSlots": 2,
+      "requests": {
+        "success": 60,
+        "pending": 0,
+        "rejected": 0,
+        "expired": 0
+      },
+      "commandMs": {
+        "n": 60,
+        "median": 2.83,
+        "p95": 62.54,
+        "max": 112.29
+      },
+      "measurements": [
+        {
+          "phase": "enabled-untriggered",
+          "active": 0,
+          "waiting": null,
+          "homeAndBrokerPids": 1,
+          "privateMiB": {
+            "n": 7,
+            "median": 67.18,
+            "p95": 67.33,
+            "max": 67.33
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 150.47,
+            "p95": 150.58,
+            "max": 150.58
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 640.56,
+            "p95": 640.66,
+            "max": 640.66
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.87,
+            "p95": 1.06,
+            "max": 1.06
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 10.25,
+            "p95": 10.4,
+            "max": 10.4
+          },
+          "frameBytes": 0
+        },
+        {
+          "phase": "first-screen",
+          "visible": 30,
+          "active": 30,
+          "waiting": 0,
+          "homeAndBrokerPids": 3,
+          "privateMiB": {
+            "n": 7,
+            "median": 322,
+            "p95": 322.09,
+            "max": 322.09
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 519.45,
+            "p95": 519.74,
+            "max": 519.74
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 873.64,
+            "p95": 874.33,
+            "max": 874.33
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.97,
+            "p95": 2.23,
+            "max": 2.23
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 24.65,
+            "p95": 24.95,
+            "max": 24.95
+          },
+          "firstFrameMs": {
+            "n": 30,
+            "median": 167,
+            "p95": 194,
+            "max": 195
+          },
+          "frameBytes": 75831,
+          "layoutToFirstScreenMs": 419.89
+        },
+        {
+          "phase": "returned-top",
+          "active": 30,
+          "waiting": 0,
+          "homeAndBrokerPids": 3,
+          "privateMiB": {
+            "n": 7,
+            "median": 339.65,
+            "p95": 340.01,
+            "max": 340.01
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 522.74,
+            "p95": 522.88,
+            "max": 522.88
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 898.7,
+            "p95": 899.04,
+            "max": 899.04
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.89,
+            "p95": 1,
+            "max": 1
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 27.37,
+            "p95": 27.68,
+            "max": 27.68
+          },
+          "firstFrameMs": {
+            "n": 30,
+            "median": 167,
+            "p95": 194,
+            "max": 195
+          },
+          "frameBytes": 84483,
+          "inputMs": {
+            "n": 42,
+            "median": 4.199999988079071,
+            "p95": 4.4000000059604645,
+            "max": 5.299999997019768
+          }
+        },
+        {
+          "phase": "all-interacted",
+          "active": 30,
+          "waiting": 0,
+          "homeAndBrokerPids": 3,
+          "privateMiB": {
+            "n": 7,
+            "median": 340.47,
+            "p95": 340.53,
+            "max": 340.53
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 525.96,
+            "p95": 526.12,
+            "max": 526.12
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 870.52,
+            "p95": 899.75,
+            "max": 899.75
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.86,
+            "p95": 1.1,
+            "max": 1.1
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 28.34,
+            "p95": 28.65,
+            "max": 28.65
+          },
+          "firstFrameMs": {
+            "n": 30,
+            "median": 167,
+            "p95": 194,
+            "max": 195
+          },
+          "frameBytes": 84483
+        },
+        {
+          "phase": "shutdown",
+          "active": 0,
+          "waiting": 0,
+          "homeAndBrokerPids": 3,
+          "privateMiB": {
+            "n": 1,
+            "median": 275.8,
+            "p95": 275.8,
+            "max": 275.8
+          },
+          "workingSetMiB": {
+            "n": 1,
+            "median": 500.35,
+            "p95": 500.35,
+            "max": 500.35
+          },
+          "wholeAppPrivateMiB": {
+            "n": 1,
+            "median": 797.88,
+            "p95": 797.88,
+            "max": 797.88
+          },
+          "cpuPercent": {
+            "n": 1,
+            "median": 1.65,
+            "p95": 1.65,
+            "max": 1.65
+          },
+          "heapMiB": {
+            "n": 1,
+            "median": 30.49,
+            "p95": 30.49,
+            "max": 30.49
+          },
+          "frameBytes": 0
+        }
+      ]
+    },
+    {
+      "time": "2026-12-18T00:51:12.926Z",
+      "round": 3,
+      "workload": "dashboard",
+      "registeredIds": 1,
+      "instances": 30,
+      "allVisible": true,
+      "zoom": 0.25,
+      "lifecycle": false,
+      "reclaim": false,
+      "verifiedIds": 1,
+      "slotsPeak": 1,
+      "contextsPeak": 1,
+      "waitingPeak": 0,
+      "rendererExits": 0,
+      "remainingSlots": 1,
+      "requests": {
+        "success": 2,
+        "pending": 0,
+        "rejected": 0,
+        "expired": 0
+      },
+      "commandMs": {
+        "n": 2,
+        "median": 1.95,
+        "p95": 7.99,
+        "max": 7.99
+      },
+      "measurements": [
+        {
+          "phase": "enabled-untriggered",
+          "active": 0,
+          "waiting": null,
+          "homeAndBrokerPids": 1,
+          "privateMiB": {
+            "n": 7,
+            "median": 61.11,
+            "p95": 61.16,
+            "max": 61.16
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 144.81,
+            "p95": 145,
+            "max": 145
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 649.93,
+            "p95": 654.68,
+            "max": 654.68
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.68,
+            "p95": 0.75,
+            "max": 0.75
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 9.27,
+            "p95": 9.29,
+            "max": 9.29
+          },
+          "frameBytes": 0
+        },
+        {
+          "phase": "first-screen",
+          "visible": 30,
+          "active": 1,
+          "waiting": 0,
+          "homeAndBrokerPids": 2,
+          "privateMiB": {
+            "n": 7,
+            "median": 164.68,
+            "p95": 164.8,
+            "max": 164.8
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 328.02,
+            "p95": 328.29,
+            "max": 328.29
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 704.11,
+            "p95": 756.53,
+            "max": 756.53
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.78,
+            "p95": 3.56,
+            "max": 3.56
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 22.35,
+            "p95": 22.45,
+            "max": 22.45
+          },
+          "firstFrameMs": {
+            "n": 30,
+            "median": 117,
+            "p95": 119,
+            "max": 121
+          },
+          "frameBytes": 75831,
+          "layoutToFirstScreenMs": 331.25
+        },
+        {
+          "phase": "returned-top",
+          "active": 1,
+          "waiting": 0,
+          "homeAndBrokerPids": 2,
+          "privateMiB": {
+            "n": 7,
+            "median": 168.05,
+            "p95": 168.08,
+            "max": 168.08
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 331.51,
+            "p95": 331.55,
+            "max": 331.55
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 709.71,
+            "p95": 714.69,
+            "max": 714.69
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.78,
+            "p95": 0.88,
+            "max": 0.88
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 24.6,
+            "p95": 24.72,
+            "max": 24.72
+          },
+          "firstFrameMs": {
+            "n": 30,
+            "median": 117,
+            "p95": 119,
+            "max": 121
+          },
+          "frameBytes": 84483,
+          "inputMs": {
+            "n": 42,
+            "median": 4.0999999940395355,
+            "p95": 4.9000000059604645,
+            "max": 6.0999999940395355
+          }
+        },
+        {
+          "phase": "all-interacted",
+          "active": 1,
+          "waiting": 0,
+          "homeAndBrokerPids": 2,
+          "privateMiB": {
+            "n": 7,
+            "median": 168.42,
+            "p95": 168.45,
+            "max": 168.45
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 331.7,
+            "p95": 331.84,
+            "max": 331.84
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 715.9,
+            "p95": 716.39,
+            "max": 716.39
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.76,
+            "p95": 1.01,
+            "max": 1.01
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 24.88,
+            "p95": 24.98,
+            "max": 24.98
+          },
+          "firstFrameMs": {
+            "n": 30,
+            "median": 117,
+            "p95": 119,
+            "max": 121
+          },
+          "frameBytes": 84483
+        },
+        {
+          "phase": "shutdown",
+          "active": 0,
+          "waiting": 0,
+          "homeAndBrokerPids": 2,
+          "privateMiB": {
+            "n": 1,
+            "median": 168.84,
+            "p95": 168.84,
+            "max": 168.84
+          },
+          "workingSetMiB": {
+            "n": 1,
+            "median": 332.34,
+            "p95": 332.34,
+            "max": 332.34
+          },
+          "wholeAppPrivateMiB": {
+            "n": 1,
+            "median": 711.74,
+            "p95": 711.74,
+            "max": 711.74
+          },
+          "cpuPercent": {
+            "n": 1,
+            "median": 0.57,
+            "p95": 0.57,
+            "max": 0.57
+          },
+          "heapMiB": {
+            "n": 1,
+            "median": 26.67,
+            "p95": 26.67,
+            "max": 26.67
+          },
+          "frameBytes": 0
+        }
+      ]
+    },
+    {
+      "time": "2026-12-18T00:51:18.960Z",
+      "round": 3,
+      "workload": "dashboard",
+      "registeredIds": 3,
+      "instances": 30,
+      "allVisible": true,
+      "zoom": 0.25,
+      "lifecycle": false,
+      "reclaim": false,
+      "verifiedIds": 3,
+      "slotsPeak": 1,
+      "contextsPeak": 3,
+      "waitingPeak": 0,
+      "rendererExits": 0,
+      "remainingSlots": 1,
+      "requests": {
+        "success": 6,
+        "pending": 0,
+        "rejected": 0,
+        "expired": 0
+      },
+      "commandMs": {
+        "n": 6,
+        "median": 1.53,
+        "p95": 9.29,
+        "max": 9.29
+      },
+      "measurements": [
+        {
+          "phase": "enabled-untriggered",
+          "active": 0,
+          "waiting": null,
+          "homeAndBrokerPids": 1,
+          "privateMiB": {
+            "n": 7,
+            "median": 61.55,
+            "p95": 61.6,
+            "max": 61.6
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 146.02,
+            "p95": 146.16,
+            "max": 146.16
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 640.01,
+            "p95": 643.3,
+            "max": 643.3
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.59,
+            "p95": 0.71,
+            "max": 0.71
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 9.43,
+            "p95": 9.46,
+            "max": 9.46
+          },
+          "frameBytes": 0
+        },
+        {
+          "phase": "first-screen",
+          "visible": 30,
+          "active": 3,
+          "waiting": 0,
+          "homeAndBrokerPids": 2,
+          "privateMiB": {
+            "n": 7,
+            "median": 173.91,
+            "p95": 173.93,
+            "max": 173.93
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 332.32,
+            "p95": 332.52,
+            "max": 332.52
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 703.35,
+            "p95": 750.97,
+            "max": 750.97
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.79,
+            "p95": 4.41,
+            "max": 4.41
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 22.43,
+            "p95": 22.54,
+            "max": 22.54
+          },
+          "firstFrameMs": {
+            "n": 30,
+            "median": 111,
+            "p95": 114,
+            "max": 114
+          },
+          "frameBytes": 75831,
+          "layoutToFirstScreenMs": 318.54
+        },
+        {
+          "phase": "returned-top",
+          "active": 3,
+          "waiting": 0,
+          "homeAndBrokerPids": 2,
+          "privateMiB": {
+            "n": 7,
+            "median": 174.33,
+            "p95": 175.98,
+            "max": 175.98
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 333.53,
+            "p95": 334.89,
+            "max": 334.89
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 701.73,
+            "p95": 704.38,
+            "max": 704.38
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.75,
+            "p95": 1.44,
+            "max": 1.44
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 24.71,
+            "p95": 24.83,
+            "max": 24.83
+          },
+          "firstFrameMs": {
+            "n": 30,
+            "median": 111,
+            "p95": 114,
+            "max": 114
+          },
+          "frameBytes": 84483,
+          "inputMs": {
+            "n": 42,
+            "median": 4.0999999940395355,
+            "p95": 4.4000000059604645,
+            "max": 8.299999997019768
+          }
+        },
+        {
+          "phase": "all-interacted",
+          "active": 3,
+          "waiting": 0,
+          "homeAndBrokerPids": 2,
+          "privateMiB": {
+            "n": 7,
+            "median": 174.69,
+            "p95": 174.73,
+            "max": 174.73
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 333.82,
+            "p95": 333.88,
+            "max": 333.88
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 704.31,
+            "p95": 704.44,
+            "max": 704.44
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.74,
+            "p95": 0.87,
+            "max": 0.87
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 25.02,
+            "p95": 25.14,
+            "max": 25.14
+          },
+          "firstFrameMs": {
+            "n": 30,
+            "median": 111,
+            "p95": 114,
+            "max": 114
+          },
+          "frameBytes": 84483
+        },
+        {
+          "phase": "shutdown",
+          "active": 0,
+          "waiting": 0,
+          "homeAndBrokerPids": 2,
+          "privateMiB": {
+            "n": 1,
+            "median": 178.67,
+            "p95": 178.67,
+            "max": 178.67
+          },
+          "workingSetMiB": {
+            "n": 1,
+            "median": 337.47,
+            "p95": 337.47,
+            "max": 337.47
+          },
+          "wholeAppPrivateMiB": {
+            "n": 1,
+            "median": 708.07,
+            "p95": 708.07,
+            "max": 708.07
+          },
+          "cpuPercent": {
+            "n": 1,
+            "median": 5.63,
+            "p95": 5.63,
+            "max": 5.63
+          },
+          "heapMiB": {
+            "n": 1,
+            "median": 27.41,
+            "p95": 27.41,
+            "max": 27.41
+          },
+          "frameBytes": 0
+        }
+      ]
+    },
+    {
+      "time": "2026-12-18T00:51:25.048Z",
+      "round": 3,
+      "workload": "dashboard",
+      "registeredIds": 30,
+      "instances": 30,
+      "allVisible": true,
+      "zoom": 0.25,
+      "lifecycle": false,
+      "reclaim": false,
+      "verifiedIds": 30,
+      "slotsPeak": 2,
+      "contextsPeak": 30,
+      "waitingPeak": 0,
+      "rendererExits": 0,
+      "remainingSlots": 2,
+      "requests": {
+        "success": 60,
+        "pending": 0,
+        "rejected": 0,
+        "expired": 0
+      },
+      "commandMs": {
+        "n": 60,
+        "median": 2.66,
+        "p95": 61.65,
+        "max": 114.84
+      },
+      "measurements": [
+        {
+          "phase": "enabled-untriggered",
+          "active": 0,
+          "waiting": null,
+          "homeAndBrokerPids": 1,
+          "privateMiB": {
+            "n": 7,
+            "median": 65.14,
+            "p95": 65.29,
+            "max": 65.29
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 148.99,
+            "p95": 149.09,
+            "max": 149.09
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 648.56,
+            "p95": 650.57,
+            "max": 650.57
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.79,
+            "p95": 1.06,
+            "max": 1.06
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 10.46,
+            "p95": 10.61,
+            "max": 10.61
+          },
+          "frameBytes": 0
+        },
+        {
+          "phase": "first-screen",
+          "visible": 30,
+          "active": 30,
+          "waiting": 0,
+          "homeAndBrokerPids": 3,
+          "privateMiB": {
+            "n": 7,
+            "median": 319.11,
+            "p95": 319.23,
+            "max": 319.23
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 516.89,
+            "p95": 517.21,
+            "max": 517.21
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 880.81,
+            "p95": 881.27,
+            "max": 881.27
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.86,
+            "p95": 3.51,
+            "max": 3.51
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 24.64,
+            "p95": 24.94,
+            "max": 24.94
+          },
+          "firstFrameMs": {
+            "n": 30,
+            "median": 155,
+            "p95": 182,
+            "max": 182
+          },
+          "frameBytes": 75831,
+          "layoutToFirstScreenMs": 418.98
+        },
+        {
+          "phase": "returned-top",
+          "active": 30,
+          "waiting": 0,
+          "homeAndBrokerPids": 3,
+          "privateMiB": {
+            "n": 7,
+            "median": 336.95,
+            "p95": 337.3,
+            "max": 337.3
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 520.14,
+            "p95": 520.27,
+            "max": 520.27
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 904.22,
+            "p95": 906.86,
+            "max": 906.86
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.71,
+            "p95": 0.94,
+            "max": 0.94
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 27.36,
+            "p95": 27.67,
+            "max": 27.67
+          },
+          "firstFrameMs": {
+            "n": 30,
+            "median": 155,
+            "p95": 182,
+            "max": 182
+          },
+          "frameBytes": 84483,
+          "inputMs": {
+            "n": 42,
+            "median": 4.0999999940395355,
+            "p95": 5.4000000059604645,
+            "max": 6.9000000059604645
+          }
+        },
+        {
+          "phase": "all-interacted",
+          "active": 30,
+          "waiting": 0,
+          "homeAndBrokerPids": 3,
+          "privateMiB": {
+            "n": 7,
+            "median": 337.79,
+            "p95": 337.86,
+            "max": 337.86
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 523.33,
+            "p95": 523.44,
+            "max": 523.44
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 907.23,
+            "p95": 907.7,
+            "max": 907.7
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.87,
+            "p95": 1.14,
+            "max": 1.14
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 28.33,
+            "p95": 28.64,
+            "max": 28.64
+          },
+          "firstFrameMs": {
+            "n": 30,
+            "median": 155,
+            "p95": 182,
+            "max": 182
+          },
+          "frameBytes": 84483
+        },
+        {
+          "phase": "shutdown",
+          "active": 0,
+          "waiting": 0,
+          "homeAndBrokerPids": 3,
+          "privateMiB": {
+            "n": 1,
+            "median": 265.06,
+            "p95": 265.06,
+            "max": 265.06
+          },
+          "workingSetMiB": {
+            "n": 1,
+            "median": 491.16,
+            "p95": 491.16,
+            "max": 491.16
+          },
+          "wholeAppPrivateMiB": {
+            "n": 1,
+            "median": 791.39,
+            "p95": 791.39,
+            "max": 791.39
+          },
+          "cpuPercent": {
+            "n": 1,
+            "median": 2.09,
+            "p95": 2.09,
+            "max": 2.09
+          },
+          "heapMiB": {
+            "n": 1,
+            "median": 30.47,
+            "p95": 30.47,
+            "max": 30.47
+          },
+          "frameBytes": 0
+        }
+      ]
+    },
+    {
+      "time": "2026-12-18T00:48:57.773Z",
+      "round": 1,
+      "workload": "dashboard",
+      "registeredIds": 30,
+      "instances": 30,
+      "allVisible": false,
+      "zoom": 1,
+      "lifecycle": true,
+      "reclaim": true,
+      "verifiedIds": 30,
+      "slotsPeak": 2,
+      "contextsPeak": 30,
+      "waitingPeak": 0,
+      "rendererExits": 0,
+      "remainingSlots": 0,
+      "requests": {
+        "success": 60,
+        "pending": 0,
+        "rejected": 0,
+        "expired": 0
+      },
+      "commandMs": {
+        "n": 60,
+        "median": 3.05,
+        "p95": 62.16,
+        "max": 112.64
+      },
+      "measurements": [
+        {
+          "phase": "enabled-untriggered",
+          "active": 0,
+          "waiting": null,
+          "homeAndBrokerPids": 1,
+          "privateMiB": {
+            "n": 7,
+            "median": 67.07,
+            "p95": 67.23,
+            "max": 67.23
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 146.73,
+            "p95": 146.84,
+            "max": 146.84
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 638.99,
+            "p95": 639.45,
+            "max": 639.45
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.84,
+            "p95": 1.31,
+            "max": 1.31
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 10.28,
+            "p95": 10.43,
+            "max": 10.43
+          },
+          "frameBytes": 0
+        },
+        {
+          "phase": "first-screen",
+          "visible": 15,
+          "active": 15,
+          "waiting": 0,
+          "homeAndBrokerPids": 3,
+          "privateMiB": {
+            "n": 7,
+            "median": 244.58,
+            "p95": 244.65,
+            "max": 244.65
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 462.97,
+            "p95": 463.18,
+            "max": 463.18
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 785.95,
+            "p95": 786.33,
+            "max": 786.33
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.86,
+            "p95": 0.97,
+            "max": 0.97
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 23.76,
+            "p95": 23.99,
+            "max": 23.99
+          },
+          "firstFrameMs": {
+            "n": 15,
+            "median": 126,
+            "p95": 139,
+            "max": 139
+          },
+          "frameBytes": 37911,
+          "layoutToFirstScreenMs": 475.96
+        },
+        {
+          "phase": "returned-top",
+          "active": 30,
+          "waiting": 0,
+          "homeAndBrokerPids": 3,
+          "privateMiB": {
+            "n": 7,
+            "median": 327.39,
+            "p95": 328.07,
+            "max": 328.07
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 506.45,
+            "p95": 506.93,
+            "max": 506.93
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 883.18,
+            "p95": 883.82,
+            "max": 883.82
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.85,
+            "p95": 1.82,
+            "max": 1.82
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 27.14,
+            "p95": 27.44,
+            "max": 27.44
+          },
+          "firstFrameMs": {
+            "n": 30,
+            "median": 42,
+            "p95": 128,
+            "max": 139
+          },
+          "frameBytes": 84483,
+          "inputMs": {
+            "n": 42,
+            "median": 4.0999999940395355,
+            "p95": 4.399999991059303,
+            "max": 7.5999999940395355
+          }
+        },
+        {
+          "phase": "all-interacted",
+          "active": 30,
+          "waiting": 0,
+          "homeAndBrokerPids": 3,
+          "privateMiB": {
+            "n": 7,
+            "median": 328.44,
+            "p95": 328.52,
+            "max": 328.52
+          },
+          "workingSetMiB": {
+            "n": 7,
+            "median": 510.07,
+            "p95": 510.18,
+            "max": 510.18
+          },
+          "wholeAppPrivateMiB": {
+            "n": 7,
+            "median": 891.83,
+            "p95": 892.02,
+            "max": 892.02
+          },
+          "cpuPercent": {
+            "n": 7,
+            "median": 0.85,
+            "p95": 0.99,
+            "max": 0.99
+          },
+          "heapMiB": {
+            "n": 7,
+            "median": 28.12,
+            "p95": 28.42,
+            "max": 28.42
+          },
+          "firstFrameMs": {
+            "n": 30,
+            "median": 42,
+            "p95": 128,
+            "max": 139
+          },
+          "frameBytes": 84483
+        },
+        {
+          "phase": "grace-expired",
+          "active": 30,
+          "waiting": 0,
+          "homeAndBrokerPids": 3,
+          "privateMiB": {
+            "n": 1,
+            "median": 298.73,
+            "p95": 298.73,
+            "max": 298.73
+          },
+          "workingSetMiB": {
+            "n": 1,
+            "median": 476.16,
+            "p95": 476.16,
+            "max": 476.16
+          },
+          "wholeAppPrivateMiB": {
+            "n": 1,
+            "median": 769.87,
+            "p95": 769.87,
+            "max": 769.87
+          },
+          "cpuPercent": {
+            "n": 1,
+            "median": 0.94,
+            "p95": 0.94,
+            "max": 0.94
+          },
+          "heapMiB": {
+            "n": 1,
+            "median": 18.18,
+            "p95": 18.18,
+            "max": 18.18
+          },
+          "firstFrameMs": {
+            "n": 30,
+            "median": 42,
+            "p95": 128,
+            "max": 139
+          },
+          "frameBytes": 84483,
+          "elapsedIdleMs": 30999.23
+        },
+        {
+          "phase": "idle-expired",
+          "active": 30,
+          "waiting": 0,
+          "homeAndBrokerPids": 3,
+          "privateMiB": {
+            "n": 1,
+            "median": 296.98,
+            "p95": 296.98,
+            "max": 296.98
+          },
+          "workingSetMiB": {
+            "n": 1,
+            "median": 474.64,
+            "p95": 474.64,
+            "max": 474.64
+          },
+          "wholeAppPrivateMiB": {
+            "n": 1,
+            "median": 759.27,
+            "p95": 759.27,
+            "max": 759.27
+          },
+          "cpuPercent": {
+            "n": 1,
+            "median": 0.9,
+            "p95": 0.9,
+            "max": 0.9
+          },
+          "heapMiB": {
+            "n": 1,
+            "median": 18.27,
+            "p95": 18.27,
+            "max": 18.27
+          },
+          "firstFrameMs": {
+            "n": 30,
+            "median": 42,
+            "p95": 128,
+            "max": 139
+          },
+          "frameBytes": 84483,
+          "elapsedIdleMs": 62000.09
+        },
+        {
+          "phase": "offscreen-idle-expired",
+          "active": 15,
+          "waiting": 0,
+          "homeAndBrokerPids": 3,
+          "privateMiB": {
+            "n": 1,
+            "median": 244.57,
+            "p95": 244.57,
+            "max": 244.57
+          },
+          "workingSetMiB": {
+            "n": 1,
+            "median": 445.75,
+            "p95": 445.75,
+            "max": 445.75
+          },
+          "wholeAppPrivateMiB": {
+            "n": 1,
+            "median": 704.11,
+            "p95": 704.11,
+            "max": 704.11
+          },
+          "cpuPercent": {
+            "n": 1,
+            "median": 0.75,
+            "p95": 0.75,
+            "max": 0.75
+          },
+          "heapMiB": {
+            "n": 1,
+            "median": 18.36,
+            "p95": 18.36,
+            "max": 18.36
+          },
+          "firstFrameMs": {
+            "n": 30,
+            "median": 42,
+            "p95": 128,
+            "max": 139
+          },
+          "frameBytes": 84483,
+          "elapsedIdleMs": 92998.79
+        },
+        {
+          "phase": "shutdown",
+          "active": 0,
+          "waiting": 0,
+          "homeAndBrokerPids": 3,
+          "privateMiB": {
+            "n": 1,
+            "median": 200.6,
+            "p95": 200.6,
+            "max": 200.6
+          },
+          "workingSetMiB": {
+            "n": 1,
+            "median": 423.84,
+            "p95": 423.84,
+            "max": 423.84
+          },
+          "wholeAppPrivateMiB": {
+            "n": 1,
+            "median": 672.57,
+            "p95": 672.57,
+            "max": 672.57
+          },
+          "cpuPercent": {
+            "n": 1,
+            "median": 3.33,
+            "p95": 3.33,
+            "max": 3.33
+          },
+          "heapMiB": {
+            "n": 1,
+            "median": 20.21,
+            "p95": 20.21,
+            "max": 20.21
+          },
+          "frameBytes": 0
+        },
+        {
+          "phase": "reclaimed",
+          "active": 0,
+          "waiting": 0,
+          "homeAndBrokerPids": 1,
+          "privateMiB": {
+            "n": 1,
+            "median": 82.73,
+            "p95": 82.73,
+            "max": 82.73
+          },
+          "workingSetMiB": {
+            "n": 1,
+            "median": 160.65,
+            "p95": 160.65,
+            "max": 160.65
+          },
+          "wholeAppPrivateMiB": {
+            "n": 1,
+            "median": 535.59,
+            "p95": 535.59,
+            "max": 535.59
+          },
+          "cpuPercent": {
+            "n": 1,
+            "median": 0.92,
+            "p95": 0.92,
+            "max": 0.92
+          },
+          "heapMiB": {
+            "n": 1,
+            "median": 6.95,
+            "p95": 6.95,
+            "max": 6.95
+          },
+          "frameBytes": 0,
+          "elapsedFromShutdownMs": 120075.2
+        }
+      ]
+    }
+  ]
+}

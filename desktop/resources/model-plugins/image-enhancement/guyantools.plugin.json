@@ -1,38 +1,43 @@
 {
+  "$schema": "./guyantools.plugin.schema.json",
   "schemaVersion": "1.1",
   "id": "guyantools.image-enhancement",
   "name": "guyantools-image-enhancement",
   "displayName": "AI 图像处理工具",
-  "version": "0.1.0",
-  "description": "面向超分、修复和增强模型的统一图像处理工具，首期支持动漫图片超分。",
+  "version": "0.2.0",
+  "description": "本地 Real-CUGAN 动漫超分，支持模型与权重检索、Python 环境管理和任务跟踪。",
   "pluginApiVersion": "1.0.0",
-  "uiApiVersion": "1.0.0",
-  "hostVersionRange": ">=1.1.0",
+  "hostVersionRange": ">=1.2.0",
   "trustLevel": "sandboxed",
-  "runtime": "ui",
-  "ui": {
-    "theme": "guyantools",
-    "components": "@guyantools/plugin-ui",
-    "showDevToolsButton": true
-  },
+  "runtime": "worker",
+  "workerRuntime": "pooled",
+  "executionApiVersion": 1,
   "entry": {
-    "ui": "dist/index.html"
+    "worker": "dist/worker.js"
   },
   "permissions": [
     "ui.contribute",
     "models.execute",
     "jobs.manage",
-    "navigation.open",
+    "commands.execute",
     "storage.self",
-    "system.notifications"
+    "settings.self",
+    "navigation.open"
   ],
   "capabilities": [
     {
       "id": "image-enhancement-upscale",
       "kind": "transformer",
-      "operations": ["upscale-image"],
+      "operations": [
+        "upscale-image"
+      ],
       "match": {
-        "mimeTypes": ["image/png", "image/jpeg", "image/webp", "image/bmp"]
+        "mimeTypes": [
+          "image/png",
+          "image/jpeg",
+          "image/webp",
+          "image/bmp"
+        ]
       }
     }
   ],
@@ -40,8 +45,42 @@
     "pages": [
       {
         "id": "main",
-        "title": "AI 图像处理工具",
-        "description": "本地模型库、任务配置与图像处理"
+        "title": "AI 图像工作台",
+        "description": "本地模型、图像输入和增强任务"
+      }
+    ],
+    "widgets": [
+      {
+        "id": "home",
+        "title": "AI 图像处理",
+        "description": "查看本地推理环境和最近增强任务",
+        "target": "home",
+        "render": "remote",
+        "remoteUiVersion": 1,
+        "entry": "dist/widgets/home.js",
+        "layout": "responsive",
+        "responsiveSizes": {
+          "narrow": {
+            "colSpan": 4,
+            "rowSpan": 2
+          },
+          "standard": {
+            "colSpan": 6,
+            "rowSpan": 2
+          },
+          "wide": {
+            "colSpan": 8,
+            "rowSpan": 2
+          }
+        },
+        "pageId": "main"
+      }
+    ],
+    "commands": [
+      {
+        "id": "guyantools.image-enhancement.run",
+        "title": "运行图像增强",
+        "visibility": "internal"
       }
     ]
   },
@@ -49,9 +88,16 @@
     "pythonVersion": "3.10",
     "entry": "python/runner.py",
     "dependencies": {
-      "common": ["numpy==1.26.4", "opencv-python-headless==4.10.0.84"],
-      "cpu": ["torch==2.5.1"],
-      "cuda": ["torch==2.5.1"],
+      "common": [
+        "numpy==1.26.4",
+        "opencv-python-headless==4.10.0.84"
+      ],
+      "cpu": [
+        "torch==2.5.1"
+      ],
+      "cuda": [
+        "torch==2.5.1"
+      ],
       "indexUrls": {
         "cpu": "https://download.pytorch.org/whl/cpu",
         "cuda": "https://download.pytorch.org/whl/cu121"
@@ -61,7 +107,9 @@
           "id": "cpu",
           "label": "CPU / PyTorch 2.5.1",
           "device": "cpu",
-          "packages": ["torch==2.5.1"],
+          "packages": [
+            "torch==2.5.1"
+          ],
           "indexUrl": "https://download.pytorch.org/whl/cpu"
         },
         {
@@ -69,7 +117,9 @@
           "label": "CUDA 11.8 / PyTorch 2.5.1",
           "device": "cuda",
           "cudaVersion": "11.8",
-          "packages": ["torch==2.5.1"],
+          "packages": [
+            "torch==2.5.1"
+          ],
           "indexUrl": "https://download.pytorch.org/whl/cu118"
         },
         {
@@ -77,7 +127,9 @@
           "label": "CUDA 12.1 / PyTorch 2.5.1",
           "device": "cuda",
           "cudaVersion": "12.1",
-          "packages": ["torch==2.5.1"],
+          "packages": [
+            "torch==2.5.1"
+          ],
           "indexUrl": "https://download.pytorch.org/whl/cu121"
         },
         {
@@ -85,7 +137,9 @@
           "label": "CUDA 12.4 / PyTorch 2.5.1",
           "device": "cuda",
           "cudaVersion": "12.4",
-          "packages": ["torch==2.5.1"],
+          "packages": [
+            "torch==2.5.1"
+          ],
           "indexUrl": "https://download.pytorch.org/whl/cu124"
         },
         {
@@ -93,8 +147,27 @@
           "label": "CUDA 12.8 / PyTorch 2.7.1",
           "device": "cuda",
           "cudaVersion": "12.8",
-          "packages": ["torch==2.7.1"],
+          "packages": [
+            "torch==2.7.1"
+          ],
           "indexUrl": "https://download.pytorch.org/whl/cu128"
+        }
+      ]
+    }
+  },
+  "settings": {
+    "device": {
+      "type": "select",
+      "title": "Real-CUGAN 推理设备",
+      "default": "cpu",
+      "options": [
+        {
+          "label": "CPU",
+          "value": "cpu"
+        },
+        {
+          "label": "CUDA",
+          "value": "cuda"
         }
       ]
     }
