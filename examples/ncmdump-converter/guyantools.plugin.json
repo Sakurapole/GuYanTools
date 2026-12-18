@@ -1,0 +1,63 @@
+{
+  "schemaVersion": "1.1",
+  "id": "guyantools.ncmdump-converter",
+  "name": "guyantools-ncmdump-converter",
+  "displayName": "NCM 音频转换",
+  "version": "0.1.0",
+  "description": "使用上游 ncmdump CLI 将网易云音乐 NCM 文件转换为正常音频文件。",
+  "pluginApiVersion": "1.0.0",
+  "uiApiVersion": "1.0.0",
+  "hostVersionRange": ">=1.2.0",
+  "trustLevel": "sandboxed",
+  "runtime": "worker",
+  "workerRuntime": "pooled",
+  "executionApiVersion": 1,
+  "activationEvents": ["onPage:main"],
+  "ui": {
+    "theme": "guyantools",
+    "components": "@guyantools/plugin-ui"
+  },
+  "entry": {
+    "worker": "dist/worker.js"
+  },
+  "bundledProcesses": {
+    "ncmdump": {
+      "platforms": {
+        "win32-x64": "bin/win32-x64/ncmdump.exe"
+      },
+      "sha256": {
+        "win32-x64": "765dc674b34dcdb813b47cbc433cfce67796e760f9df7544b403557553abe4da"
+      },
+      "flags": ["-d", "-o", "-r"]
+    }
+  },
+  "permissions": [
+    "ui.contribute",
+    "navigation.open",
+    "system.dialog",
+    "files.read",
+    "files.write",
+    "process.execute",
+    "commands.execute",
+    "observability.logs"
+  ],
+  "capabilities": [],
+  "contributes": {
+    "pages": [
+      {
+        "id": "main",
+        "title": "NCM 音频转换",
+        "routePath": "/plugins/runtime/guyantools.ncmdump-converter/main",
+        "description": "将 NCM 文件转换为 MP3、FLAC 等正常音频文件"
+      }
+    ],
+    "commands": [
+      {
+        "id": "guyantools.ncmdump-converter.open",
+        "title": "打开 NCM 音频转换",
+        "visibility": "public",
+        "keywords": ["NCM", "网易云音乐", "音频转换"]
+      }
+    ]
+  }
+}
