@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { once } = require('node:events');
-const { pathToFileURL } = require('node:url');
+const { isSlot } = require('./pool-fixture/observe.cjs');
 const { launch, start, entry } = require('./benchmark-shell.cjs');
 const { exercise, layout } = require('./benchmark-home.cjs');
 const { processes, counters } = require('./benchmark-metrics.cjs');
@@ -56,24 +56,46 @@ async function benchmark() {
       report('renderer-exit', issue);
     }
   });
-  const urls = new Map();
+  const slots = () => all().filter((c) => isSlot(c.getURL()));
   const fixtures = [];
-  const workers = () => all().filter((c) => urls.has(c.getURL()));
   for (let i = 1; i <= (group === 'single' ? 1 : 3); i++) {
     const directory = path.join(profile, 'dashboard-' + i);
     const manifest = prepare(directory, '-' + i);
-    urls.set(pathToFileURL(path.join(directory, manifest.entry.worker)).href, manifest.id);
-    fixtures.push(manifest);
-    await invoke('registerLocalPlugin', directory, manifest.permissions);
+    assert.match(manifest.workerSha256, /^[a-f0-9]{64}$/);
+    fixtures.push({ ...manifest, directory });
   }
-  const metrics = async () =>
-    (await invoke('listPluginRuntimeMetrics')).filter((row) =>
-      fixtures.some((f) => f.id === row.pluginId)
-    );
+  const fixtureIds = new Set(fixtures.map((f) => f.id));
+  assert.equal(fixtureIds.size, fixtures.length);
+  fs.writeFileSync(
+    path.join(profile, 'approved-cohorts.json'),
+    JSON.stringify(fixtures.map(({ id, workerSha256 }) => ({
+      pluginId: id, sha256: workerSha256, cohort: 'test',
+    }))),
+    { flag: 'wx' }
+  );
+  for (const { id, directory, permissions } of fixtures) {
+    const record = await invoke('registerLocalPlugin', directory, permissions);
+    assert.equal(record.manifest.id, id);
+    assert.equal(record.manifest.workerRuntime, 'pooled');
+  }
+  async function metrics() {
+    const rows = await invoke('listPluginRuntimeMetrics');
+    // Global pool metrics may be attached to an unrelated built-in row.
+    const pool = rows.find((row) => row.infrastructure)?.infrastructure.pool;
+    const runtimes = rows.filter((row) => fixtureIds.has(row.pluginId));
+    return { pool, runtimes };
+  }
   const matching = (ids, expected) => assert.deepEqual([...ids].sort(), [...expected].sort());
   async function seed(count, plugins) {
     const input = layout(count, plugins, allVisible ? 6 : 3);
-    await run((input) => window.homeLayoutApi.importLegacyLayout(input), input);
+    // Only the active category of the isolated benchmark profile participates.
+    const categoryId = await run(async ({ widgets, ...category }) => {
+      const api = window.homeLayoutApi;
+      const current = (await api.getHomeLayout()).categories[0] ?? await api.createCategory(category);
+      for (const widget of current.widgets ?? []) await api.deleteWidget(widget.id);
+      for (const widget of widgets) await api.createWidget({ ...widget, categoryId: current.id });
+      return current.id;
+    }, input.categories[0]);
     // Home reads its active workspace on mount. A reload avoids touching Vue internals.
     const loaded = once(home, 'did-finish-load');
     home.reload();
@@ -82,10 +104,10 @@ async function benchmark() {
       () => run(() => !!document.querySelector('.comp-area') && !document.hidden),
       'Home reload'
     );
-    const saved = await run(async () =>
+    const saved = await run(async (id) =>
       (await window.homeLayoutApi.getHomeLayout()).categories
-        .flatMap((c) => c.widgets)
-        .map((w) => [w.id, w.widgetConfig?.pluginId])
+        .find((category) => category.id === id).widgets
+        .map((w) => [w.id, w.widgetConfig?.pluginId]), categoryId
     );
     matching(
       saved,
@@ -95,18 +117,18 @@ async function benchmark() {
   }
 
   const observe = async (phase, data = {}) => {
-    const contents = [home, ...workers()];
+    const contents = [home, ...slots()];
     const views = contents.map((c) => ({
       webContentsId: c.id,
       pid: c.getOSProcessId(),
-      role: c === home ? 'home' : urls.get(c.getURL()),
+      role: c === home ? 'home' : 'pool',
     }));
     const resources = processes(app.getAppMetrics(), views);
     report(phase, {
       ...data,
       ...resources,
       webContentsCount: all().length,
-      runtimes: await metrics(),
+      ...(await metrics()),
       cdp: await Promise.all(contents.map(counters)),
     });
   };
@@ -150,9 +172,14 @@ async function benchmark() {
   await seed(0, fixtures);
   await delay(600);
   await observe('baseline');
+  assert.equal(slots().length, 0);
+  const created = [];
+  app.on('web-contents-created', (_, contents) => created.push(contents.id));
   const baselineViews = new Set(all().map((c) => c.id));
   const assertViews = () => {
-    const unexpected = all().filter((c) => !baselineViews.has(c.id) && !urls.has(c.getURL()));
+    const unexpected = all().filter((c) => !baselineViews.has(c.id) && !isSlot(c.getURL()));
+    // The same warm broker serves subsequent rounds. Count transient views too.
+    assert(created.length <= 1, 'Unexpected additional WebContents: ' + created);
     assert.deepEqual(
       unexpected.map((c) => [c.id, c.getURL()]),
       [],
@@ -172,9 +199,7 @@ async function benchmark() {
     // Keep the same renderer and storage across stress cycles so reload cannot mask leaks.
     const rounds = stress && total === 2 ? 20 : 0;
     for (iteration = 0; iteration <= rounds; iteration++) {
-      const created = [];
-      const onCreated = (_event, contents) => created.push(contents.id);
-      app.on('web-contents-created', onCreated);
+      const before = created.length;
       const begin = performance.now();
       for (const id of ids) await invoke('enablePlugin', id);
       const initial = await run(exercise, 'initial', total);
@@ -182,11 +207,9 @@ async function benchmark() {
       await delay(500);
       const idle = await run(exercise, 'idle', total);
       await observe('idle', { mountMs, initial: initial.steps[0], ...idle.steps[0] });
-      const started = workers();
-      matching(
-        started.map((c) => urls.get(c.getURL())),
-        ids
-      );
+      const [broker] = slots();
+      assert(broker, 'Missing pool host');
+      assert.deepEqual(created, [broker.id]);
       assertViews();
       if (output && !iteration) {
         const shot = await home.capturePage();
@@ -203,43 +226,43 @@ async function benchmark() {
           scroll.steps.some((s) => s.scrollTop > 0 && s.visible < total),
           'Expected real offscreen cards'
         );
-      app.off('web-contents-created', onCreated);
-      matching(
-        created,
-        started.map((c) => c.id)
-      );
-      matching(
-        workers().map((c) => c.id),
-        started.map((c) => c.id)
-      );
       assertViews();
-      const runtime = await metrics();
-      for (const id of ids) {
-        const row = runtime.find((r) => r.pluginId === id);
-        assert.equal(row?.runtimeCount, 1, 'Expected one browser Worker per plugin');
-        assert.equal(
-          row.remoteSessionCount,
-          saved.filter(([, pluginId]) => pluginId === id).length,
-          'Session count after scrolling'
-        );
+      assert.deepEqual(slots().map((c) => c.id), [broker.id]);
+      const { pool, runtimes } = await metrics();
+      assert.equal(pool.slots.length, 1);
+      const [slot] = pool.slots;
+      assert.equal(slot.pid, broker.getOSProcessId());
+      assert.equal(slot.active, ids.length);
+      assert.equal(slot.pluginCount, ids.length);
+      matching(runtimes.map((row) => row.pluginId), fixtureIds);
+      for (const row of runtimes) {
+        const owned = saved.filter(([, id]) => id === row.pluginId).map(([key]) => key);
+        const active = owned.length > 0;
+        assert.equal(row.runtimeCount, active ? 1 : 0, row.pluginId);
+        assert.deepEqual(row.pool?.contexts.map((c) => c.slotId) ?? [], active ? [slot.id] : []);
+        assert.equal(row.remoteSessionCount, owned.length, row.pluginId);
+        // Only the first 32 sessions are detailed; exercise() checks every DOM counter.
+        assert.equal(row.remoteSessions.length, Math.min(owned.length, 32));
+        for (const session of row.remoteSessions) {
+          assert(owned.includes(session.instanceId), 'Wrong owner: ' + session.instanceId);
+          assert(session.snapshots > 0 && session.patches > 0, session.instanceId);
+        }
       }
       for (const id of ids) await invoke('disablePlugin', id);
-      await until(
-        async () =>
-          started.every((c) => c.isDestroyed()) &&
-          !workers().length &&
-          (await run(() => !document.querySelector('.remote-plugin-widget'))) &&
-          (await metrics()).every((row) => row.runtimeCount === 0 && row.remoteSessionCount === 0),
-        'Worker, session and Home teardown'
-      );
+      await until(async () => {
+        const { pool, runtimes } = await metrics();
+        matching(runtimes.map((row) => row.pluginId), fixtureIds);
+        return pool.active === 0 && pool.waiting === 0 &&
+          pool.slots.every((s) => !s.active && !s.reserved && !s.pluginCount) &&
+          runtimes.every((row) => row.status === 'disabled' && row.runtimeCount === 0 &&
+            row.remoteSessionCount === 0 && !row.activation?.leases &&
+            !row.pool?.contexts.length && !row.pool?.queue.length) &&
+          (await run(() => !document.querySelector('.remote-plugin-widget')));
+      }, 'Logical workers, sessions and Home teardown');
       assertViews();
-      matching(
-        (await metrics()).map((row) => row.pluginId),
-        fixtures.map((plugin) => plugin.id)
-      );
       await observe('disabled', {
-        createdWebContents: created.length,
-        destroyedWorkers: started.length,
+        createdWebContents: created.length - before,
+        warmSlots: slots().length,
       });
       // Natural samples above are not comparable for retained objects until collection.
       // Keep this optional diagnostic separate from all timing and memory measurements.
@@ -260,8 +283,8 @@ async function benchmark() {
     await observe('empty', { stored: 0 });
   }
   for (const { id } of fixtures) await invoke('uninstallPlugin', id);
-  assert.deepEqual(await metrics(), []);
-  assert.equal(workers().length, 0);
+  assert.deepEqual((await metrics()).runtimes, []);
+  assertViews();
   assert(!win.isFocused());
   assert.deepEqual(crashes, []);
   report('complete', { counts });
@@ -271,7 +294,7 @@ async function benchmark() {
 benchmark()
   .then(() => app.quit())
   .catch((error) => {
-    report('failure', { error: error.stack, views: all().map((c) => [c.id, c.getURL()]) });
+    report('failure', { error: error.stack, views: all().map((c) => [c.id, isSlot(c.getURL()) ? 'pool' : c.getURL()]) });
     process.exitCode = 1;
     app.quit();
   });

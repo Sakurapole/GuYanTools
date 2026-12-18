@@ -35,6 +35,7 @@ import PluginManager from '../../core/plugin_core/plugin_manager';
 import { appConfigManager } from '../app-config/manager';
 import type {
   InstalledPluginRecord,
+  PluginManifest,
   PluginWidgetViewInput,
   PluginHostSummary,
   PluginInstallProgress,
@@ -184,7 +185,7 @@ export class PluginHost {
           cancelId: 0,
         })
       ).response === 1,
-    readClipboard: () => clipboard.readText(),
+    readClipboard: async () => clipboard.readText(),
     runtimeActive: (id, pluginId): boolean => this.getRuntimeContext(id)?.pluginId === pluginId,
     locale: () => appConfigManager.getCachedConfig().appearance.language,
     refresh: (target) => this.mainWindow?.webContents.send('plugin-host:widget-updated', target),
@@ -326,7 +327,10 @@ export class PluginHost {
     undefined,
     () =>
       (process.env.GUYANTOOLS_PLUGIN_SIGNATURE_POLICY as 'enforce' | 'warn' | 'off' | undefined) ??
-      'warn'
+      'warn',
+    async (_previous, nextManifest) => {
+      await this.hostServices.storage?.removePluginState?.(nextManifest.id);
+    }
   );
   private readonly runtimeRouter = new PluginRuntimeRouter(
     this.hostServices,
@@ -611,6 +615,7 @@ export class PluginHost {
     await this.registerBuiltinModelPlugin();
     await this.registerBuiltinKnowledgePlugins();
     await this.registerBuiltinNativePlugins();
+    await this.discardLegacyHomePluginWidgets();
     this.jobService = this.getJobService();
     for (const record of this.registry.list()) {
       await this.jobService.recoverRunning(record.manifest.id);
@@ -693,17 +698,58 @@ export class PluginHost {
     });
   }
 
+  private async resetBuiltinStateIfContractChanged(previous: InstalledPluginRecord | undefined, next: PluginManifest) {
+    if (previous && previous.manifest.version === next.version && previous.manifest.workerRuntime === next.workerRuntime) return;
+    // The product explicitly does not migrate legacy plugin state. Clear even
+    // when the registry entry is absent so orphaned v2/legacy rows cannot revive.
+    await this.hostServices.storage.removePluginState(next.id);
+  }
+
+  private async clearLegacyBuiltinModelState() {
+    const legacy = this.registry.get('guyantools.real-cugan');
+    if (!legacy) return;
+    await this.hostServices.storage.removePluginState(legacy.manifest.id);
+    await this.registry.remove(legacy.manifest.id);
+  }
+
+  private async discardLegacyHomePluginWidgets() {
+    const db = dbManager.getDatabase() as any;
+    if (typeof db.listHomeWorkspaces !== 'function' || typeof db.getHomeLayoutMetadata !== 'function' || typeof db.deleteHomeWidget !== 'function') return;
+    const current = new Set(this.registry.list().map((record) => record.manifest.id));
+    const isCurrent = (pluginId: string) => {
+      const record = this.registry.get(pluginId);
+      if (!record) return false;
+      const { manifest } = record;
+      if (manifest.runtime === 'native-ui' || manifest.runtime === 'native-hybrid') return true;
+      return manifest.runtime === 'worker' && manifest.workerRuntime === 'pooled' &&
+        manifest.executionApiVersion === 1 && !!manifest.entry.worker &&
+        Object.keys(manifest.entry).every((key) => key === 'worker') &&
+        !(manifest.contributes?.knowledgeEditors?.length);
+    };
+    for (const workspace of await db.listHomeWorkspaces()) {
+      const layout = await db.getHomeLayoutMetadata(workspace.key);
+      for (const category of layout?.categories ?? []) {
+        for (const widget of category.widgets ?? []) {
+          if (widget.sourceType !== 'plugin') continue;
+          let config = widget.widgetConfig;
+          if (typeof config === 'string') {
+            try { config = JSON.parse(config); } catch { config = undefined; }
+          }
+          const pluginId = config?.pluginId;
+          if (typeof pluginId !== 'string' || !current.has(pluginId) || !isCurrent(pluginId))
+            await db.deleteHomeWidget(widget.id);
+        }
+      }
+    }
+  }
   private async registerBuiltinModelPlugin() {
     const root = this.getBuiltinModelRoot();
     const { manifest, resolvedEntryPaths } = await this.manifestResolver.resolveFromDirectory(root);
-    const legacyRoot = app.isPackaged
-      ? path.join(process.resourcesPath, 'model-plugins', 'real-cugan')
-      : path.join(app.getAppPath(), 'resources', 'model-plugins', 'real-cugan');
-    const legacy = this.registry.get('guyantools.real-cugan');
-    const legacyIsBuiltin =
-      legacy?.installSource.type === 'builtin' || isLegacyBuiltinModelSource(legacy, legacyRoot);
-    const migrated = legacy && legacyIsBuiltin ? { ...legacy, manifest } : undefined;
-    const previous = this.registry.get(manifest.id) ?? migrated;
+    // The legacy real-cugan identity is retired. Its state and registry record are
+    // discarded; no enabled flag, permissions, or other state crosses the ID boundary.
+    await this.clearLegacyBuiltinModelState();
+    const previous = this.registry.get(manifest.id);
+    await this.resetBuiltinStateIfContractChanged(previous, manifest);
     const previousPointsToBuiltinRoot = isLegacyBuiltinModelSource(previous, root);
     if (previous && previous.installSource.type !== 'builtin' && !previousPointsToBuiltinRoot)
       throw new Error(`MODEL_BUILTIN_ID_CONFLICT: ${manifest.id}`);
@@ -721,9 +767,6 @@ export class PluginHost {
       installedAt: previous?.installedAt ?? now,
       updatedAt: now,
     });
-    if (legacy && legacyIsBuiltin && legacy.manifest.id !== manifest.id) {
-      await this.registry.remove(legacy.manifest.id);
-    }
   }
 
   private async registerBuiltinKnowledgePlugins() {
@@ -736,6 +779,7 @@ export class PluginHost {
       const resolved = await this.manifestResolver.resolveFromDirectory(root);
       const manifest = resolved.manifest;
       const previous = this.registry.get(manifest.id);
+      await this.resetBuiltinStateIfContractChanged(previous, manifest);
       if (previous && previous.installSource.type !== 'builtin')
         throw new Error('BUILTIN_PLUGIN_ID_CONFLICT: ' + manifest.id);
       const now = new Date().toISOString();

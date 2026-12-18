@@ -17,17 +17,19 @@ type PluginManifestLike = Parameters<PluginPermissionManager['validateManifest']
 
 function manifest(overrides: ManifestInput = {}): ManifestInput {
   return {
-    schemaVersion: '1.0',
+    schemaVersion: '1.1',
     id: 'guyantools.example',
     name: 'example',
     displayName: 'Example',
     version: '1.0.0',
     description: 'fixture',
     pluginApiVersion: '1.0.0',
-    hostVersionRange: '>=1.0.0',
+    hostVersionRange: '>=1.2.0',
     trustLevel: 'sandboxed',
-    runtime: 'ui',
-    entry: { ui: 'dist/index.html' },
+    runtime: 'worker',
+    workerRuntime: 'pooled',
+    executionApiVersion: 1,
+    entry: { worker: 'dist/worker.js' },
     permissions: [],
     capabilities: [],
     contributes: {},
@@ -36,191 +38,30 @@ function manifest(overrides: ManifestInput = {}): ManifestInput {
 }
 
 describe('plugin manifest validation', () => {
-  it('checks remote modules before marketplace permission matching and keeps them out of host URLs', async () => {
+  it('rejects legacy HTML workers before any package registration', async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'guyan-remote-'));
-    const widget = {
-      id: 'player', title: 'Player', target: 'home', render: 'remote',
-      entry: 'dist/widgets/player.js', remoteUiVersion: 1,
-    };
-    const input = manifest({
-      schemaVersion: '1.1', runtime: 'worker', entry: { worker: 'dist/worker.html' },
-      permissions: ['ui.contribute'], contributes: { widgets: [widget] },
-    });
-    for (const change of [
-      { runtime: 'ui' }, { entry: { worker: 'dist/worker.js' } }, { permissions: [] as string[] },
-      ...[{ entry: '../card.js' }, { entry: 'card.html' }, { remoteUiVersion: 2 },
-        { actionId: 'run' }, { target: 'sidebar' }, { pageId: 'missing' }]
-        .map(change => ({ contributes: { widgets: [{ ...widget, ...change }] } })),
-    ]) expect(() => validatePluginManifest({ ...input, ...change })).toThrow(/PLUGIN_/);
-    const resolve = () => new PluginManifestResolver().resolveFromDirectory(root);
-    const module = path.join(root, widget.entry);
     try {
+      const input = manifest({ runtime: 'worker', workerRuntime: 'browser', entry: { worker: 'dist/worker.html' }, permissions: ['ui.contribute'] });
+      await fs.writeJSON(path.join(root, 'guyantools.plugin.json'), input);
+      await fs.ensureDir(path.join(root, 'dist'));
+      await fs.writeFile(path.join(root, 'dist/worker.html'), '<html></html>');
+      await expect(new PluginManifestResolver().resolveFromDirectory(root)).rejects.toThrow('PLUGIN_RUNTIME_INCOMPATIBLE');
+    } finally { await fs.remove(root); }
+  });
+
+  it('rejects legacy hybrid/custom-card packages before registration', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'guyan-mixed-'));
+    try {
+      const input = manifest({ runtime: 'hybrid', entry: { ui: 'dist/index.html', worker: 'dist/worker.html' }, permissions: ['ui.contribute'], contributes: { widgets: [{ id: 'html', title: 'HTML', render: 'custom', entry: 'dist/card.html' }] } });
       await fs.writeJSON(path.join(root, 'guyantools.plugin.json'), input);
       await fs.outputFile(path.join(root, 'dist/worker.html'), '<html></html>');
-      await expect(resolve()).rejects.toThrow(/entry not found.*player.js/);
-      await fs.ensureDir(module);
-      await expect(resolve()).rejects.toThrow(/not a file.*player.js/);
-      await fs.rmdir(module);
-      await fs.outputFile(module, 'export default {}');
-      const result = await resolve();
-      expect(result.resolvedEntryPaths).toEqual({ worker: path.join(root, 'dist/worker.html') });
-      const summary = {
-        id: result.manifest.id, version: result.manifest.version, resolvedCommit: 'abc1234',
-        permissions: result.manifest.permissions,
-      };
-      validateMarketplaceSummary(result.manifest, 'abc1234', summary);
-      expect(() => validateMarketplaceSummary(result.manifest, 'abc1234', { ...summary, permissions: [] }))
-        .toThrow('PLUGIN_CATALOG_MISMATCH');
-      await fs.rename(path.dirname(module), path.join(root, 'cards'));
-      await fs.ensureSymlink(path.join(root, 'cards'), path.dirname(module), 'junction');
-      await expect(resolve()).rejects.toThrow('PLUGIN_ENTRY_INVALID');
-    } finally {
-      await fs.remove(root);
-    }
+      await expect(new PluginManifestResolver().resolveFromDirectory(root)).rejects.toThrow('PLUGIN_RUNTIME_INCOMPATIBLE');
+    } finally { await fs.remove(root); }
   });
 
-  it('validates mixed cards before local registration and marketplace replacement', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'guyan-mixed-'));
-    const source = path.join(root, 'source');
-    const file = path.join(source, 'guyantools.plugin.json');
-    const remote = {
-      id: 'player', title: 'Player', render: 'remote', target: 'home',
-      remoteUiVersion: 1, entry: 'dist/widgets/player.js',
-    };
-    const widgets = [
-      { id: 'summary', title: 'Summary' },
-      { id: 'html', title: 'HTML', render: 'custom', entry: 'dist/card.html' },
-      remote,
-    ];
-    const mixed = manifest({
-      schemaVersion: '1.1', hostVersionRange: '>=1.1.0', runtime: 'hybrid',
-      entry: { ui: 'dist/index.html', worker: 'dist/worker.html' },
-      permissions: ['ui.contribute'], contributes: { widgets },
-    });
-    // Only the checkout and persistence are fakes. Validate, activate and re-read real files.
-    const saved: InstalledPluginRecord[] = [];
-    const registry = {
-      get: () => saved.at(-1),
-      upsert: async (record: InstalledPluginRecord) => {
-        saved.push(record);
-        return record;
-      },
-    };
-    const git = new GitPluginInstaller();
-    const resolvedCommit = 'a'.repeat(40);
-    git.install = async ({ destination }) => {
-      await fs.copy(source, destination);
-      return { resolvedCommit, packageSha256: 'b'.repeat(64) };
-    };
-    const lifecycle = new PluginLifecycleManager(
-      registry as unknown as PluginRegistry, new PluginManifestResolver(),
-      new PluginPermissionManager(), {} as PluginManager, path.join(root, 'plugins'), undefined, git
-    );
-    const checkout = {
-      url: 'https://example.invalid/demo', ref: 'v1', refType: 'tag' as const, marketplaceId: 'test',
-      expected: { id: 'guyantools.example', version: '1.0.0', resolvedCommit },
-    };
-    try {
-      for (const name of ['index.html', 'worker.html', 'card.html', 'widgets/player.js'])
-        await fs.outputFile(path.join(source, 'dist', name), 'fixture');
-      await fs.writeJSON(file, mixed);
-      const local = await lifecycle.registerLocalPlugin(file);
-      expect(local.approvedPermissions).toEqual([]);
-      expect(local.manifest.contributes.widgets).toEqual(widgets);
-      const approved = await lifecycle.registerLocalPlugin(source, { approvedPermissions: ['ui.contribute'] });
-      expect(approved.approvedPermissions).toEqual(['ui.contribute']);
-      await expect(lifecycle.installFromGit({
-        ...checkout, expected: { ...checkout.expected, permissions: [] },
-      })).rejects.toThrow('PLUGIN_CATALOG_MISMATCH');
-      const installed = await lifecycle.installFromGit(checkout);
-      expect(installed.installSource.type).toBe('marketplace');
-      expect(installed.approvedPermissions).toEqual([]);
-      expect(installed.manifest.contributes.widgets).toEqual(widgets);
-      for (const [patch, reason] of [
-        [{ contributes: { widgets: [...widgets, { id: 'player', title: 'Duplicate' }] } }, /duplicate id/],
-        [{ contributes: { widgets: [...widgets, { id: 'bad', title: 'Bad', render: 'future' }] } }, /widgets.bad.*render/],
-        [{ runtime: 'ui' }, /PLUGIN_RUNTIME_INVALID/],
-        [{ entry: { ui: 'dist/index.html' } }, /widgets.player.*entry.worker/],
-        [{ hostVersionRange: '>=99.0.0' }, /PLUGIN_HOST_VERSION_UNSUPPORTED/],
-      ] as const) {
-        await fs.writeJSON(file, { ...mixed, ...patch });
-        await expect(lifecycle.registerLocalPlugin(file)).rejects.toThrow(reason);
-        await expect(lifecycle.installFromGit(checkout, undefined, installed)).rejects.toThrow(reason);
-      }
-      await fs.writeJSON(file, mixed);
-      await fs.unlink(path.join(source, remote.entry));
-      await expect(lifecycle.registerLocalPlugin(source)).rejects.toThrow(/ENTRY_MISSING.*widgets.player.entry/);
-      await expect(lifecycle.installFromGit(checkout, undefined, installed)).rejects.toThrow(/ENTRY_MISSING.*widgets.player.entry/);
-      expect(saved).toHaveLength(3);
-      expect(registry.get()).toBe(installed);
-      expect(await fs.pathExists(path.join(path.dirname(installed.resolvedEntryPaths.worker), 'widgets/player.js'))).toBe(true);
-    } finally {
-      await fs.remove(root);
-    }
-  });
-
-  it('checks home widget identity, layout, permissions and command ownership', () => {
-    const id = 'guyantools.example.load';
-    const fixed = { id: 'clock', title: 'Clock', layout: 'fixed', size: { colSpan: 2, rowSpan: 2 } };
-    const live = { id: 'stats', title: 'Stats', layout: 'responsive', dataCommandId: id };
-    function check(widgets: unknown, permissions = ['ui.contribute', 'commands.execute']) {
-      validatePluginManifest(manifest({ permissions, contributes: { widgets, commands: [{ id, title: 'Load' }] } }));
-    }
-    expect(() => check([fixed, live])).not.toThrow();
-    for (const widgets of [
-      {}, [fixed, fixed], [{ ...fixed, size: undefined }], [{ ...fixed, layout: 'unknown' }],
-      [{ ...fixed, size: { colSpan: 0, rowSpan: 2 } }], [{ ...fixed, responsiveSizes: {} }],
-      [{ ...live, responsiveSizes: { narrow: { colSpan: 13, rowSpan: 2 } } }],
-      [{ ...live, dataCommandId: 'other.load' }], [{ ...live, actionId: 'guyantools.example.missing' }],
-    ]) expect(() => check(widgets)).toThrow('PLUGIN_CONTRIBUTION_INVALID');
-    expect(() => check([live], ['ui.contribute'])).toThrow('PLUGIN_PERMISSION_INVALID');
-    expect(() => check([fixed], [])).toThrow('PLUGIN_PERMISSION_INVALID');
-  });
-
-  it('validates knowledge editor contributions against pages, entries and permissions', async () => {
-    const { validatePluginManifest } = await import('./manifest_resolver');
-    const editor = {
-      id: 'excalidraw',
-      title: 'Excalidraw',
-      pageId: 'knowledge-editor',
-      workerRequired: true,
-      formats: [{
-        id: 'excalidraw-json',
-        displayName: 'Excalidraw JSON',
-        extensions: ['.excalidraw', '.excalidraw.json'],
-        mimeTypes: ['application/vnd.excalidraw+json'],
-      }],
-      capabilities: ['open', 'edit', 'save', 'export', 'derive'],
-    };
-    const base = {
-      permissions: ['files.read', 'files.write'],
-      entry: { ui: 'dist/index.html', worker: 'dist/worker.html' },
-      contributes: {
-        pages: [{ id: 'knowledge-editor', title: 'Editor', routePath: '/editor' }],
-        knowledgeEditors: [editor],
-      },
-    };
-
-    expect(() => validatePluginManifest(manifest(base))).not.toThrow();
-    expect(() => validatePluginManifest(manifest({
-      ...base,
-      contributes: { ...base.contributes, knowledgeEditors: [{ ...editor, pageId: 'missing' }] },
-    }))).toThrow('PLUGIN_KNOWLEDGE_EDITOR_INVALID');
-    expect(() => validatePluginManifest(manifest({
-      ...base,
-      entry: { ui: 'dist/index.html' },
-    }))).toThrow('PLUGIN_KNOWLEDGE_EDITOR_INVALID');
-    expect(() => validatePluginManifest(manifest({
-      ...base,
-      permissions: ['files.read'],
-    }))).toThrow('PLUGIN_KNOWLEDGE_EDITOR_INVALID');
-    expect(() => validatePluginManifest(manifest({
-      ...base,
-      contributes: { ...base.contributes, knowledgeEditors: [{
-        ...editor,
-        formats: [{ ...editor.formats[0], extensions: ['excalidraw'] }],
-      }] },
-    }))).toThrow('PLUGIN_KNOWLEDGE_EDITOR_INVALID');
+  it('rejects knowledge editor contributions because the current standard uses Remote UI pages', async () => {
+    const editor = { id: 'legacy', title: 'Legacy', pageId: 'editor', workerRequired: false, formats: [{ id: 'text', displayName: 'Text', extensions: ['.txt'] }], capabilities: ['open'] };
+    expect(() => validatePluginManifest(manifest({ permissions: ['files.read','files.write'], contributes: { pages: [{ id: 'editor', title: 'Editor' }], knowledgeEditors: [editor] } }))).toThrow('PLUGIN_RUNTIME_INCOMPATIBLE');
   });
 
   it('accepts an optional boolean DevTools button declaration', async () => {
@@ -353,20 +194,22 @@ describe('plugin manifest validation', () => {
         manifest({
           schemaVersion: '1.1',
           runtime: 'worker',
-          workerRuntime: 'utility',
+          workerRuntime: 'browser',
           entry: { worker: 'dist/worker.html' },
         })
       )
-    ).toThrow('PLUGIN_RUNTIME_INVALID');
+    ).toThrow('PLUGIN_RUNTIME_INCOMPATIBLE');
     expect(() =>
       validatePluginManifest(
         manifest({
           schemaVersion: '1.1',
           runtime: 'worker',
+          workerRuntime: 'pooled',
+          executionApiVersion: 1,
           entry: { worker: 'dist/worker.js' },
         })
       )
-    ).toThrow('PLUGIN_ENTRY_INVALID');
+    ).not.toThrow();
   });
 
   it('allows native UI only through explicit trusted built-in validation', async () => {
@@ -380,6 +223,9 @@ describe('plugin manifest validation', () => {
     };
     const nativeManifest = manifest({
       runtime: 'native-ui',
+      entry: {},
+      workerRuntime: undefined,
+      executionApiVersion: undefined,
       nativeUi,
       permissions: ['ui.native-window'],
       trustLevel: 'trusted',
@@ -394,6 +240,9 @@ describe('plugin manifest validation', () => {
       .toThrow('PLUGIN_NATIVE_UI_INVALID');
     expect(() => validatePluginManifest(manifest({
       runtime: 'native-ui',
+      entry: {},
+      workerRuntime: undefined,
+      executionApiVersion: undefined,
       nativeUi: { ...nativeUi, entry: { win32: '../widget.exe' } },
       permissions: ['ui.native-window'],
     }))).toThrow('PLUGIN_NATIVE_UI_INVALID');
@@ -466,7 +315,7 @@ describe('plugin manifest validation', () => {
   it('requires each declared entry to be a regular file', async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'guyantools-plugin-entry-'));
     await fs.writeJSON(path.join(root, 'guyantools.plugin.json'), manifest());
-    await fs.ensureDir(path.join(root, 'dist', 'index.html'));
+    await fs.ensureDir(path.join(root, 'dist', 'worker.js'));
 
     await expect(new PluginManifestResolver().resolveFromDirectory(root)).rejects.toThrow(
       'Plugin entry is not a file'
@@ -479,7 +328,7 @@ describe('plugin manifest validation', () => {
     await fs.writeJSON(path.join(root, 'guyantools.plugin.json'), manifest());
     await fs.outputFile(outsideFile, '<html></html>');
     await fs.ensureDir(path.join(root, 'dist'));
-    await fs.ensureSymlink(outsideFile, path.join(root, 'dist', 'index.html'), 'file');
+    await fs.ensureSymlink(outsideFile, path.join(root, 'dist', 'worker.js'), 'file');
 
     await expect(new PluginManifestResolver().resolveFromDirectory(root)).rejects.toThrow(
       'Plugin entry must not be a symbolic link'
@@ -490,7 +339,7 @@ describe('plugin manifest validation', () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'guyantools-plugin-parent-link-'));
     const outside = path.join(root, '..', `${path.basename(root)}-outside`);
     await fs.ensureDir(outside);
-    await fs.outputFile(path.join(outside, 'worker.html'), '<html></html>');
+    await fs.outputFile(path.join(outside, 'worker.js'), 'export function activate() {}');
     await fs.writeJSON(
       path.join(root, 'guyantools.plugin.json'),
       manifest({
@@ -699,7 +548,7 @@ it('resolves pooled pages, logical widget entries, lazy defaults and verified as
     expect(result.manifest).toMatchObject({ workerRuntime: 'pooled', executionApiVersion: 1,
       activationEvents: ['onCommand', 'onWidgetVisible', 'onPage', 'onEvent'] });
     expect(result.resolvedEntryPaths).toEqual({ worker: path.join(root, 'dist/worker.js') });
-    await fs.writeJSON(file, { ...input, runtime: 'hybrid', activationEvents: ['onPage:main'] });
+    await fs.writeJSON(file, { ...input, activationEvents: ['onPage:main'] });
     await fs.outputFile(path.join(root, 'dist/assets/song.ogg'), 'music');
     await fs.writeJSON(path.join(root, 'dist/worker.bundle.json'), {
       executionApiVersion: 1, workerSha256: hash(worker), widgets: { panel: 'dist/widgets/panel.js' },

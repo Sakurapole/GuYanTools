@@ -1,45 +1,9 @@
 import fs from 'fs-extra';
 import { dbManager } from '../../core/database';
-import type {
-  InstalledPluginRecord,
-  PluginLifecycleState,
-  PluginManifest,
-} from '@/contracts/plugin_host';
-
-type LegacyPluginInfo = {
-  type?: 'ui' | 'system';
-  name?: string;
-  pluginName?: string;
-  description?: string;
-  main?: string;
-  version?: string;
-};
+import type { InstalledPluginRecord, PluginLifecycleState } from '@/contracts/plugin_host';
 
 function nowIso() {
   return new Date().toISOString();
-}
-
-function toCompatibleManifest(legacy: LegacyPluginInfo): PluginManifest | null {
-  if (!legacy.name || !legacy.main) {
-    return null;
-  }
-
-  return {
-    schemaVersion: '1.0',
-    id: legacy.name,
-    name: legacy.name,
-    version: legacy.version ?? '0.0.0',
-    displayName: legacy.pluginName ?? legacy.name,
-    description: legacy.description ?? '',
-    pluginApiVersion: '1.0.0',
-    hostVersionRange: '>=1.0.0',
-    trustLevel: 'sandboxed',
-    runtime: legacy.type === 'system' ? 'worker' : 'ui',
-    entry: { ui: legacy.main },
-    permissions: ['workspace.read', 'storage.self'],
-    capabilities: [],
-    contributes: {},
-  };
 }
 
 function isInstalledPluginRecord(value: unknown): value is InstalledPluginRecord {
@@ -89,7 +53,7 @@ export class PluginRegistry {
   private records = new Map<string, InstalledPluginRecord>();
 
   constructor(
-    /** 仅用于旧版 JSON 注册表的迁移 */
+    /** 仅用于删除已废弃的旧版 JSON 注册表及其备份 */
     private readonly legacyRegistryFile: string
   ) {}
 
@@ -106,54 +70,17 @@ export class PluginRegistry {
       }
     }
 
-    // 2. 如果 SQLite 里没有记录，则尝试从旧 JSON 文件迁移
-    if (this.records.size === 0 && (await fs.pathExists(this.legacyRegistryFile))) {
-      console.log('[PluginRegistry] 检测到旧版 JSON 注册表，正在迁移到 SQLite...');
-      await this.migrateLegacyFile();
-    }
+    // The JSON registry is obsolete. Discard it after SQLite has been loaded;
+    // it must never override or populate the current database.
+    await this.discardLegacyFiles();
   }
 
-  /** 将旧 JSON 文件里的记录迁入 SQLite，然后重命名旧文件作为备份 */
-  private async migrateLegacyFile() {
+  private async discardLegacyFiles() {
     try {
-      const payload = await fs.readJSON(this.legacyRegistryFile);
-      if (!Array.isArray(payload)) {
-        return;
-      }
-
-      const timestamp = nowIso();
-      for (const entry of payload) {
-        let record: InstalledPluginRecord | null = null;
-        if (isInstalledPluginRecord(entry)) {
-          record = entry;
-        } else {
-          const manifest = toCompatibleManifest(entry as LegacyPluginInfo);
-          if (manifest) {
-            record = {
-              manifest,
-              enabled: false,
-              status: 'discovered',
-              installSource: { type: 'local', value: manifest.name },
-              resolvedEntryPaths: { ui: manifest.entry.ui },
-              approvedPermissions: manifest.permissions,
-              installedAt: timestamp,
-              updatedAt: timestamp,
-            };
-          }
-        }
-
-        if (record) {
-          await this.persistRecord(record);
-          this.records.set(record.manifest.id, record);
-        }
-      }
-
-      // 备份旧文件
-      const backupPath = this.legacyRegistryFile + '.bak';
-      await fs.rename(this.legacyRegistryFile, backupPath);
-      console.log(`[PluginRegistry] 迁移完成，旧文件已备份至 ${backupPath}`);
-    } catch (err) {
-      console.error('[PluginRegistry] 迁移旧版注册表失败:', err);
+      await fs.remove(this.legacyRegistryFile);
+      await fs.remove(this.legacyRegistryFile + '.bak');
+    } catch (error) {
+      console.error('[PluginRegistry] 删除旧版 JSON 注册表失败:', error);
     }
   }
 

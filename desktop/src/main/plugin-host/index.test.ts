@@ -56,4 +56,23 @@ describe('plugin host installation progress', () => {
       error: 'PLUGIN_MARKETPLACE_ENTRY_NOT_FOUND: missing-marketplace/guyantools.missing',
     });
   });
+  it('clears the retired real-cugan record and private state without migrating it', async () => {
+    const host = new PluginHost();
+    const removePluginState = vi.fn(async () => {});
+    const remove = vi.fn(async () => {});
+    (host as any).hostServices = { storage: { removePluginState } };
+    (host as any).registry = {
+      get: vi.fn((id: string) =>
+        id === 'guyantools.real-cugan' ? { manifest: { id: 'guyantools.real-cugan' } } : undefined
+      ),
+      remove,
+    };
+
+    await (host as any).clearLegacyBuiltinModelState();
+
+    expect(removePluginState).toHaveBeenCalledOnce();
+    expect(removePluginState).toHaveBeenCalledWith('guyantools.real-cugan');
+    expect(remove).toHaveBeenCalledOnce();
+    expect(remove).toHaveBeenCalledWith('guyantools.real-cugan');
+  });
 });

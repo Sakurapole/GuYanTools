@@ -96,10 +96,13 @@ scope.onmessage = async ({ ports: [port], data: { source, context, protocol } })
       pending.delete(data.request);
       clearTimeout(call.timer);
       if (data.ok === true) call.resolve(data.result);
-      else
-        call.reject(
-          Object.assign(new Error(data.error), { code: data.error, retryable: data.retryable })
-        );
+      else {
+        const detail = typeof data.error === 'string' ? data.error :
+          (data.error && typeof data.error === 'object' && ('code' in data.error || 'message' in data.error)
+            ? String((data.error as { code?: unknown; message?: unknown }).code ?? (data.error as { message?: unknown }).message)
+            : 'TOOL_FAILED');
+        call.reject(Object.assign(new Error(detail), { code: detail, retryable: data.retryable }));
+      }
     } else if (data.type === 'notify') {
       for (const listener of listeners.get(data.channel) ?? []) listener(data.payload);
     }

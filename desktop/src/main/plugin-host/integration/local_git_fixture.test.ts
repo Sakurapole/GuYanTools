@@ -197,7 +197,7 @@ describe('marketplace checkout integrity', () => {
     try {
       const activate = vi.spyOn(paths, 'activate');
       const upsert = vi.spyOn(registry, 'upsert');
-      await fs.appendFile(path.join(source, 'worker.html'), '<!-- changed -->');
+      await fs.appendFile(path.join(source, 'worker.js'), '<!-- changed -->');
       await expect(
         lifecycle.installFromGit({ ...input, expected, marketplaceId: 'test' })
       ).rejects.toThrow('PLUGIN_CATALOG_MISMATCH: packageSha256');
@@ -212,7 +212,7 @@ describe('marketplace checkout integrity', () => {
     const { root, paths, registry, lifecycle, expected } = await fixture();
     try {
       const cached = paths.packageVersion(id, expected.resolvedCommit);
-      await fs.outputFile(path.join(cached, 'worker.html'), 'stale');
+      await fs.outputFile(path.join(cached, 'worker.js'), 'stale');
       const installed = await lifecycle.installFromGit({
         ...input,
         marketplaceId: 'test',
@@ -220,7 +220,7 @@ describe('marketplace checkout integrity', () => {
       });
       expect(installed.packageSha256).toBe(expected.packageSha256);
       expect(await fs.readFile(installed.resolvedEntryPaths.worker!, 'utf8')).toEqual(
-        await fs.readFile(path.join(fixtures, 'valid', 'worker.html'), 'utf8')
+        await fs.readFile(path.join(fixtures, 'valid', 'worker.js'), 'utf8')
       );
       await expect(lifecycle.installFromGit(input)).rejects.toThrow('SOURCE_CONFLICT');
       expect(registry.get(id)).toBe(installed);

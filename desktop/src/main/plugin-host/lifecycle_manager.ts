@@ -3,6 +3,7 @@ import path from 'path';
 import type {
   InstalledPluginRecord,
   MarketplacePluginSummary,
+  PluginManifest,
   PluginInstallProgress,
   PluginPermission,
 } from '@/contracts/plugin_host';
@@ -25,6 +26,10 @@ function nowIso() {
 }
 
 export type PluginInstallProgressReporter = (progress: PluginInstallProgress) => void;
+export type PluginContractChangedHandler = (
+  previous: InstalledPluginRecord,
+  next: PluginManifest
+) => Promise<void>;
 
 type MarketplaceInstallSummary = Pick<
   MarketplacePluginSummary,
@@ -56,6 +61,16 @@ function stableSerialize(value: unknown): string {
       .join(',')}}`;
   }
   return JSON.stringify(value);
+}
+
+export function hasPluginContractChanged(previous: PluginManifest, next: PluginManifest) {
+  return (
+    previous.version !== next.version ||
+    previous.runtime !== next.runtime ||
+    previous.workerRuntime !== next.workerRuntime ||
+    previous.executionApiVersion !== next.executionApiVersion ||
+    stableSerialize(previous.entry) !== stableSerialize(next.entry)
+  );
 }
 
 export function validateMarketplaceSummary(
@@ -115,8 +130,20 @@ export class PluginLifecycleManager {
     private readonly pluginBaseDir: string,
     private readonly pluginPaths = new PluginPaths(path.dirname(pluginBaseDir)),
     private readonly gitInstaller = new GitPluginInstaller(),
-    private readonly signaturePolicy: () => SignaturePolicy = () => 'warn'
+    private readonly signaturePolicy: () => SignaturePolicy = () => 'warn',
+    private readonly onContractChanged?: PluginContractChangedHandler
   ) {}
+
+  private async handleContractChange(
+    previous: InstalledPluginRecord | undefined,
+    next: PluginManifest
+  ) {
+    if (previous?.installSource.type === 'builtin') return;
+    if (previous && !hasPluginContractChanged(previous.manifest, next)) return;
+    // A new install may be replacing a retired registry entry. Clear any
+    // orphaned v2/legacy state instead of letting PluginStateStore revive it.
+    await this.onContractChanged?.(previous, next);
+  }
 
   async installFromPackage(
     packageName: string,
@@ -131,6 +158,8 @@ export class PluginLifecycleManager {
     this.permissionManager.validateCompatibility(manifest);
     const approvedPermissions = input.approvedPermissions ?? [];
     this.permissionManager.validateApprovedPermissions(manifest, approvedPermissions);
+
+    await this.handleContractChange(this.registry.get(manifest.id), manifest);
 
     const record: InstalledPluginRecord = {
       manifest,
@@ -162,6 +191,7 @@ export class PluginLifecycleManager {
     this.permissionManager.validateCompatibility(manifest);
     const approvedPermissions = input.approvedPermissions ?? [];
     this.permissionManager.validateApprovedPermissions(manifest, approvedPermissions);
+    await this.handleContractChange(this.registry.get(manifest.id), manifest);
 
     const record: InstalledPluginRecord = {
       manifest,
@@ -285,6 +315,10 @@ export class PluginLifecycleManager {
       const activatedManifest = await this.manifestResolver.resolveFromDirectory(
         activated.destination
       );
+      await this.handleContractChange(
+        this.registry.get(activatedManifest.manifest.id),
+        activatedManifest.manifest
+      );
       const timestamp = nowIso();
       reportProgress?.({ phase: 'registering', progress: 0.9, pluginId: manifest.id });
       const record = await this.registry.upsert({
@@ -380,6 +414,7 @@ export class PluginLifecycleManager {
     });
     const activated = await this.pluginPaths.activate(pluginId, previousPath);
     const resolved = await this.manifestResolver.resolveFromDirectory(activated.destination);
+    await this.handleContractChange(current, resolved.manifest);
     return this.registry.upsert({
       ...current,
       manifest: resolved.manifest,

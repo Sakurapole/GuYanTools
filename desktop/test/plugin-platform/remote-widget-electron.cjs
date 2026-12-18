@@ -3,7 +3,6 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { once } = require('node:events');
-const { pathToFileURL } = require('node:url');
 const { start, launch } = require('./benchmark-shell.cjs');
 const { layout } = require('./benchmark-home.cjs');
 const prepare = require('../../../examples/remote-dashboard/prepare.cjs');
@@ -81,9 +80,17 @@ async function check() {
   const otherDir = path.join(profile, 'other');
   const plugin = prepare(dir);
   const other = prepare(otherDir, '-other');
-  const workerURL = pathToFileURL(path.join(dir, plugin.entry.worker)).href;
+  fs.writeFileSync(
+    path.join(profile, 'approved-cohorts.json'),
+    JSON.stringify([
+      { pluginId: plugin.id, sha256: plugin.workerSha256, cohort: 'test' },
+      { pluginId: other.id, sha256: other.workerSha256, cohort: 'test' },
+    ])
+  );
   const workers = () =>
-    webContents.getAllWebContents().filter((w) => !w.isDestroyed() && w.getURL() === workerURL);
+    webContents.getAllWebContents().filter(
+      (w) => !w.isDestroyed() && w.getURL().startsWith('data:text/html') && w.getURL().includes('gt-pool')
+    );
   const metrics = async (id) =>
     (await invoke('listPluginRuntimeMetrics')).find((row) => row.pluginId === id);
   await invoke('registerLocalPlugin', dir, plugin.permissions);
@@ -297,16 +304,26 @@ async function check() {
   await invoke('disablePlugin', plugin.id);
   await until(
     async () =>
-      worker.isDestroyed() &&
-      !workers().length &&
+      (await metrics(plugin.id)).remoteSessionCount === 0 &&
+      (await metrics(plugin.id)).runtimeCount === 0 &&
       (await run(() => !document.querySelector('.remote-plugin-widget'))),
-    'worker and Home release'
+    'plugin sessions and Home release'
   );
+  assert(!worker.isDestroyed(), 'Shared pool host was destroyed while sibling plugin remained enabled');
+  await invoke('disablePlugin', other.id);
+  await until(
+    async () =>
+      (await metrics(plugin.id)).runtimeCount === 0 &&
+      (await metrics(other.id)).runtimeCount === 0 &&
+      (await metrics(plugin.id)).remoteSessionCount === 0 &&
+      (await metrics(other.id)).remoteSessionCount === 0,
+    'shared worker bindings release after sibling disable'
+  );
+  assert(!worker.isDestroyed(), 'Warm shared pool host was unexpectedly destroyed');
   const stopped = await metrics(plugin.id);
   assert.equal(stopped.remoteSessionCount, 0);
   assert.equal(stopped.runtimeCount, 0);
   await run((id) => window.homeLayoutApi.deleteWidget(id), second.id);
-  await invoke('disablePlugin', other.id);
   for (const id of [plugin.id, other.id]) {
     await invoke('uninstallPlugin', id);
     assert.equal(await metrics(id), undefined);

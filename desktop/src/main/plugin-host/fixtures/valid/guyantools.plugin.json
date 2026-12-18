@@ -6,11 +6,17 @@
   "version": "1.0.0",
   "description": "Local plugin platform fixture",
   "pluginApiVersion": "1.0.0",
-  "hostVersionRange": ">=1.0.0",
+  "hostVersionRange": ">=1.2.0",
   "trustLevel": "sandboxed",
-  "runtime": "hybrid",
-  "entry": { "ui": "index.html", "worker": "worker.html" },
-  "permissions": ["storage.self"],
+  "runtime": "worker",
+  "entry": {
+    "worker": "dist/worker.js"
+  },
+  "permissions": [
+    "storage.self"
+  ],
   "capabilities": [],
-  "contributes": {}
+  "contributes": {},
+  "workerRuntime": "pooled",
+  "executionApiVersion": 1
 }

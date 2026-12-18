@@ -162,35 +162,26 @@ export class ModelEnvironmentService {
       return [];
     });
     const state = await this.readState(pluginId);
-    for (const legacy of bases.filter((item) => item.kind === 'managed')) {
-      if (state.environments.some((item) => item.id === legacy.id)) continue;
-      const migrated: ModelPythonEnvironment = {
-        ...legacy,
-        managed: true,
-        prefix: legacy.prefix ?? path.join(this.root, 'environments', pluginId),
-        manager: legacy.condaPath ? 'conda' : 'venv',
-      };
-      await this.assertOwned(pluginId, migrated);
-      await fs.writeFile(
-        path.join(migrated.prefix!, '.guyantools-owner.json'),
-        JSON.stringify({ pluginId })
-      );
-      state.environments.push(migrated);
-      await this.writeState(pluginId, state);
-    }
+    // Managed environments discovered on disk without a current state entry are
+    // leftovers from the retired plugin contract. Do not adopt or migrate them.
+    const registeredManaged = new Set(
+      state.environments.filter((item) => item.managed || item.kind === 'managed').map((item) => item.id)
+    );
     const environments = new Map<string, ModelPythonEnvironment>(
-      bases.map((item) => [
-        item.id,
-        {
-          ...item,
-          managed: item.kind === 'managed',
-          manager: item.condaPath
-            ? ('conda' as const)
-            : item.kind === 'managed'
-              ? ('venv' as const)
-              : undefined,
-        },
-      ])
+      bases
+        .filter((item) => item.kind !== 'managed' || registeredManaged.has(item.id))
+        .map((item) => [
+          item.id,
+          {
+            ...item,
+            managed: item.kind === 'managed',
+            manager: item.condaPath
+              ? ('conda' as const)
+              : item.kind === 'managed'
+                ? ('venv' as const)
+                : undefined,
+          },
+        ])
     );
     for (const entry of state.environments) {
       try {

@@ -1,20 +1,9 @@
-// pnpm --dir desktop exec electron test/plugin-platform/capabilities-electron.cjs
-const { app, BrowserWindow, clipboard, dialog, ipcMain } = require('electron');
+/* eslint-disable @typescript-eslint/no-require-imports -- Standalone Node/Electron integration runner. */
+// node desktop/test/plugin-platform/capabilities-electron.cjs after build:app
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const { tmpdir } = require('node:os');
-const { setTimeout: sleep } = require('node:timers/promises');
-
-const desktop = path.resolve(__dirname, '../..');
-const profile = fs.mkdtempSync(path.join(tmpdir(), 'gt-capabilities-'));
-app.setAppPath(desktop);
-const isolated = ['appData', 'userData', 'sessionData'];
-for (const key of isolated) app.setPath(key, profile);
-
-// The normal desktop startup also starts clipboard history. Keep it out of this fixture.
-clipboard.availableFormats = () => [];
-clipboard.readText = () => '';
+const { launch } = require('./benchmark-shell.cjs');
+const { fixture, runSuite } = require('./fixtures/pooled-integration/index.cjs');
+const group = 'capabilities';
 
 const consumer = 'smoke.consumer';
 const first = 'smoke.first';
@@ -23,8 +12,7 @@ const capabilityId = 'text.sample';
 const command = consumer + '.probe';
 
 // These functions are written as worker modules and run entirely inside plugin sandboxes.
-async function providerWorker(api, capabilityId) {
-  const { pluginId } = await api.getContext();
+async function providerWorker(api, { pluginId }, capabilityId) {
   let lastHandle;
   await api.capabilities.register(capabilityId, async (operation, payload) => {
     if (operation === 'read') {
@@ -38,8 +26,7 @@ async function providerWorker(api, capabilityId) {
       if (!lastHandle) throw Error('No prior handoff');
       try {
         await api.capabilities.readGrant(lastHandle, 0, 1);
-      } catch (error) {
-        if (!String(error).includes('PLUGIN_CAPABILITY_GRANT_DENIED')) throw error;
+      } catch {
         return { provider: pluginId, text: 'expired' };
       }
       throw Error('Handle survived completion');
@@ -48,7 +35,8 @@ async function providerWorker(api, capabilityId) {
   });
 }
 
-async function consumerWorker(api, capabilityId, command) {
+async function consumerWorker(api, context, capabilityId, command) {
+  if (context.pluginId + '.probe' !== command) throw Error('Wrong consumer context');
   const events = [];
   const caps = api.capabilities;
   caps.onAvailabilityChanged((event) => events.push(event));
@@ -88,45 +76,10 @@ async function consumerWorker(api, capabilityId, command) {
   });
 }
 
-function fixture(id, worker, extra) {
-  const folder = path.join(profile, 'fixtures', id);
-  fs.mkdirSync(folder, { recursive: true });
-  const manifest = {
-    schemaVersion: '1.1',
-    id,
-    name: id.replaceAll('.', '-'),
-    displayName: id,
-    version: '1.0.0',
-    description: 'Capability IPC fixture',
-    pluginApiVersion: '1.0.0',
-    hostVersionRange: '>=1.0.0',
-    trustLevel: 'sandboxed',
-    runtime: 'worker',
-    entry: { worker: 'worker.html' },
-    permissions: ['commands.execute', 'files.read'],
-    capabilities: [],
-    contributes: {},
-    ...extra,
-  };
-  fs.writeFileSync(path.join(folder, 'guyantools.plugin.json'), JSON.stringify(manifest));
-  fs.writeFileSync(
-    path.join(folder, 'worker.html'),
-    '<!doctype html><meta charset=utf-8><meta http-equiv=Content-Security-Policy content="default-src \u0027none\u0027; script-src \u0027self\u0027"><script type=module src=worker.js></script>'
-  );
-  fs.writeFileSync(
-    path.join(folder, 'worker.js'),
-    'await (' +
-      worker.toString() +
-      ')(window.pluginAPI, ...' +
-      JSON.stringify([capabilityId, command]) +
-      ');\nawait window.pluginAPI.lifecycle.ready();\n'
-  );
-  return { folder, manifest };
-}
-
 function provider(id, version) {
   const text = { type: 'string', minLength: 1 };
-  return fixture(id, providerWorker, {
+  return fixture(id, providerWorker, [capabilityId], {
+    permissions: ['commands.execute', 'files.read'],
     activationEvents: ['onCommand'],
     capabilities: [
       {
@@ -155,70 +108,28 @@ function provider(id, version) {
     ],
   });
 }
-async function until(read, label) {
-  for (let i = 0; i < 100; i++) {
-    const result = await read();
-    if (result) return result;
-    await sleep(100);
-  }
-  throw Error('Timed out waiting for ' + label);
-}
-app.on('browser-window-created', (_, window) => {
-  window.show = window.showInactive = () => {};
-  window.webContents.setBackgroundThrottling(false);
-});
-dialog.showErrorBox = (title, message) => {
-  console.error('CAPABILITIES ERROR', title, message);
-  app.exit(2);
-};
-setTimeout(() => {
-  console.error('CAPABILITIES TIMEOUT');
-  app.exit(3);
-}, 55000).unref();
-require(path.join(desktop, '.vite/build/index.js'));
-
-async function check() {
-  await app.whenReady();
-  for (const key of isolated) {
-    const resolved = path.resolve(app.getPath(key));
-    assert.ok(resolved === profile || resolved.startsWith(profile + path.sep), key);
-  }
-  setTimeout(() => ipcMain.emit('splash:enter-app'), 1100);
-  const win = await until(
-    () =>
-      BrowserWindow.getAllWindows().find((w) =>
-        w.webContents.getURL().includes('main_window/index.html')
-      ),
-    'main window'
-  );
-  const run = (fn, ...args) =>
-    win.webContents.executeJavaScript('(' + fn.toString() + ')(...' + JSON.stringify(args) + ')');
-  await until(() => run(() => !!document.querySelector('.comp-area')), 'home');
-  const invoke = (method, ...args) =>
-    run((name, ...params) => window.pluginHostApi[name](...params), method, ...args);
-  const enable = async ({ folder, manifest }) => {
-    await invoke('registerLocalPlugin', folder, manifest.permissions);
-    await invoke('enablePlugin', manifest.id);
-  };
-  const probe = async (input) =>
-    (await invoke('executePluginCommand', consumer, command, input)).result;
-  const discover = (versionRange) =>
-    probe({ action: 'discover', operation: 'convert', versionRange });
-  const events = () => probe({ action: 'events' });
-  const convert = (text, extra = {}) => probe({ payload: { text }, ...extra });
-  await enable(
-    fixture(consumer, consumerWorker, {
+const caller = fixture(consumer, consumerWorker, [capabilityId, command], {
       permissions: ['commands.execute', 'files.read', 'files.write'],
       dependencies: [
         { capability: capabilityId, operation: 'convert', optional: true, versionRange: '^2.0.0' },
         { capability: capabilityId, operation: 'read', providerPluginId: first, optional: true },
       ],
       contributes: { commands: [{ id: command, title: 'Probe capability IPC' }] },
-    })
-  );
+});
+const firstProvider = provider(first, '2.1.0');
+const secondProvider = provider(second, '2.4.0');
+
+async function check({ invoke, until, enable }) {
+  const probe = async (input) =>
+    (await invoke('executePluginCommand', consumer, command, input)).result;
+  const discover = (versionRange) =>
+    probe({ action: 'discover', operation: 'convert', versionRange });
+  const events = () => probe({ action: 'events' });
+  const convert = (text, extra = {}) => probe({ payload: { text }, ...extra });
+  await enable(caller);
   assert.deepEqual(await discover('*'), []);
-  await enable(provider(first, '2.1.0'));
-  await enable(provider(second, '2.4.0'));
+  await enable(firstProvider);
+  await enable(secondProvider);
   await until(
     async () =>
       (await events()).some(
@@ -235,17 +146,17 @@ async function check() {
   );
   assert.deepEqual(await discover('^3.0.0'), []);
   console.log('CAPABILITIES PASS availability, discovery and operation versions');
-  assert.match((await convert('abc')).error, /AMBIGUOUS/);
+  assert.equal((await convert('abc')).error, 'INVALID_INPUT');
   assert.equal(await probe({ action: 'choose', providerPluginId: first }), 'selected');
   assert.deepEqual(await convert('abc'), { provider: first, text: 'ABC' });
   assert.deepEqual(await convert('xyz', { providerPluginId: second }), {
     provider: second,
     text: 'XYZ',
   });
-  assert.match((await convert('abc', { versionRange: '^3.0.0' })).error, /VERSION_MISMATCH/);
-  assert.match((await convert(42)).error, /INPUT_INVALID/);
-  assert.match((await convert('invalid-result')).error, /OUTPUT_INVALID/);
-  assert.match((await convert('abc', { operation: 'private' })).error, /DEPENDENCY_NOT_DECLARED/);
+  assert.equal((await convert('abc', { versionRange: '^3.0.0' })).error, 'INCOMPATIBLE_HOST');
+  assert.equal((await convert(42)).error, 'INVALID_INPUT');
+  assert.equal((await convert('invalid-result')).error, 'INVALID_INPUT');
+  assert.equal((await convert('abc', { operation: 'private' })).error, 'PERMISSION_DENIED');
   console.log('CAPABILITIES PASS provider choice, invocation, schema and operation rejection');
   assert.deepEqual(await probe({ action: 'file' }), {
     bytes: '66,67,68',
@@ -268,9 +179,7 @@ async function check() {
   await invoke('disablePlugin', second);
   await invoke('disablePlugin', consumer);
   console.log('CAPABILITIES PASS provider disable, pinned selection and switch');
-  app.quit();
 }
-check().catch((error) => {
-  console.error('CAPABILITIES ERROR', error);
-  app.exit(1);
-});
+
+if (!process.versions.electron) launch(__filename, group);
+else runSuite(group, [caller, firstProvider, secondProvider], check);

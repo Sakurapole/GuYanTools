@@ -546,21 +546,16 @@ export function useGridPersistence(storageKey: string) {
     });
   }
 
-  async function migrateLegacyLayoutIfNeeded(): Promise<boolean> {
+  function discardLegacyLayoutIfNeeded(): boolean {
     const storage = getLayoutStorage();
-    if (!storage || hasLegacyMigrationMarker(storage)) {
-      return false;
-    }
+    if (!storage || hasLegacyMigrationMarker(storage)) return false;
 
-    const payload = buildLegacyImportPayload(storageKey);
-    if (!payload) {
-      return false;
-    }
-
-    await getHomeLayoutApi().importLegacyLayout(payload);
+    // The current plugin contract deliberately drops the old localStorage layout.
+    // Never import legacy plugin cards into the SQLite home layout.
+    const hadLegacy = Boolean(buildLegacyImportPayload(storageKey));
     clearLegacyStorage(storageKey);
     markLegacyMigrationDone(storage);
-    return true;
+    return hadLegacy;
   }
 
   return {
@@ -572,6 +567,6 @@ export function useGridPersistence(storageKey: string) {
     updateWidget,
     createWidget,
     updateCategoryBackground,
-    migrateLegacyLayoutIfNeeded,
+    discardLegacyLayoutIfNeeded,
   };
 }

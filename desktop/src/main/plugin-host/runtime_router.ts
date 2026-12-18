@@ -180,7 +180,7 @@ export class PluginRuntimeRouter {
         );
         if (event.domain !== prepared.domain) throw stale();
         await this.bindPooled(record, lease, prepared.source, event.version, signal);
-        this.policy!.onRecovered(event.pluginId);
+        if (event.reason !== 'migration') this.policy!.onRecovered(event.pluginId);
       },
     });
     return (this.pool = pool);
@@ -228,9 +228,11 @@ export class PluginRuntimeRouter {
   private failed(event: PoolFailure) {
     const binding = this.pooled.get(event.pluginId);
     if (binding?.lease.generation !== event.generation) return;
-    if (event.reason !== 'invalidated') this.policy?.onInterrupted(binding.endpoint.id);
+    if (event.reason !== 'invalidated' && event.reason !== 'migration')
+      this.policy?.onInterrupted(binding.endpoint.id);
     this.unbindPooled(event.pluginId, binding);
-    if (event.reason !== 'invalidated') this.policy?.onLost(event.pluginId);
+    if (event.reason !== 'invalidated' && event.reason !== 'migration')
+      this.policy?.onLost(event.pluginId);
   }
   private unbindPooled(pluginId: string, binding: PooledBinding) {
     if (this.pooled.get(pluginId) !== binding) return;
@@ -835,16 +837,11 @@ export class PluginRuntimeRouter {
     this.runtimeContextByWebContentsId.set(runtimeId, context);
     this.registeredCommandsByRuntimeId.set(runtimeId, new Set());
     this.registeredCapabilitiesByRuntimeId.set(runtimeId, new Set());
-    knowledgeEditorSessions.bind(
-      runtimeId,
-      session.context,
-      session.handlers,
-      (dirty) => {
-        if (!mainWindow.isDestroyed()) {
-          mainWindow.webContents.send('plugin-host:knowledge-editor-dirty', { mountId, dirty });
-        }
+    knowledgeEditorSessions.bind(runtimeId, session.context, session.handlers, (dirty) => {
+      if (!mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('plugin-host:knowledge-editor-dirty', { mountId, dirty });
       }
-    );
+    });
 
     const mounted: MountedKnowledgeEditorView = {
       mainWindow,
@@ -1055,7 +1052,10 @@ export class PluginRuntimeRouter {
 
   hasWorkerCommand(pluginId: string, commandId: string) {
     const worker = this.workerViewsByPluginId.get(pluginId);
-    return !!worker && !!this.registeredCommandsByRuntimeId.get(worker.view.webContents.id)?.has(commandId);
+    return (
+      !!worker &&
+      !!this.registeredCommandsByRuntimeId.get(worker.view.webContents.id)?.has(commandId)
+    );
   }
 
   async invokeCommand(

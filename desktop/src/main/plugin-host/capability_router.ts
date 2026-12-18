@@ -405,7 +405,7 @@ export class CapabilityRouter extends CapabilityRegistry {
           if (
             caller === provider ||
             (error instanceof PluginApiError &&
-              error.message.startsWith('PLUGIN_CAPABILITY_CYCLE:'))
+              (error.message.startsWith('PLUGIN_CAPABILITY_CYCLE:') || ['FILE_NOT_GRANTED','PERMISSION_DENIED','INVALID_INPUT','QUOTA_EXCEEDED'].includes(error.code)))
           )
             throw error;
           throw new PluginApiError('TOOL_FAILED', 'PLUGIN_CAPABILITY_FAILED: ' + key);

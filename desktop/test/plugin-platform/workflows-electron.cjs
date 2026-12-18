@@ -1,87 +1,14 @@
-// pnpm --dir desktop exec electron test/plugin-platform/workflows-electron.cjs
+/* eslint-disable @typescript-eslint/no-require-imports -- Standalone Node/Electron integration runner. */
+// node desktop/test/plugin-platform/workflows-electron.cjs after build:app
+const assert = require('node:assert/strict');
+const { launch } = require('./benchmark-shell.cjs');
+const { fixture, runSuite } = require('./fixtures/pooled-integration/index.cjs');
+const group = 'workflows';
 // Real PluginHost, IPC, command/capability routers, grants and disk I/O. All domain
 // providers are generated OFFLINE MOCKS. No codecs, models or user documents.
-const { app, BrowserWindow, clipboard, dialog, ipcMain } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const assert = require('node:assert/strict');
-const { tmpdir } = require('node:os');
-const { setTimeout: sleep } = require('node:timers/promises');
 const desktop = path.resolve(__dirname, '../..');
-const profile = fs.mkdtempSync(path.join(tmpdir(), 'gt-workflow-offline-'));
-const isolated = [
-  'home',
-  'appData',
-  'userData',
-  'sessionData',
-  'downloads',
-  'documents',
-  'desktop',
-  'pictures',
-  'videos',
-  'music',
-  'logs',
-  'crashDumps',
-];
-app.setAppPath(desktop);
-for (const name of ['USERPROFILE', 'HOME', 'APPDATA', 'LOCALAPPDATA']) process.env[name] = profile;
-for (const name of isolated) app.setPath(name, profile);
-app.commandLine.appendSwitch('disable-background-networking');
-app.commandLine.appendSwitch('host-resolver-rules', 'MAP * ~NOTFOUND');
-app.on('session-created', (session) => {
-  session.webRequest.onBeforeRequest(
-    { urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] },
-    (_request, done) => done({ cancel: true })
-  );
-});
-// Main-process HTTP clients use Node networking independently of Chromium.
-for (const protocol of ['node:http', 'node:https']) {
-  const client = require(protocol);
-  client.request = client.get = () => {
-    throw Error('Workflow fixture is offline');
-  };
-}
-globalThis.fetch = async () => {
-  throw Error('Workflow fixture is offline');
-};
-clipboard.availableFormats = () => [];
-clipboard.readText = () => '';
-app.on('browser-window-created', (_, win) => {
-  win.show = win.showInactive = () => {};
-  win.webContents.setBackgroundThrottling(false);
-});
-let passed = false;
-app.on('before-quit', (event) => {
-  if (!passed) {
-    event.preventDefault();
-    console.error('WORKFLOW ERROR application quit before the checks completed');
-    app.exit(1);
-  }
-});
-const actions = [];
-let selected;
-let decision;
-dialog.showOpenDialog = async (options) => {
-  const selection = selected;
-  selected = undefined;
-  assert.ok(selection && options.properties.includes('openDirectory'));
-  assert.ok(fs.realpathSync(selection).startsWith(fs.realpathSync(profile) + path.sep));
-  return { canceled: false, filePaths: [selection] };
-};
-dialog.showSaveDialog = async () => ({ canceled: true });
-dialog.showMessageBox = async (options) => {
-  if (options.message !== '允许工作流写入指定目标？' || !decision) return { response: 0 };
-  assert.equal(options.defaultId, 0);
-  assert.equal(options.cancelId, 0);
-  const current = decision;
-  decision = undefined;
-  actions.push(options.detail);
-  return { response: await current(options) };
-};
-dialog.showErrorBox = (title, message) => {
-  console.error('WORKFLOW ERROR', title, message);
-  app.exit(2);
-};
 const example = (name) =>
   JSON.parse(fs.readFileSync(path.join(desktop, '../examples/workflows', name + '.json'), 'utf8'));
 const graphs = ['download-video', 'screenshot-knowledge', 'classify-files'].map(example);
@@ -117,7 +44,7 @@ for (const graph of graphs)
   }
 
 // This function is serialized and executed in a sandboxed browser worker.
-async function provider(api, id, entries) {
+async function provider(api, { pluginId: id }, entries) {
   const calls = [];
   const config = {};
   await api.commands.register(id + '.fixture', async (input) => {
@@ -194,11 +121,8 @@ async function provider(api, id, entries) {
         p
       )
     );
-  await api.lifecycle.ready();
 }
 function createProvider(id, entries) {
-  const directory = path.join(profile, 'fixtures', id);
-  fs.mkdirSync(directory, { recursive: true });
   const permissions = ['commands.execute'];
   if (
     graphs.some(
@@ -253,85 +177,55 @@ function createProvider(id, entries) {
       };
     }
   }
-  const manifest = {
-    schemaVersion: '1.1',
-    id,
-    name: id.replaceAll('.', '-'),
+  return fixture(id, provider, [entries], {
     displayName: 'MOCK ' + id,
-    version: '1.0.0',
-    description: 'Controlled offline test provider',
-    pluginApiVersion: '1.0.0',
-    hostVersionRange: '>=1.0.0',
-    trustLevel: 'sandboxed',
-    runtime: 'worker',
-    entry: { worker: 'worker.html' },
     permissions,
     capabilities,
     contributes: { commands },
-  };
-  fs.writeFileSync(path.join(directory, 'guyantools.plugin.json'), JSON.stringify(manifest));
-  fs.writeFileSync(
-    path.join(directory, 'worker.html'),
-    '<!doctype html><meta charset=utf-8><meta http-equiv=Content-Security-Policy content="default-src \u0027none\u0027;script-src \u0027self\u0027"><script type=module src=worker.js></script>'
-  );
-  fs.writeFileSync(
-    path.join(directory, 'worker.js'),
-    'await (' +
-      provider.toString() +
-      ')(window.pluginAPI,...' +
-      JSON.stringify([id, entries]) +
-      ');'
-  );
-  return { directory, permissions };
+  });
 }
+const providers = Array.from(fixtures, ([id, entries]) => createProvider(id, entries));
 
-async function until(read, label) {
-  for (let i = 0; i < 120; i++) {
-    const value = await read();
-    if (value) return value;
-    await sleep(100);
-  }
-  throw Error('Timeout waiting for ' + label);
-}
+async function check({ profile, electron: { dialog }, invoke, run, until, enable }) {
+const actions = [];
+let selected;
+let decision;
+dialog.showOpenDialog = async (options) => {
+  const selection = selected;
+  selected = undefined;
+  assert.ok(selection && options.properties.includes('openDirectory'));
+  assert.ok(fs.realpathSync(selection).startsWith(fs.realpathSync(profile) + path.sep));
+  return { canceled: false, filePaths: [selection] };
+};
+dialog.showSaveDialog = async () => ({ canceled: true });
+dialog.showMessageBox = async (options) => {
+  if (options.message !== '允许工作流写入指定目标？' || !decision) return { response: 0 };
+  assert.equal(options.defaultId, 0);
+  assert.equal(options.cancelId, 0);
+  const current = decision;
+  decision = undefined;
+  actions.push(options.detail);
+  return { response: await current(options) };
+};
 const root = path.join(profile, 'test-data');
 const createDir = (name) => {
   const dir = path.join(root, name);
   fs.mkdirSync(dir, { recursive: true });
   return dir;
 };
-async function check() {
-  await app.whenReady();
-  for (const name of isolated) {
-    const full = path.resolve(app.getPath(name));
-    assert.ok(full === profile || full.startsWith(profile + path.sep), name);
-  }
-  setTimeout(() => ipcMain.emit('splash:enter-app'), 1100);
-  const win = await until(
-    () =>
-      BrowserWindow.getAllWindows().find((w) =>
-        w.webContents.getURL().includes('main_window/index.html')
-      ),
-    'main window'
-  );
-  const run = (fn, ...args) =>
-    win.webContents.executeJavaScript('(' + fn.toString() + ')(...' + JSON.stringify(args) + ')');
-  await until(() => run(() => !!document.querySelector('.comp-area')), 'home');
-  const invoke = (method, ...args) =>
-    run((key, ...args) => window.pluginHostApi[key](...args), method, ...args);
   const workflows = (method, ...args) =>
     run((key, ...args) => window.pluginHostApi.workflows[key](...args), method, ...args);
   const control = async (id, input = {}) =>
     (await invoke('executePluginCommand', id, id + '.fixture', input)).result;
-  for (const [id, entries] of fixtures) {
-    const { directory, permissions } = createProvider(id, entries);
-    await invoke('registerLocalPlugin', directory, permissions);
-    await invoke('enablePlugin', id);
+  for (const provider of providers) {
+    await enable(provider);
+    const { id } = provider.manifest;
     assert.deepEqual(await control(id), []);
   }
   console.log(
     'WORKFLOW PASS installed ' +
       fixtures.size +
-      ' real sandbox workers (all domain providers are offline mocks)'
+      ' real pooled workers (all domain providers are offline mocks)'
   );
   const grant = async (id, dir, mode) => {
     selected = dir;
@@ -484,15 +378,7 @@ async function check() {
     'WORKFLOW PASS wrong-owner, access mode, cancellation, revocation and history privacy'
   );
   for (const id of fixtures.keys()) await invoke('disablePlugin', id);
-  passed = true;
-  app.quit();
 }
-setTimeout(() => {
-  console.error('WORKFLOW TIMEOUT');
-  app.exit(3);
-}, 75000).unref();
-require(path.join(desktop, '.vite/build/index.js'));
-check().catch((error) => {
-  console.error('WORKFLOW ERROR', error);
-  app.exit(1);
-});
+
+if (!process.versions.electron) launch(__filename, group);
+else runSuite(group, providers, check);

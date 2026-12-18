@@ -7,11 +7,11 @@ import { validateMarketplaceSummary } from './lifecycle_manager';
 const fixtures = path.join(__dirname, 'fixtures');
 
 describe('local plugin fixtures', () => {
-  it('resolves the valid hybrid fixture and rejects the invalid fixture', async () => {
+  it('resolves the valid pooled fixture and rejects the invalid fixture', async () => {
     const resolver = new PluginManifestResolver();
     const valid = await resolver.resolveFromDirectory(path.join(fixtures, 'valid'));
     expect(valid.manifest.id).toBe('guyantools.fixture');
-    expect(valid.resolvedEntryPaths.worker).toContain('worker.html');
+    expect(valid.resolvedEntryPaths.worker).toContain('worker.js');
     await expect(resolver.resolveFromDirectory(path.join(fixtures, 'invalid'))).rejects.toThrow(
       'PLUGIN_TRUST_UNSUPPORTED'
     );

@@ -1,1 +1,1 @@
-globalThis.pluginAPI?.logger.info('fixture worker started');
+export async function activate(api, context, signal) { signal.throwIfAborted(); await api.lifecycle.ready(); }

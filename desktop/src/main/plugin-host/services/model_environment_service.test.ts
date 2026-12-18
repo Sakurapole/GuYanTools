@@ -107,6 +107,26 @@ describe('environment ownership and package operations', () => {
     );
     return { root, service, python };
   }
+  it('does not adopt an unmanaged managed-environment directory from the retired contract', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'guyantools-env-retired-'));
+    roots.push(root);
+    const prefix = path.join(root, 'old-env');
+    const python = path.join(prefix, process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
+    await fs.mkdir(path.dirname(python), { recursive: true });
+    await fs.writeFile(python, 'fixture');
+    const service = new ModelEnvironmentService(
+      path.join(root, 'runtime'),
+      () => ({ manifest: { modelRuntime: { pythonVersion: '3.10' } }, installSource: { type: 'builtin', value: root } }) as any,
+      () => ({}) as any,
+      async () => [{ id: 'old', label: 'Old', pythonPath: python, version: '3.10.14', kind: 'managed', prefix }],
+      async () => null,
+      () => false,
+      async (_command, args) => (args.includes('--version') ? '' : '')
+    );
+    const snapshot = await service.getEnvironmentSnapshot('guyantools.test');
+    expect(snapshot.environments).toEqual([]);
+    await expect(fs.stat(path.join(root, 'runtime', 'environment-profiles', 'guyantools.test', 'environments.json'))).rejects.toThrow();
+  });
   it('lists imported packages but forbids package writes into system environments', async () => {
     const { service } = await setup();
     expect(await service.listPackages('guyantools.test', 'base', 'pip')).toEqual([

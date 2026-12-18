@@ -42,7 +42,7 @@ async function installProbe(api, context, signal, sessions) {
 }
 
 function workerSource() {
-  const panel = fs.readFileSync(path.join(dashboard, 'src/widgets/panel.js'), 'utf8');
+  const panel = fs.readFileSync(path.join(__dirname, 'legacy-dashboard-source.js'), 'utf8');
   // Keep the real dashboard protocol, event handlers, task counters and CSS verbatim.
   const first = panel.indexOf('const sessions = new Map();');
   const last = panel.lastIndexOf('await api.lifecycle.ready();');

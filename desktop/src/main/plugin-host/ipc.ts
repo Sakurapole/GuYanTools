@@ -1,4 +1,4 @@
-import type { ExecutionEndpoint } from './execution/registry';
+import { createRuntimeDispatch, requireTopFrame, type RuntimeRoutes } from './execution/dispatch';
 import { emitPluginDomainEvent } from './domain_events';
 import { isExtensionWindow } from './extension_windows';
 import { marketplaceManagementChannels } from '@/contracts/plugin_marketplace_management';
@@ -19,16 +19,11 @@ import type {
   ModelPackageChangeInput,
   ModelPackageManager,
 } from '@/contracts/plugin_model';
-import { toPluginApiErrorPayload, PluginApiError } from './plugin_api_error';
+import { PluginApiError } from './plugin_api_error';
 import { knowledgeEditorSessions } from './knowledge_editor_sessions';
 
 let registered = false;
 const guard = new PluginContextGuard();
-
-function requireTopFrame(event: Electron.IpcMainInvokeEvent) {
-  if (!event.senderFrame || event.senderFrame !== event.sender.mainFrame)
-    throw new PluginApiError('PERMISSION_DENIED', 'REMOTE_FRAME_DENIED');
-}
 
 function getSenderPluginContext(senderId: number) {
   const context = pluginHost.getRuntimeContext(senderId);
@@ -87,15 +82,7 @@ function broadcastPluginSession(event: AndroidSessionEvent) {
   }
 }
 
-type RuntimeHandler = (
-  event: { sender: ExecutionEndpoint },
-  ...args: any[]
-) => Promise<unknown> | unknown;
-
-const runtimeRoutes: Record<
-  string,
-  { permission?: PluginPermission | PluginPermission[]; handler: RuntimeHandler }
-> = {
+const runtimeRoutes: RuntimeRoutes = {
   'plugin-runtime:models:list-python': {
     permission: 'models.execute',
     handler: (event) =>
@@ -494,10 +481,10 @@ const runtimeRoutes: Record<
   },
   'plugin-runtime:capabilities:read-grant': {
     permission: 'files.read',
-    handler: (event, handle, offset, length) =>
-      pluginHost
-        .getCapabilityRouter()
-        .readGrant(getSenderPluginContext(event.sender.id).pluginId, handle, offset, length),
+    handler: (event, handle, offset, length) => {
+      const owner=getSenderPluginContext(event.sender.id).pluginId;
+      return pluginHost.getCapabilityRouter().readGrant(owner, handle, offset, length);
+    },
   },
   'plugin-runtime:capabilities:invoke': {
     permission: 'commands.execute',
@@ -822,8 +809,13 @@ export function registerPluginHostIpcHandlers(getMainWindow: () => BrowserWindow
     pluginHost.listPluginJobs(pluginId)
   );
   ipcMain.handle('plugin-host:list-native-runtimes', async () => pluginHost.listNativeRuntimes());
-  ipcMain.handle('plugin-host:control-native-window', async (event, pluginId: string, action: import('@/contracts/native_runtime').NativeWindowAction) =>
-    pluginHost.controlNativeWindow(event.sender.id, pluginId, action)
+  ipcMain.handle(
+    'plugin-host:control-native-window',
+    async (
+      event,
+      pluginId: string,
+      action: import('@/contracts/native_runtime').NativeWindowAction
+    ) => pluginHost.controlNativeWindow(event.sender.id, pluginId, action)
   );
   ipcMain.handle('plugin-host:open-native-window', (event, pluginId: string) => {
     requireMain(event);
@@ -1003,40 +995,13 @@ export function registerPluginHostIpcHandlers(getMainWindow: () => BrowserWindow
       handler: (event, ...args) => pluginHost.runtimeExtension(event.sender.id, channel, args),
     };
   }
-  // The port, never an id in a request, selects the sender. Administrative routes
-  // are deliberately absent from this table for both transports.
-  const dispatch = async (sender: ExecutionEndpoint, channel: string, args: unknown[]) => {
-    try {
-      if (!Object.hasOwn(runtimeRoutes, channel))
-        throw new PluginApiError('PERMISSION_DENIED', 'UNKNOWN_RUNTIME_ROUTE');
-      const route = runtimeRoutes[channel];
-      const context = getSenderPluginContext(sender.id);
-      if (route.permission) {
-        const permissions = Array.isArray(route.permission) ? route.permission : [route.permission];
-        for (const permission of permissions) guard.requirePermission(context, permission);
-      }
-      return await route.handler({ sender }, ...args);
-    } catch (error) {
-      const payload = toPluginApiErrorPayload(error);
-      throw new PluginApiError(payload.code, payload.message);
-    }
-  };
+  const { dispatch, physical } = createRuntimeDispatch(
+    runtimeRoutes,
+    getSenderPluginContext,
+    guard
+  );
   pluginHost.setWorkerDispatch?.(dispatch);
-  for (const channel of Object.keys(runtimeRoutes)) {
-    ipcMain.handle(channel, async (event, ...args) => {
-      requireTopFrame(event);
-      try {
-        const context = getSenderPluginContext(event.sender.id);
-        const answer = await dispatch(event.sender, channel, args);
-        if (getSenderPluginContext(event.sender.id) !== context)
-          throw new PluginApiError('STALE_CONTEXT', 'STALE_CONTEXT');
-        return answer;
-      } catch (error) {
-        const payload = toPluginApiErrorPayload(error);
-        throw new Error(payload.code + ': ' + payload.message);
-      }
-    });
-  }
+  for (const channel of Object.keys(runtimeRoutes)) ipcMain.handle(channel, physical(channel));
 
   // Job event bridging requires the database and installed-plugin registry;
   // it is attached later in pluginHost.initialize() after dbManager.initialize().

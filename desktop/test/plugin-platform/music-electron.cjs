@@ -285,13 +285,38 @@ async function scrollCard(mode) {
     const viewport = area
       .closest('.comp-area-viewport')
       .shadowRoot.querySelector('[part=viewport]');
-    // The clean user profile has a short grid. Give it scroll range without moving the card.
-    if (mode === 'partial') area.style.minHeight = viewport.clientHeight * 3 + 'px';
+    const fixtureName = 'data-music-scroll-fixture';
+    let fixture = area.querySelector('[' + fixtureName + ']');
+    if (mode === 'partial' && !fixture) {
+      fixture = document.createElement('div');
+      fixture.setAttribute(fixtureName, '');
+      fixture.setAttribute('aria-hidden', 'true');
+      fixture.style.cssText = [
+        'position:absolute',
+        'inset:0 auto auto 0',
+        'width:1px',
+        'height:' + Math.max(viewport.clientHeight * 4, 2400) + 'px',
+        'pointer-events:none',
+        'visibility:hidden',
+      ].join(';');
+      area.appendChild(fixture);
+    }
+    if (mode !== 'reset' && viewport.scrollHeight <= viewport.clientHeight)
+      throw Error('Scroll fixture did not create viewport scroll range');
     const card = document.querySelector('.remote-plugin-widget');
     const box = card.getBoundingClientRect();
-    const top = viewport.scrollTop + box.top - viewport.getBoundingClientRect().top;
-    viewport.scrollTop = mode === 'reset' ? 0 : top + (mode === 'partial' ? 40 : box.height + 20);
-    if (mode === 'reset') area.style.removeProperty('min-height');
+    const viewportBox = viewport.getBoundingClientRect();
+    const top = viewport.scrollTop + box.top - viewportBox.top;
+    const maxScroll = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
+    if (mode === 'reset') {
+      viewport.scrollTop = 0;
+      fixture?.remove();
+      if (viewport.scrollTop !== 0) throw Error('Viewport did not reset to the top');
+      return 0;
+    }
+    const delta = mode === 'partial' ? Math.max(1, Math.min(40, box.height / 2)) : box.height + 20;
+    viewport.scrollTop = Math.min(maxScroll, top + delta);
+    if (viewport.scrollTop <= 0) throw Error(mode + ' scroll did not move viewport');
     return viewport.scrollTop;
   }, mode);
 }
@@ -652,14 +677,20 @@ async function check() {
   const scrolling = await expectOutput();
   const partial = await scrollCard('partial');
   assert(partial > 0, 'Partial scroll did not move the viewport');
+  noPrivateViews();
   await delay(260);
   const clipped = await player();
   assert(clipped.same && clipped.playing);
-  assert((await scrollCard('out')) > partial, 'Card was not scrolled out');
+  const out = await scrollCard('out');
+  assert(out > partial, 'Card was not scrolled out');
+  noPrivateViews();
   await until(async () => (await metrics()).remoteSessions.some((s) => !s.visible), 'offscreen card');
   await delay(400);
   assert.equal((await expectOutput()).id, scrolling.id, 'Scrolling restarted playback');
-  await scrollCard('reset');
+  const reset = await scrollCard('reset');
+  assert.equal(reset, 0, 'Viewport reset did not return to the top');
+  assert.equal(await run(() => !document.querySelector('[data-music-scroll-fixture]')), true, 'Scroll fixture was not removed on reset');
+  noPrivateViews();
   await until(async () => (await metrics()).remoteSessions.some((s) => s.visible), 'visible card');
   await expectCard(0, (s) => s.playing && s.volume === 37 && s.position > clipped.position, 'resume');
   console.log(

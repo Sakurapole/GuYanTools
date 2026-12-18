@@ -86,7 +86,7 @@ export function registerProcessManagerIpcHandlers(
   });
 
   ipcMain.handle('process-manager:kill', async (_event, pid: number) => {
-    if (!pid || typeof pid !== 'number') {
+    if (!Number.isSafeInteger(pid) || pid <= 0) {
       return { ok: false, message: '无效的进程 ID' };
     }
 

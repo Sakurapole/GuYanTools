@@ -14,6 +14,8 @@ import UiSliderField from '@/windows/main/components/ui/UiSliderField.vue';
 import UiTextarea from '@/windows/main/components/ui/UiTextarea.vue';
 import KnowledgeBlockEditor from './components/KnowledgeBlockEditor.vue';
 import KnowledgeTldrawCanvas from './components/KnowledgeTldrawCanvas.vue';
+import KnowledgePluginEditorDialog from './components/KnowledgePluginEditorDialog.vue';
+import { isKnowledgeDraftPlugin } from './knowledge_plugin_entry';
 import KnowledgeConversionDialog from './components/KnowledgeConversionDialog.vue';
 import KnowledgeMarkdownEditor from './components/KnowledgeMarkdownEditor.vue';
 import KnowledgeTreeNode from './components/KnowledgeTreeNode.vue';
@@ -170,7 +172,8 @@ const {
   visible: contextMenuVisible,
 } = useContextMenu();
 const knowledgeCreateMenuTrigger = ref<HTMLElement | null>(null);
-const KNOWLEDGE_CREATE_MENU_SIZE = { width: 220, height: 250 };
+const KNOWLEDGE_CREATE_MENU_SIZE = { width: 220, height: 290 };
+const draftEditorDialogOpen = ref(false);
 const searchQuery = ref('');
 const draftTitle = ref('');
 const activeInspectorTab = ref('outline');
@@ -577,7 +580,9 @@ onMounted(() => {
       ?.listContributions()
       .then((summary) => {
         // Keep open documents and their dirty flags until the user confirms closing them.
-        knowledgeEditors.value = summary.knowledgeEditors ?? [];
+        knowledgeEditors.value = (summary.knowledgeEditors ?? []).filter(
+          (editor) => !isKnowledgeDraftPlugin(editor.pluginId)
+        );
       })
       .catch(() => {
         knowledgeEditors.value = [];
@@ -1305,6 +1310,13 @@ function openKnowledgeCreateMenu(event: MouseEvent) {
       id: 'knowledge-create-block-page',
       label: '新建块页面',
       action: () => void createRootBlockPage(),
+    },
+    {
+      id: 'knowledge-open-draft-editor',
+      label: '新建或继续插件草稿',
+      action: () => {
+        draftEditorDialogOpen.value = true;
+      },
     },
     {
       id: 'knowledge-create-folder',
@@ -2852,6 +2864,7 @@ function formatFileSize(value?: number) {
           type="button"
           variant="secondary"
           title="更多"
+          label="更多：新建页面、插件草稿或管理知识库"
           size="sm"
           :disabled="store.saving"
           @click="openKnowledgeCreateMenu"
@@ -3905,6 +3918,9 @@ function formatFileSize(value?: number) {
             <UiButton type="button" variant="secondary" size="sm" @click="createRootCanvasPage">
               新建画布页面
             </UiButton>
+            <UiButton type="button" variant="secondary" size="sm" @click="draftEditorDialogOpen = true">
+              新建或继续插件草稿
+            </UiButton>
           </div>
         </div>
 
@@ -4554,6 +4570,10 @@ function formatFileSize(value?: number) {
         </section>
       </div>
     </Teleport>
+    <KnowledgePluginEditorDialog
+      v-if="draftEditorDialogOpen"
+      @close="draftEditorDialogOpen = false"
+    />
     <KnowledgeConversionDialog
       :open="Boolean(conversionMode)"
       :title="conversionDialog?.title ?? ''"

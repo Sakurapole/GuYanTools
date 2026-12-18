@@ -422,7 +422,6 @@ export function validatePluginManifest(
     }
   }
 
-  validateRemoteWidgetRuntime(manifest);
   const pooled = manifest.workerRuntime === 'pooled';
   const entry = manifest.entry;
   if (!entry || typeof entry !== 'object') {
@@ -527,6 +526,21 @@ export function validatePluginManifest(
       }
     }
   }
+
+  // All sandboxed JavaScript plugins now use one execution contract. Legacy UI/HTML
+  // workers and host-owned knowledge editors are intentionally not compatible.
+  const nativeRuntime = manifest.runtime === 'native-ui' || manifest.runtime === 'native-hybrid';
+  if (!nativeRuntime && (
+    manifest.runtime !== 'worker' ||
+    manifest.workerRuntime !== 'pooled' ||
+    manifest.executionApiVersion !== 1 ||
+    !manifest.entry?.worker ||
+    Object.keys(manifest.entry).some((key) => key !== 'worker') ||
+    (manifest.contributes?.knowledgeEditors?.length ?? 0) > 0
+  )) {
+    fail('PLUGIN_RUNTIME_INCOMPATIBLE', 'JavaScript plugins must use pooled Worker and Remote UI');
+  }
+  validateRemoteWidgetRuntime(manifest);
 }
 
 function normalizeEntry(

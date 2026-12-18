@@ -135,7 +135,7 @@ const {
   deleteWidget,
   createWidget,
   updateCategoryBackground,
-  migrateLegacyLayoutIfNeeded,
+  discardLegacyLayoutIfNeeded,
 } = useGridPersistence(STORAGE_KEY);
 
 const loadedCategoryIds = new Set<string>();
@@ -488,13 +488,9 @@ async function initializeHomeLayout(options: { resetActive?: boolean } = {}) {
     reportHomeInit('workspace-backgrounds');
     await reloadHomeLayout({ resetActive: options.resetActive });
     reportHomeInit('layout-metadata');
-    const migrated =
-      homeProfileStore.activeProfileKey === 'default' ? await migrateLegacyLayoutIfNeeded() : false;
-    reportHomeInit(migrated ? 'legacy-migrated' : 'legacy-skipped');
-    if (migrated) {
-      await reloadHomeLayout({ resetActive: options.resetActive });
-      reportHomeInit('layout-after-migration');
-    }
+    const discarded =
+      homeProfileStore.activeProfileKey === 'default' ? discardLegacyLayoutIfNeeded() : false;
+    reportHomeInit(discarded ? 'legacy-discarded' : 'legacy-skipped');
   } catch (error) {
     console.error('Failed to initialize home layout:', error);
     loadError.value = '首页布局加载失败。';
