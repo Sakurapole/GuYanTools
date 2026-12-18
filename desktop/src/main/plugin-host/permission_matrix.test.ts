@@ -32,6 +32,7 @@ function manifest(overrides: Record<string, unknown> = {}) {
 describe('permission matrix', () => {
   it('classifies permissions into default/elevated/builtin tiers', () => {
     expect(getPermissionTier('models.execute')).toBe('elevated');
+    expect(getPermissionTier('process.execute')).toBe('elevated');
     expect(getPermissionTier('workspace.read')).toBe('default');
     expect(getPermissionTier('network.fetch')).toBe('default');
     expect(getPermissionTier('files.write')).toBe('elevated');
@@ -65,6 +66,10 @@ describe('permission matrix', () => {
     const next = [...existing, 'media.playback'] as const;
     expect(getDefaultApprovedSuggestions(next)).toEqual(existing);
     expect(diffPermissionSets(next, existing)).toEqual(['media.playback']);
+  });
+
+  it('requires explicit opt-in to run a bundled EXE', () => {
+    expect(getDefaultApprovedSuggestions(['process.execute', 'files.read'])).toEqual(['files.read']);
   });
 
   it('requires an explicit opt-in to remain resident', () => {

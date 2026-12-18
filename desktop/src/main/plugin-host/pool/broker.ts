@@ -6,6 +6,7 @@ import type { PoolSlot } from './types';
 import {
   MAX_PENDING_WORKER_CALLS,
   WORKER_RPC_TIMEOUT_MS,
+  PLUGIN_PROCESS_RPC_TIMEOUT_MS,
   validWorkerRequest,
   type WorkerInbound,
 } from '@/contracts/plugin_execution';
@@ -176,7 +177,11 @@ export class BrokerSlot implements PoolSlot {
         return;
       }
       const request = (sequence = data.request);
-      const deadline = Math.min(data.deadline, Date.now() + WORKER_RPC_TIMEOUT_MS);
+      const timeout =
+        data.channel === 'plugin-runtime:process:run'
+          ? PLUGIN_PROCESS_RPC_TIMEOUT_MS
+          : WORKER_RPC_TIMEOUT_MS;
+      const deadline = Math.min(data.deadline, Date.now() + timeout);
       if (inflight >= MAX_PENDING_WORKER_CALLS || deadline <= Date.now()) {
         post({
           type: 'reply',

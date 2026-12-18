@@ -69,7 +69,8 @@ export function hasPluginContractChanged(previous: PluginManifest, next: PluginM
     previous.runtime !== next.runtime ||
     previous.workerRuntime !== next.workerRuntime ||
     previous.executionApiVersion !== next.executionApiVersion ||
-    stableSerialize(previous.entry) !== stableSerialize(next.entry)
+    stableSerialize(previous.entry) !== stableSerialize(next.entry) ||
+    stableSerialize(previous.bundledProcesses) !== stableSerialize(next.bundledProcesses)
   );
 }
 

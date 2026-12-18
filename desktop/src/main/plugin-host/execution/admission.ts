@@ -1,4 +1,5 @@
 import { app } from 'electron';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { lstat, readFile, realpath } from 'node:fs/promises';
 import type { InstalledPluginRecord } from '@/contracts/plugin_host';
@@ -13,6 +14,41 @@ export interface Approval {
   sha256: string;
   cohort: string;
 }
+function processPlatform() {
+  if (process.platform === 'win32' && process.arch === 'x64') return 'win32-x64' as const;
+  if (process.platform === 'win32' && process.arch === 'arm64') return 'win32-arm64' as const;
+  return undefined;
+}
+
+async function hasApprovedBundledProcess(record: InstalledPluginRecord, root: string) {
+  const platform = processPlatform();
+  const declarations = record.manifest.bundledProcesses;
+  if (!platform || !declarations || !record.approvedPermissions.includes('process.execute'))
+    return false;
+  const packageRoot = await realpath(root);
+  for (const declaration of Object.values(declarations)) {
+    const relative = declaration.platforms[platform];
+    const expected = declaration.sha256[platform];
+    if (!relative || !expected) return false;
+    const resolved = path.resolve(packageRoot, relative);
+    const relativeToRoot = path.relative(packageRoot, resolved);
+    if (
+      !relativeToRoot ||
+      relativeToRoot === '..' ||
+      relativeToRoot.startsWith('..' + path.sep) ||
+      path.isAbsolute(relativeToRoot)
+    )
+      return false;
+    const stat = await lstat(resolved);
+    if (!stat.isFile() || stat.isSymbolicLink()) return false;
+    const actual = createHash('sha256')
+      .update(await readFile(resolved))
+      .digest('hex');
+    if (actual.toLowerCase() !== expected.toLowerCase()) return false;
+  }
+  return true;
+}
+
 // Build policy comes from the platform build, not the plugin directory. Local development
 // and the packaged app must never infer an L1 grant from an id, a path or a self-signature.
 async function approvals(record: InstalledPluginRecord): Promise<readonly Approval[]> {
@@ -69,6 +105,15 @@ export async function prepareWorker(
       /^[\w.-]{1,64}$/.test(a.cohort)
   );
   const source = record.installSource.type;
+  if (await hasApprovedBundledProcess(record, root)) {
+    return {
+      domain:
+        'L1:process-approved:' +
+        JSON.stringify([record.manifest.id, sha, workspaceKey, workspaceEpoch]),
+      source: code.toString('utf8'),
+      sha,
+    };
+  }
   const decision = decideIsolation(
     {
       authorized: true,

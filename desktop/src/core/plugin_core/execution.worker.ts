@@ -4,6 +4,7 @@ import {
   EXECUTION_PROTOCOL,
   MAX_PENDING_WORKER_CALLS,
   WORKER_RPC_TIMEOUT_MS,
+  PLUGIN_PROCESS_RPC_TIMEOUT_MS,
   type WorkerBootstrap,
   type WorkerInbound,
   type WorkerOutbound,
@@ -50,11 +51,15 @@ scope.onmessage = async ({ ports: [port], data: { source, context, protocol } })
         if (abort.signal.aborted) return reject(new Error('STALE_CONTEXT'));
         if (pending.size >= MAX_PENDING_WORKER_CALLS) return reject(new Error('QUOTA_EXCEEDED'));
         const request = ++sequence;
-        const deadline = Date.now() + WORKER_RPC_TIMEOUT_MS;
+        const requestTimeout =
+          channel === 'plugin-runtime:process:run'
+            ? PLUGIN_PROCESS_RPC_TIMEOUT_MS
+            : WORKER_RPC_TIMEOUT_MS;
+        const deadline = Date.now() + requestTimeout;
         const timer = setTimeout(() => {
           pending.delete(request);
           reject(new Error('PLUGIN_REQUEST_TIMEOUT'));
-        }, WORKER_RPC_TIMEOUT_MS);
+        }, requestTimeout);
         pending.set(request, { resolve, reject, timer });
         try {
           post({ type: 'invoke', request, deadline, channel, args });
@@ -97,10 +102,17 @@ scope.onmessage = async ({ ports: [port], data: { source, context, protocol } })
       clearTimeout(call.timer);
       if (data.ok === true) call.resolve(data.result);
       else {
-        const detail = typeof data.error === 'string' ? data.error :
-          (data.error && typeof data.error === 'object' && ('code' in data.error || 'message' in data.error)
-            ? String((data.error as { code?: unknown; message?: unknown }).code ?? (data.error as { message?: unknown }).message)
-            : 'TOOL_FAILED');
+        const detail =
+          typeof data.error === 'string'
+            ? data.error
+            : data.error &&
+                typeof data.error === 'object' &&
+                ('code' in data.error || 'message' in data.error)
+              ? String(
+                  (data.error as { code?: unknown; message?: unknown }).code ??
+                    (data.error as { message?: unknown }).message
+                )
+              : 'TOOL_FAILED';
         call.reject(Object.assign(new Error(detail), { code: detail, retryable: data.retryable }));
       }
     } else if (data.type === 'notify') {

@@ -47,6 +47,7 @@ export type PluginPermission =
   | 'navigation.open'
   | 'ui.contribute'
   | 'ui.native-window'
+  | 'process.execute'
   | 'commands.execute'
   | 'system.dialog'
   | 'system.clipboard'
@@ -199,6 +200,7 @@ export interface PluginManifest extends PluginActivationPolicy {
   settings?: Record<string, PluginSettingSchema>;
   modelRuntime?: PluginModelRuntime;
   nativeUi?: PluginNativeUiDeclaration;
+  bundledProcesses?: import('@guyantools/plugin-sdk').BundledProcesses;
   /** Capabilities this plugin expects other enabled plugins to provide. */
   dependencies?: PluginCapabilityDependency[];
 }
@@ -210,6 +212,8 @@ export interface ResolvedPluginEntryPaths {
 }
 
 export interface PluginInstallSource {
+  /** Host-issued digest of the user-confirmed package. Never read from the manifest. */
+  processApproval?: string;
   type: 'git' | 'marketplace' | 'local' | 'builtin' | 'npm';
   value?: string;
   url?: string;
@@ -341,6 +345,7 @@ export interface PluginCapabilitySummary {
   system: string[];
   observability: string[];
   network: string[];
+  process: string[];
   downloads: string[];
   jobs: string[];
   files: string[];
@@ -388,7 +393,8 @@ export function supportsStandaloneWindow(record: InstalledPluginRecord): boolean
 export function getPluginStartupPage(record: InstalledPluginRecord) {
   const { manifest } = record;
   if (
-    (manifest.workerRuntime !== 'pooled' && ((manifest.runtime !== 'ui' && manifest.runtime !== 'hybrid') || !manifest.entry.ui)) ||
+    (manifest.workerRuntime !== 'pooled' &&
+      ((manifest.runtime !== 'ui' && manifest.runtime !== 'hybrid') || !manifest.entry.ui)) ||
     !manifest.permissions.includes('ui.contribute') ||
     !record.approvedPermissions.includes('ui.contribute')
   )
@@ -470,8 +476,17 @@ export interface PluginHostRuntimeMetrics extends PluginRuntimeMetrics {
 }
 
 export interface PluginHostApi
-  extends PluginStateManagementApi, PluginRuntimeMetricsApi, PluginMarketplaceManagementApi, RemoteHostApi {
-  mountRemotePage(input: {pluginId:string;pageId:string;width:number;height:number}): Promise<string>;
+  extends
+    PluginStateManagementApi,
+    PluginRuntimeMetricsApi,
+    PluginMarketplaceManagementApi,
+    RemoteHostApi {
+  mountRemotePage(input: {
+    pluginId: string;
+    pageId: string;
+    width: number;
+    height: number;
+  }): Promise<string>;
   stopPluginPlayback(pluginId: string): Promise<void>;
   listPluginRuntimeMetrics: () => Promise<PluginHostRuntimeMetrics[]>;
   onWidgetUpdated: (
@@ -505,8 +520,13 @@ export interface PluginHostApi
   listContributions: () => Promise<PluginContributionsSummary>;
   listPluginJobs: (pluginId: string) => Promise<import('./plugin_media').JobRecord[]>;
   listNativeRuntimes: () => Promise<import('./native_runtime').NativeRuntimeHandleSummary[]>;
-  controlNativeWindow: (pluginId: string, action: import('./native_runtime').NativeWindowAction) => Promise<void>;
-  onNativeRuntimesChanged: (listener: (runtimes: import('./native_runtime').NativeRuntimeHandleSummary[]) => void) => () => void;
+  controlNativeWindow: (
+    pluginId: string,
+    action: import('./native_runtime').NativeWindowAction
+  ) => Promise<void>;
+  onNativeRuntimesChanged: (
+    listener: (runtimes: import('./native_runtime').NativeRuntimeHandleSummary[]) => void
+  ) => () => void;
   openNativeWindow: (pluginId: string) => Promise<void>;
   stopNativeRuntime: (pluginId: string) => Promise<void>;
   executeMenuCommand: (
@@ -646,6 +666,7 @@ export interface PluginRuntimeStorageApi {
 }
 
 export interface PluginRuntimeApi {
+  process: import('@guyantools/plugin-sdk').PluginProcessApi;
   i18n: import('@guyantools/plugin-sdk').PluginRuntimeApi['i18n'];
   widgets: import('@guyantools/plugin-sdk').PluginRuntimeApi['widgets'];
   getContext: () => Promise<PluginRuntimeContext>;

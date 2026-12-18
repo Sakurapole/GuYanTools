@@ -3,6 +3,7 @@ import type { PluginRuntimeContext } from './plugin_host';
 // Only the main process owns the binding. No identity, permission or slot field is accepted on RPC.
 export const EXECUTION_PROTOCOL = 1;
 export const WORKER_RPC_TIMEOUT_MS = 120_000;
+export const PLUGIN_PROCESS_RPC_TIMEOUT_MS = 30 * 60 * 1000;
 export const MAX_PENDING_WORKER_CALLS = 128;
 export interface WorkerBootstrap {
   protocol: typeof EXECUTION_PROTOCOL;

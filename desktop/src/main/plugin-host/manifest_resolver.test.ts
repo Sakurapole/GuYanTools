@@ -41,27 +41,61 @@ describe('plugin manifest validation', () => {
   it('rejects legacy HTML workers before any package registration', async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'guyan-remote-'));
     try {
-      const input = manifest({ runtime: 'worker', workerRuntime: 'browser', entry: { worker: 'dist/worker.html' }, permissions: ['ui.contribute'] });
+      const input = manifest({
+        runtime: 'worker',
+        workerRuntime: 'browser',
+        entry: { worker: 'dist/worker.html' },
+        permissions: ['ui.contribute'],
+      });
       await fs.writeJSON(path.join(root, 'guyantools.plugin.json'), input);
       await fs.ensureDir(path.join(root, 'dist'));
       await fs.writeFile(path.join(root, 'dist/worker.html'), '<html></html>');
-      await expect(new PluginManifestResolver().resolveFromDirectory(root)).rejects.toThrow('PLUGIN_RUNTIME_INCOMPATIBLE');
-    } finally { await fs.remove(root); }
+      await expect(new PluginManifestResolver().resolveFromDirectory(root)).rejects.toThrow(
+        'PLUGIN_RUNTIME_INCOMPATIBLE'
+      );
+    } finally {
+      await fs.remove(root);
+    }
   });
 
   it('rejects legacy hybrid/custom-card packages before registration', async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'guyan-mixed-'));
     try {
-      const input = manifest({ runtime: 'hybrid', entry: { ui: 'dist/index.html', worker: 'dist/worker.html' }, permissions: ['ui.contribute'], contributes: { widgets: [{ id: 'html', title: 'HTML', render: 'custom', entry: 'dist/card.html' }] } });
+      const input = manifest({
+        runtime: 'hybrid',
+        entry: { ui: 'dist/index.html', worker: 'dist/worker.html' },
+        permissions: ['ui.contribute'],
+        contributes: {
+          widgets: [{ id: 'html', title: 'HTML', render: 'custom', entry: 'dist/card.html' }],
+        },
+      });
       await fs.writeJSON(path.join(root, 'guyantools.plugin.json'), input);
       await fs.outputFile(path.join(root, 'dist/worker.html'), '<html></html>');
-      await expect(new PluginManifestResolver().resolveFromDirectory(root)).rejects.toThrow('PLUGIN_RUNTIME_INCOMPATIBLE');
-    } finally { await fs.remove(root); }
+      await expect(new PluginManifestResolver().resolveFromDirectory(root)).rejects.toThrow(
+        'PLUGIN_RUNTIME_INCOMPATIBLE'
+      );
+    } finally {
+      await fs.remove(root);
+    }
   });
 
   it('rejects knowledge editor contributions because the current standard uses Remote UI pages', async () => {
-    const editor = { id: 'legacy', title: 'Legacy', pageId: 'editor', workerRequired: false, formats: [{ id: 'text', displayName: 'Text', extensions: ['.txt'] }], capabilities: ['open'] };
-    expect(() => validatePluginManifest(manifest({ permissions: ['files.read','files.write'], contributes: { pages: [{ id: 'editor', title: 'Editor' }], knowledgeEditors: [editor] } }))).toThrow('PLUGIN_RUNTIME_INCOMPATIBLE');
+    const editor = {
+      id: 'legacy',
+      title: 'Legacy',
+      pageId: 'editor',
+      workerRequired: false,
+      formats: [{ id: 'text', displayName: 'Text', extensions: ['.txt'] }],
+      capabilities: ['open'],
+    };
+    expect(() =>
+      validatePluginManifest(
+        manifest({
+          permissions: ['files.read', 'files.write'],
+          contributes: { pages: [{ id: 'editor', title: 'Editor' }], knowledgeEditors: [editor] },
+        })
+      )
+    ).toThrow('PLUGIN_RUNTIME_INCOMPATIBLE');
   });
 
   it('accepts an optional boolean DevTools button declaration', async () => {
@@ -212,6 +246,32 @@ describe('plugin manifest validation', () => {
     ).not.toThrow();
   });
 
+  it('requires both process permission and a safe digest-pinned tool declaration', () => {
+    const tool = (file: string) => ({
+      convert: {
+        platforms: { 'win32-x64': file },
+        sha256: { 'win32-x64': 'a'.repeat(64) },
+      },
+    });
+    const permissions = ['process.execute'];
+    const bundledProcesses = tool('bin/tool.exe');
+    expect(() => validatePluginManifest(manifest({ permissions, bundledProcesses }))).not.toThrow();
+    expect(() => validatePluginManifest(manifest({ bundledProcesses }))).toThrow(
+      'PLUGIN_PROCESS_PERMISSION_REQUIRED'
+    );
+    for (const file of [
+      '../tool.exe',
+      'bin/../tool.exe',
+      'C:/tool.exe',
+      'bin/test.cmd',
+      'bin/nul.exe',
+      'bin/a:stream.exe',
+    ])
+      expect(() =>
+        validatePluginManifest(manifest({ permissions, bundledProcesses: tool(file) }))
+      ).toThrow('PLUGIN_PROCESS_INVALID');
+  });
+
   it('allows native UI only through explicit trusted built-in validation', async () => {
     const { validatePluginManifest } = await import('./manifest_resolver');
     const nativeUi = {
@@ -231,21 +291,36 @@ describe('plugin manifest validation', () => {
       trustLevel: 'trusted',
     });
     expect(() => validatePluginManifest(nativeManifest)).toThrow('PLUGIN_NATIVE_UI_INVALID');
-    expect(() => validatePluginManifest(nativeManifest, { allowTrustedNative: true })).not.toThrow();
-    expect(() => validatePluginManifest({
-      ...nativeManifest,
-      nativeUi: { ...nativeUi, tokensVersion: '2.0.0' },
-    }, { allowTrustedNative: true })).toThrow('PLUGIN_NATIVE_UI_INVALID');
-    expect(() => validatePluginManifest({ ...nativeManifest, trustLevel: 'sandboxed' }, { allowTrustedNative: true }))
-      .toThrow('PLUGIN_NATIVE_UI_INVALID');
-    expect(() => validatePluginManifest(manifest({
-      runtime: 'native-ui',
-      entry: {},
-      workerRuntime: undefined,
-      executionApiVersion: undefined,
-      nativeUi: { ...nativeUi, entry: { win32: '../widget.exe' } },
-      permissions: ['ui.native-window'],
-    }))).toThrow('PLUGIN_NATIVE_UI_INVALID');
+    expect(() =>
+      validatePluginManifest(nativeManifest, { allowTrustedNative: true })
+    ).not.toThrow();
+    expect(() =>
+      validatePluginManifest(
+        {
+          ...nativeManifest,
+          nativeUi: { ...nativeUi, tokensVersion: '2.0.0' },
+        },
+        { allowTrustedNative: true }
+      )
+    ).toThrow('PLUGIN_NATIVE_UI_INVALID');
+    expect(() =>
+      validatePluginManifest(
+        { ...nativeManifest, trustLevel: 'sandboxed' },
+        { allowTrustedNative: true }
+      )
+    ).toThrow('PLUGIN_NATIVE_UI_INVALID');
+    expect(() =>
+      validatePluginManifest(
+        manifest({
+          runtime: 'native-ui',
+          entry: {},
+          workerRuntime: undefined,
+          executionApiVersion: undefined,
+          nativeUi: { ...nativeUi, entry: { win32: '../widget.exe' } },
+          permissions: ['ui.native-window'],
+        })
+      )
+    ).toThrow('PLUGIN_NATIVE_UI_INVALID');
   });
 
   it('rejects undeclared or ambiguous contributed commands before installation', async () => {
@@ -530,13 +605,26 @@ it('resolves pooled pages, logical widget entries, lazy defaults and verified as
   const worker = 'export async function activate() {}';
   const hash = (text: string) => createHash('sha256').update(text).digest('hex');
   const input = manifest({
-    schemaVersion: '1.1', hostVersionRange: '>=1.2.0', runtime: 'worker',
-    workerRuntime: 'pooled', executionApiVersion: 1, entry: { worker: 'dist/worker.js' },
+    schemaVersion: '1.1',
+    hostVersionRange: '>=1.2.0',
+    runtime: 'worker',
+    workerRuntime: 'pooled',
+    executionApiVersion: 1,
+    entry: { worker: 'dist/worker.js' },
     permissions: ['ui.contribute', 'media.playback'],
     contributes: {
       pages: [{ id: 'main', title: 'Main' }],
-      widgets: [{ id: 'panel', title: 'Panel', render: 'remote', target: 'home',
-        pageId: 'main', entry: 'dist/widgets/panel.js', remoteUiVersion: 1 }],
+      widgets: [
+        {
+          id: 'panel',
+          title: 'Panel',
+          render: 'remote',
+          target: 'home',
+          pageId: 'main',
+          entry: 'dist/widgets/panel.js',
+          remoteUiVersion: 1,
+        },
+      ],
     },
   });
   const resolve = () => new PluginManifestResolver().resolveFromDirectory(root);
@@ -545,13 +633,18 @@ it('resolves pooled pages, logical widget entries, lazy defaults and verified as
     await fs.writeJSON(file, input);
     await fs.outputFile(path.join(root, 'dist/worker.js'), worker);
     const result = await resolve();
-    expect(result.manifest).toMatchObject({ workerRuntime: 'pooled', executionApiVersion: 1,
-      activationEvents: ['onCommand', 'onWidgetVisible', 'onPage', 'onEvent'] });
+    expect(result.manifest).toMatchObject({
+      workerRuntime: 'pooled',
+      executionApiVersion: 1,
+      activationEvents: ['onCommand', 'onWidgetVisible', 'onPage', 'onEvent'],
+    });
     expect(result.resolvedEntryPaths).toEqual({ worker: path.join(root, 'dist/worker.js') });
     await fs.writeJSON(file, { ...input, activationEvents: ['onPage:main'] });
     await fs.outputFile(path.join(root, 'dist/assets/song.ogg'), 'music');
     await fs.writeJSON(path.join(root, 'dist/worker.bundle.json'), {
-      executionApiVersion: 1, workerSha256: hash(worker), widgets: { panel: 'dist/widgets/panel.js' },
+      executionApiVersion: 1,
+      workerSha256: hash(worker),
+      widgets: { panel: 'dist/widgets/panel.js' },
       assets: { 'dist/assets/song.ogg': hash('music') },
     });
     expect((await resolve()).manifest.activationEvents).toEqual(['onPage:main']);
@@ -559,8 +652,12 @@ it('resolves pooled pages, logical widget entries, lazy defaults and verified as
     await expect(resolve()).rejects.toThrow('SHA-256 mismatch');
     await fs.outputFile(path.join(root, 'dist/worker.js'), '<html>not JS</html>');
     await expect(resolve()).rejects.toThrow('PLUGIN_ENTRY_INVALID');
-    for (const change of [{ executionApiVersion: 2 }, { workerRuntime: 'browser' },
-      { hostVersionRange: '>=1.1.0' }, { entry: { ui: 'dist/index.html', worker: 'dist/worker.js' } }]) {
+    for (const change of [
+      { executionApiVersion: 2 },
+      { workerRuntime: 'browser' },
+      { hostVersionRange: '>=1.1.0' },
+      { entry: { ui: 'dist/index.html', worker: 'dist/worker.js' } },
+    ]) {
       await fs.writeJSON(file, { ...input, ...change });
       await expect(resolve()).rejects.toThrow(/PLUGIN_(RUNTIME|HOST_VERSION|ENTRY)/);
     }

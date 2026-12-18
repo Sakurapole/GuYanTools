@@ -105,7 +105,12 @@ export class FileGrantService {
     return grant;
   }
 
-  resolve(pluginId: string, grantId: string, targetPath: string, mode: 'read' | 'write') {
+  resolve(
+    pluginId: string,
+    grantId: string,
+    targetPath: string,
+    mode: 'read' | 'write' | 'read-write'
+  ) {
     const grant = this.require(pluginId, grantId);
     if (grant.accessMode !== 'read-write' && grant.accessMode !== mode)
       throw new Error('PLUGIN_FILE_ACCESS_DENIED');

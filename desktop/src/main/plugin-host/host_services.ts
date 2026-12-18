@@ -7,6 +7,7 @@ import type { NotificationPayload } from '@/contracts/notification';
 import { showNotification } from '../windows';
 import { NetworkService } from './services/network_service';
 import { FileGrantService } from './services/file_grant_service';
+import { PluginProcessService, type PluginProcessRecord } from './services/process_service';
 import { DownloadsService } from './services/downloads_service';
 import { MediaService } from './services/media_service';
 import { SecretService } from './services/secret_service';
@@ -164,12 +165,16 @@ export class HostServiceRegistry {
   readonly files = new FileGrantService();
   readonly secrets: SecretService;
   readonly network: NetworkService;
+  readonly process: PluginProcessService;
   readonly downloads: DownloadsService;
   readonly media: MediaService;
   readonly android: AndroidHostService;
   private readonly pluginDataRoot: string;
 
-  constructor(pluginDataRoot = path.join(process.cwd(), 'guyantools-plugin-data')) {
+  constructor(
+    pluginDataRoot = path.join(process.cwd(), 'guyantools-plugin-data'),
+    resolveProcessRecord?: (pluginId: string) => PluginProcessRecord | undefined
+  ) {
     this.pluginDataRoot = pluginDataRoot;
     this.storage = new StorageService(getPluginDatabase, this.quota.getLimits().storageBytes);
     this.commands = new CommandService(this.commandRouter);
@@ -179,6 +184,11 @@ export class HostServiceRegistry {
       (pluginId, key) => this.secrets.get(pluginId, key),
       undefined,
       this.quota
+    );
+    this.process = new PluginProcessService(
+      this.files,
+      (pluginId) => resolveProcessRecord?.(pluginId),
+      (pluginId, message, meta) => this.observability.info(pluginId, message, meta)
     );
     this.downloads = new DownloadsService(this.network, this.files);
     this.media = new MediaService(this.files, undefined, undefined, (pluginId, key) =>
@@ -272,6 +282,7 @@ export class HostServiceRegistry {
       system: this.system.getCapabilities(),
       observability: this.observability.getCapabilities(),
       network: ['network.fetch'],
+      process: ['process.run'],
       downloads: ['downloads.direct'],
       jobs: ['jobs.create', 'jobs.list', 'jobs.update', 'jobs.onEvent'],
       files: [

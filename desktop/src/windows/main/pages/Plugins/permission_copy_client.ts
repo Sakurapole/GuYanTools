@@ -34,6 +34,12 @@ const PERMISSION_META: Array<{
     description: '仅内置插件可使用',
   },
   {
+    permission: 'process.execute',
+    tier: 'elevated',
+    title: '运行插件包内 EXE',
+    description: '在用户确认后运行插件包声明的外部工具；该程序以当前用户身份执行',
+  },
+  {
     permission: 'observability.logs',
     tier: 'default',
     title: '写入插件日志',
@@ -221,10 +227,12 @@ const PERMISSION_META: Array<{
   },
 ];
 
-export function getRemoteInstallPermissions(declared: readonly PluginPermission[]): PluginPermission[] {
+export function getRemoteInstallPermissions(
+  declared: readonly PluginPermission[]
+): PluginPermission[] {
   return declared.filter((permission) => {
     const tier = getPermissionTier(permission);
-    return tier === 'default' || tier === 'elevated';
+    return tier === 'default' || (tier === 'elevated' && permission !== 'process.execute');
   });
 }
 
@@ -243,5 +251,7 @@ export function getPermissionTier(permission: PluginPermission): PermissionTier 
 export function getDefaultApprovedSuggestions(
   declared: readonly PluginPermission[]
 ): PluginPermission[] {
-  return declared.filter((permission) => getPermissionTier(permission) !== 'builtin');
+  return declared.filter(
+    (permission) => getPermissionTier(permission) !== 'builtin' && permission !== 'process.execute'
+  );
 }

@@ -48,6 +48,7 @@ import type {
   PluginPermissionCopy,
 } from '@/contracts/plugin_host';
 import { HostServiceRegistry } from './host_services';
+import { resolvePluginProcessRecord, type PluginProcessRecord } from './services/process_service';
 import { PluginContributionAssembler } from './contribution_assembler';
 import { PluginLifecycleManager } from './lifecycle_manager';
 import type { GitPluginInstallInput } from './lifecycle_manager';
@@ -90,7 +91,11 @@ import {
   type NativeScreenshotRecognitionInput,
   type NativeScreenshotSessionRequest,
 } from '@/contracts/native_screenshot';
-import { BUILTIN_NATIVE_PLUGIN_IDS, BuiltinNativePlugins, isAllowedBuiltinNativeManifest } from './builtin_native_plugins';
+import {
+  BUILTIN_NATIVE_PLUGIN_IDS,
+  BuiltinNativePlugins,
+  isAllowedBuiltinNativeManifest,
+} from './builtin_native_plugins';
 import { NativeServices } from './native_services';
 import { NativeScreenshotHost } from '@/main/screenshot/native_host';
 import { showScreenshotWindow } from '@/main/screenshot/window';
@@ -111,7 +116,10 @@ export class PluginHost {
   private readonly pluginManager = new PluginManager({ baseDir: PLUGIN_INSTALL_DIR });
   private readonly startup = new PluginStartupPolicy();
   private readonly registry = new PluginRegistry(REGISTRY_FILE);
-  private readonly hostServices = new HostServiceRegistry(path.join(PLUGIN_INSTALL_DIR, 'data'));
+  private readonly hostServices = new HostServiceRegistry(
+    path.join(PLUGIN_INSTALL_DIR, 'data'),
+    (pluginId) => this.resolvePluginProcessRecord(pluginId)
+  );
   readonly backups = new PluginBackupService(
     this.hostServices.storage,
     (id) => this.registry.get(id)?.manifest,
@@ -231,16 +239,21 @@ export class PluginHost {
   private nativePlugins?: BuiltinNativePlugins;
   private readonly activeNativePlugins = new Set<string>();
   private readonly nativeLaunches = new Map<string, Promise<NativeRuntimeHandle>>();
-  private readonly nativeServices: NativeServices = new NativeServices(this.hostServices, () => this.getJobService(),
+  private readonly nativeServices: NativeServices = new NativeServices(
+    this.hostServices,
+    () => this.getJobService(),
     (pluginId, generation, channel, payload) => {
       const runtime = this.nativeRuntimes.get(pluginId);
-      if (runtime?.generation === generation) runtime.send({ version: 1, type: 'event', channel, payload });
-    });
+      if (runtime?.generation === generation)
+        runtime.send({ version: 1, type: 'event', channel, payload });
+    }
+  );
   private readonly nativeRuntimes: NativeRuntimeManager = new NativeRuntimeManager({
     onRemoved: (id) => this.nativeServices.disposePlugin(id),
     onChanged: () => {
       const contents = this.mainWindow?.webContents;
-      if (contents && !contents.isDestroyed()) contents.send('plugin-host:native-runtimes-changed', this.listNativeRuntimes());
+      if (contents && !contents.isDestroyed())
+        contents.send('plugin-host:native-runtimes-changed', this.listNativeRuntimes());
     },
     createProcess: async (context) => {
       if (!context.rootPath) throw new Error('NATIVE_RUNTIME_ROOT_UNAVAILABLE');
@@ -253,8 +266,13 @@ export class PluginHost {
     onRequest: async (pluginId, message) => {
       const record = this.registry.get(pluginId);
       const generation = this.nativeRuntimes.get(pluginId)?.generation;
-      if (!record || !this.nativePlugins || generation === undefined ||
-          !message.id?.startsWith(`${generation}:`) || !this.activeNativePlugins.has(pluginId)) {
+      if (
+        !record ||
+        !this.nativePlugins ||
+        generation === undefined ||
+        !message.id?.startsWith(`${generation}:`) ||
+        !this.activeNativePlugins.has(pluginId)
+      ) {
         throw new Error('NATIVE_RUNTIME_PERMISSION_DENIED');
       }
       this.nativePlugins.assertTrusted(record);
@@ -272,7 +290,12 @@ export class PluginHost {
             permissions: record.approvedPermissions,
           };
         default:
-          return this.nativeServices.request(record, generation, message.channel ?? '', message.payload);
+          return this.nativeServices.request(
+            record,
+            generation,
+            message.channel ?? '',
+            message.payload
+          );
       }
     },
   });
@@ -601,6 +624,7 @@ export class PluginHost {
     for (const record of this.registry.list())
       await this.modelRuntime.disposePlugin(record.manifest.id);
     await this.runtimeRouter.stopAll();
+    this.hostServices.process?.stopAll?.();
     await this.nativeRuntimes.stopAll('app-quit');
     await this.nativeScreenshotHost.dispose();
     this.devChannel.stop();
@@ -698,8 +722,16 @@ export class PluginHost {
     });
   }
 
-  private async resetBuiltinStateIfContractChanged(previous: InstalledPluginRecord | undefined, next: PluginManifest) {
-    if (previous && previous.manifest.version === next.version && previous.manifest.workerRuntime === next.workerRuntime) return;
+  private async resetBuiltinStateIfContractChanged(
+    previous: InstalledPluginRecord | undefined,
+    next: PluginManifest
+  ) {
+    if (
+      previous &&
+      previous.manifest.version === next.version &&
+      previous.manifest.workerRuntime === next.workerRuntime
+    )
+      return;
     // The product explicitly does not migrate legacy plugin state. Clear even
     // when the registry entry is absent so orphaned v2/legacy rows cannot revive.
     await this.hostServices.storage.removePluginState(next.id);
@@ -714,17 +746,26 @@ export class PluginHost {
 
   private async discardLegacyHomePluginWidgets() {
     const db = dbManager.getDatabase() as any;
-    if (typeof db.listHomeWorkspaces !== 'function' || typeof db.getHomeLayoutMetadata !== 'function' || typeof db.deleteHomeWidget !== 'function') return;
+    if (
+      typeof db.listHomeWorkspaces !== 'function' ||
+      typeof db.getHomeLayoutMetadata !== 'function' ||
+      typeof db.deleteHomeWidget !== 'function'
+    )
+      return;
     const current = new Set(this.registry.list().map((record) => record.manifest.id));
     const isCurrent = (pluginId: string) => {
       const record = this.registry.get(pluginId);
       if (!record) return false;
       const { manifest } = record;
       if (manifest.runtime === 'native-ui' || manifest.runtime === 'native-hybrid') return true;
-      return manifest.runtime === 'worker' && manifest.workerRuntime === 'pooled' &&
-        manifest.executionApiVersion === 1 && !!manifest.entry.worker &&
+      return (
+        manifest.runtime === 'worker' &&
+        manifest.workerRuntime === 'pooled' &&
+        manifest.executionApiVersion === 1 &&
+        !!manifest.entry.worker &&
         Object.keys(manifest.entry).every((key) => key === 'worker') &&
-        !(manifest.contributes?.knowledgeEditors?.length);
+        !manifest.contributes?.knowledgeEditors?.length
+      );
     };
     for (const workspace of await db.listHomeWorkspaces()) {
       const layout = await db.getHomeLayoutMetadata(workspace.key);
@@ -733,7 +774,11 @@ export class PluginHost {
           if (widget.sourceType !== 'plugin') continue;
           let config = widget.widgetConfig;
           if (typeof config === 'string') {
-            try { config = JSON.parse(config); } catch { config = undefined; }
+            try {
+              config = JSON.parse(config);
+            } catch {
+              config = undefined;
+            }
           }
           const pluginId = config?.pluginId;
           if (typeof pluginId !== 'string' || !current.has(pluginId) || !isCurrent(pluginId))
@@ -916,6 +961,28 @@ export class PluginHost {
     this.hostServices.resetPluginQuota(pluginId);
   }
 
+  private resolvePluginProcessRecord(pluginId: string): PluginProcessRecord | undefined {
+    const record = this.registry.get(pluginId);
+    if (!record) return undefined;
+    let root: string | undefined;
+    if (record.installSource.type === 'local') {
+      root = record.localPath ?? record.installSource.value;
+      if (
+        root &&
+        ['guyantools.plugin.json', 'plugin.json'].includes(path.basename(root).toLowerCase())
+      )
+        root = path.dirname(root);
+    } else if (record.installSource.type === 'npm') {
+      const packageName = record.packageName ?? record.installSource.value;
+      if (packageName) root = path.join(PLUGIN_INSTALL_DIR, 'node_modules', packageName);
+    } else if (record.installSource.type === 'marketplace' || record.installSource.type === 'git') {
+      root = path.join(PLUGIN_INSTALL_DIR, 'current', pluginId);
+    } else {
+      root = record.localPath ?? record.installSource.value;
+    }
+    return resolvePluginProcessRecord(record, root);
+  }
+
   private async cleanupPluginRuntime(pluginId: string) {
     this.activeNativePlugins.delete(pluginId);
     this.nativeLaunches.delete(pluginId);
@@ -931,6 +998,7 @@ export class PluginHost {
     this.backgroundTasks.unregister(pluginId);
     await this.activation.unregister(pluginId);
     await this.modelRuntime.disposePlugin(pluginId);
+    this.hostServices.process?.stopPlugin?.(pluginId);
     await this.hostServices.android.stopSessionsForOwner(pluginId);
     await this.runtimeRouter.stopWorker(pluginId).catch((): void => undefined);
     await this.nativeRuntimes.stop(pluginId, 'plugin-cleanup');
@@ -1216,7 +1284,10 @@ export class PluginHost {
           : undefined;
         try {
           execution.signal.throwIfAborted();
-          if (record.manifest.nativeUi && !this.runtimeRouter.hasWorkerCommand(pluginId, command.id)) {
+          if (
+            record.manifest.nativeUi &&
+            !this.runtimeRouter.hasWorkerCommand(pluginId, command.id)
+          ) {
             return await this.invokeNativeCommand(pluginId, command.id, payload);
           }
           return await this.runtimeRouter.invokeCommand(pluginId, command.id, payload, execution);
@@ -2019,7 +2090,8 @@ export class PluginHost {
   private async ensureNativeRuntime(record: InstalledPluginRecord): Promise<NativeRuntimeHandle> {
     const id = record.manifest.id;
     const catalog = this.nativePlugins;
-    if (!catalog || !this.activeNativePlugins.has(id)) throw new Error('NATIVE_RUNTIME_UNAVAILABLE');
+    if (!catalog || !this.activeNativePlugins.has(id))
+      throw new Error('NATIVE_RUNTIME_UNAVAILABLE');
     catalog.assertTrusted(record);
     const pending = this.nativeLaunches.get(id);
     if (pending) return pending;
@@ -2029,10 +2101,19 @@ export class PluginHost {
       if (this.nativeLaunches.get(id) !== launch || !this.activeNativePlugins.has(id))
         throw new Error('NATIVE_RUNTIME_STOPPED');
       this.permissionManager.validateApprovedPermissions(manifest, record.approvedPermissions);
-      const handle = await this.nativeRuntimes.start(id, manifest.nativeUi as NativeRuntimeManifest,
-        ++this.nativeGeneration, pluginRoot, binary);
-      handle.send({ version: 1, type: 'event', channel: 'theme.changed',
-        payload: toPluginThemeDescriptor(appConfigManager.getCachedConfig().appearance.theme) });
+      const handle = await this.nativeRuntimes.start(
+        id,
+        manifest.nativeUi as NativeRuntimeManifest,
+        ++this.nativeGeneration,
+        pluginRoot,
+        binary
+      );
+      handle.send({
+        version: 1,
+        type: 'event',
+        channel: 'theme.changed',
+        payload: toPluginThemeDescriptor(appConfigManager.getCachedConfig().appearance.theme),
+      });
       return handle;
     });
     this.nativeLaunches.set(id, launch);
@@ -2045,29 +2126,45 @@ export class PluginHost {
 
   private getNativeTool(pluginId: string) {
     const record = this.registry.get(pluginId);
-    if (!record?.enabled || record.status !== 'enabled' || !this.activeNativePlugins.has(pluginId) ||
-        pluginId === NATIVE_SCREENSHOT_PLUGIN_ID || !this.nativePlugins) throw new Error('NATIVE_TOOL_UNAVAILABLE');
+    if (
+      !record?.enabled ||
+      record.status !== 'enabled' ||
+      !this.activeNativePlugins.has(pluginId) ||
+      pluginId === NATIVE_SCREENSHOT_PLUGIN_ID ||
+      !this.nativePlugins
+    )
+      throw new Error('NATIVE_TOOL_UNAVAILABLE');
     this.nativePlugins.assertTrusted(record);
     return record;
   }
 
   private async invokeNativeCommand(pluginId: string, commandId: string, payload?: unknown) {
     const record = this.getNativeTool(pluginId);
-    if (!record.manifest.contributes.commands?.some(command => command.id === commandId))
+    if (!record.manifest.contributes.commands?.some((command) => command.id === commandId))
       throw new Error('NATIVE_COMMAND_UNDECLARED');
     const handle = await this.ensureNativeRuntime(record);
     const localId = commandId.slice(pluginId.length + 1);
-    const result = await handle.invoke('runtime.command.invoke', { commandId: localId, payload: payload ?? null });
+    const result = await handle.invoke('runtime.command.invoke', {
+      commandId: localId,
+      payload: payload ?? null,
+    });
     if (localId === 'open') handle.setVisible(true);
     return result;
   }
 
   async controlNativeWindow(senderId: number, pluginId: string, action: NativeWindowAction) {
-    if (!this.mainWindow || senderId !== this.mainWindow.webContents.id || typeof pluginId !== 'string' ||
-        !['show', 'focus', 'hide', 'close'].includes(action)) throw new Error('NATIVE_WINDOW_ACTION_INVALID');
+    if (
+      !this.mainWindow ||
+      senderId !== this.mainWindow.webContents.id ||
+      typeof pluginId !== 'string' ||
+      !['show', 'focus', 'hide', 'close'].includes(action)
+    )
+      throw new Error('NATIVE_WINDOW_ACTION_INVALID');
     const record = this.getNativeTool(pluginId);
-    const handle = action === 'show' || action === 'focus'
-      ? await this.ensureNativeRuntime(record) : this.nativeRuntimes.get(pluginId);
+    const handle =
+      action === 'show' || action === 'focus'
+        ? await this.ensureNativeRuntime(record)
+        : this.nativeRuntimes.get(pluginId);
     if (!handle) return;
     await handle.invoke('runtime.window.action', { action });
     if (action !== 'close') handle.setVisible(action !== 'hide');

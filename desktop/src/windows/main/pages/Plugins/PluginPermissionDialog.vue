@@ -79,9 +79,12 @@ function confirm() {
           ><template #prefix><PluginActionIcon name="close" /></template>关闭</UiButton
         >
       </div>
+      <p v-if="declaredPermissions.includes('process.execute')" class="permission-dialog__danger">
+        此插件包含第三方 EXE。勾选“运行插件包内
+        EXE”后，程序将以当前用户身份运行，可能访问系统资源；不勾选则不会启动它。
+      </p>
       <p>
-        以下权限会授予宿主原语；capability
-        只描述插件业务能力，不会自动扩大权限。确认前可取消勾选。
+        以下权限会授予宿主原语；capability 只描述插件业务能力，不会自动扩大权限。确认前可取消勾选。
       </p>
       <UiScrollbar class="permission-dialog__scroll" :x="false" :y="true" always-visible>
         <ul class="permission-dialog__list">
@@ -186,6 +189,16 @@ function confirm() {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+.permission-dialog__danger {
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  border: 1px solid rgb(180 35 24 / 25%);
+  border-radius: 8px;
+  color: #b42318;
+  background: rgb(254 243 242 / 80%);
+  font-size: 0.8rem;
+  line-height: 1.45;
 }
 .permission-dialog__desc {
   color: var(--ui-text-muted, #888);

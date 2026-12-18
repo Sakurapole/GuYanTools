@@ -363,6 +363,20 @@ const runtimeRoutes: RuntimeRoutes = {
       return pluginHost.getHostServices().network.fetch(input, context.pluginId);
     },
   },
+  'plugin-runtime:process:run': {
+    permission: 'process.execute',
+    handler: (event, input) => {
+      const context = getSenderPluginContext(event.sender.id);
+      return pluginHost.getHostServices().process.run(context.pluginId, input);
+    },
+  },
+  'plugin-runtime:process:stop': {
+    permission: 'process.execute',
+    handler: (event) => {
+      const context = getSenderPluginContext(event.sender.id);
+      pluginHost.getHostServices().process.stopPlugin(context.pluginId);
+    },
+  },
   'plugin-runtime:files:create-data-grant': {
     handler: (event, accessMode) => {
       const context = getSenderPluginContext(event.sender.id);
@@ -482,7 +496,7 @@ const runtimeRoutes: RuntimeRoutes = {
   'plugin-runtime:capabilities:read-grant': {
     permission: 'files.read',
     handler: (event, handle, offset, length) => {
-      const owner=getSenderPluginContext(event.sender.id).pluginId;
+      const owner = getSenderPluginContext(event.sender.id).pluginId;
       return pluginHost.getCapabilityRouter().readGrant(owner, handle, offset, length);
     },
   },

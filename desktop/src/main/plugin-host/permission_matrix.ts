@@ -36,6 +36,12 @@ export const PLUGIN_PERMISSION_META: readonly PluginPermissionMeta[] = [
     description: '仅允许受宿主信任的内置 Rust 原生窗口进程创建声明的窗口',
   },
   {
+    permission: 'process.execute',
+    tier: 'elevated',
+    title: '运行插件包内 EXE',
+    description: '在用户确认后运行插件包声明的外部工具；该程序以当前用户身份执行',
+  },
+  {
     permission: 'observability.logs',
     tier: 'default',
     title: '写入插件日志',
@@ -294,6 +300,7 @@ export function getDefaultApprovedSuggestions(
     (permission) =>
       permission !== 'background.resident' &&
       permission !== 'media.playback' &&
+      permission !== 'process.execute' &&
       getPermissionTier(permission) !== 'builtin'
   );
 }
