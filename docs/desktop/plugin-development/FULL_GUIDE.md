@@ -12,15 +12,15 @@
 
 第三方插件声明 `trustLevel: 'sandboxed'`。当前宿主只对获平台准入的 pooled 模块开放共享执行路径。页面和交互卡片通过 Remote UI 传递节点与事件；宿主绘制界面，Worker 处理业务。插件不能直接访问 Node、Electron、宿主数据库或任意 shell。
 
-宿主按[审核策略](../../../desktop/src/main/plugin-host/execution/approved_workers.json)核对安装来源、插件 ID 和最终 Worker SHA-256。只有精确匹配的 L1 模块进入相应共享域；L2 受限后端尚不可用。用户同意权限、通过 ZIP 校验或注册为本地插件都不能替代准入。详见[权限边界与迁移清单](DEVELOPMENT.md)。
+宿主按[审核策略](../../../desktop/src/main/plugin-host/execution/approved_workers.json)核对安装来源、插件 ID 和最终 Worker SHA-256。只有精确匹配的 L1 模块进入相应共享域；L2 受限后端尚不可用。仅同意 API 权限、通过 ZIP 校验或注册为本地插件都不能替代准入。第三方 Windows 工具包另有一条**用户确认**路径：安装、更新和回退前由主进程核对 Worker、清单与包内 EXE 的摘要并弹出系统警告。拒绝则不启用该版本。确认只准许这份包的 Worker 在独立于 L1 共享组的执行域运行，不能自授 trusted 或替代普通 L2 审核。实际启动 EXE 还需在权限页手动勾选 `process.execute`（默认不选）。EXE **不在 JS 沙箱中**，拥有当前用户的文件和网络权限，请只安装你信任的来源。详见[权限边界与迁移清单](DEVELOPMENT.md)。
 
 首页卡片统一在 `contributes.widgets` 声明，支持固定尺寸和响应式布局。按交互需求选择 `render`：
 
-| 模式 | 适合场景 | 执行与绘制 |
-| --- | --- | --- |
-| `declarative`（默认） | 指标、列表、进度和少量按钮 | 宿主调用命令获取 `PluginWidgetView` 并绘制，不填 `entry`。 |
-| `remote`（Remote UI v1） | 自定义布局、表单、连续调节 | 插件 Worker 执行 Vue 组件，首页按校验后的节点树和补丁绘制，事件回传 Worker。每张卡片不另开视图。 |
-| `custom` | 依赖完整浏览器 DOM 的旧 HTML 卡片 | 只用于识别旧包。默认关闭专属视图，pooled 清单不接受该模式。 |
+| 模式                     | 适合场景                          | 执行与绘制                                                                                       |
+| ------------------------ | --------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `declarative`（默认）    | 指标、列表、进度和少量按钮        | 宿主调用命令获取 `PluginWidgetView` 并绘制，不填 `entry`。                                       |
+| `remote`（Remote UI v1） | 自定义布局、表单、连续调节        | 插件 Worker 执行 Vue 组件，首页按校验后的节点树和补丁绘制，事件回传 Worker。每张卡片不另开视图。 |
+| `custom`                 | 依赖完整浏览器 DOM 的旧 HTML 卡片 | 只用于识别旧包。默认关闭专属视图，pooled 清单不接受该模式。                                      |
 
 注册时宿主校验清单和入口，启用时登记贡献。pooled 省略 `activationEvents` 时默认按 `onCommand`、`onWidgetVisible`、`onPage` 和 `onEvent` 激活，不自动启动。显式触发器替换默认集合。停用、撤权或切换工作区后，不要再使用旧代次的句柄或回包。
 
@@ -130,24 +130,24 @@ export const activate: PooledPluginActivation = async (api, context, signal) => 
 
 以下方法均通过 `activate` 收到的 `api` 调用。使用 API 前同时在 Manifest 声明权限，并由用户审批；每个 IPC 路由还会再次检查插件身份和批准权限。
 
-| API | 示例用途 | 权限 |
-| --- | --- | --- |
-| `getContext()` | 读取插件 ID、页面、runtime 和批准权限 | runtime context |
-| `storage.get/set()` | 插件自己的配置和状态 | `storage.self` |
-| `workspace.getCurrent()` | 当前工作区公开摘要 | `workspace.read` |
-| `commands.register/execute()` | Worker 命令注册与 UI 调用 | `commands.execute` |
-| `ui.getPages/getTheme/onThemeChanged()` | 查询页面和主题 | UI context |
-| `network.fetch()` | 受控 HTTP(S) 请求 | `network.fetch` |
-| `files.*` | 用户选择或授权范围内读写文件 | `files.read` / `files.write` / `system.dialog` |
-| `downloads.direct()` | 下载到指定 FileGrant | `downloads.manage` |
-| `jobs.*` | 管理插件自己的异步任务 | `jobs.manage` |
-| `media.createPlayer()` | 宿主播放会话，按音源另查授权 | `media.playback` |
-| `media.*` | 媒体探测、转码、预览、标签 | 对应 `media.*` 权限 |
-| `secrets.*` | 插件私有凭据 | `secrets.self` |
-| `system.showNotification()` | 系统或应用通知 | `system.notifications` |
-| `logger.info/error()` | 受配额限制的诊断信息 | `observability.logs` |
-| `capabilities.*` | 注册/发现/调用声明的业务能力 | Manifest capability 与依赖 |
-| `android.*` | Android 设备、会话、Fastboot | 对应 `android.*` 权限 |
+| API                                     | 示例用途                              | 权限                                           |
+| --------------------------------------- | ------------------------------------- | ---------------------------------------------- |
+| `getContext()`                          | 读取插件 ID、页面、runtime 和批准权限 | runtime context                                |
+| `storage.get/set()`                     | 插件自己的配置和状态                  | `storage.self`                                 |
+| `workspace.getCurrent()`                | 当前工作区公开摘要                    | `workspace.read`                               |
+| `commands.register/execute()`           | Worker 命令注册与 UI 调用             | `commands.execute`                             |
+| `ui.getPages/getTheme/onThemeChanged()` | 查询页面和主题                        | UI context                                     |
+| `network.fetch()`                       | 受控 HTTP(S) 请求                     | `network.fetch`                                |
+| `files.*`                               | 用户选择或授权范围内读写文件          | `files.read` / `files.write` / `system.dialog` |
+| `downloads.direct()`                    | 下载到指定 FileGrant                  | `downloads.manage`                             |
+| `jobs.*`                                | 管理插件自己的异步任务                | `jobs.manage`                                  |
+| `media.createPlayer()`                  | 宿主播放会话，按音源另查授权          | `media.playback`                               |
+| `media.*`                               | 媒体探测、转码、预览、标签            | 对应 `media.*` 权限                            |
+| `secrets.*`                             | 插件私有凭据                          | `secrets.self`                                 |
+| `system.showNotification()`             | 系统或应用通知                        | `system.notifications`                         |
+| `logger.info/error()`                   | 受配额限制的诊断信息                  | `observability.logs`                           |
+| `capabilities.*`                        | 注册/发现/调用声明的业务能力          | Manifest capability 与依赖                     |
+| `android.*`                             | Android 设备、会话、Fastboot          | 对应 `android.*` 权限                          |
 
 网络 API 只允许受检查的公网 HTTP(S)，阻止 loopback、私网、link-local 和 metadata 地址；默认响应上限、timeout、重定向和并发也由宿主限制。文件 API 通过 FileGrant 绑定插件身份、目录、读写模式、有效期和大小。
 
@@ -175,15 +175,22 @@ Manifest 可声明 pages、widgets、commands、menus、shortcuts、backgroundTa
     ],
     "widgets": [
       {
-        "id": "progress", "target": "home", "title": "当前进度",
-        "layout": "responsive", "size": { "colSpan": 4, "rowSpan": 2 },
+        "id": "progress",
+        "target": "home",
+        "title": "当前进度",
+        "layout": "responsive",
+        "size": { "colSpan": 4, "rowSpan": 2 },
         "responsiveSizes": { "narrow": { "colSpan": 2, "rowSpan": 2 } },
         "dataCommandId": "demo.tools.read"
       },
       {
-        "id": "start", "target": "home", "title": "快捷任务",
-        "layout": "fixed", "size": { "colSpan": 3, "rowSpan": 2 },
-        "actionId": "demo.tools.start", "actionLabel": "开始"
+        "id": "start",
+        "target": "home",
+        "title": "快捷任务",
+        "layout": "fixed",
+        "size": { "colSpan": 3, "rowSpan": 2 },
+        "actionId": "demo.tools.start",
+        "actionLabel": "开始"
       }
     ]
   }
@@ -201,7 +208,7 @@ Manifest 可声明 pages、widgets、commands、menus、shortcuts、backgroundTa
 import type { PluginWidgetView } from '@guyantools/plugin-sdk';
 
 await api.commands.register('demo.tools.read', async () => {
-  const progress = Number(await api.storage.get('progress') ?? 0);
+  const progress = Number((await api.storage.get('progress')) ?? 0);
   return { value: progress + '%', progress, message: '任务进度' } satisfies PluginWidgetView;
 });
 ```
@@ -214,8 +221,12 @@ await api.commands.register('demo.tools.read', async () => {
 
 ```json
 {
-  "id": "counter", "title": "计数器", "target": "home",
-  "render": "remote", "remoteUiVersion": 1, "entry": "dist/widgets/counter.js"
+  "id": "counter",
+  "title": "计数器",
+  "target": "home",
+  "render": "remote",
+  "remoteUiVersion": 1,
+  "entry": "dist/widgets/counter.js"
 }
 ```
 
@@ -273,7 +284,7 @@ pnpm run publish -- --dry-run
 
 ## 12. 当前支持边界
 
-旧包能解析不代表当前策略允许创建旧视图。未列入审核策略的第三方模块没有 L2 执行后端。Flutter 插件执行、第三方 Node 原生模块、第三方 UtilityProcess 和任意 shell 不属于当前支持契约。离线用例不能代替真实 Electron 隔离、资源回收、迁移和音频验收，见[开发流程](DEVELOPMENT.md)。
+旧包能解析不代表当前策略允许创建旧视图。未列入审核策略的普通第三方模块没有 L2 执行后端。Flutter 插件执行、第三方 Node 原生模块、第三方 UtilityProcess 和任意 shell 不属于当前支持契约。离线用例不能代替真实 Electron 隔离、资源回收、迁移和音频验收，见[开发流程](DEVELOPMENT.md)。
 
 ## 13. 示例与复测
 

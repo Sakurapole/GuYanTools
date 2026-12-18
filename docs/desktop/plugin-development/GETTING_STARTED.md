@@ -2,7 +2,7 @@
 
 新插件使用 **pooled Worker + Remote UI**。Worker 在没有页面 DOM 的环境中执行，宿主负责绘制页面和卡片。插件从 `activate(api, context, signal)` 接收 API，不使用 `window.pluginAPI`、Node、Electron 或宿主数据库。
 
-**先做离线验证，再检查执行资格。** 当前平台版本为 `1.2.0`。普通新建项目能构建、校验和运行 Mock，但没有平台审批的 Worker 不能在桌面端执行。受限隔离后端 L2 尚不可用，旧 HTML 专属视图默认关闭。详见[开发流程](DEVELOPMENT.md)。
+**先做离线验证，再检查执行资格。** 当前平台版本为 `1.2.0`。普通新建项目能构建、校验和运行 Mock，但普通包没有平台审批的 Worker 不能在桌面端执行。包含 EXE 的工具包可走单独的用户确认流程。受限隔离后端 L2 尚不可用，旧 HTML 专属视图默认关闭。详见[开发流程](DEVELOPMENT.md)。
 
 ## 开发前准备
 
@@ -30,11 +30,11 @@ pnpm --dir examples/hello-plugin run validate
 
 打开 [src/worker.ts](../../../examples/hello-plugin/src/worker.ts) 对照注册顺序：先注册问候和统计命令，再注册 `page:main`，最后报告就绪。`greeting` 卡片调用命令，`stats` 卡片读取页面与首页的累计次数。测试模拟工作区和网络重试，不访问公网。
 
-| 示例行为 | 需用户批准的权限 |
-| --- | --- |
-| 显示页面、卡片及刷新统计 | `ui.contribute` |
-| 注册和执行命令 | `commands.execute` |
-| 保存次数、读取卡片实例偏好 | `storage.self`、`settings.self` |
+| 示例行为                       | 需用户批准的权限                  |
+| ------------------------------ | --------------------------------- |
+| 显示页面、卡片及刷新统计       | `ui.contribute`                   |
+| 注册和执行命令                 | `commands.execute`                |
+| 保存次数、读取卡片实例偏好     | `storage.self`、`settings.self`   |
 | 查看工作区、按按钮请求公开数据 | `workspace.read`、`network.fetch` |
 
 在符合平台准入策略的宿主上，选择包含清单和 `dist/` 的项目根目录，核对来源和权限后启用。打开 Hello Plugin 页面，或在首页添加「快捷问候」和「问候统计」。如果出现 `ISOLATION_UNAVAILABLE`，先检查[准入策略与摘要](DEVELOPMENT.md)，不要增加 API 权限或改用 HTML。

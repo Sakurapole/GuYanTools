@@ -1,24 +1,27 @@
 # GuYanTools 插件系统能力与开发指南
 
+> 当前实现以 pooled Worker / Remote UI 开发文档为准；本页保留完整能力矩阵。
+
 > 适用版本：插件 API `1.0.0`、UI API `1.0.0`、manifest schema `1.1`。
 
 GuYanTools 插件运行在受限的 Electron WebContentsView 中。插件可以使用 Vue 3 或 React 构建 UI，通过 Web Components 和 typed SDK 调用宿主能力；插件不能直接访问 Electron、Node.js、数据库或宿主源代码。
 
 ## 1. 能力总览
 
-| 范围         | 当前能力                                                                                                |
-| ------------ | ------------------------------------------------------------------------------------------------------- |
-| UI 框架      | Vue 3、React；任意能使用标准 Custom Elements 的前端框架也可接入                                         |
-| 共享 UI      | Stencil `@guyantools/ui-core`、Vue 兼容包 `@guyantools/ui-vue`，以及插件 facade `@guyantools/plugin-ui` |
-| 主题         | 读取 light/dark 主题描述，订阅主题变更                                                                  |
-| 页面         | 通过 `contributes.pages` 注册插件页面；由宿主路由加载 sandboxed UI                                      |
-| Worker       | `ui`、`worker`、`hybrid` runtime；第三方 worker 必须是 sandboxed `worker.html`，由受控 preload 提供 SDK |
-| 数据与文件   | 插件私有存储、受时限/目录约束的 FileGrant、目录选择、读取和写入                                         |
-| 网络与下载   | 受权限控制的 HTTP(S) 请求、重定向控制、直链下载到 FileGrant                                             |
-| 任务与媒体   | 插件任务队列、媒体探测、转码、预览代理、媒体标签写入                                                    |
-| 其他宿主能力 | 导航、命令分发、通知、日志、插件私有 secrets；命令可由 UI 或 sandboxed worker 注册并返回结果            |
-| 本地开发     | 插件自有 Vite Server、127.0.0.1 DevSession、热更新、桌面端连接/重连/停止                                |
-| 交付         | 校验、构建、zip 打包、SHA-256、GitHub Release、Marketplace PR 或 direct 更新                            |
+| 范围         | 当前能力                                                                                                                          |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| UI 框架      | Vue 3、React；任意能使用标准 Custom Elements 的前端框架也可接入                                                                   |
+| 共享 UI      | Stencil `@guyantools/ui-core`、Vue 兼容包 `@guyantools/ui-vue`，以及插件 facade `@guyantools/plugin-ui`                           |
+| 主题         | 读取 light/dark 主题描述，订阅主题变更                                                                                            |
+| 页面         | 通过 `contributes.pages` 注册插件页面；由宿主路由加载 sandboxed UI                                                                |
+| Worker       | `ui`、`worker`、`hybrid` runtime；第三方 worker 必须是 sandboxed `worker.html`，由受控 preload 提供 SDK                           |
+| 数据与文件   | 插件私有存储、受时限/目录约束的 FileGrant、目录选择、读取和写入                                                                   |
+| 网络与下载   | 受权限控制的 HTTP(S) 请求、重定向控制、直链下载到 FileGrant                                                                       |
+| 任务与媒体   | 插件任务队列、媒体探测、转码、预览代理、媒体标签写入                                                                              |
+| 受控外部工具 | 普通第三方插件可声明包内 Windows EXE，并在用户明确批准 process.execute 后通过 broker 运行；不提供 shell、任意路径或 native window |
+| 其他宿主能力 | 导航、命令分发、通知、日志、插件私有 secrets；命令可由 UI 或 sandboxed worker 注册并返回结果                                      |
+| 本地开发     | 插件自有 Vite Server、127.0.0.1 DevSession、热更新、桌面端连接/重连/停止                                                          |
+| 交付         | 校验、构建、zip 打包、SHA-256、GitHub Release、Marketplace PR 或 direct 更新                                                      |
 
 ## 2. 快速开始
 
@@ -248,3 +251,11 @@ pnpm run publish -- --dry-run
 ```
 
 并检查 manifest 权限最小化、`capabilities` 与实际功能一致、UI 不包含 Electron/Node 直接访问、文件操作都使用 FileGrant，以及生产包没有开发 session 信息。
+
+## 11. 第三方包内 EXE：用户确认后的受控 broker
+
+第三方 Windows 工具包安装、更新和回退前由主进程核对 Worker、清单与包内 EXE 的摘要并弹出系统警告。用户拒绝则不启用该版本；实际启动 EXE 还需在权限页手动勾选 process.execute，该项默认不选。EXE 不在 JS 沙箱中，以当前用户身份运行，可能访问系统资源。
+
+普通第三方插件仍保持 trustLevel: sandboxed，只能通过 api.process.run 调用 manifest 的 bundledProcesses，不能传入任意路径、shell、cwd 或 env。宿主在独立于普通 L1 审核组的用户确认域中重新验证 exe SHA-256，停用、撤权、页面卸载和退出时停止直接子进程。
+
+完整契约见 [第三方可执行插件与 NCM 转换器规格](../superpowers/specs/2026-12-18-third-party-executable-plugin-and-ncm-converter.md)。

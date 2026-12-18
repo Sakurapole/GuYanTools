@@ -4,17 +4,21 @@
 
 ## 谁能执行 Worker
 
+第三方 Windows 工具包另有一条**用户确认**路径：安装、更新和回退前由主进程核对 Worker、清单与包内 EXE 的摘要并弹出系统警告。拒绝则不启用该版本。确认只准许这份包的 Worker 在独立于 L1 共享组的执行域运行，不能自授 trusted 或替代普通 L2 审核。实际启动 EXE 还需在权限页手动勾选 `process.execute`（默认不选）。EXE **不在 JS 沙箱中**，拥有当前用户的文件和网络权限，请只安装你信任的来源。 具体参数见 [SDK 参考](API_REFERENCE.md)。
+
+以下是普通包的审核规则：
+
 1. 宿主检查清单、版本、包内实际路径及授权状态。安装目录、插件 ID、插件自签名、开发会话或用户批准的 API 权限，都不能单独授予执行资格。
 2. 准备执行时，主进程读取目录内的 `dist/worker.js`，限制为常规文件且不超过 8 MiB。对实际文件字节计算 SHA-256，按 `pluginId`、安装来源 `source`、`sha256` 匹配宿主随构建提供的 [approved_workers.json](../../../desktop/src/main/plugin-host/execution/approved_workers.json)。匹配项还需有合法的 `cohort`。这是平台维护的审核记录，不是插件可声明的字段。
 3. 只有匹配的 L1 模块可以进入批准的共享域。域按 `cohort`、工作区及工作区代次分隔；同域不共享授权。`source: local` 不匹配 Git 或市场安装，即使 Worker 内容相同。改了代码、SDK 或构建配置就要复核最终字节，不能沿用旧摘要。
 4. 每次 API 调用仍受执行身份、当前工作区、安装版本、授权修订及通道权限限制。切换工作区、撤权或停用后，不应继续复用旧会话、资源句柄或异步回包。`context.permissions` 是本次激活的权限快照，不是永久凭证。
 
-| 级别 | 当前处理方式 |
-| --- | --- |
-| L0 | 仅静态内容，不执行插件代码。 |
-| L1 | 经平台审核并匹配指定来源与摘要的模块，按共享域调度。 |
-| L2 | 未命中审核记录的模块需要受限后端；**该后端尚不可用**，拒绝执行并返回 `ISOLATION_UNAVAILABLE`。 |
-| L3 | 无授权、协议不兼容或已隔离，拒绝执行。 |
+| 级别 | 当前处理方式                                                                                   |
+| ---- | ---------------------------------------------------------------------------------------------- |
+| L0   | 仅静态内容，不执行插件代码。                                                                   |
+| L1   | 经平台审核并匹配指定来源与摘要的模块，按共享域调度。                                           |
+| L2   | 未命中审核记录的模块需要受限后端；**该后端尚不可用**，拒绝执行并返回 `ISOLATION_UNAVAILABLE`。 |
+| L3   | 无授权、协议不兼容或已隔离，拒绝执行。                                                         |
 
 判定依据见[执行准备](../../../desktop/src/main/plugin-host/execution/admission.ts)和[隔离决策](../../../desktop/src/main/plugin-host/pool/isolation.ts)。例子：`guyantools.music-player` 对应本地来源和 `reviewed-examples` 组，只有策略中列出的精确摘要才可用。同为示例的 Hello 或自己新建的插件也需要各自独立的记录。测试夹具的批准不代表发布版批准。
 
@@ -35,7 +39,14 @@
   "workerRuntime": "pooled",
   "executionApiVersion": 1,
   "entry": { "worker": "dist/worker.js" },
-  "permissions": ["ui.contribute", "storage.self", "settings.self", "commands.execute", "workspace.read", "network.fetch"],
+  "permissions": [
+    "ui.contribute",
+    "storage.self",
+    "settings.self",
+    "commands.execute",
+    "workspace.read",
+    "network.fetch"
+  ],
   "capabilities": [],
   "contributes": {
     "pages": [{ "id": "main", "title": "Hello Plugin" }],
@@ -55,7 +66,11 @@
 import type { PluginRuntimeApi, PluginRuntimeContext } from '@guyantools/plugin-sdk';
 import { registerRemoteWidgets } from '@guyantools/plugin-sdk/vue';
 
-export async function activate(api: PluginRuntimeApi, context: PluginRuntimeContext, signal: AbortSignal) {
+export async function activate(
+  api: PluginRuntimeApi,
+  context: PluginRuntimeContext,
+  signal: AbortSignal
+) {
   if (signal.aborted) return;
   if (context.permissions.includes('commands.execute')) {
     await api.commands.register('guyantools.hello-plugin.greet', () => ({ message: '你好！' }));
@@ -88,14 +103,14 @@ CLI 生成的 `dist/worker.bundle.json` 记录 Worker、卡片逻辑键和资源
 
 ## 状态与故障排查
 
-| 症状或错误 | 优先检查 |
-| --- | --- |
-| `PLUGIN_ENTRY_INVALID` / `PLUGIN_BUILD_ENTRY_MISSING` | 入口路径、真实文件、模块默认导出和字面量导入；不允许越界路径或符号链接逃逸。 |
-| `PLUGIN_BUNDLE_INVALID` | 卡片映射、Worker 或资源摘要不一致；从可信源码重建完整包。 |
-| `RUNTIME_INCOMPATIBLE` | 旧 HTML 视图、协议混用或版本不匹配。 |
-| `ISOLATION_UNAVAILABLE` | 核对安装来源、最终 Worker 摘要与宿主审批记录；同时检查是否停用了池。L2 不可用时没有插件端修复开关。 |
-| `PERMISSION_DENIED` | 核对声明、用户批准、当前执行身份和文件授权，不要为排错一次申请全部权限。 |
-| 未就绪或 handler 不可用 | 检查触发器、`activate` 导出、异步注册错误和 `ready()` 顺序。 |
+| 症状或错误                                            | 优先检查                                                                                            |
+| ----------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `PLUGIN_ENTRY_INVALID` / `PLUGIN_BUILD_ENTRY_MISSING` | 入口路径、真实文件、模块默认导出和字面量导入；不允许越界路径或符号链接逃逸。                        |
+| `PLUGIN_BUNDLE_INVALID`                               | 卡片映射、Worker 或资源摘要不一致；从可信源码重建完整包。                                           |
+| `RUNTIME_INCOMPATIBLE`                                | 旧 HTML 视图、协议混用或版本不匹配。                                                                |
+| `ISOLATION_UNAVAILABLE`                               | 核对安装来源、最终 Worker 摘要与宿主审批记录；同时检查是否停用了池。L2 不可用时没有插件端修复开关。 |
+| `PERMISSION_DENIED`                                   | 核对声明、用户批准、当前执行身份和文件授权，不要为排错一次申请全部权限。                            |
+| 未就绪或 handler 不可用                               | 检查触发器、`activate` 导出、异步注册错误和 `ready()` 顺序。                                        |
 
 ## 还没有验收的范围
 

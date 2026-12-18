@@ -36,7 +36,9 @@ await api.storage.set('greetingCount', Number(previous ?? 0) + 1);
 ```ts
 const { i18n, widgets } = api;
 let locale = await i18n.getLocale();
-const detach = i18n.onLocaleChanged(value => { locale = value; });
+const detach = i18n.onLocaleChanged((value) => {
+  locale = value;
+});
 await widgets.refresh('stats');
 // 页面卸载时调用 detach()
 ```
@@ -93,31 +95,27 @@ const off = api.events.on('workspace.changed', () => {
 
 `capabilities.discover(query)` 按依赖、版本和操作筛选可用的提供者。`capabilities.setDefaultProvider(id, pluginId?)` 选择或清除默认提供者。`capabilities.onAvailabilityChanged` 返回取消订阅函数。接收方在调用期间通过 `capabilities.readGrant(handle, offset, length)` 分段读取文件数据，调用结束后句柄失效。
 
-
 `commands.register(id, handler)` 登记当前 runtime 的处理器；`commands.execute(id, payload)` 从页面调用已声明的命令。`capabilities.register(id, handler)` 登记 manifest 中声明的业务能力；`capabilities.list()`、`resolveByUrl(url)` 和 `invoke({ capabilityId, operation, payload })` 用于发现与调用。跨插件调用需要在消费方 manifest 中声明依赖。
 
 ```ts
-const { result } = await api.commands.execute(
-  'guyantools.hello-plugin.greet',
-  { count: 1 }
-);
+const { result } = await api.commands.execute('guyantools.hello-plugin.greet', { count: 1 });
 ```
 
 ## 宿主原语
 
-| 范围 | 主要方法 | 所需权限 |
-| --- | --- | --- |
-| 工作区 | `workspace.getCurrent()` | `workspace.read` |
-| 私有状态 | `storage.get/set()` | `storage.self` |
-| 命令 | `commands.execute/register()` | `commands.execute` |
-| 网络 | `network.fetch()` | `network.fetch` |
-| 文件授权 | `files.createDataGrant/pickDirectoryGrant/read/write/revoke()` | `files.read`、`files.write` 等 |
-| 下载 | `downloads.direct()` | `downloads.manage` |
-| Job | `jobs.create/list/get/update/cancel/retry/onEvent()` | `jobs.manage` |
-| 播放 | `media.createPlayer()` | `media.playback`，另按音源检查授权 |
-| 媒体 | `media.probe/transcode/preview/writeTags()` | 对应媒体权限 |
-| 密钥 | `secrets.get/set/delete()` | `secrets.self` |
-| 日志 | `logger.info/error()` | `observability.logs` |
+| 范围     | 主要方法                                                       | 所需权限                           |
+| -------- | -------------------------------------------------------------- | ---------------------------------- |
+| 工作区   | `workspace.getCurrent()`                                       | `workspace.read`                   |
+| 私有状态 | `storage.get/set()`                                            | `storage.self`                     |
+| 命令     | `commands.execute/register()`                                  | `commands.execute`                 |
+| 网络     | `network.fetch()`                                              | `network.fetch`                    |
+| 文件授权 | `files.createDataGrant/pickDirectoryGrant/read/write/revoke()` | `files.read`、`files.write` 等     |
+| 下载     | `downloads.direct()`                                           | `downloads.manage`                 |
+| Job      | `jobs.create/list/get/update/cancel/retry/onEvent()`           | `jobs.manage`                      |
+| 播放     | `media.createPlayer()`                                         | `media.playback`，另按音源检查授权 |
+| 媒体     | `media.probe/transcode/preview/writeTags()`                    | 对应媒体权限                       |
+| 密钥     | `secrets.get/set/delete()`                                     | `secrets.self`                     |
+| 日志     | `logger.info/error()`                                          | `observability.logs`               |
 
 网络只允许经过宿主检查的公网 HTTP(S) 请求；FileGrant 绑定插件、目录、访问模式和有效期。Job 并发、网络响应大小和日志速率均受宿主配额限制。
 
@@ -131,7 +129,7 @@ const player = await api.media.createPlayer({
   source: { kind: 'asset', id: 'asset:dist/assets/track.ogg' },
   volume: 0.5,
 });
-const off = player.onStateChanged(state => updateProgress(state.position));
+const off = player.onStateChanged((state) => updateProgress(state.position));
 // 用户触发时调用 await player.play()；退出时停止订阅并释放句柄。
 async function disposePlayer() {
   off();
@@ -157,13 +155,13 @@ async function disposePlayer() {
 
 `FileGrant` 绑定调用插件和一个目录。`mode` 为 `'read'` 时需 `files.read`，`'write'` 时需 `files.write`，`'read-write'` 时两项都要。省略模式时根据已批准的读写权限决定，推荐显式传最小模式。每次调用仍要通过宿主权限检查。
 
-| 方法 | 参数与结果 | 权限 |
-| --- | --- | --- |
-| `files.createDataGrant(mode?)` | 返回插件私有数据目录授权，无弹窗，大小上限 512 MiB | 按模式 |
-| `files.pickDirectoryGrant(mode?)` | 用户选择目录，返回授权或取消时的 `null`，大小上限 2 GiB | `system.dialog` 加对应模式权限 |
-| `files.read(grantId, targetPath)` | 在可读授权内读取相对路径，返回 Base64 字符串 | `files.read` |
-| `files.write(grantId, targetPath, bytesBase64)` | 在可写授权内写入 Base64 表示的字节，返回 `Promise<void>` | `files.write` |
-| `files.revoke(grantId)` | 撤销本插件的授权，返回 `Promise<void>` | 只读授权需 `files.read`，写入或读写授权需 `files.write` |
+| 方法                                            | 参数与结果                                               | 权限                                                    |
+| ----------------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------- |
+| `files.createDataGrant(mode?)`                  | 返回插件私有数据目录授权，无弹窗，大小上限 512 MiB       | 按模式                                                  |
+| `files.pickDirectoryGrant(mode?)`               | 用户选择目录，返回授权或取消时的 `null`，大小上限 2 GiB  | `system.dialog` 加对应模式权限                          |
+| `files.read(grantId, targetPath)`               | 在可读授权内读取相对路径，返回 Base64 字符串             | `files.read`                                            |
+| `files.write(grantId, targetPath, bytesBase64)` | 在可写授权内写入 Base64 表示的字节，返回 `Promise<void>` | `files.write`                                           |
+| `files.revoke(grantId)`                         | 撤销本插件的授权，返回 `Promise<void>`                   | 只读授权需 `files.read`，写入或读写授权需 `files.write` |
 
 授权有效期为 24 小时，以 `expiresAt` 为准。`maxBytes` 按原始字节计算，Base64 会增加内存占用。只传授权目录内的相对文件名，不拼接 `rootPath`。授权失效、访问模式不符、路径越界或超过大小限制时会得到 `FILE_NOT_GRANTED`。权限未获批准时会得到 `PERMISSION_DENIED`。
 
@@ -176,7 +174,7 @@ async function readClip(api: PluginRuntimeApi): Promise<ArrayBuffer | null> {
   try {
     const encoded = await api.files.read(grant.id, 'clip.ogg');
     const binary = atob(encoded);
-    const bytes = Uint8Array.from(binary, char => char.charCodeAt(0));
+    const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
     return bytes.buffer;
   } finally {
     await api.files.revoke(grant.id);
@@ -222,7 +220,7 @@ onMounted(async () => {
   const ui = window.pluginAPI?.ui;
   if (!ui) return;
   let changed = false;
-  unsubscribe = ui.onThemeChanged(theme => {
+  unsubscribe = ui.onThemeChanged((theme) => {
     changed = true;
     mode.value = theme.mode;
   });
@@ -235,20 +233,42 @@ onUnmounted(() => unsubscribe?.());
 <template>
   <UiCard class="volume" :data-theme="mode">
     <template #header>音量 {{ muted ? 0 : volume }}%</template>
-    <UiRange v-model="volume" :min="0" :max="100" :step="1" aria-label="音量"
-      @change="muted = false" />
-    <UiIconButton :label="muted ? '恢复声音' : '静音'" :active="muted"
-      shape="circle" @click="muted = !muted">
+    <UiRange
+      v-model="volume"
+      :min="0"
+      :max="100"
+      :step="1"
+      aria-label="音量"
+      @change="muted = false"
+    />
+    <UiIconButton
+      :label="muted ? '恢复声音' : '静音'"
+      :active="muted"
+      shape="circle"
+      @click="muted = !muted"
+    >
       <span aria-hidden="true">{{ muted ? '🔇' : '🔊' }}</span>
     </UiIconButton>
   </UiCard>
 </template>
 
 <style scoped>
-.volume { --gt-card-background: #fff; --gt-color-text: #172f30; }
-.volume[data-theme="dark"] { --gt-card-background: #1c2728; --gt-color-text: #f6f9f6; }
-.volume::part(body) { display: flex; align-items: center; gap: 12px; }
-.volume gt-range { flex: 1; }
+.volume {
+  --gt-card-background: #fff;
+  --gt-color-text: #172f30;
+}
+.volume[data-theme='dark'] {
+  --gt-card-background: #1c2728;
+  --gt-color-text: #f6f9f6;
+}
+.volume::part(body) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.volume gt-range {
+  flex: 1;
+}
 </style>
 ```
 
@@ -259,3 +279,38 @@ onUnmounted(() => unsubscribe?.());
 ## 错误与限制
 
 SDK 调用失败会携带稳定错误码，如 `PERMISSION_DENIED`、`QUOTA_EXCEEDED`、`INVALID_INPUT` 和 `TOOL_UNAVAILABLE`。给用户展示可理解的操作结果，日志中不要输出密钥或完整凭据。现有 Windows 示例验证不能外推到所有宿主和隔离等级；Flutter 插件执行、第三方 Node 原生模块和第三方 UtilityProcess 不属于当前支持范围。
+
+## 第三方包内 Windows 命令行工具
+
+第三方 Windows 工具包另有一条**用户确认**路径：安装、更新和回退前由主进程核对 Worker、清单与包内 EXE 的摘要并弹出系统警告。拒绝则不启用该版本。确认只准许这份包的 Worker 在独立于 L1 共享组的执行域运行，不能自授 trusted 或替代普通 L2 审核。实际启动 EXE 还需在权限页手动勾选 `process.execute`（默认不选）。EXE **不在 JS 沙箱中**，拥有当前用户的文件和网络权限，请只安装你信任的来源。
+
+仅支持 sandboxed pooled Worker。声明与权限必须同时出现。每个工具在 bin/ 下按平台提供单文件 EXE、实际文件 SHA-256（包括本地安装）及可选的固定开关白名单。例如：
+
+```json
+{
+  "permissions": ["ui.contribute", "system.dialog", "files.read", "files.write", "process.execute"],
+  "bundledProcesses": {
+    "convert": {
+      "platforms": { "win32-x64": "bin/win32-x64/convert.exe" },
+      "sha256": { "win32-x64": "替换成 64 位十六进制摘要" },
+      "flags": ["-d", "-o", "-r"]
+    }
+  }
+}
+```
+
+```ts
+const input = await api.files.pickDirectoryGrant('read');
+const output = await api.files.pickDirectoryGrant('write');
+if (input && output) {
+  const result = await api.process.run({
+    executableId: 'convert',
+    args: ['-d', { grantId: input.id, mode: 'read' }, '-o', { grantId: output.id, mode: 'write' }],
+    timeoutMs: 900000,
+  });
+  // 同时检查 exitCode、stderr、stdout 和 truncated，不能只看退出码。
+}
+```
+
+- 目录参数只支持经对话框选择的 read 或 write 根授权。不接收自由字符串、绝对路径、环境变量、工作目录或 shell。每个插件同时最多运行一个工具，最长 15 分钟，输出按流限长；返回 exitCode、signal、stdout、stderr、durationMs、truncated。字符串参数中的开关必须命中 manifest 的 flags 白名单。用 `api.process.stop()` 取消当前运行，页面卸载应释放目录授权。权限撤回、工作区切换、运行时销毁时宿主停止直接子进程。
+- CLI 校验、打包和宿主安装都核对文件。启动前重新验证 EXE 字节，工作目录固定为插件包根目录，只允许加载包内随包提供的 DLL；不会加载插件目录之外的 DLL。摘要防替换，不保证程序无害。详见 [NCM 转换器](../../../examples/ncmdump-converter/README.md)。
