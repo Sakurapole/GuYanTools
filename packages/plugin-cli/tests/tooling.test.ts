@@ -16,16 +16,18 @@ import { checkCompatibility } from '../src/commands/doctor';
 const repo = fileURLToPath(new URL('../../../', import.meta.url));
 const base = {
   schemaVersion: '1.1',
-  runtime: 'hybrid',
+  runtime: 'worker',
+  workerRuntime: 'pooled',
+  executionApiVersion: 1,
   permissions: [],
-  hostVersionRange: '>=1.1.0',
+  hostVersionRange: '>=1.2.0',
 };
 it('reports unsupported versions and legacy manifests separately', () => {
   expect(checkCompatibility(base).errors).toEqual([]);
   expect(checkCompatibility({ ...base, hostVersionRange: '=1.1.0' }).errors).toEqual([
     'hostVersionRange incompatible with 1.2.0',
   ]);
-  expect(checkCompatibility({ ...base, schemaVersion: '1.0' }).warnings).toHaveLength(1);
+  expect(checkCompatibility({ ...base, schemaVersion: '1.0' }).errors).toHaveLength(1);
   expect(
     checkCompatibility({ ...base, pluginApiVersion: '^2.0.0', permissions: ['unknown'] }, '1.0.0')
       .errors
@@ -38,6 +40,31 @@ it('checks SDK, host permissions, IPC, documentation and source examples togethe
   expect(result.errors).toEqual([]);
   expect(result.channels).toBeGreaterThan(30);
   expect(result.examples).toContain('music-player');
+});
+it('makes pooled manifests reject legacy HTML and knowledge-editor fields', () => {
+  const schema = manifestSchema();
+  expect(schema.required).toEqual(
+    expect.arrayContaining([
+      'runtime',
+      'workerRuntime',
+      'executionApiVersion',
+      'hostVersionRange',
+      'entry',
+    ])
+  );
+  expect(schema.properties).toMatchObject({
+    runtime: { const: 'worker' },
+    workerRuntime: { const: 'pooled' },
+    executionApiVersion: { const: 1 },
+    entry: {
+      additionalProperties: false,
+      required: ['worker'],
+      properties: { worker: { const: 'dist/worker.js' } },
+    },
+  });
+  expect(schema.properties.contributes.additionalProperties).toBe(false);
+  expect(schema.properties.contributes.properties).not.toHaveProperty('knowledgeEditors');
+  expect(schema.properties.contributes.properties.pages.items.properties.entry).toBe(false);
 });
 it.each(['vue', 'react'] as const)(
   'generates completions and runs the %s starter test',
@@ -58,10 +85,7 @@ it.each(['vue', 'react'] as const)(
         { id: 'widget', title: 'Demo', render: 'custom', entry: 'dist/widgets/demo.html' },
       ];
       await fs.writeFile(path.join(root, 'guyantools.plugin.json'), JSON.stringify(manifest));
-      await fs.mkdir(path.join(root, 'dist'));
-      for (const name of ['index.html', 'worker.html'])
-        await fs.writeFile(path.join(root, 'dist', name), 'ok');
-      await expect(validatePlugin(root)).rejects.toThrow(/ENTRY_MISSING.*widgets/);
+      await expect(validatePlugin(root)).rejects.toThrow(/PLUGIN_/);
     } finally {
       await fs.rm(parent, { recursive: true, force: true });
     }

@@ -11,13 +11,9 @@ export async function validatePlugin(
   const manifest = JSON.parse(await fs.readFile(manifestPath, 'utf8')) as Record<string, any>;
   validateProductionManifest(manifest);
   const entries: [string, unknown][] = Object.entries(manifest.entry).map(([kind, entry]) => [
-    manifest.id + '.entry.' + kind, entry,
+    manifest.id + '.entry.' + kind,
+    entry,
   ]);
-  for (const widget of manifest.contributes?.widgets ?? []) {
-    if (manifest.workerRuntime === 'pooled' && widget.render === 'remote') continue;
-    if (widget.render !== 'custom' && widget.render !== 'remote') continue;
-    entries.push([manifest.id + '.widgets.' + widget.id + '.entry', widget.entry]);
-  }
   for (const [kind, entry] of entries) {
     if (typeof entry !== 'string' || path.isAbsolute(entry))
       throw new Error('PLUGIN_ENTRY_INVALID');
@@ -47,7 +43,7 @@ export async function validatePlugin(
     if (!(await fs.stat(resolved)).isFile())
       throw new Error(`PLUGIN_ENTRY_INVALID: ${kind} must be a file`);
   }
-  if (manifest.workerRuntime === 'pooled' && options.checkEntryFiles !== false)
+  if (options.checkEntryFiles !== false)
     await validatePooledPackage(root, manifest.contributes?.widgets);
   return manifest;
 }

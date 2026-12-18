@@ -12,13 +12,20 @@ const object = (properties: Record<string, unknown>, required: string[] = []) =>
   properties,
   required,
 });
-const entry = {
-  ...text,
-  pattern: '^(?!/|[A-Za-z]:|.*[.][.]/).+[.]html?$',
-  description: '插件根目录下的 HTML 文件',
+const noLegacySurface = {
+  knowledgeEditors: false,
+  iframe: false,
+  iframeUrl: false,
+  iframeEntry: false,
+  iframePath: false,
+  iframeSrc: false,
+  html: false,
+  htmlUrl: false,
+  htmlEntry: false,
+  htmlPath: false,
+  htmlSrc: false,
 };
-const packagePath = String.raw`^(?:\./)?(?!.*[\\:?#%\x00-\x1f])(?:(?![\s/])[^/]+(?<![.\s])/)*(?![\s/])[^/]*`;
-const widgetHtml = { ...entry, pattern: packagePath + '[.][hH][tT][mM][lL]?$' };
+const packagePath = String.raw`^dist/(?!.*[\\:?#%\x00-\x1f])(?:(?![\s/])[^/]+(?<![.\s])/)*(?![\s/])[^/]*`;
 const widgetModule = {
   ...text,
   pattern: packagePath + '[.]js$',
@@ -35,9 +42,10 @@ const widget = {
       ...identity,
       description: text,
       target: choice('home', 'sidebar', 'settings'),
-      render: choice('custom', 'declarative', 'remote'),
+      ...noLegacySurface,
+      render: choice('declarative', 'remote'),
       remoteUiVersion: { const: 1 },
-      entry: { oneOf: [widgetHtml, widgetModule] },
+      entry: widgetModule,
       pageId: text,
       layout: choice('fixed', 'responsive'),
       size,
@@ -54,10 +62,6 @@ const widget = {
     ['id', 'title']
   ),
   allOf: [
-    {
-      if: { properties: { render: { const: 'custom' } }, required: ['render'] },
-      then: { properties: { target: { const: 'home' }, entry: widgetHtml }, required: ['entry'] },
-    },
     {
       if: remote,
       then: {
@@ -122,7 +126,12 @@ export const contributionSchemas = {
       'effect',
     ])
   ),
-  pages: list(object({ ...identity, routePath: text }, ['id', 'title'])),
+  pages: list(
+    object(
+      { ...identity, ...noLegacySurface, entry: false, render: choice('remote'), routePath: text },
+      ['id', 'title']
+    )
+  ),
   widgets: list(widget),
   commands: list(command),
   events: list(object({ event: choice(...events), commandId: text }, ['event', 'commandId'])),
@@ -145,102 +154,56 @@ export const contributionSchemas = {
   menus: list(object(action)),
   shortcuts: list(object({ ...action, accelerator: text })),
   backgroundTasks: list(object({ ...action, intervalSeconds: { type: 'integer' } })),
-  knowledgeEditors: list(
-    object({
-      ...identity,
-      pageId: text,
-      workerRequired: flag,
-      capabilities: list(text),
-      formats: list({ type: 'object' }),
-    })
-  ),
 };
 export function manifestSchema() {
   return {
     $schema: 'http://json-schema.org/draft-07/schema#',
     title: 'GuYanTools Plugin Manifest',
-    allOf: [
-      {
-        if: { required: ['workerRuntime'], properties: { workerRuntime: { const: 'pooled' } } },
-        then: {
-          required: ['executionApiVersion', 'hostVersionRange'],
-          properties: {
-            schemaVersion: { const: '1.1' },
-            runtime: choice('worker', 'hybrid'),
-            hostVersionRange: { pattern: POOLED_HOST_RANGE.source },
-            isolation: false,
-            entry: {
-              ...object({ worker: { const: 'dist/worker.js' } }, ['worker']),
-              additionalProperties: false,
-            },
-            contributes: {
-              properties: {
-                pages: list({ properties: { entry: false } }),
-                widgets: list({
-                  properties: {
-                    render: choice('remote', 'declarative'),
-                    entry: { pattern: '^dist/' },
-                  },
-                }),
-              },
-            },
-          },
-          if: {
-            required: ['contributes'],
-            properties: {
-              contributes: {
-                required: ['pages'],
-                properties: { pages: { minItems: 1 } },
-              },
-            },
-          },
-          then: { properties: { permissions: { contains: { const: 'ui.contribute' } } } },
-        },
-        else: {
-          properties: { executionApiVersion: false, entry: { properties: { worker: widgetHtml } } },
-          if: { properties: { runtime: { const: 'hybrid' } } },
-          then: { properties: { entry: { required: ['ui', 'worker'] } } },
+    allOf: ['pages', 'widgets'].map((field) => ({
+      if: {
+        required: ['contributes'],
+        properties: {
+          contributes: { required: [field], properties: { [field]: { minItems: 1 } } },
         },
       },
-      {
-        if: {
-          required: ['contributes'],
-          properties: {
-            contributes: {
-              required: ['widgets'],
-              properties: { widgets: { contains: remote } },
-            },
-          },
-        },
-        then: {
-          properties: {
-            runtime: choice('worker', 'hybrid'),
-            entry: { required: ['worker'] },
-            permissions: { contains: { const: 'ui.contribute' } },
-          },
-        },
-      },
-    ],
+      then: { properties: { permissions: { contains: { const: 'ui.contribute' } } } },
+    })),
     ...object(
       {
         $schema: text,
-        schemaVersion: choice('1.1', '1.0'),
-        id: text,
+        ...noLegacySurface,
+        schemaVersion: { const: '1.1' },
+        id: { ...text, pattern: '^[a-z0-9][a-z0-9.-]*$' },
         name: text,
         displayName: text,
         version: text,
         description: { type: 'string' },
         pluginApiVersion: text,
         uiApiVersion: text,
-        hostVersionRange: text,
-        trustLevel: choice('sandboxed'),
-        runtime: choice('ui', 'worker', 'hybrid'),
-        workerRuntime: choice('browser', 'pooled'),
+        hostVersionRange: { ...text, pattern: POOLED_HOST_RANGE.source },
+        trustLevel: { const: 'sandboxed' },
+        runtime: { const: 'worker' },
+        workerRuntime: { const: 'pooled' },
         executionApiVersion: { const: 1 },
-        ui: object({ theme: choice('guyantools'), components: text, showDevToolsButton: flag }),
+        nativeUi: false,
+        isolation: false,
+        dev: false,
+        devServer: false,
+        uiUrl: false,
+        workerUrl: false,
+        sessionToken: false,
+        ui: object(
+          {
+            ...noLegacySurface,
+            theme: choice('guyantools'),
+            components: text,
+            showDevToolsButton: flag,
+          },
+          ['theme', 'components']
+        ),
         entry: {
-          ...object({ ui: entry, worker: { oneOf: [widgetHtml, { const: 'dist/worker.js' }] } }),
-          minProperties: 1,
+          ...object({ worker: { const: 'dist/worker.js' } }, ['worker']),
+          additionalProperties: false,
         },
         permissions: {
           ...list(choice(...permissions)),
@@ -279,6 +242,10 @@ export function manifestSchema() {
         'displayName',
         'version',
         'runtime',
+        'workerRuntime',
+        'executionApiVersion',
+        'hostVersionRange',
+        'trustLevel',
         'entry',
         'permissions',
         'capabilities',

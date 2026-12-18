@@ -29,7 +29,7 @@ it('creates a pooled Vue counter and packages one module with no HTML UI', async
     const schema = JSON.parse(await fs.readFile(path.join(root, manifest.$schema), 'utf8'));
     const item = schema.properties.contributes.properties.widgets.items;
     expect(item.properties.render.enum).toContain('remote');
-    const pattern = new RegExp(item.properties.entry.oneOf[1].pattern);
+    const pattern = new RegExp(item.properties.entry.pattern);
     expect(pattern.test(remote.entry)).toBe(true);
     for (const entry of [
       '../a.js',
@@ -131,85 +131,45 @@ it('creates a pooled Vue counter and packages one module with no HTML UI', async
   }
 }, 20000);
 
-it('retains legacy HTML workers with separate remote and custom card files', async () => {
+it('rejects downgrade attempts before dev, build, test, validate, doctor and pack', async () => {
   const parent = await fs.mkdtemp(path.join(process.cwd(), '.guyantools-widget-'));
   try {
     const root = await createPlugin('demo', 'vue', parent);
     const manifest = await validatePlugin(root, { checkEntryFiles: false });
-    const remote = {
-      id: 'counter',
-      title: 'Counter',
-      target: 'home',
-      render: 'remote',
-      remoteUiVersion: 1,
-      entry: 'dist/widgets/counter.js',
-    };
-    const save = () =>
-      fs.writeFile(path.join(root, 'guyantools.plugin.json'), JSON.stringify(manifest));
-    manifest.hostVersionRange = '>=1.1.0';
-    await fs.mkdir(path.join(root, 'widgets'));
-    await fs.writeFile(
-      path.join(root, 'widgets/counter.ts'),
-      "export default {}; export const css = '.counter {}';"
-    );
-    await fs.writeFile(
-      path.join(root, 'src/worker.ts'),
-      "window.load = () => import('../widgets/counter');"
-    );
-    manifest.contributes.widgets = [
-      remote,
-      { id: 'stats', title: 'Stats' },
-      { id: 'html', title: 'HTML', render: 'custom', entry: 'dist/card.html' },
-    ];
-    for (const [change, error] of [
-      [{ runtime: 'ui' }, /PLUGIN_RUNTIME_INVALID/],
-      [{ entry: { ui: 'dist/index.html' } }, /entry.worker/],
-      [{ entry: { worker: 'dist/worker.html' } }, /entry.ui/],
-      [{ permissions: [] }, /ui.contribute/],
-    ] as const) {
+    const { devPlugin, buildPlugin, testPlugin } = await import('../src/index');
+    for (const change of [
+      { workerRuntime: undefined, executionApiVersion: undefined },
+      {
+        runtime: 'hybrid',
+        workerRuntime: undefined,
+        executionApiVersion: undefined,
+        entry: { ui: 'dist/index.html', worker: 'dist/worker.html' },
+      },
+      { workerRuntime: 'browser' },
+      { runtime: 'ui' },
+      { runtime: 'hybrid' },
+      { entry: { worker: 'dist/worker.html' } },
+      { entry: { ...manifest.entry, ui: 'dist/index.html' } },
+      { contributes: { knowledgeEditors: [] } },
+      { contributes: { pages: [{ id: 'main', title: 'Main', iframe: 'page.html' }] } },
+    ]) {
       await fs.writeFile(
         path.join(root, 'guyantools.plugin.json'),
         JSON.stringify({ ...manifest, ...change })
       );
-      await expect(doctor(root, undefined, true)).rejects.toThrow(error);
+      for (const check of [validatePlugin, buildPlugin, doctor, testPlugin, packPlugin])
+        await expect(check(root)).rejects.toThrow(/PLUGIN_/);
+      await expect(
+        devPlugin({
+          rootPath: root,
+          command: process.execPath,
+          commandArgs: ['-e', 'process.exit(1)'],
+        })
+      ).rejects.toThrow(/PLUGIN_(?!DEV_SERVER)/);
     }
-    const range = manifest.hostVersionRange;
-    manifest.hostVersionRange = '>=1.0.0';
-    await save();
-    expect((await doctor(root, undefined, true)).warnings.join(' ')).toContain(
-      'minimum tested host'
-    );
-    manifest.hostVersionRange = range;
-    await save();
-    await fs.mkdir(path.join(root, 'public'));
-    await fs.writeFile(path.join(root, 'public/card.html'), '<html></html>');
-    const source = await doctor(root, undefined, true);
-    expect(source.errors).toEqual([]);
-    expect(source.remoteWidgets).toEqual([
-      { id: 'counter', entry: remote.entry, remoteUiVersion: 1 },
-    ]);
-    expect((await doctor(root, '1.0.0', true)).errors).toContain(
-      'hostVersionRange incompatible with 1.0.0'
-    );
-    const { archive } = await packPlugin(root);
-    const extracted = path.join(parent, 'package');
-    await fs.mkdir(extracted);
-    execFileSync('tar', ['-xf', archive, '-C', extracted]);
-    expect((await doctor(extracted)).widgets).toBe(3);
-    const built = await validatePlugin(extracted);
-    expect(built.contributes.widgets).toEqual(manifest.contributes.widgets);
-    expect(
-      createCatalogEntry(built, 'https://example.com/demo', 'v0.1.0', 'abc1234')
-    ).toMatchObject({ permissions: manifest.permissions, hostVersionRange: '>=1.1.0' });
-    const worker = await fs.readFile(path.join(extracted, 'dist/worker.js'), 'utf8');
-    expect(worker).toContain('widgets/counter.js');
-    const card = path.join(extracted, remote.entry);
-    expect(await fs.readFile(card, 'utf8')).toContain('css');
-    await fs.unlink(card);
-    await expect(doctor(extracted)).rejects.toThrow(/ENTRY_MISSING.*widgets.counter/);
-    await fs.mkdir(card);
-    await expect(validatePlugin(extracted)).rejects.toThrow(/widgets.counter.*file/);
+    expect(await fs.readdir(root)).not.toContain('dist');
+    expect(await fs.readdir(root)).not.toContain('.guyantools');
   } finally {
     await fs.rm(parent, { recursive: true, force: true });
   }
-}, 20000);
+});

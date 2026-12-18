@@ -156,7 +156,10 @@ export async function validatePooledPackage(
     return file;
   };
   validatePooledModule(await fs.readFile(await checked(POOLED_WORKER_ENTRY), 'utf8'));
-  if ((await fs.readdir(path.join(root, 'dist'))).includes(path.basename(POOLED_BUNDLE_INDEX))) {
+  const files = await fs.readdir(path.join(root, 'dist'), { recursive: true });
+  if (files.some((file) => /\.html?$/i.test(file)))
+    invalid('HTML is not supported in pooled bundles');
+  if (files.includes(path.basename(POOLED_BUNDLE_INDEX))) {
     const index = JSON.parse(await fs.readFile(await checked(POOLED_BUNDLE_INDEX), 'utf8'));
     await verifyPooledBundleIndex(index, widgets, async (entry) => digest(await checked(entry)));
   }
@@ -216,6 +219,8 @@ export function pooledWorkerConfig(
     root,
     base: '/',
     define: { 'process.env.NODE_ENV': JSON.stringify('production') },
+    // Match the production React runtime even under a test/dev NODE_ENV.
+    ...(options.framework === 'react' ? { esbuild: { jsxDev: false } } : {}),
     plugins: [options.framework === 'vue' ? vue() : react(), verify],
     server: { host: '127.0.0.1' },
     experimental: { renderBuiltUrl: (filename) => 'asset:dist/' + filename },

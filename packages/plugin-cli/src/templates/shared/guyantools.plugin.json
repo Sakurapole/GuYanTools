@@ -6,11 +6,13 @@
   "version": "0.1.0",
   "description": "A GuYanTools plugin.",
   "pluginApiVersion": "1.0.0",
-  "hostVersionRange": ">=1.0.0",
+  "hostVersionRange": ">=1.2.0",
   "trustLevel": "sandboxed",
-  "runtime": "hybrid",
-  "entry": { "ui": "dist/index.html", "worker": "dist/worker.html" },
-  "permissions": ["ui.contribute", "observability.logs"],
+  "runtime": "worker",
+  "workerRuntime": "pooled",
+  "executionApiVersion": 1,
+  "entry": { "worker": "dist/worker.js" },
+  "permissions": ["ui.contribute"],
   "capabilities": [],
-  "contributes": { "pages": [{ "id": "main", "title": "Example Plugin", "routePath": "/" }] }
+  "contributes": { "pages": [{ "id": "main", "title": "Example Plugin" }] }
 }

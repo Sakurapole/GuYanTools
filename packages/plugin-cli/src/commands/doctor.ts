@@ -38,11 +38,12 @@ export function checkCompatibility(
   const errors: string[] = [],
     warnings: string[] = [];
   if (!/^\d+\.\d+\.\d+$/.test(hostVersion)) errors.push('Invalid --host-version');
-  if (!['1.0', '1.1'].includes(String(manifest.schemaVersion)))
-    errors.push('Unsupported schemaVersion');
-  if (manifest.schemaVersion === '1.0')
-    warnings.push('Legacy schemaVersion 1.0 remains supported. Use 1.1 for new projects.');
-  if (!['ui', 'worker', 'hybrid'].includes(String(manifest.runtime)))
+  if (manifest.schemaVersion !== '1.1') errors.push('Unsupported schemaVersion');
+  if (
+    manifest.runtime !== 'worker' ||
+    manifest.workerRuntime !== 'pooled' ||
+    manifest.executionApiVersion !== 1
+  )
     errors.push('Unsupported runtime');
   if (manifest.ui && !manifest.uiApiVersion) errors.push('uiApiVersion is required for ui');
   for (const [key, version] of Object.entries({
@@ -63,7 +64,7 @@ export async function doctor(root = process.cwd(), hostVersion?: string, sourceO
   const start = performance.now();
   const manifest = await validatePlugin(root, { checkEntryFiles: !sourceOnly });
   const result = checkCompatibility(manifest, hostVersion);
-  if (sourceOnly && manifest.workerRuntime === 'pooled') {
+  if (sourceOnly) {
     try {
       await checkPooledWorkerSource(root, manifest.permissions ?? []);
     } catch (error) {
@@ -73,18 +74,6 @@ export async function doctor(root = process.cwd(), hostVersion?: string, sourceO
   const schema = manifest.contributes ?? {};
   const widgets: PluginWidgetContribution[] = schema.widgets ?? [];
   const remote = widgets.filter((widget) => widget.render === 'remote');
-  if (
-    remote.length &&
-    (manifest.hostVersionRange === undefined ||
-      (typeof manifest.hostVersionRange === 'string' &&
-        satisfies('1.0.0', manifest.hostVersionRange)))
-  ) {
-    result.warnings.push(
-      'Remote UI v1: hostVersionRange allows host 1.0.0. Set a minimum tested host before release; the range does not negotiate remoteUI support.'
-    );
-  }
-  if (widgets.some((widget) => widget.render === 'custom'))
-    result.warnings.push('Custom widgets use separate browser views and may hide under overlays.');
   return {
     pluginId: manifest.id,
     ...result,

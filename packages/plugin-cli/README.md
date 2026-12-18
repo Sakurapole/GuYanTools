@@ -3,29 +3,36 @@
 创建并发布 Vue/React 插件：
 
 ```powershell
-pnpm create guyantools-plugin demo --framework vue
+guyantools-plugin create demo --framework vue
 cd demo
 pnpm install
-pnpm run dev
-pnpm run validate
+pnpm run typecheck
+pnpm run doctor --source
+pnpm run test
 pnpm run build
+pnpm run validate
+pnpm run doctor
 pnpm run pack
 pnpm run publish -- --dry-run
 ```
 
 ## Vue 首页卡片
 
-运行 `guyantools-plugin create demo --framework vue --remote-widget` 生成一个 Remote UI v1 计数器。省略该选项时沿用原有模板。
+运行 `guyantools-plugin create demo --framework vue --remote-widget` 生成一个 Remote UI v1 计数器。默认 Vue 和 React 模板均生成 Remote UI 页面（`page:main`）。Vue 使用 SDK 适配器，React 示例仅将静态 JSX 转换为 Remote UI 节点，不依赖 React DOM。
 
-新模板使用平台 `>=1.2.0`、`schemaVersion: '1.1'`、`workerRuntime: 'pooled'` 和 `executionApiVersion: 1`。执行协议与卡片的 `remoteUiVersion: 1` 独立。只声明 `entry.worker: 'dist/worker.js'`，不提供 HTML 或 `entry.ui`。`worker` 和 `hybrid` 均可通过 `contributes.pages` 声明 Remote UI 页面，页面和首页卡片需要 `ui.contribute`。省略 `activationEvents` 时只按命令、卡片可见、页面和事件激活。
+新模板使用平台 `>=1.2.0`、`schemaVersion: '1.1'`、`workerRuntime: 'pooled'` 和 `executionApiVersion: 1`。执行协议与卡片的 `remoteUiVersion: 1` 独立。只声明 `entry.worker: 'dist/worker.js'`，不提供 HTML 或 `entry.ui`。仅 `runtime: worker` 可通过 `contributes.pages` 声明 Remote UI 页面，页面和首页卡片需要 `ui.contribute`。省略 `activationEvents` 时只按命令、卡片可见、页面和事件激活。
 
-旧 HTML Worker 仍走原来的浏览器路径。迁移时删除 HTML 构建输入、浏览器页面及自定义 HTML 卡片，改为在 `src/worker.ts` 导出引导函数；不要给 HTML 改扩展名。把 `window.pluginAPI` 改为注入的 `api`，移除 DOM 依赖。播放音乐需申请 `media.playback`，使用 `api.media.createPlayer` 代替 `new Audio()`。将音轨放在 `public/assets/`，并用 `asset:dist/assets/song.ogg` 引用，不依赖 Blob 的 `import.meta.url`。
+旧 HTML、hybrid 和缺少执行协议的包会被拒绝。迁移时删除 HTML 构建输入、浏览器页面及自定义 HTML 卡片，改为在 `src/worker.ts` 导出引导函数；不要给 HTML 改扩展名。把 `window.pluginAPI` 改为注入的 `api`，移除 DOM 依赖。播放音乐需申请 `media.playback`，使用 `api.media.createPlayer` 代替 `new Audio()`。将音轨放在 `public/assets/`，并用 `asset:dist/assets/song.ogg` 引用，不依赖 Blob 的 `import.meta.url`。
 
 ```ts
 import type { PluginRuntimeApi, PluginRuntimeContext } from '@guyantools/plugin-sdk';
 import { registerRemoteWidgets } from '@guyantools/plugin-sdk/vue';
 
-export async function activate(api: PluginRuntimeApi, context: PluginRuntimeContext, signal: AbortSignal) {
+export async function activate(
+  api: PluginRuntimeApi,
+  context: PluginRuntimeContext,
+  signal: AbortSignal
+) {
   if (signal.aborted) return;
   const dispose = registerRemoteWidgets(api, { player: () => import('../widgets/player') });
   signal.addEventListener('abort', dispose, { once: true });

@@ -1,79 +1,56 @@
 import { describe, expect, it } from 'vitest';
 import { validateProductionManifest } from '../src/manifest';
 
-const manifest = (overrides: Record<string, unknown> = {}) => ({
+const manifest = {
   schemaVersion: '1.1',
   id: 'example.plugin',
+  version: '1.0.0',
   trustLevel: 'sandboxed',
-  runtime: 'hybrid',
-  entry: { ui: 'dist/index.html', worker: 'dist/worker.html' },
-  permissions: [],
+  hostVersionRange: '>=1.2.0',
+  runtime: 'worker',
+  workerRuntime: 'pooled',
+  executionApiVersion: 1,
+  entry: { worker: 'dist/worker.js' },
+  permissions: ['ui.contribute'],
   capabilities: [],
   contributes: {},
-  ...overrides,
-});
+};
 
-describe('production plugin manifest', () => {
-  it('validates knowledge editor declarations and required capabilities', () => {
-    const editor = {
-      id: 'excalidraw',
-      title: 'Excalidraw',
-      pageId: 'editor',
-      workerRequired: true,
-      formats: [{
-        id: 'excalidraw-json',
-        displayName: 'Excalidraw JSON',
-        extensions: ['.excalidraw', '.excalidraw.json'],
-        mimeTypes: ['application/vnd.excalidraw+json'],
-      }],
-      capabilities: ['open', 'edit', 'save', 'export', 'derive'],
-    };
-    const input = {
-      entry: { ui: 'dist/index.html', worker: 'dist/worker.html' },
-      permissions: ['files.read', 'files.write'],
-      contributes: {
-        pages: [{ id: 'editor', title: 'Editor', routePath: '/editor' }],
-        knowledgeEditors: [editor],
+describe('pooled production manifest', () => {
+  it('accepts headless workers and Remote UI pages only', () => {
+    validateProductionManifest(manifest);
+    const page = { id: 'main', title: 'Main' };
+    validateProductionManifest({ ...manifest, contributes: { pages: [page] } });
+    for (const change of [
+      { runtime: 'hybrid' },
+      { runtime: 'ui' },
+      { runtime: undefined },
+      { executionApiVersion: undefined },
+      { workerRuntime: undefined, executionApiVersion: undefined },
+      { workerRuntime: 'browser' },
+      { workerRuntime: 'utility' },
+      { entry: { ui: 'dist/index.html' } },
+      { entry: { ...manifest.entry, ui: 'dist/index.html' } },
+      { entry: { worker: 'dist/worker.html' } },
+      { entry: { worker: 'dist/../worker.js' } },
+      { contributes: { mystery: [] } },
+      { contributes: { knowledgeEditors: [] } },
+      { contributes: { knowledgeEditors: [{ id: 'legacy' }] } },
+      { iframe: 'legacy.html' },
+      { ui: { htmlEntry: 'page.html' } },
+      { nativeUi: {} },
+      ...[{ entry: 'page.html' }, { iframeUrl: 'page.html' }, { render: 'iframe' }].map(
+        (fields) => ({ contributes: { pages: [{ ...page, ...fields }] } })
+      ),
+      {
+        contributes: {
+          widgets: [{ id: 'custom', title: 'Old', render: 'custom', entry: 'card.html' }],
+        },
       },
-    };
-
-    expect(() => validateProductionManifest(manifest(input))).not.toThrow();
-    expect(() => validateProductionManifest(manifest({
-      ...input,
-      contributes: { ...input.contributes, knowledgeEditors: [{ ...editor, pageId: 'missing' }] },
-    }))).toThrow('PLUGIN_KNOWLEDGE_EDITOR_INVALID');
-    expect(() => validateProductionManifest(manifest({
-      ...input,
-      entry: { ui: 'dist/index.html' },
-    }))).toThrow('PLUGIN_KNOWLEDGE_EDITOR_INVALID');
-    expect(() => validateProductionManifest(manifest({
-      ...input,
-      permissions: ['files.read'],
-    }))).toThrow('PLUGIN_KNOWLEDGE_EDITOR_INVALID');
-    expect(() => validateProductionManifest(manifest({
-      ...input,
-      contributes: { ...input.contributes, knowledgeEditors: [{
-        ...editor,
-        formats: [{ ...editor.formats[0], extensions: ['excalidraw'] }],
-      }] },
-    }))).toThrow('PLUGIN_KNOWLEDGE_EDITOR_INVALID');
-  });
-
-  it('rejects utility and bare JavaScript worker entrypoints', () => {
-    expect(() => validateProductionManifest(manifest({ workerRuntime: 'utility' }))).toThrow(
-      'PLUGIN_RUNTIME_INVALID'
-    );
-    expect(() => validateProductionManifest(manifest({
-      entry: { ui: 'dist/index.html', worker: 'dist/worker.js' },
-    }))).toThrow('PLUGIN_ENTRY_INVALID');
-  });
-
-  it('rejects unknown contribution types and path traversal', () => {
-    expect(() => validateProductionManifest(manifest({ contributes: { mystery: [] } }))).toThrow(
-      'PLUGIN_CONTRIBUTION_INVALID'
-    );
-    expect(() => validateProductionManifest(manifest({
-      entry: { ui: 'dist/../other.html', worker: 'dist/worker.html' },
-    }))).toThrow('PLUGIN_ENTRY_INVALID');
+    ])
+      expect(
+        () => validateProductionManifest({ ...manifest, ...change }),
+        JSON.stringify(change)
+      ).toThrow(/PLUGIN_/);
   });
 });

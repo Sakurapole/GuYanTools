@@ -20,7 +20,14 @@ const widget = {
 const manifest = {
   id: 'demo',
   runtime: 'worker',
-  entry: { worker: 'dist/worker.html' },
+  schemaVersion: '1.1',
+  hostVersionRange: '>=1.2.0',
+  workerRuntime: 'pooled',
+  executionApiVersion: 1,
+  version: '1.0.0',
+  trustLevel: 'sandboxed',
+  capabilities: [],
+  entry: { worker: 'dist/worker.js' },
   permissions: ['ui.contribute'],
   contributes: { widgets: [widget] },
 };
@@ -32,7 +39,7 @@ it('requires a sandboxed worker, home permission and a supported remote module',
     { workerRuntime: 'node' },
     { entry: {} },
     { permissions: [] },
-    { entry: { worker: 'dist/worker.js' } },
+    { entry: { worker: 'dist/worker.html' } },
     ...[
       { entry: 'a.html' },
       { entry: '../player.js' },
@@ -43,13 +50,12 @@ it('requires a sandboxed worker, home permission and a supported remote module',
     expect(() => validateProductionManifest({ ...manifest, ...change })).toThrow(/PLUGIN_/);
 });
 
-it('preserves named outputs, lazy imports, shared chunks and assets for a worker-only plugin', async () => {
+it('validates widget source overrides and rejects HTML and undeclared inputs', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'guyan-remote-'));
   const options = {
     framework: 'vue' as const,
-    uiEntry: path.join(root, 'index.html'),
-    workerEntry: path.join(root, 'worker.ts'),
     manifestPath: path.join(root, 'guyantools.plugin.json'),
+    workerEntry: path.join(root, 'worker.ts'),
     widgetEntries: { player: 'card.ts' },
   };
   try {
@@ -60,56 +66,15 @@ it('preserves named outputs, lazy imports, shared chunks and assets for a worker
     ).toThrow(/INVALID.*widgets.player/);
     await fs.writeFile(
       options.workerEntry,
-      'import { shared } from "./shared"; console.log(shared); window.load = () => import("./card");'
+      'export async function activate() {return import("./card")}'
     );
-    await fs.writeFile(path.join(root, 'shared.ts'), 'export const shared = Math.random();');
-    await fs.writeFile(path.join(root, 'cover.png'), Buffer.alloc(8192));
-    await fs.writeFile(
-      path.join(root, 'card.ts'),
-      [
-        'import { shared } from "./shared";',
-        'import cover from "./cover.png";',
-        'export const css = ".card { color: red }";',
-        'export default { shared, cover };',
-      ].join('\n')
-    );
-    const { outDir } = await buildGuYanPlugin(options);
-    const worker = await fs.readFile(path.join(outDir, 'worker.js'), 'utf8');
-    expect(worker).toContain('widgets/player.js');
-    const card = await fs.readFile(path.join(outDir, 'widgets/player.js'), 'utf8');
-    expect(card).toContain('css');
-    expect(card).toContain('default');
-    const assets = await fs.readdir(path.join(outDir, 'assets'));
-    for (const extension of ['.png', '.js']) {
-      const file = assets.find((name) => name.endsWith(extension) && card.includes(name));
-      expect(file).toBeTruthy();
-      expect(card).toContain('../assets/' + file);
-    }
-    const built = JSON.parse(
-      await fs.readFile(path.join(outDir, 'guyantools.plugin.json'), 'utf8')
-    );
-    expect(built).toEqual(manifest);
-    const html = path.join(root, 'worker.html');
-    await fs.writeFile(
-      html,
-      '<title>custom worker</title><script type="module" src="./worker.ts"></script>'
-    );
-    await fs.writeFile(
-      path.join(root, 'vite.config.mjs'),
-      'export default ' +
-        JSON.stringify({
-          build: { rollupOptions: { input: { playback: html } } },
-        })
-    );
-    const htmlOptions = { ...options, workerEntry: undefined };
-    await buildGuYanPlugin(htmlOptions);
-    expect(await fs.readFile(path.join(outDir, 'worker.html'), 'utf8')).toContain('custom worker');
-    await fs.writeFile(options.workerEntry, 'console.log("no widget registered");');
-    await expect(buildGuYanPlugin(htmlOptions)).rejects.toThrow(/missing lazy worker import/);
-    await fs.unlink(path.join(root, 'vite.config.mjs'));
-    await expect(buildGuYanPlugin(options)).rejects.toThrow(/missing lazy worker import/);
     await fs.writeFile(path.join(root, 'card.ts'), 'export const css = "";');
     await expect(buildGuYanPlugin(options)).rejects.toThrow(/requires a default export/);
+    await fs.writeFile(path.join(root, 'card.ts'), 'export default {};');
+    await buildGuYanPlugin(options);
+    await fs.mkdir(path.join(root, 'public'));
+    await fs.writeFile(path.join(root, 'public/card.html'), '<html/>');
+    await expect(buildGuYanPlugin(options)).rejects.toThrow(/HTML/);
   } finally {
     await fs.rm(root, { recursive: true, force: true });
   }
@@ -117,16 +82,10 @@ it('preserves named outputs, lazy imports, shared chunks and assets for a worker
 
 const pooled = {
   ...manifest,
-  schemaVersion: '1.1',
-  runtime: 'hybrid',
-  workerRuntime: 'pooled',
-  executionApiVersion: 1,
-  hostVersionRange: '>=1.2.0',
-  entry: { worker: 'dist/worker.js' },
   contributes: { ...manifest.contributes, pages: [{ id: 'main', title: 'Player' }] },
 };
 
-it('validates the negotiated protocol even without a widgets block, preserving legacy dashboard HTML', async () => {
+it('validates the negotiated protocol even without a widgets block, using the current dashboard', async () => {
   validateProductionManifest(pooled);
   validateProductionManifest({
     ...pooled,

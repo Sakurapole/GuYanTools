@@ -1,9 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { normalizePath, type Plugin } from 'vite';
 import type { PluginWidgetContribution } from '@guyantools/plugin-sdk';
 
-/** Rollup input names are output paths without dist/ or the extension. */
+/** Map logical module keys to source files for pooled graph validation. */
 export function widgetInputs(
   root: string,
   widgets: PluginWidgetContribution[] = [],
@@ -49,56 +48,4 @@ export function widgetInputs(
     inputs.set(name, source);
   }
   return inputs;
-}
-
-/** Keep module exports and verify the dependency graph without executing plugin code. */
-export function verifyWidgetBundle(inputs: Map<string, string>, workerEntry: string): Plugin {
-  return {
-    name: 'guyantools:remote-widgets',
-    apply: 'build',
-    enforce: 'post',
-    generateBundle(_, bundle) {
-      const visited = new Set<string>();
-      const lazy = new Set<string>();
-      const visit = (file: string) => {
-        if (visited.has(file)) return;
-        visited.add(file);
-        const chunk = bundle[file];
-        if (!chunk) this.error('PLUGIN_BUILD_ENTRY_MISSING: remote widget dependency ' + file);
-        if (chunk.type === 'chunk') {
-          for (const target of chunk.dynamicImports) lazy.add(target);
-          for (const dependency of [
-            ...chunk.imports,
-            ...chunk.dynamicImports,
-            ...chunk.referencedFiles,
-          ])
-            visit(dependency);
-        }
-      };
-      // A declared module must also be reachable by a literal import in the worker graph.
-      // HTML workers can provide their own named Rollup input and CSP.
-      if (workerEntry === 'worker.js') visit(workerEntry);
-      else {
-        const html = workerEntry.replace(/^(?:\.\/)?dist\//, '/');
-        for (const chunk of Object.values(bundle)) {
-          if (
-            chunk.type === 'chunk' &&
-            chunk.isEntry &&
-            chunk.facadeModuleId &&
-            normalizePath(chunk.facadeModuleId).endsWith(html)
-          )
-            visit(chunk.fileName);
-        }
-      }
-      for (const name of inputs.keys()) {
-        const file = name + '.js';
-        const chunk = bundle[file];
-        if (chunk?.type !== 'chunk' || !chunk.isEntry || !chunk.exports.includes('default'))
-          this.error('PLUGIN_BUILD_ENTRY_INVALID: ' + file + ' requires a default export');
-        if (!lazy.has(file))
-          this.error('PLUGIN_BUILD_ENTRY_INVALID: missing lazy worker import for ' + file);
-        visit(file);
-      }
-    },
-  };
 }

@@ -17,19 +17,7 @@ function validPublishConfig(rootPath: string): PublishConfig {
 
 describe('plugin publish', () => {
   it('generates a release and catalog dry-run without credentials', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'guyantools-publish-'));
-    await fs.writeFile(
-      path.join(root, 'guyantools.plugin.json'),
-      JSON.stringify({
-        schemaVersion: '1.1',
-        id: 'demo.plugin',
-        version: '1.2.3',
-        entry: { ui: 'index.html' },
-        permissions: ['ui.contribute'],
-        capabilities: [],
-      })
-    );
-    await fs.writeFile(path.join(root, 'index.html'), '<main />');
+    const root = await createPluginRoot();
     const result = await publish({ dryRun: true, config: validPublishConfig(root) });
     expect(result.catalogEntry.refType).toBe('tag');
     expect(result.commands.some((command) => command.includes('gh release create'))).toBe(true);
@@ -234,13 +222,22 @@ async function createPluginRoot() {
       displayName: 'Demo Plugin',
       version: '1.2.3',
       description: 'Demo plugin',
-      hostVersionRange: '>=1.0.0',
+      hostVersionRange: '>=1.2.0',
       trustLevel: 'sandboxed',
-      entry: { ui: 'index.html' },
+      runtime: 'worker',
+      workerRuntime: 'pooled',
+      executionApiVersion: 1,
+      entry: { worker: 'dist/worker.js' },
       permissions: ['ui.contribute'],
       capabilities: [],
     })
   );
-  await fs.writeFile(path.join(root, 'index.html'), '<main />');
+  await fs.mkdir(path.join(root, 'src'));
+  await fs.writeFile(
+    path.join(root, 'src/worker.ts'),
+    'export async function activate(api) { await api.lifecycle.ready(); }'
+  );
+  await fs.mkdir(path.join(root, 'dist'));
+  await fs.copyFile(path.join(root, 'src/worker.ts'), path.join(root, 'dist/worker.js'));
   return root;
 }

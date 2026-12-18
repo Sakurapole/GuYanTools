@@ -9,10 +9,6 @@ export async function buildPlugin(rootPath = process.cwd(), dev = false) {
   return buildGuYanPlugin({
     dev,
     framework: react ? 'react' : 'vue',
-    uiEntry: path.join(rootPath, 'index.html'),
-    workerEntry: (await exists(path.join(rootPath, 'src/worker.ts')))
-      ? path.join(rootPath, 'src/worker.ts')
-      : undefined,
     manifestPath: path.join(rootPath, 'guyantools.plugin.json'),
     outDir: path.join(rootPath, 'dist'),
   }).then((result) => ({ ...result, manifest }));

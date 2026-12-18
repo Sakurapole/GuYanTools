@@ -1,3 +1,4 @@
+import { validateProductionManifest } from '@guyantools/plugin-vite';
 import { writeManifestSchema } from './schema.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -18,18 +19,20 @@ export async function createPlugin(
     ? bundledTemplates
     : path.resolve(moduleDirectory, '..', '..', 'src', 'templates');
   const targetRoot = path.join(cwd, name);
-  await fs.cp(path.join(sourceRoot, 'shared'), targetRoot, {
-    recursive: true,
-    filter: (file) => !options.remoteWidget || path.basename(file) !== 'env.d.ts',
-  });
-  if (options.remoteWidget) {
+  if (await exists(targetRoot)) throw new Error('PLUGIN_CREATE_TARGET_EXISTS: ' + targetRoot);
+  // A previous CLI build may have left obsolete template files in dist/templates.
+  const copy = (dir: string) =>
+    fs.cp(path.join(sourceRoot, dir), targetRoot, {
+      recursive: true,
+      filter: (file) => !/\.html?$/i.test(file) && path.basename(file) !== 'env.d.ts',
+    });
+  await copy('shared');
+  await copy(options.remoteWidget ? 'remote-widget' : framework);
+  if (options.remoteWidget)
     await fs.copyFile(
       path.join(sourceRoot, framework, 'package.json'),
       path.join(targetRoot, 'package.json')
     );
-  } else {
-    await fs.cp(path.join(sourceRoot, framework), targetRoot, { recursive: true, force: true });
-  }
   await fs.mkdir(path.join(targetRoot, 'tests'), { recursive: true });
   await fs.copyFile(
     path.join(sourceRoot, 'plugin.test.mjs.tpl'),
@@ -38,22 +41,13 @@ export async function createPlugin(
   );
   const manifestPath = path.join(targetRoot, 'guyantools.plugin.json');
   const manifest = JSON.parse(await fs.readFile(manifestPath, 'utf8')) as Record<string, any>;
-  manifest.id = name.replace(/[^a-z0-9-]/g, '-');
+  manifest.id = name;
   await writeManifestSchema(targetRoot);
   manifest.$schema = './guyantools.plugin.schema.json';
   manifest.name = name;
   manifest.displayName = name;
+  manifest.contributes.pages[0].title = name;
   if (options.remoteWidget) {
-    await fs.cp(path.join(sourceRoot, 'remote-widget'), targetRoot, {
-      recursive: true,
-      filter: (file) => !file.endsWith('.html'),
-    });
-    manifest.hostVersionRange = '>=1.2.0';
-    manifest.workerRuntime = 'pooled';
-    manifest.executionApiVersion = 1;
-    manifest.runtime = 'worker';
-    manifest.entry = { worker: 'dist/worker.js' };
-    manifest.permissions = ['ui.contribute'];
     delete manifest.contributes.pages;
     manifest.contributes.widgets = [
       {
@@ -66,6 +60,7 @@ export async function createPlugin(
       },
     ];
   }
+  validateProductionManifest(manifest);
   await fs.writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
   const packagePath = path.join(targetRoot, 'package.json');
   const pkg = JSON.parse(await fs.readFile(packagePath, 'utf8'));

@@ -1,5 +1,4 @@
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createPlugin } from '../src/commands/create';
@@ -36,48 +35,40 @@ describe('plugin dev', () => {
     }
   }, 15000);
 
-  it('writes a loopback-only session file', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'guyantools-dev-'));
-    await fs.writeFile(
-      path.join(root, 'guyantools.plugin.json'),
-      JSON.stringify({ id: 'demo.plugin' })
-    );
-    const result = await devPlugin({
-      rootPath: root,
-      command: process.execPath,
-      commandArgs: [
-        '-e',
-        'console.log("Local: http://127.0.0.1:5189/"); setInterval(() => {}, 1000)',
-      ],
-      port: 5189,
-    });
-    const session = JSON.parse(await fs.readFile(result.sessionPath, 'utf8'));
-    expect(session.uiUrl).toBe('http://127.0.0.1:5189/index.html');
-    expect(session.uiUrl).not.toContain('0.0.0.0');
-    await result.stop();
-  });
-
-  it('uses the Vite-reported loopback port and attaches the session', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'guyantools-dev-'));
-    await fs.writeFile(
-      path.join(root, 'guyantools.plugin.json'),
-      JSON.stringify({ id: 'demo.plugin' })
-    );
-    const attached: unknown[] = [];
-    const result = await devPlugin({
-      rootPath: root,
-      command: process.execPath,
-      commandArgs: [
-        '-e',
-        'console.log("Local: http://127.0.0.1:5191/"); setInterval(() => {}, 1000)',
-      ],
-      attach: (session) => {
-        attached.push(session);
-        return Promise.resolve();
-      },
-    });
-    expect(result.session.uiUrl).toBe('http://127.0.0.1:5191/index.html');
-    expect(attached).toEqual([result.devSession]);
-    await result.stop();
-  });
+  it.each(['vue', 'react'] as const)(
+    'serves a real loopback %s worker and cleans up the session',
+    async (framework) => {
+      const parent = await fs.mkdtemp(path.join(process.cwd(), '.guyantools-dev-'));
+      let result: Awaited<ReturnType<typeof devPlugin>> | undefined;
+      try {
+        const root = await createPlugin('demo', framework, parent);
+        const attached: unknown[] = [];
+        result = await devPlugin({
+          rootPath: root,
+          port: 0,
+          attach: async (session) => {
+            attached.push(session);
+          },
+        });
+        const session = JSON.parse(await fs.readFile(result.sessionPath, 'utf8'));
+        expect(attached).toEqual([result.devSession]);
+        expect(session.uiUrl).toBe(
+          'http://127.0.0.1:' + result.devSession.port + '/guyantools.plugin.json'
+        );
+        expect((await (await fetch(session.uiUrl)).json()).entry).toEqual({
+          worker: 'dist/worker.js',
+        });
+        expect(await (await fetch(session.workerUrl)).text()).toBe(
+          await fs.readFile(path.join(root, 'dist/worker.js'), 'utf8')
+        );
+        await result.stop();
+        await expect(fs.access(result.sessionPath)).rejects.toThrow();
+        result = undefined;
+      } finally {
+        await result?.stop();
+        await fs.rm(parent, { recursive: true, force: true });
+      }
+    },
+    15000
+  );
 });

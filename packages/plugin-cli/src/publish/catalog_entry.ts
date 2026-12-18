@@ -1,3 +1,4 @@
+import { validateProductionManifest } from '@guyantools/plugin-vite';
 import type { MarketplaceCatalogEntry } from './publish_config.js';
 
 export function createCatalogEntry(
@@ -6,6 +7,7 @@ export function createCatalogEntry(
   tag: string,
   resolvedCommit: string
 ): MarketplaceCatalogEntry {
+  validateProductionManifest(manifest);
   return {
     id: requireString(manifest, 'id'),
     name:
@@ -19,9 +21,8 @@ export function createCatalogEntry(
     refType: 'tag',
     resolvedCommit,
     hostVersionRange: optionalString(manifest, 'hostVersionRange'),
-    ...(manifest.workerRuntime === 'pooled' ? {
-      workerRuntime: 'pooled' as const, executionApiVersion: 1 as const,
-    } : {}),
+    workerRuntime: 'pooled',
+    executionApiVersion: 1,
     permissions: stringArray(manifest.permissions),
     capabilities: Array.isArray(manifest.capabilities) ? [...manifest.capabilities] : [],
   };

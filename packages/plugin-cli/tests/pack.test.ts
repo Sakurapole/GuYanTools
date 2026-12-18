@@ -10,44 +10,50 @@ import { validatePlugin } from '../src/commands/validate';
 async function createPackFixture(parent = os.tmpdir()) {
   const root = await fs.mkdtemp(path.join(parent, 'guyantools-pack-'));
   await fs.mkdir(path.join(root, 'src'), { recursive: true });
-  await fs.writeFile(path.join(root, 'index.html'), '<script type="module" src="/src/main.ts"></script>');
-  await fs.writeFile(path.join(root, 'src/main.ts'), 'document.body.textContent = "demo";');
-  await fs.writeFile(path.join(root, 'guyantools.plugin.json'), JSON.stringify({
-    schemaVersion: '1.1', id: 'demo.plugin', version: '1.0.0', runtime: 'ui',
-    trustLevel: 'sandboxed', entry: { ui: 'dist/index.html' }, permissions: [], capabilities: [],
-  }));
+  await fs.writeFile(
+    path.join(root, 'src/worker.ts'),
+    'export async function activate(api) { await api.lifecycle.ready(); }'
+  );
+  await fs.writeFile(
+    path.join(root, 'guyantools.plugin.json'),
+    JSON.stringify({
+      schemaVersion: '1.1',
+      id: 'demo.plugin',
+      version: '1.0.0',
+      name: 'demo',
+      displayName: 'Demo',
+      runtime: 'worker',
+      workerRuntime: 'pooled',
+      executionApiVersion: 1,
+      hostVersionRange: '>=1.2.0',
+      trustLevel: 'sandboxed',
+      entry: { worker: 'dist/worker.js' },
+      permissions: [],
+      capabilities: [],
+    })
+  );
   return root;
 }
 
 describe('plugin pack', () => {
   it('creates a hashable archive without development session files', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'guyantools-pack-'));
-    await fs.mkdir(path.join(root, 'src'), { recursive: true });
-    await fs.writeFile(
-      path.join(root, 'index.html'),
-      '<script type="module" src="/src/main.ts"></script>'
-    );
-    await fs.writeFile(path.join(root, 'src/main.ts'), 'document.body.textContent = "demo";');
-    await fs.writeFile(
-      path.join(root, 'guyantools.plugin.json'),
-      JSON.stringify({
-        schemaVersion: '1.1',
-        id: 'demo.plugin',
-        version: '1.0.0',
-        entry: { ui: 'index.html' },
-        permissions: [],
-        capabilities: [],
-      })
-    );
+    const root = await createPackFixture();
+    await fs.mkdir(path.join(root, '.guyantools'));
+    await fs.writeFile(path.join(root, '.guyantools/plugin.dev.json'), 'secret');
     const result = await packPlugin(root);
     expect(result.sha256).toMatch(/^[a-f0-9]{64}$/);
-    expect(await fs.stat(result.archive)).toBeTruthy();
+    expect((await fs.readFile(result.archive)).subarray(0, 4)).toEqual(
+      Buffer.from([0x50, 0x4b, 3, 4])
+    );
+    expect(execFileSync('tar', ['-tf', result.archive], { encoding: 'utf8' })).not.toMatch(
+      /plugin.dev.json|[.]html|[.]map/
+    );
     expect(JSON.parse(await fs.readFile(path.join(root, 'catalog-entry.json'), 'utf8')).id).toBe(
       'demo.plugin'
     );
     const extracted = await fs.mkdtemp(path.join(os.tmpdir(), 'guyantools-unzip-'));
     execFileSync('tar', ['-xf', result.archive, '-C', extracted]);
-    expect((await validatePlugin(extracted)).entry.ui).toBe('dist/index.html');
+    expect((await validatePlugin(extracted)).entry).toEqual({ worker: 'dist/worker.js' });
   });
 
   it('packs a valid production manifest and entry from a path containing an apostrophe', async () => {
@@ -56,8 +62,8 @@ describe('plugin pack', () => {
     const result = await packPlugin(root);
     const extracted = await fs.mkdtemp(path.join(os.tmpdir(), 'guyantools-unzip-'));
     execFileSync('tar', ['-xf', result.archive, '-C', extracted]);
-    expect((await validatePlugin(extracted)).entry.ui).toBe('dist/index.html');
-    expect(await fs.readFile(path.join(extracted, 'dist/index.html'), 'utf8')).toContain('./assets/');
+    expect((await validatePlugin(extracted)).entry).toEqual({ worker: 'dist/worker.js' });
+    expect(await fs.readFile(path.join(extracted, 'dist/worker.js'), 'utf8')).toContain('activate');
     expect(await fs.readdir(root)).not.toContain('signature.json');
   });
 
@@ -65,7 +71,9 @@ describe('plugin pack', () => {
     const root = await createPackFixture();
     const { privateKey } = crypto.generateKeyPairSync('ed25519');
     const previous = process.env.GUYANTOOLS_PLUGIN_SIGNING_KEY;
-    process.env.GUYANTOOLS_PLUGIN_SIGNING_KEY = privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+    process.env.GUYANTOOLS_PLUGIN_SIGNING_KEY = privateKey
+      .export({ type: 'pkcs8', format: 'pem' })
+      .toString();
     try {
       const result = await packPlugin(root);
       const zip = await fs.readFile(result.archive);
@@ -76,8 +84,14 @@ describe('plugin pack', () => {
       expect(signature.packageSha256).toBe(hash);
       expect(catalog.sha256).toBe(hash);
       expect(catalog.signature.signature).toBe(signature.signature);
-      expect(crypto.verify(null, Buffer.from(`demo.plugin\n1.0.0\n${hash}`),
-        signature.publicKey, Buffer.from(signature.signature, 'base64'))).toBe(true);
+      expect(
+        crypto.verify(
+          null,
+          Buffer.from(`demo.plugin\n1.0.0\n${hash}`),
+          signature.publicKey,
+          Buffer.from(signature.signature, 'base64')
+        )
+      ).toBe(true);
       const extracted = await fs.mkdtemp(path.join(os.tmpdir(), 'guyantools-unzip-'));
       execFileSync('tar', ['-xf', result.archive, '-C', extracted]);
       await expect(fs.access(path.join(extracted, 'signature.json'))).rejects.toThrow();
@@ -95,7 +109,7 @@ describe('plugin pack', () => {
   it('rejects a symbolic-link production entry', async () => {
     const root = await createPackFixture();
     await fs.mkdir(path.join(root, 'dist'));
-    await fs.symlink(path.join(root, 'index.html'), path.join(root, 'dist/index.html'), 'file');
+    await fs.symlink(path.join(root, 'src/worker.ts'), path.join(root, 'dist/worker.js'), 'file');
     await expect(validatePlugin(root)).rejects.toThrow('PLUGIN_ENTRY_SYMLINK');
   });
 
@@ -104,7 +118,9 @@ describe('plugin pack', () => {
     const { privateKey } = crypto.generateKeyPairSync('ed25519');
     const previous = process.env.GUYANTOOLS_PLUGIN_SIGNING_KEY;
     try {
-      process.env.GUYANTOOLS_PLUGIN_SIGNING_KEY = privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+      process.env.GUYANTOOLS_PLUGIN_SIGNING_KEY = privateKey
+        .export({ type: 'pkcs8', format: 'pem' })
+        .toString();
       await packPlugin(root);
       delete process.env.GUYANTOOLS_PLUGIN_SIGNING_KEY;
       const result = await packPlugin(root);
