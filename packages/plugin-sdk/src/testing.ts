@@ -41,6 +41,7 @@ const grants: Record<string, string> = {
   commands: 'commands.execute',
   logger: 'observability.logs',
   network: 'network.fetch',
+  process: 'process.execute',
   downloads: 'downloads.manage',
   secrets: 'secrets.self',
   jobs: 'jobs.manage',

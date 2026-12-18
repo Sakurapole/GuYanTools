@@ -5,6 +5,7 @@ export * from './extensions.js';
 export * from './activation.js';
 export * from './quick_launch.js';
 export * from './contracts.js';
+export * from './processes.js';
 export * from './widgets.js';
 export * from './commands.js';
 export * from './contributions.js';

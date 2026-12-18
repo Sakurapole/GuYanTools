@@ -5,6 +5,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { buildPlugin } from './build.js';
 import { validatePlugin } from './validate.js';
+import { verifyBundledProcessFiles } from './bundled_processes.js';
 
 function signPackagePayload(
   pluginId: string,
@@ -34,12 +35,17 @@ export async function packPlugin(rootPath = process.cwd()) {
   };
   try {
     await copy('dist');
+    const sourceManifest = JSON.parse(
+      await fs.readFile(path.join(root, 'guyantools.plugin.json'), 'utf8')
+    ) as Record<string, any>;
+    if (sourceManifest.bundledProcesses) await copy('bin');
     await fs.copyFile(
       path.join(staging, 'dist', 'guyantools.plugin.json'),
       path.join(staging, 'guyantools.plugin.json')
     );
     const manifest = await validatePlugin(staging);
-    for (const optional of ['README.md', 'LICENSE']) {
+    await verifyBundledProcessFiles(staging, manifest, { requireHashes: true });
+    for (const optional of ['README.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md']) {
       try {
         await fs.access(path.join(root, optional));
       } catch {
@@ -100,6 +106,7 @@ export async function packPlugin(rootPath = process.cwd()) {
           executionApiVersion: manifest.executionApiVersion,
           permissions: manifest.permissions ?? [],
           capabilities: manifest.capabilities ?? [],
+          bundledProcesses: manifest.bundledProcesses ?? {},
           dependencies: manifest.dependencies ?? [],
           archive: path.basename(archive),
           sha256: hash,

@@ -205,6 +205,29 @@ export function manifestSchema() {
           ...object({ worker: { const: 'dist/worker.js' } }, ['worker']),
           additionalProperties: false,
         },
+        bundledProcesses: {
+          type: 'object',
+          minProperties: 1,
+          maxProperties: 8,
+          additionalProperties: {
+            type: 'object',
+            properties: {
+              platforms: {
+                type: 'object',
+                minProperties: 1,
+                additionalProperties: { type: 'string' },
+              },
+              sha256: {
+                type: 'object',
+                minProperties: 1,
+                additionalProperties: { type: 'string' },
+              },
+              flags: { type: 'array', maxItems: 64, items: { type: 'string' } },
+            },
+            required: ['platforms', 'sha256'],
+            additionalProperties: false,
+          },
+        },
         permissions: {
           ...list(choice(...permissions)),
           uniqueItems: true,

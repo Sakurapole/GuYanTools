@@ -440,6 +440,28 @@ importers:
         specifier: ^5.8.3
         version: 5.9.2
 
+  examples/ncmdump-converter:
+    dependencies:
+      '@guyantools/ui-core':
+        specifier: workspace:*
+        version: link:../../packages/ui-core
+      '@guyantools/ui-vue':
+        specifier: workspace:*
+        version: link:../../packages/ui-vue
+      vue:
+        specifier: ^3.5.13
+        version: 3.5.30(typescript@5.9.2)
+    devDependencies:
+      '@guyantools/plugin-cli':
+        specifier: workspace:*
+        version: link:../../packages/plugin-cli
+      '@guyantools/plugin-sdk':
+        specifier: workspace:*
+        version: link:../../packages/plugin-sdk
+      typescript:
+        specifier: ^5.8.3
+        version: 5.9.2
+
   examples/music-player:
     dependencies:
       '@guyantools/ui-core':

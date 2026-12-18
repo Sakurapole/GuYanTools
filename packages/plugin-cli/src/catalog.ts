@@ -19,6 +19,7 @@ export const permissions = [
   'media.transcode',
   'media.tag',
   'tools.ffmpeg',
+  'process.execute',
   'secrets.self',
   'background.resident',
   'settings.self',

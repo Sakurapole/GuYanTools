@@ -49,9 +49,11 @@ export function createPluginApi(
   return {
     events,
     remoteUI: {
-      onMessage: listener => subscribe?.('plugin-runtime:remote-ui:message', message =>
-        listener(message as import('./remote_ui.js').RemoteHostMessage)) ?? (() => {}),
-      send: frame => call('plugin-runtime:remote-ui:frame', frame),
+      onMessage: (listener) =>
+        subscribe?.('plugin-runtime:remote-ui:message', (message) =>
+          listener(message as import('./remote_ui.js').RemoteHostMessage)
+        ) ?? (() => {}),
+      send: (frame) => call('plugin-runtime:remote-ui:frame', frame),
     },
     settings: {
       get: (key, scope) => call('plugin-runtime:settings:get', key, scope),
@@ -167,6 +169,10 @@ export function createPluginApi(
       error: (message, meta) => call('plugin-runtime:logger:error', message, meta),
     },
     network: { fetch: (input) => call('plugin-runtime:network:fetch', input) },
+    process: {
+      run: (input) => call('plugin-runtime:process:run', input),
+      stop: () => call('plugin-runtime:process:stop'),
+    },
     files: {
       watch: (grantId) => call('plugin-runtime:files:watch', grantId),
       unwatch: (grantId) => call('plugin-runtime:files:unwatch', grantId),

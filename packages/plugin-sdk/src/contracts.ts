@@ -293,6 +293,7 @@ export type PluginStorageOperation =
   { type: 'set'; key: string; value: unknown } | { type: 'delete'; key: string };
 
 export interface PluginRuntimeApi {
+  process: import('./processes.js').PluginProcessApi;
   remoteUI: import('./remote_ui.js').RemoteWorkerApi;
   events: {
     on: <N extends PluginEventName>(
