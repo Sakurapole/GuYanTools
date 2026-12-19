@@ -100,6 +100,8 @@ export class NativeScreenshotHost {
     try {
       await captureScreenshotFrameNative(captureDisplay.logicalBounds, captureDisplay.scaleFactor || 1);
       const frame = await writeScreenshotFrameNative(backgroundPath);
+      session.background.width = frame.width;
+      session.background.height = frame.height;
       session.background.byteSize = frame.byteSize;
       logStage('T3', {
         traceId,
