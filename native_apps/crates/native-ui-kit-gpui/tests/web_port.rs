@@ -247,3 +247,16 @@ async fn nested_layout_shrinks_the_column_without_moving_the_trailing_control(
         assert!(checked.get());
     }
 }
+
+
+#[test]
+fn generated_press_and_hover_motion_interpolates_without_moving_hit_layout() {
+    let props = serde_json::json!({"label":"Save","hovered":true,"pressed":true});
+    let mut button = Action::from_story("button", &props, 240.).unwrap();
+    button.pressed = false;
+    button.press_progress = Some(0.5);
+    button.hover_progress = Some(0.5);
+    let layout = button.layout(ThemeMode::Light);
+    assert!(layout.content_scale < 1.0 && layout.content_scale > 0.97);
+    assert!(layout.offset_y < 0.0 && layout.offset_y > -1.0);
+}

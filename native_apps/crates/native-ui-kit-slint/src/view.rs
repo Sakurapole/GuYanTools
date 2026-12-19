@@ -424,6 +424,11 @@ fn tree_drag(kind: &str, p: &Value, action: &str, value: &str) -> Option<Value> 
 }
 
 pub fn dispatch_value(kind: &str, p: &Value, action: &str, value: &str) -> Value {
+    if action == "child" {
+        return value
+            .parse::<usize>()
+            .map_or(Value::Null, |index| json!(index));
+    }
     if matches!(kind, "tree" | "tree-node-item")
         && matches!(action, "dragstart" | "node-drop" | "drop")
     {

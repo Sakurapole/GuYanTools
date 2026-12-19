@@ -8,12 +8,16 @@ import { NativeMenu, MenuPanel, MenuRow } from "components.slint";
 import { NativeChoices } from "choices.slint";
 import { NativeEditor, NativeTextarea, NativeRange, NativeToggle, NativeTabs } from "forms.slint";
 import { UiTheme, View, Entry, NativeButton, NativeText, NativeInput } from "base.slint";
-import { GeneratedPreview } from "../gallery/web_port/preview.slint";
-export { UiTheme, View, Entry, MenuPanel, MenuRow }
+import { GeneratedPreview, GeneratedTreePreview, TreeItem } from "../gallery/web_port/preview.slint";
+export { UiTheme, View, Entry, MenuPanel, MenuRow, TreeItem }
 
 component Showcase inherits FocusScope {
     in property <View> v;
     in property <bool> generated;
+    in property <bool> tree-visible;
+    in property <[TreeItem]> tree-items;
+    in property <length> tree-width;
+    in property <length> tree-height;
     callback send(string, string);
     pure callback layout-menu(length, length) -> [MenuPanel];
     key-pressed(e) => {
@@ -75,7 +79,7 @@ component Showcase inherits FocusScope {
         v: root.v; width: self.preferred-width; height: 32px; remove => { root.send("remove", ""); }
     }
     if v.kind == "file-icon": NativeFileIcon { v: root.v; width: self.preferred-width; height: 40px; }
-    if v.kind == "card" || v.kind == "empty-state" || v.kind == "state-card": NativeCard {
+    if !generated && (v.kind == "card" || v.kind == "empty-state" || v.kind == "state-card"): NativeCard {
         width: min(parent.width - 40px,360px); height: self.preferred-height;
         v: root.v; clicked => { root.send("activate", ""); }
     }
@@ -83,7 +87,7 @@ component Showcase inherits FocusScope {
         width: min(parent.width - 40px,448px); height: 76px;
         v: root.v; action(k) => { root.send("activate", k); }
     }
-    if v.kind == "toolbar": NativeToolbar {
+    if !generated && v.kind == "toolbar": NativeToolbar {
         width: min(parent.width - 40px,448px); height: self.preferred-height;
         v: root.v; action(k) => { root.send("activate", k); }
     }
@@ -116,7 +120,15 @@ component Showcase inherits FocusScope {
     if v.kind == "select" || v.kind == "command-palette" || v.kind == "font-picker" || v.kind == "suggest-input": NativeChoices {
         v: root.v; send(a,b) => { root.send(a,b); }
     }
-    if generated: GeneratedPreview {
+    if generated && root.tree-visible: GeneratedTreePreview {
+        x: max(0px, (parent.width - root.tree-width) / 2);
+        y: max(24px, (parent.height - root.tree-height) / 2);
+        width: root.tree-width;
+        height: root.tree-height;
+        items: root.tree-items;
+        send(a,b) => { root.send(a,b); }
+    }
+    if generated && !root.tree-visible: GeneratedPreview {
         v: root.v;
         send(a,b) => { root.send(a,b); }
     }
@@ -160,6 +172,23 @@ component Showcase inherits FocusScope {
 
 export component GalleryWindow inherits Window {
     in property <bool> generated;
+    out property <length> viewport-width: self.width;
+    out property <length> viewport-height: self.height;
+    in property <bool> tree-visible;
+    in property <[TreeItem]> tree-items;
+    in property <length> tree-width;
+    in property <length> tree-height;
+    callback layout-changed();
+    measure-probe := Text { visible: false; }
+    public function measure-text(text: string, family: string, size: length, weight: int) -> length {
+        measure-probe.text = text;
+        measure-probe.font-family = family;
+        measure-probe.font-size = size;
+        measure-probe.font-weight = weight;
+        measure-probe.preferred-width
+    }
+    changed width => { root.layout-changed(); }
+    changed height => { root.layout-changed(); }
     title: generated ? "GuYanTools Gallery · Slint · Generated" : "GuYanTools Gallery · Slint";
     preferred-width: 640px; preferred-height: 480px;
     min-width: 380px; min-height: 340px;
@@ -169,7 +198,13 @@ export component GalleryWindow inherits Window {
     callback dispatch(string, string);
     forward-focus: stage;
     stage := Showcase {
+        width: parent.width;
+        height: parent.height;
         generated: root.generated;
+        tree-visible: root.tree-visible;
+        tree-items: root.tree-items;
+        tree-width: root.tree-width;
+        tree-height: root.tree-height;
         v: root.view;
         layout-menu(w,h) => { root.layout-menu(w,h) }
         send(a, b) => { root.dispatch(a, b); }

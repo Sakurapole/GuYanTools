@@ -4,14 +4,203 @@ use gpui::{
     TitlebarOptions, Window, WindowBounds, WindowOptions,
 };
 use guyantools_native_ui_contract::gallery::{
-    input::{Event, Input},
+    input::{Event, Input, Key, Visuals},
+    tree::{Kind as TreeKind, Scene},
     Gallery,
 };
 use guyantools_ui_tokens::ThemeMode;
+use serde_json::Value;
 use std::time::Duration;
 
 #[path = "../gallery/web_port/mod.rs"]
 mod web_port;
+
+#[derive(Clone, Debug, PartialEq)]
+struct TreeButton {
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
+    index: usize,
+    disabled: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+struct TreeInput {
+    buttons: Vec<TreeButton>,
+    inputs: Vec<Input>,
+    focused: Option<usize>,
+    point: Option<(f32, f32)>,
+}
+
+impl TreeInput {
+    fn set_scene(&mut self, scene: &Scene) {
+        let buttons = scene
+            .items
+            .iter()
+            .filter_map(|item| match &item.kind {
+                TreeKind::Button {
+                    disabled, index, ..
+                } => Some(TreeButton {
+                    x: item.x,
+                    y: item.y,
+                    width: item.width,
+                    height: item.height,
+                    index: *index,
+                    disabled: *disabled,
+                }),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        if buttons != self.buttons {
+            let point = self.point;
+            self.buttons = buttons;
+            self.reset();
+            self.point = point;
+            self.pointer(point);
+        } else if self.inputs.len() != self.buttons.len() {
+            self.reset();
+        }
+    }
+
+    fn reset(&mut self) {
+        self.inputs = self
+            .buttons
+            .iter()
+            .map(|button| Input::new(!button.disabled))
+            .collect();
+        self.focused = None;
+        self.point = None;
+    }
+
+    fn hit(&self, point: Option<(f32, f32)>) -> Option<usize> {
+        let (x, y) = point?;
+        self.buttons
+            .iter()
+            .enumerate()
+            .rev()
+            .find(|(_, button)| {
+                !button.disabled
+                    && x >= button.x
+                    && y >= button.y
+                    && x <= button.x + button.width
+                    && y <= button.y + button.height
+            })
+            .map(|(ordinal, _)| ordinal)
+    }
+
+    fn pointer(&mut self, point: Option<(f32, f32)>) {
+        self.point = point;
+        let hit = self.hit(point);
+        for (ordinal, input) in self.inputs.iter_mut().enumerate() {
+            input.handle(if point.is_some() {
+                Event::Move(Some(ordinal) == hit)
+            } else {
+                Event::LeaveWindow
+            });
+        }
+    }
+
+    fn mouse(&mut self, down: bool) -> Option<usize> {
+        let hit = self.hit(self.point);
+        if down {
+            self.focused = hit;
+            for (ordinal, input) in self.inputs.iter_mut().enumerate() {
+                input.handle(if Some(ordinal) == hit {
+                    Event::Down(true)
+                } else {
+                    Event::Down(false)
+                });
+            }
+            return None;
+        }
+
+        let mut activated = None;
+        for (ordinal, input) in self.inputs.iter_mut().enumerate() {
+            if input.handle(Event::Up(Some(ordinal) == hit)) {
+                activated = self.buttons.get(ordinal).map(|button| button.index);
+            }
+        }
+        activated
+    }
+
+    fn blur(&mut self) {
+        self.point = None;
+        self.focused = None;
+        for input in &mut self.inputs {
+            input.handle(Event::Blur);
+        }
+    }
+
+    fn handle(&mut self, event: Event) -> Option<usize> {
+        match event {
+            Event::KeyDown(Key::Tab) => {
+                let next = if self.inputs.is_empty() {
+                    None
+                } else {
+                    match self.focused {
+                        Some(current) => (1..=self.inputs.len())
+                            .map(|offset| (current + offset) % self.inputs.len())
+                            .find(|ordinal| !self.buttons[*ordinal].disabled),
+                        None => self
+                            .buttons
+                            .iter()
+                            .enumerate()
+                            .find(|(_, button)| !button.disabled)
+                            .map(|(ordinal, _)| ordinal),
+                    }
+                };
+                for input in &mut self.inputs {
+                    input.handle(Event::Blur);
+                }
+                self.focused = next;
+                if let Some(ordinal) = next {
+                    self.inputs[ordinal].handle(Event::KeyDown(Key::Tab));
+                }
+                None
+            }
+            Event::KeyDown(key) => self
+                .focused
+                .and_then(|ordinal| self.inputs.get_mut(ordinal))
+                .map(|input| input.handle(Event::KeyDown(key)))
+                .unwrap_or(false)
+                .then(|| self.focused)
+                .flatten()
+                .and_then(|ordinal| self.buttons.get(ordinal).map(|button| button.index)),
+            Event::KeyUp(key) => {
+                let ordinal = self.focused?;
+                if self
+                    .inputs
+                    .get_mut(ordinal)
+                    .is_some_and(|input| input.handle(Event::KeyUp(key)))
+                {
+                    self.buttons.get(ordinal).map(|button| button.index)
+                } else {
+                    None
+                }
+            }
+            Event::Blur => {
+                self.blur();
+                None
+            }
+            Event::LeaveWindow => {
+                self.point = None;
+                for input in &mut self.inputs {
+                    input.handle(Event::LeaveWindow);
+                }
+                None
+            }
+            Event::Move(_) | Event::Down(_) | Event::Up(_) => None,
+        }
+    }
+
+    fn visuals(&self, ordinal: usize) -> Visuals {
+        self.inputs
+            .get(ordinal)
+            .map(|input| input.visuals(&Value::Null))
+            .unwrap_or_default()
+    }
+}
 
 struct Preview {
     gallery: Gallery,
@@ -19,7 +208,10 @@ struct Preview {
     generated_stage: gpui::FocusHandle,
     generated_focus: gpui::FocusHandle,
     generated_input: Input,
+    generated_tree_input: TreeInput,
     switch_motion: guyantools_native_ui_contract::gallery::SwitchMotion,
+    press_motion: guyantools_native_ui_contract::gallery::ScalarMotion,
+    hover_motion: guyantools_native_ui_contract::gallery::ScalarMotion,
 }
 impl Preview {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -29,7 +221,10 @@ impl Preview {
             generated_stage: cx.focus_handle(),
             generated_focus: cx.focus_handle().tab_stop(true),
             generated_input: Input::default(),
+            generated_tree_input: TreeInput::default(),
             switch_motion: Default::default(),
+            press_motion: Default::default(),
+            hover_motion: Default::default(),
         };
         cx.on_blur(&s.generated_focus, window, |s, _, cx| {
             s.handle_generated(Event::Blur, cx);
@@ -80,13 +275,14 @@ impl Preview {
         })
     }
     fn sync(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if !self.gallery.generated()
-            || !matches!(self.gallery.component(), "switch" | "setting-row")
-        {
+        if !self.gallery.generated() {
             self.switch_motion = Default::default();
+            self.press_motion = Default::default();
+            self.hover_motion = Default::default();
         }
         self.generated_input =
             Input::new(self.gallery.generated() && self.gallery.props()["disabled"] != true);
+        self.generated_tree_input = TreeInput::default();
         if self.gallery.generated() {
             self.component = None;
             w.set_window_title("GuYanTools Gallery · GPUI · Generated");
@@ -1231,5 +1427,124 @@ mod tests {
             props(&view, cx)["modelValue"],
             json!(["two", "one", "four"])
         );
+    }
+
+    #[test]
+    fn tree_input_targets_toolbar_panel_header_and_ignores_card_blank_space() {
+        let button = |x: f32, index: usize, disabled: bool| {
+            guyantools_native_ui_contract::gallery::tree::Item {
+                x,
+                y: 5.,
+                width: 40.,
+                height: 30.,
+                kind: TreeKind::Button {
+                    label: format!("Button {index}"),
+                    disabled,
+                    index,
+                },
+            }
+        };
+
+        let toolbar = Scene {
+            width: 200.,
+            height: 40.,
+            items: vec![button(0., 0, false), button(160., 1, false)],
+        };
+        let mut input = TreeInput::default();
+        input.set_scene(&toolbar);
+        input.pointer(Some((20., 20.)));
+        input.mouse(true);
+        assert_eq!(input.mouse(false), Some(0));
+        input.pointer(Some((180., 20.)));
+        input.mouse(true);
+        assert_eq!(input.mouse(false), Some(1));
+        input.pointer(Some((100., 20.)));
+        input.mouse(true);
+        assert_eq!(input.mouse(false), None);
+        assert_eq!(input.handle(Event::KeyDown(Key::Tab)), None);
+        assert_eq!(input.handle(Event::KeyDown(Key::Space)), None);
+        assert_eq!(input.handle(Event::KeyUp(Key::Space)), Some(0));
+        assert_eq!(input.handle(Event::KeyDown(Key::Tab)), None);
+        assert_eq!(input.handle(Event::KeyDown(Key::Enter)), None);
+        assert_eq!(input.handle(Event::KeyUp(Key::Enter)), Some(1));
+
+        let panel_header = Scene {
+            width: 200.,
+            height: 40.,
+            items: vec![button(155., 0, false)],
+        };
+        input.set_scene(&panel_header);
+        input.pointer(Some((175., 20.)));
+        input.mouse(true);
+        assert_eq!(input.mouse(false), Some(0));
+
+        let card = Scene {
+            width: 200.,
+            height: 80.,
+            items: vec![guyantools_native_ui_contract::gallery::tree::Item {
+                x: 0.,
+                y: 0.,
+                width: 200.,
+                height: 80.,
+                kind: TreeKind::Box {
+                    fill: guyantools_native_ui_contract::gallery::tree::Ink::Surface,
+                    border: 1.,
+                    radius: 8.,
+                    shadow: 1,
+                },
+            }],
+        };
+        input.set_scene(&card);
+        input.pointer(Some((100., 40.)));
+        input.mouse(true);
+        assert_eq!(input.mouse(false), None);
+    }
+
+    #[gpui::test]
+    async fn generated_tree_mounts_toolbar_panel_and_card_without_blank_activation(
+        cx: &mut TestAppContext,
+    ) {
+        let (view, cx) = cx.add_window_view(Preview::new);
+        generated(
+            &view,
+            cx,
+            "toolbar",
+            json!({
+                "items": [{"label":"New"}, {"label":"Refresh"}],
+                "density": "compact",
+                "wrap": true
+            }),
+        );
+        let first = cx.debug_bounds("#generated-tree-button-0").unwrap();
+        let second = cx.debug_bounds("#generated-tree-button-1").unwrap();
+        assert!(first.left() < second.left());
+        click(cx, "#generated-tree-button-0");
+
+        generated(
+            &view,
+            cx,
+            "panel-header",
+            json!({
+                "heading": "Files",
+                "subtitle": "Local workspace",
+                "actionLabel": "Add"
+            }),
+        );
+        assert!(cx.debug_bounds("#generated-tree-button-0").is_some());
+
+        generated(
+            &view,
+            cx,
+            "card",
+            json!({
+                "heading": "Workspace",
+                "description": "No pending changes"
+            }),
+        );
+        let before = props(&view, cx);
+        let card = cx.debug_bounds("#generated-tree").unwrap();
+        cx.update(|_, cx| assert!(view.read(cx).generated_tree_input.buttons.is_empty()));
+        cx.simulate_click(card.center(), Modifiers::none());
+        assert_eq!(props(&view, cx), before);
     }
 }

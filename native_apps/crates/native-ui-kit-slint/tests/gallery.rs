@@ -58,6 +58,17 @@ fn storybook_catalog_renders_real_pixels() {
 }
 
 #[test]
+fn generated_tree_child_indices_are_numeric() {
+    use guyantools_native_ui_kit_slint::dispatch_value;
+
+    assert_eq!(dispatch_value("card", &json!({}), "child", "7"), json!(7));
+    assert_eq!(
+        dispatch_value("toolbar", &json!({}), "child", "not-an-index"),
+        Value::Null
+    );
+}
+
+#[test]
 fn controlled_entries_and_event_types() {
     let view = component_view(
         "select",

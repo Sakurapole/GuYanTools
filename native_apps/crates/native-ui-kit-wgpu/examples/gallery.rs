@@ -91,7 +91,7 @@ impl ApplicationHandler for App {
         self.refresh();
     }
     fn suspended(&mut self, _: &ActiveEventLoop) {
-        self.port.target.blur();
+        self.port.blur();
         self.renderer = None;
         self.window = None;
         self.ime = false;
@@ -127,7 +127,7 @@ impl ApplicationHandler for App {
                     return;
                 }
                 WindowEvent::Focused(false) | WindowEvent::Occluded(true) => {
-                    self.port.target.blur();
+                    self.port.blur();
                     self.modifiers = ModifiersState::empty();
                     window.set_cursor(winit::window::CursorIcon::Default);
                     window.request_redraw();
@@ -150,16 +150,36 @@ impl ApplicationHandler for App {
                     if button != MouseButton::Left {
                         return;
                     }
-                    self.port.target.mouse(state.is_pressed())
+                    if self.port.tree_active() {
+                        if let Some(index) = self.port.tree_mouse(state.is_pressed()) {
+                            self.gallery.dispatch("child", serde_json::json!(index));
+                        }
+                        false
+                    } else {
+                        self.port.target.mouse(state.is_pressed())
+                    }
                 }
                 WindowEvent::KeyboardInput {
                     event,
                     is_synthetic: false,
                     ..
                 } => {
-                    self.port
-                        .target
-                        .key(event.physical_key, event.state.is_pressed(), event.repeat)
+                    if self.port.tree_active() {
+                        if let Some(index) = self.port.tree_key(
+                            event.physical_key,
+                            event.state.is_pressed(),
+                            event.repeat,
+                        ) {
+                            self.gallery.dispatch("child", serde_json::json!(index));
+                        }
+                        false
+                    } else {
+                        self.port.target.key(
+                            event.physical_key,
+                            event.state.is_pressed(),
+                            event.repeat,
+                        )
+                    }
                 }
                 WindowEvent::Resized(_)
                 | WindowEvent::ScaleFactorChanged { .. }

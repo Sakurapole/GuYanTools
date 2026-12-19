@@ -1,7 +1,14 @@
-import { View, GeneratedPressable } from "../../ui/base.slint";
+import { View, GeneratedPressable, UiTheme } from "../../ui/base.slint";
 import { GtSwitch, GtCheckbox, GtRadio, SelectionLabel } from "selection.slint";
 import { GtIconButton, GtButton } from "action.slint";
 import { GtSettingRow } from "layout.slint";
+
+export struct TreeItem {
+    x: length, y: length, width: length, height: length,
+    kind: string, text: string, label: string, index: string,
+    disabled: bool, fill: color, ink: color, border: length, radius: length, shadow: int,
+    font-family: string, font-size: length, font-weight: int,
+}
 
 component LabelledSelection inherits HorizontalLayout {
     in property <View> v;
@@ -35,6 +42,68 @@ component LabelledSelection inherits HorizontalLayout {
             activate => {
                 if root.v.kind != "radio" || !root.v.checked { root.send("activate", ""); }
             }
+        }
+    }
+}
+
+// The shared gallery tree is deliberately rendered by one component. Its
+// items already contain their absolute scene coordinates, so this component
+// has no per-story layout branches and only owns painting and hit targets.
+export component GeneratedTreePreview inherits Rectangle {
+    in property <[TreeItem]> items;
+    callback send(string, string);
+
+    for item[index] in root.items: Rectangle {
+        x: item.x; y: item.y; width: item.width; height: item.height;
+
+        if item.kind == "box": Rectangle {
+            background: item.fill;
+            border-color: UiTheme.border;
+            border-width: item.border;
+            border-radius: item.radius;
+            drop-shadow-blur: item.shadow == 2 ? 24px : item.shadow == 1 ? 12px : 0px;
+            drop-shadow-offset-y: item.shadow == 2 ? 8px : item.shadow == 1 ? 4px : 0px;
+            drop-shadow-color: item.shadow == 0 ? transparent : UiTheme.overlay;
+        }
+
+        if item.kind == "rule": Rectangle {
+            background: UiTheme.border;
+        }
+
+        if item.kind == "text": Rectangle {
+            measure := Text {
+                visible: false;
+                text: item.text;
+                font-family: item.font-family;
+                font-size: item.font-size;
+                font-weight: item.font-weight;
+            }
+            Text {
+                // Keep the shared width as the layout width, but give the
+                // native text painter a small logical-pixel safety margin so
+                // fractional renderer rounding cannot clip the final glyph.
+                width: max(item.width + 1px, measure.preferred-width + 1px);
+                height: item.height;
+                text: item.text;
+                color: item.ink;
+                font-family: item.font-family;
+                font-size: item.font-size;
+                font-weight: item.font-weight;
+                horizontal-alignment: left;
+                vertical-alignment: center;
+                overflow: clip;
+            }
+        }
+
+        if item.kind == "button": GtButton {
+            width: item.width;
+            height: item.height;
+            block-width: item.width;
+            label: item.label;
+            size: "sm";
+            variant: "secondary";
+            disabled: item.disabled;
+            clicked => { root.send("child", item.index); }
         }
     }
 }

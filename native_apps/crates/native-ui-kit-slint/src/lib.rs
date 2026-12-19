@@ -1,4 +1,6 @@
 slint::include_modules!();
+pub mod native_required;
+mod tree;
 mod view;
 pub use view::{component_view, dispatch_value, event_value, menu_panels};
 
@@ -39,6 +41,19 @@ pub fn render_gallery(window: &GalleryWindow, kind: &str, props: &Value, dark: b
         window.on_layout_menu(|_, _| Default::default());
     }
     window.set_view(component_view(kind, props));
+
+    // The shared tree is prepared for every supported story, including manual
+    // stories. The Slint branch itself is gated by `generated`, so switching
+    // implementations does not require a second story-specific template.
+    let render_kind = kind.to_owned();
+    let render_props = props.clone();
+    let weak = window.as_weak();
+    window.on_layout_changed(move || {
+        if let Some(window) = weak.upgrade() {
+            tree::render(&window, &render_kind, &render_props);
+        }
+    });
+    tree::render(window, kind, props);
 }
 
 pub use guyantools_ui_tokens::ThemeMode;

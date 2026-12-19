@@ -3,6 +3,7 @@ mod controls;
 mod gpu;
 mod texture;
 mod widgets;
+pub mod native_required;
 
 pub use controls::{ButtonBar, Canvas, UiFont};
 use gpu::Compositor;

@@ -34,4 +34,6 @@ pub fn thumb(mode: ThemeMode) -> BoxShadow {
     }
 }
 pub const SWITCH_MS: u64 = 140;
+#[allow(dead_code)]
+pub const PRESS_MS: u64 = 90;
 pub const SETTLE: [f32; 4] = [0.2, 0.8, 0.2, 1.0];

@@ -12,6 +12,8 @@ pub struct Selection {
     pub reduced_motion: bool,
     pub mode: guyantools_ui_tokens::ThemeMode,
     pub progress: Option<f32>,
+    pub press_progress: Option<f32>,
+    pub hover_progress: Option<f32>,
 }
 impl Selection {
     pub fn from_props(props: &serde_json::Value) -> Self {
@@ -25,6 +27,8 @@ impl Selection {
             focused: props["focused"] == true,
             mode: guyantools_ui_tokens::ThemeMode::Light,
             progress: None,
+            press_progress: None,
+            hover_progress: None,
         }
     }
 }
@@ -98,14 +102,17 @@ impl Selection {
         let radius = (if small { 10.0 } else { 12.0 }) * track_scale;
         let (d, offset) = (d * track_scale, offset * track_scale);
         let thumb_height = d
-            * (if self.reduced_motion {
+            * (if self.reduced_motion || self.disabled {
                 1.0
             } else {
-                if !self.disabled && self.pressed {
+                1.0 + (if !self.disabled && self.pressed {
                     0.9
                 } else {
                     1.0
-                }
+                } - 1.0)
+                    * self
+                        .press_progress
+                        .unwrap_or(if self.pressed { 1.0 } else { 0.0 })
             });
         let fill = if checked { t.primary } else { t.border };
         let dot = div()
@@ -161,14 +168,17 @@ impl Selection {
         } else {
             (18.0, 18.0, 8.0, 5.0)
         };
-        let track_scale = if self.reduced_motion {
+        let track_scale = if self.reduced_motion || self.disabled {
             1.0
         } else {
-            if !self.disabled && self.hovered {
+            1.0 + (if !self.disabled && self.hovered {
                 1.04
             } else {
                 1.0
-            }
+            } - 1.0)
+                * self
+                    .hover_progress
+                    .unwrap_or(if self.hovered { 1.0 } else { 0.0 })
         };
         let radius = (if small { 7.0 } else { 9.0 }) * track_scale;
         let (d, offset) = (d * track_scale, offset * track_scale);
@@ -234,14 +244,17 @@ impl Selection {
         } else {
             (18.0, 18.0, 12.0, 3.0)
         };
-        let track_scale = if self.reduced_motion {
+        let track_scale = if self.reduced_motion || self.disabled {
             1.0
         } else {
-            if !self.disabled && self.hovered {
+            1.0 + (if !self.disabled && self.hovered {
                 1.04
             } else {
                 1.0
-            }
+            } - 1.0)
+                * self
+                    .hover_progress
+                    .unwrap_or(if self.hovered { 1.0 } else { 0.0 })
         };
         let radius = (if small { 3.0 } else { 4.0 }) * track_scale;
         let (d, offset) = (d * track_scale, offset * track_scale);

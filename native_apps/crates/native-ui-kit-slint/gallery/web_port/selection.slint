@@ -32,11 +32,14 @@ export component GtSwitch inherits Rectangle {
     Rectangle {
         x: (root.width - self.width) / 2; y: (root.height - self.height) / 2;
         width: root.width * root.track-scale; height: root.height * root.track-scale;
+        animate width { duration: UiTheme.reduced-motion ? 0ms : PortStyle.press-time; easing: PortStyle.settle; }
+        animate height { duration: UiTheme.reduced-motion ? 0ms : PortStyle.press-time; easing: PortStyle.settle; }
         border-radius: (root.small ? 10px : 12px) * root.track-scale;
         background: (root.checked ? UiTheme.primary : UiTheme.border);
         Rectangle {
             border-radius: min(self.width, self.height) / 2;
             background: white;
+            animate background { duration: UiTheme.reduced-motion ? 0ms : PortStyle.press-time; easing: PortStyle.settle; }
             x: (root.checked ? (root.small ? 16px : 20px) : 2px) * root.track-scale;
             drop-shadow-color: PortStyle.thumb-color;
             drop-shadow-blur: PortStyle.thumb-blur;
@@ -46,6 +49,7 @@ export component GtSwitch inherits Rectangle {
             y: (parent.height - self.height) / 2;
             width: (root.small ? 16px : 20px) * root.track-scale;
             height: self.width * (UiTheme.reduced-motion ? 1 : (root.effective-pressed ? 0.9 : 1));
+            animate height { duration: UiTheme.reduced-motion ? 0ms : PortStyle.press-time; easing: PortStyle.settle; }
         }
         if !root.disabled && (root.focused || tap.keyboard-focus): FocusRing {
             target-width: parent.width; target-height: parent.height; radius: parent.border-radius;
@@ -77,6 +81,8 @@ export component GtRadio inherits Rectangle {
     Rectangle {
         x: (root.width - self.width) / 2; y: (root.height - self.height) / 2;
         width: root.width * root.track-scale; height: root.height * root.track-scale;
+        animate width { duration: UiTheme.reduced-motion ? 0ms : PortStyle.press-time; easing: PortStyle.settle; }
+        animate height { duration: UiTheme.reduced-motion ? 0ms : PortStyle.press-time; easing: PortStyle.settle; }
         border-radius: (root.small ? 7px : 9px) * root.track-scale;
         background: (root.checked ? UiTheme.primary : UiTheme.surface);
         border-width: 1px * root.track-scale;
@@ -84,11 +90,13 @@ export component GtRadio inherits Rectangle {
         if root.checked: Rectangle {
             border-radius: min(self.width, self.height) / 2;
             background: white;
+            animate background { duration: UiTheme.reduced-motion ? 0ms : PortStyle.press-time; easing: PortStyle.settle; }
             x: ((root.small ? 4px : 5px)) * root.track-scale;
             
             y: (parent.height - self.height) / 2;
             width: (root.small ? 6px : 8px) * root.track-scale;
             height: self.width;
+            animate height { duration: UiTheme.reduced-motion ? 0ms : PortStyle.press-time; easing: PortStyle.settle; }
         }
         if !root.disabled && (root.focused || tap.keyboard-focus): FocusRing {
             target-width: parent.width; target-height: parent.height; radius: parent.border-radius;
@@ -121,6 +129,8 @@ export component GtCheckbox inherits Rectangle {
     Rectangle {
         x: (root.width - self.width) / 2; y: (root.height - self.height) / 2;
         width: root.width * root.track-scale; height: root.height * root.track-scale;
+        animate width { duration: UiTheme.reduced-motion ? 0ms : PortStyle.press-time; easing: PortStyle.settle; }
+        animate height { duration: UiTheme.reduced-motion ? 0ms : PortStyle.press-time; easing: PortStyle.settle; }
         border-radius: (root.small ? 3px : 4px) * root.track-scale;
         background: ((root.checked || root.indeterminate) ? UiTheme.primary : UiTheme.surface);
         border-width: 1px * root.track-scale;
@@ -130,12 +140,14 @@ export component GtCheckbox inherits Rectangle {
             commands: root.indeterminate ? "M3 7 L11 7" : "M2.5 7 L5.5 10 L11.5 4";
             stroke-line-cap: round; stroke-line-join: round;
             stroke: white;
+            animate opacity { duration: UiTheme.reduced-motion ? 0ms : PortStyle.press-time; }
             stroke-width: self.width * 2 / 14;
             x: ((root.small ? 2px : 3px)) * root.track-scale;
             
             y: (parent.height - self.height) / 2;
             width: (root.small ? 10px : 12px) * root.track-scale;
             height: self.width;
+            animate height { duration: UiTheme.reduced-motion ? 0ms : PortStyle.press-time; easing: PortStyle.settle; }
         }
         if !root.disabled && (root.focused || tap.keyboard-focus): FocusRing {
             target-width: parent.width; target-height: parent.height; radius: parent.border-radius;

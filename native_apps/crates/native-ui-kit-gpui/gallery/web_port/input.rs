@@ -3,7 +3,10 @@ use gpui::{
     canvas, div, prelude::*, Context, DispatchPhase, Div, KeyDownEvent, KeyUpEvent, MouseButton,
     MouseDownEvent, MouseExitEvent, MouseMoveEvent,
 };
-use guyantools_native_ui_contract::gallery::input::{Event, Key};
+use guyantools_native_ui_contract::gallery::{
+    input::{Event, Key},
+    tree,
+};
 use serde_json::Value;
 
 fn key(name: &str) -> Option<Key> {
@@ -19,6 +22,10 @@ fn key(name: &str) -> Option<Key> {
 impl Preview {
     pub(in crate::gallery) fn handle_generated(&mut self, event: Event, cx: &mut Context<Self>) {
         if !self.gallery.generated() {
+            return;
+        }
+        if tree::supports(self.gallery.component()) {
+            self.handle_tree_generated(event, cx);
             return;
         }
         let before = self.generated_input;

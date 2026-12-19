@@ -8,6 +8,7 @@ export global PortStyle {
     out property <length> thumb-x: 0px;
     out property <length> thumb-y: 4px;
     out property <duration> switch-time: UiTheme.reduced-motion ? 0ms : 140ms;
+    out property <duration> press-time: UiTheme.reduced-motion ? 0ms : 90ms;
     out property <easing> settle: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 export component FocusRing inherits Rectangle {

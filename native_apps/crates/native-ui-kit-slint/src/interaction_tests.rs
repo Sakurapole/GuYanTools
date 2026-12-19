@@ -687,3 +687,100 @@ fn generated_setting_row_only_activates_the_nested_switch() {
     click(&window, 519., 240.);
     assert_eq!(gallery.borrow().props()["checked"], true);
 }
+
+#[test]
+fn gallery_measure_function_uses_slint_text_metrics() {
+    ensure_software_platform();
+    let window = GalleryWindow::new().unwrap();
+    let short = window.invoke_measure_text("One".into(), "Segoe UI".into(), 13.12, 600);
+    let long = window.invoke_measure_text("One longer label".into(), "Segoe UI".into(), 13.12, 600);
+    assert!(short > 0.0);
+    assert!(long > short);
+}
+
+fn tree_origin(window: &GalleryWindow) -> (f32, f32) {
+    (
+        ((window.get_viewport_width() - window.get_tree_width()) / 2.0).max(0.0),
+        ((window.get_viewport_height() - window.get_tree_height()) / 2.0).max(24.0),
+    )
+}
+
+fn tree_items(window: &GalleryWindow) -> Vec<TreeItem> {
+    let model = window.get_tree_items();
+    (0..model.row_count())
+        .filter_map(|index| model.row_data(index))
+        .collect()
+}
+
+#[test]
+fn generated_tree_toolbar_and_panel_header_keep_actions_in_their_slots() {
+    if !guyantools_native_ui_contract::gallery::tree::supports("toolbar")
+        || !guyantools_native_ui_contract::gallery::tree::supports("panel-header")
+    {
+        // The composition-generated templates are supplied separately. Keep
+        // this software interaction test dormant until those templates land.
+        return;
+    }
+
+    let (window, _) = with_story(
+        "toolbar",
+        json!({
+            "density": "compact",
+            "wrap": true,
+            "items": [{"id":"new","label":"New"},{"id":"refresh","label":"Refresh"}]
+        }),
+    );
+    window.set_generated(true);
+    let toolbar = tree_items(&window)
+        .into_iter()
+        .filter(|item| item.kind == "button")
+        .collect::<Vec<_>>();
+    assert_eq!(toolbar.len(), 2);
+    assert!(toolbar[0].x < toolbar[1].x);
+    assert!((toolbar[0].x - 0.0).abs() <= 2.0);
+    assert!((toolbar[1].x + toolbar[1].width - window.get_tree_width()).abs() <= 2.0);
+    window.hide().unwrap();
+
+    let (window, _) = with_story(
+        "panel-header",
+        json!({"heading":"Files","subtitle":"Local workspace","actionLabel":"Add"}),
+    );
+    window.set_generated(true);
+    let action = tree_items(&window)
+        .into_iter()
+        .find(|item| item.kind == "button")
+        .expect("panel-header action button");
+    assert!((action.x + action.width - window.get_tree_width()).abs() <= 2.0);
+    window.hide().unwrap();
+}
+
+#[test]
+fn generated_tree_button_clicks_but_card_blank_space_is_inert() {
+    if !guyantools_native_ui_contract::gallery::tree::supports("card") {
+        return;
+    }
+
+    let (window, _) = with_story(
+        "card",
+        json!({
+            "heading": "Connection status",
+            "description": "Saved locally.",
+            "actionLabel": "Open",
+            "variant": "default",
+            "padding": "md",
+            "radius": "md",
+            "bordered": true
+        }),
+    );
+    window.set_generated(true);
+    frame(&window);
+    let (origin_x, origin_y) = tree_origin(&window);
+    click(&window, origin_x + 2.0, origin_y + 2.0);
+    assert!(
+        actions().is_empty(),
+        "card surface must not be a click target"
+    );
+
+    // gt-card has only header/body/footer slots; its surface remains inert.
+    window.hide().unwrap();
+}

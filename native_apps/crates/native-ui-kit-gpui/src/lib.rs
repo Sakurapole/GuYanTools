@@ -2,6 +2,7 @@
 mod component;
 mod controls;
 mod gallery;
+pub mod native_required;
 pub use gallery::run_gallery;
 mod preview;
 mod theme;

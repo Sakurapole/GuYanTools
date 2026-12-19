@@ -32,6 +32,8 @@ pub struct Action<'a> {
     pub pressed: bool,
     pub focused: bool,
     pub reduced_motion: bool,
+    pub press_progress: Option<f32>,
+    pub hover_progress: Option<f32>,
     pub circle: bool,
     pub block_width: Option<f32>,
     pub prefix: &'a str,
@@ -54,6 +56,8 @@ impl<'a> Action<'a> {
             pressed: false,
             focused: false,
             reduced_motion: false,
+            press_progress: None,
+            hover_progress: None,
             circle: false,
             block_width: None,
             prefix: "",
@@ -234,49 +238,78 @@ impl<'a> Action<'a> {
                 }
             },
         };
-        let (offset_y, content_scale, icon_scale) = if self.reduced_motion {
-            (0.0, 1.0, 1.0)
-        } else {
-            match self.kind {
-                Kind::GtButton => {
-                    if !self.disabled && self.hovered {
-                        if !self.disabled && self.pressed {
-                            (0.0, 0.97, 1.0)
-                        } else {
-                            if self.active {
-                                (0.0, 1.0, 1.0)
-                            } else {
-                                (-1.0, 1.0, 1.0)
-                            }
-                        }
+        let press_progress = self
+            .press_progress
+            .unwrap_or(if self.pressed { 1.0 } else { 0.0 })
+            .clamp(0.0, 1.0);
+        let hover_progress = self
+            .hover_progress
+            .unwrap_or(if self.hovered { 1.0 } else { 0.0 })
+            .clamp(0.0, 1.0);
+        let (target_offset, _, _) = match self.kind {
+            Kind::GtButton => {
+                if !self.disabled && self.hovered {
+                    if !self.disabled && self.pressed {
+                        (0.0, 0.97, 1.0)
                     } else {
-                        if !self.disabled && self.pressed {
-                            (0.0, 0.97, 1.0)
-                        } else {
+                        if self.active {
                             (0.0, 1.0, 1.0)
+                        } else {
+                            (-1.0, 1.0, 1.0)
                         }
                     }
-                }
-                Kind::GtIconButton => {
-                    if !self.disabled && self.hovered {
-                        if !self.disabled && self.pressed {
-                            (0.0, 1.0, 0.9)
-                        } else {
-                            if self.active {
-                                (0.0, 1.0, 1.0)
-                            } else {
-                                (-1.0, 1.0, 1.0)
-                            }
-                        }
+                } else {
+                    if !self.disabled && self.pressed {
+                        (0.0, 0.97, 1.0)
                     } else {
-                        if !self.disabled && self.pressed {
-                            (0.0, 1.0, 0.9)
-                        } else {
-                            (0.0, 1.0, 1.0)
-                        }
+                        (0.0, 1.0, 1.0)
                     }
                 }
             }
+            Kind::GtIconButton => {
+                if !self.disabled && self.hovered {
+                    if !self.disabled && self.pressed {
+                        (0.0, 1.0, 0.9)
+                    } else {
+                        if self.active {
+                            (0.0, 1.0, 1.0)
+                        } else {
+                            (-1.0, 1.0, 1.0)
+                        }
+                    }
+                } else {
+                    if !self.disabled && self.pressed {
+                        (0.0, 1.0, 0.9)
+                    } else {
+                        (0.0, 1.0, 1.0)
+                    }
+                }
+            }
+        };
+        let target_content_scale = if self.kind == Kind::GtButton {
+            0.97
+        } else {
+            1.0
+        };
+        let target_icon_scale = if self.kind == Kind::GtIconButton {
+            0.9
+        } else {
+            1.0
+        };
+        let offset_y = if self.reduced_motion || self.disabled {
+            0.0
+        } else {
+            target_offset * hover_progress * (1.0 - press_progress)
+        };
+        let content_scale = if self.reduced_motion || self.disabled {
+            1.0
+        } else {
+            1.0 + (target_content_scale - 1.0) * press_progress
+        };
+        let icon_scale = if self.reduced_motion || self.disabled {
+            1.0
+        } else {
+            1.0 + (target_icon_scale - 1.0) * press_progress
         };
         let label = if self.label.trim().is_empty() {
             ""

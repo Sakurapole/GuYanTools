@@ -1,3 +1,4 @@
+import { UiTheme } from "../../ui/base.slint";
 import { GeneratedPressable } from "../../ui/base.slint";
 import { FocusRing } from "foundation.slint";
 import { VectorIcon } from "vectors.slint";
@@ -46,21 +47,28 @@ export component ActionRow {
     }
     Rectangle {
         x: 0px; y: root.offset-y; width: root.width; height: root.height;
+        animate y { duration: UiTheme.reduced-motion ? 0ms : 110ms; easing: ease-out; }
         background: root.background; border-color: root.border-color;
         border-radius: root.border-radius; border-width: root.border-width;
         if root.prefix != "": VectorIcon {
             x: root.start + (root.slot - self.width) / 2;
+            animate x { duration: UiTheme.reduced-motion ? 0ms : 90ms; easing: ease-out; }
             name: root.prefix; width: root.slot * root.icon-scale; height: self.width; ink: root.ink;
+            animate width { duration: UiTheme.reduced-motion ? 0ms : 90ms; easing: ease-out; }
         }
         Text {
             x: root.start + root.left * root.content-scale;
+            animate x { duration: UiTheme.reduced-motion ? 0ms : 90ms; easing: ease-out; }
             width: measure.preferred-width * root.content-scale; horizontal-alignment: center;
+            animate width { duration: UiTheme.reduced-motion ? 0ms : 90ms; easing: ease-out; }
             text: root.label; color: root.ink;
             font-size: root.label-size * root.content-scale; font-family: root.label-family; font-weight: root.label-weight;
         }
         if root.trailing != "": VectorIcon {
             x: root.width - root.start - (root.slot + self.width) / 2;
+            animate x { duration: UiTheme.reduced-motion ? 0ms : 90ms; easing: ease-out; }
             name: root.trailing; width: root.slot * root.icon-scale; height: self.width; ink: root.ink;
+            animate width { duration: UiTheme.reduced-motion ? 0ms : 90ms; easing: ease-out; }
         }
         if root.effective-focused: FocusRing {
             target-width: root.width; target-height: root.height; radius: root.border-radius;
