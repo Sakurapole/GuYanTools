@@ -18,8 +18,10 @@ source = source.replace(/const \{ ([^}]+) \} = nativeBinding/, (_match, names) =
     'windowsInputSetCursor',
     'windowsInputSetBlocked',
     'captureScreenshotFrameNative',
+    'writeScreenshotFrameNative',
     'clearScreenshotFrameNative',
     'captureScreenshotRegionNative',
+    'captureScreenshotRegionNativeToFile',
     'listVisibleWindowsNative',
   ];
   const current = names.split(',').map((item) => item.trim()).filter(Boolean);
@@ -37,8 +39,10 @@ const exportStatements = [
   'module.exports.windowsInputSetCursor = windowsInputSetCursor',
   'module.exports.windowsInputSetBlocked = windowsInputSetBlocked',
   'module.exports.captureScreenshotFrameNative = captureScreenshotFrameNative',
+  'module.exports.writeScreenshotFrameNative = writeScreenshotFrameNative',
   'module.exports.clearScreenshotFrameNative = clearScreenshotFrameNative',
   'module.exports.captureScreenshotRegionNative = captureScreenshotRegionNative',
+  'module.exports.captureScreenshotRegionNativeToFile = captureScreenshotRegionNativeToFile',
   'module.exports.listVisibleWindowsNative = listVisibleWindowsNative',
 ];
 for (const statement of exportStatements) {

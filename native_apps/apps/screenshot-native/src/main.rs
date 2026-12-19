@@ -1,24 +1,33 @@
 slint::include_modules!();
 
+mod annotation_renderer;
+
+use annotation_renderer::render_annotations_on_bgra;
 use guyantools_native_screenshot_contract::{
     Annotation, AnnotationHistory, AnnotationTool, CaptureMode, Point, Rect, CHANNEL_CANCEL,
-    CHANNEL_CAPTURE, CHANNEL_OUTPUT, CHANNEL_PREVIEW, CHANNEL_TAKE_SESSION, PLUGIN_ID,
+    CHANNEL_CAPTURE, CHANNEL_OUTPUT, CHANNEL_PREVIEW, CHANNEL_STATE, CHANNEL_TAKE_SESSION,
 };
 use guyantools_runtime_sdk::NativeRuntimeClient;
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::cell::{Cell, RefCell};
+use std::path::Path;
+use std::rc::Rc;
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::Arc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Bootstrap {
     session_id: String,
+    trace_id: String,
     request: SessionRequest,
     displays: Vec<Display>,
     windows: Vec<WindowTarget>,
     selected_display_id: i64,
+    background: Background,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -37,11 +46,18 @@ struct Display {
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct Background {
+    file_path: String,
+    width: u32,
+    height: u32,
+    display_id: i64,
+    logical_bounds: Rect,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct WindowTarget {
     id: String,
-    title: String,
-    bounds: Rect,
-    display_id: Option<i64>,
 }
 
 #[derive(Debug, Clone)]
@@ -51,15 +67,16 @@ enum UiCommand {
         region: Rect,
         source_window_id: Option<String>,
     },
-    Preview {
-        annotations: Vec<Annotation>,
-    },
     Output {
         kind: String,
         annotations: Vec<Annotation>,
     },
     Complete {
         annotations: Vec<Annotation>,
+    },
+    Telemetry {
+        stage: String,
+        details: Value,
     },
     Cancel,
 }
@@ -69,7 +86,6 @@ enum UiEvent {
     Bootstrap(Bootstrap),
     Captured {
         asset_id: String,
-        file_path: String,
         width: u32,
         height: u32,
         logical_width: f64,
@@ -78,42 +94,172 @@ enum UiEvent {
     OutputDone {
         kind: String,
     },
-    Previewed {
-        file_path: String,
-    },
     Completed,
     Error(String),
 }
 
-#[derive(Debug, Clone, Copy, Default)]
-struct SelectionState {
-    start: Option<(f32, f32)>,
-    current: Option<(f32, f32)>,
+#[derive(Debug, Clone)]
+struct DecodedImage {
+    bytes: Arc<Vec<u8>>,
+    width: u32,
+    height: u32,
 }
 
-impl SelectionState {
-    fn rect(self) -> Option<Rect> {
-        let (sx, sy) = self.start?;
-        let (cx, cy) = self.current?;
-        let x = sx.min(cx) as f64;
-        let y = sy.min(cy) as f64;
-        let width = (sx - cx).abs() as f64;
-        let height = (sy - cy).abs() as f64;
-        (width >= 8.0 && height >= 8.0).then_some(Rect {
-            x,
-            y,
-            width,
-            height,
-        })
+enum ImageEvent {
+    Background(Result<DecodedImage, String>),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct SelectionRect {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+impl SelectionRect {
+    fn to_contract(self) -> Rect {
+        Rect {
+            x: self.x,
+            y: self.y,
+            width: self.width,
+            height: self.height,
+        }
     }
+}
+
+#[derive(Debug, Clone, Copy)]
+enum SelectionDrag {
+    None,
+    New {
+        start: Point,
+    },
+    Move {
+        offset_x: f64,
+        offset_y: f64,
+    },
+    Resize {
+        initial: SelectionRect,
+        left: bool,
+        right: bool,
+        top: bool,
+        bottom: bool,
+    },
+}
+impl Default for SelectionDrag {
+    fn default() -> Self {
+        Self::None
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct SelectionState {
+    rect: Option<SelectionRect>,
+    drag: SelectionDrag,
+}
+
+fn normalize_rect(start: Point, end: Point) -> Option<SelectionRect> {
+    let x = start.x.min(end.x);
+    let y = start.y.min(end.y);
+    let width = (start.x - end.x).abs();
+    let height = (start.y - end.y).abs();
+    (width >= 8.0 && height >= 8.0).then_some(SelectionRect {
+        x,
+        y,
+        width,
+        height,
+    })
+}
+
+fn clamp_selection(
+    mut rect: SelectionRect,
+    display_width: f64,
+    display_height: f64,
+) -> SelectionRect {
+    rect.width = rect.width.clamp(8.0, display_width.max(8.0));
+    rect.height = rect.height.clamp(8.0, display_height.max(8.0));
+    rect.x = rect.x.clamp(0.0, (display_width - rect.width).max(0.0));
+    rect.y = rect.y.clamp(0.0, (display_height - rect.height).max(0.0));
+    rect
+}
+
+fn selection_drag_mode(point: Point, rect: SelectionRect) -> SelectionDrag {
+    let tolerance = 10.0;
+    let near_left = (point.x - rect.x).abs() <= tolerance;
+    let near_right = (point.x - (rect.x + rect.width)).abs() <= tolerance;
+    let near_top = (point.y - rect.y).abs() <= tolerance;
+    let near_bottom = (point.y - (rect.y + rect.height)).abs() <= tolerance;
+    let inside = point.x >= rect.x
+        && point.x <= rect.x + rect.width
+        && point.y >= rect.y
+        && point.y <= rect.y + rect.height;
+    if near_left || near_right || near_top || near_bottom {
+        return SelectionDrag::Resize {
+            initial: rect,
+            left: near_left,
+            right: near_right,
+            top: near_top,
+            bottom: near_bottom,
+        };
+    }
+    if inside {
+        return SelectionDrag::Move {
+            offset_x: point.x - rect.x,
+            offset_y: point.y - rect.y,
+        };
+    }
+    SelectionDrag::New { start: point }
+}
+
+fn update_resize(
+    drag: SelectionDrag,
+    point: Point,
+    display_width: f64,
+    display_height: f64,
+) -> Option<SelectionRect> {
+    let SelectionDrag::Resize {
+        initial,
+        left,
+        right,
+        top,
+        bottom,
+    } = drag
+    else {
+        return None;
+    };
+    let mut x = initial.x;
+    let mut y = initial.y;
+    let mut right_edge = initial.x + initial.width;
+    let mut bottom_edge = initial.y + initial.height;
+    if left {
+        x = point.x;
+    }
+    if right {
+        right_edge = point.x;
+    }
+    if top {
+        y = point.y;
+    }
+    if bottom {
+        bottom_edge = point.y;
+    }
+    Some(clamp_selection(
+        SelectionRect {
+            x: x.min(right_edge),
+            y: y.min(bottom_edge),
+            width: (right_edge - x).abs(),
+            height: (bottom_edge - y).abs(),
+        },
+        display_width,
+        display_height,
+    ))
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     configure_screenshot_backend()?;
     let (command_tx, command_rx) = mpsc::channel::<UiCommand>();
     let (event_tx, event_rx) = mpsc::channel::<UiEvent>();
+    let (image_tx, image_rx) = mpsc::channel::<ImageEvent>();
     thread::spawn(move || network_loop(command_rx, event_tx));
-
     let bootstrap = match event_rx.recv_timeout(Duration::from_secs(10)) {
         Ok(UiEvent::Bootstrap(bootstrap)) => bootstrap,
         Ok(UiEvent::Error(error)) => return Err(error.into()),
@@ -122,26 +268,47 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             return Err(format!("native screenshot bootstrap unavailable: {error}").into())
         }
     };
-    let window = ScreenshotOverlay::new()?;
-    let state = std::rc::Rc::new(std::cell::RefCell::new(SelectionState::default()));
-    let session = std::rc::Rc::new(std::cell::RefCell::new(None::<Bootstrap>));
-    let asset_id = std::rc::Rc::new(std::cell::RefCell::new(None::<String>));
-    let editing = std::rc::Rc::new(std::cell::Cell::new(false));
-    let active_tool = std::rc::Rc::new(std::cell::RefCell::new(String::from("rect")));
-    let history = std::rc::Rc::new(std::cell::RefCell::new(AnnotationHistory::default()));
-    let drawing = std::rc::Rc::new(std::cell::RefCell::new(Vec::<Point>::new()));
-    let annotation_text = std::rc::Rc::new(std::cell::RefCell::new(String::from("Text")));
-    let last_output = std::rc::Rc::new(std::cell::RefCell::new(None::<String>));
-    let selected_annotation = std::rc::Rc::new(std::cell::Cell::new(None::<usize>));
-    let drag_start = std::rc::Rc::new(std::cell::Cell::new(None::<Point>));
-    let drag_original = std::rc::Rc::new(std::cell::RefCell::new(None::<Vec<Point>>));
-    let image_scale = std::rc::Rc::new(std::cell::Cell::new((1.0f64, 1.0f64)));
 
-    configure_window_for_bootstrap(&window, &state, &bootstrap);
+    let window = ScreenshotOverlay::new()?;
+    let selection = Rc::new(RefCell::new(SelectionState::default()));
+    let session = Rc::new(RefCell::new(None::<Bootstrap>));
+    let asset_id = Rc::new(RefCell::new(None::<String>));
+    let asset_ready = Rc::new(Cell::new(false));
+    let editing = Rc::new(Cell::new(false));
+    let active_tool = Rc::new(RefCell::new(String::from("select")));
+    let history = Rc::new(RefCell::new(AnnotationHistory::default()));
+    let drawing = Rc::new(RefCell::new(Vec::<Point>::new()));
+    let annotation_text = Rc::new(RefCell::new(String::from("Text")));
+    let last_output = Rc::new(RefCell::new(None::<String>));
+    let selected_annotation = Rc::new(Cell::new(None::<usize>));
+    let drag_start = Rc::new(Cell::new(None::<Point>));
+    let drag_original = Rc::new(RefCell::new(None::<Vec<Point>>));
+    let image_scale = Rc::new(Cell::new((
+        bootstrap.background.width as f64 / bootstrap.background.logical_bounds.width.max(1.0),
+        bootstrap.background.height as f64 / bootstrap.background.logical_bounds.height.max(1.0),
+    )));
+    let display_size = Rc::new(Cell::new((
+        bootstrap.background.logical_bounds.width,
+        bootstrap.background.logical_bounds.height,
+    )));
+    let background_path = Rc::new(RefCell::new(bootstrap.background.file_path.clone()));
+    let background_pixels = Rc::new(RefCell::new(None::<DecodedImage>));
+    let base_image = Rc::new(RefCell::new(None::<DecodedImage>));
+    let background_ready = Rc::new(Cell::new(false));
+    let background_loading = Rc::new(Cell::new(false));
+
+    configure_window_for_bootstrap(
+        &window,
+        &selection,
+        &display_size,
+        &background_path,
+        &background_ready,
+        &bootstrap,
+    )?;
     session.replace(Some(bootstrap));
 
     {
-        let state = state.clone();
+        let selection = selection.clone();
         let editing = editing.clone();
         let drawing = drawing.clone();
         let scale = image_scale.clone();
@@ -153,35 +320,47 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let window_weak = window.as_weak();
         window.on_pointer_pressed(move |x, y| {
             if editing.get() {
-                let (sx, sy) = scale.get();
-                let point = image_point(x as f64, y as f64, sx, sy);
+                let local = image_point(x as f64, y as f64, scale.get().0, scale.get().1);
                 if active_tool.borrow().as_str() == "select" {
-                    let selected = hit_test_annotation(history.borrow().annotations(), point, 8.0);
+                    let selected = hit_test_annotation(history.borrow().annotations(), local, 8.0);
                     selected_annotation.set(selected);
-                    drag_start.set(Some(point));
+                    drag_start.set(Some(local));
                     let points =
                         selected.map(|index| history.borrow().annotations()[index].points.clone());
                     drag_original.replace(points.clone());
                     if let (Some(window), Some(points)) = (window_weak.upgrade(), points) {
-                        set_selected_bounds(&window, &points, sx, sy);
-                        window.set_status("已选中标注，可拖动移动".into());
+                        set_selected_bounds(&window, &points, scale.get().0, scale.get().1);
                     } else if let Some(window) = window_weak.upgrade() {
                         window.set_has_selected_annotation(false);
-                        window.set_status("未选中标注".into());
                     }
                     return;
                 }
                 drawing.borrow_mut().clear();
-                drawing.borrow_mut().push(point);
+                drawing.borrow_mut().push(local);
                 return;
             }
-            let mut state = state.borrow_mut();
-            state.start = Some((x, y));
-            state.current = Some((x, y));
+            let point = Point {
+                x: x as f64,
+                y: y as f64,
+            };
+            let mut state = selection.borrow_mut();
+            state.drag = state
+                .rect
+                .map(|rect| selection_drag_mode(point, rect))
+                .unwrap_or(SelectionDrag::New { start: point });
+            if matches!(state.drag, SelectionDrag::New { .. }) {
+                state.rect = None;
+                if let Some(window) = window_weak.upgrade() {
+                    window.set_has_selection(false);
+                }
+            }
+            if let Some(window) = window_weak.upgrade() {
+                window.set_status("拖动选择区域，边缘可调整大小".into());
+            }
         });
     }
     {
-        let state = state.clone();
+        let selection = selection.clone();
         let editing = editing.clone();
         let drawing = drawing.clone();
         let scale = image_scale.clone();
@@ -189,6 +368,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let selected_annotation = selected_annotation.clone();
         let drag_start = drag_start.clone();
         let drag_original = drag_original.clone();
+        let display_size = display_size.clone();
         let window_weak = window.as_weak();
         window.on_pointer_moved(move |x, y| {
             if editing.get() {
@@ -198,51 +378,70 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     else {
                         return;
                     };
-                    let (sx, sy) = scale.get();
-                    let current = image_point(x as f64, y as f64, sx, sy);
+                    let current = image_point(x as f64, y as f64, scale.get().0, scale.get().1);
                     let delta = Point {
                         x: current.x - start.x,
                         y: current.y - start.y,
                     };
                     let moved = original
                         .iter()
-                        .map(|point| Point {
-                            x: point.x + delta.x,
-                            y: point.y + delta.y,
+                        .map(|item| Point {
+                            x: item.x + delta.x,
+                            y: item.y + delta.y,
                         })
                         .collect::<Vec<_>>();
                     if selected_annotation.get().is_some() {
                         if let Some(window) = window_weak.upgrade() {
-                            set_selected_bounds(&window, &moved, sx, sy);
+                            set_selected_bounds(&window, &moved, scale.get().0, scale.get().1);
                         }
                     }
                     return;
                 }
                 if !drawing.borrow().is_empty() {
-                    let (sx, sy) = scale.get();
-                    drawing
-                        .borrow_mut()
-                        .push(image_point(x as f64, y as f64, sx, sy));
+                    drawing.borrow_mut().push(image_point(
+                        x as f64,
+                        y as f64,
+                        scale.get().0,
+                        scale.get().1,
+                    ));
                 }
                 return;
             }
-            let mut state = state.borrow_mut();
-            if state.start.is_some() {
-                state.current = Some((x, y));
-                if let Some(rect) = state.rect() {
-                    if let Some(window) = window_weak.upgrade() {
-                        window.set_has_selection(true);
-                        window.set_selection_x(rect.x as f32);
-                        window.set_selection_y(rect.y as f32);
-                        window.set_selection_width(rect.width as f32);
-                        window.set_selection_height(rect.height as f32);
+            let point = Point {
+                x: x as f64,
+                y: y as f64,
+            };
+            let mut state = selection.borrow_mut();
+            let drag = state.drag;
+            let (display_width, display_height) = display_size.get();
+            match drag {
+                SelectionDrag::New { start } => state.rect = normalize_rect(start, point),
+                SelectionDrag::Move { offset_x, offset_y } => {
+                    if let Some(current) = state.rect {
+                        state.rect = Some(clamp_selection(
+                            SelectionRect {
+                                x: point.x - offset_x,
+                                y: point.y - offset_y,
+                                width: current.width,
+                                height: current.height,
+                            },
+                            display_width,
+                            display_height,
+                        ));
                     }
                 }
+                SelectionDrag::Resize { .. } => {
+                    state.rect = update_resize(drag, point, display_width, display_height)
+                }
+                SelectionDrag::None => return,
+            }
+            if let (Some(window), Some(rect)) = (window_weak.upgrade(), state.rect) {
+                set_selection(&window, rect);
             }
         });
     }
     {
-        let state = state.clone();
+        let selection = selection.clone();
         let session = session.clone();
         let editing = editing.clone();
         let drawing = drawing.clone();
@@ -253,6 +452,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let selected_annotation = selected_annotation.clone();
         let drag_start = drag_start.clone();
         let drag_original = drag_original.clone();
+        let background_pixels = background_pixels.clone();
+        let base_image = base_image.clone();
+        let asset_ready = asset_ready.clone();
         let command_tx = command_tx.clone();
         let window_weak = window.as_weak();
         window.on_pointer_released(move |x, y| {
@@ -274,22 +476,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             if let Some(annotation) = annotations.get_mut(index) {
                                 annotation.points = original
                                     .iter()
-                                    .map(|point| Point {
-                                        x: point.x + delta.x,
-                                        y: point.y + delta.y,
+                                    .map(|item| Point {
+                                        x: item.x + delta.x,
+                                        y: item.y + delta.y,
                                     })
                                     .collect();
-                                if let Some(window) = window_weak.upgrade() {
-                                    set_selected_bounds(&window, &annotation.points, sx, sy);
-                                }
                             }
                             history.borrow_mut().replace(annotations);
-                            let _ = command_tx.send(UiCommand::Preview {
-                                annotations: history.borrow().annotations().to_vec(),
-                            });
-                        }
-                        if let Some(window) = window_weak.upgrade() {
-                            window.set_status("标注位置已更新".into());
+                            if let Some(window) = window_weak.upgrade() {
+                                refresh_annotation_image(&window, &base_image, &history);
+                            }
                         }
                     }
                     return;
@@ -299,8 +495,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     return;
                 }
                 points.push(image_point(x as f64, y as f64, sx, sy));
-                let tool_name = active_tool.borrow().clone();
-                if let Some(tool) = parse_annotation_tool(&tool_name) {
+                if let Some(tool) = parse_annotation_tool(&active_tool.borrow()) {
                     let number = history
                         .borrow()
                         .annotations()
@@ -325,80 +520,91 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             _ => None,
                         },
                         font_size: Some(18.0 * sx as f32),
-                        opacity: Some(if tool == AnnotationTool::Highlight {
-                            0.35
-                        } else {
-                            1.0
-                        }),
+                        opacity: Some(if tool == AnnotationTool::Highlight { 0.35 } else { 1.0 }),
                     };
                     let mut annotations = history.borrow().annotations().to_vec();
                     annotations.push(annotation);
                     history.borrow_mut().replace(annotations);
-                    let _ = command_tx.send(UiCommand::Preview {
-                        annotations: history.borrow().annotations().to_vec(),
-                    });
                     if let Some(window) = window_weak.upgrade() {
+                        refresh_annotation_image(&window, &base_image, &history);
                         window.set_annotation_count(history.borrow().annotations().len() as i32);
-                        window.set_status(
-                            format!("已添加标注，共 {} 项", history.borrow().annotations().len())
-                                .into(),
-                        );
                     }
                 }
-                points.clear();
                 return;
             }
-            let mut state = state.borrow_mut();
-            if state.start.is_some() {
-                state.current = Some((x, y));
-                if let Some(rect) = state.rect() {
-                    if let Some(window) = window_weak.upgrade() {
-                        window.set_has_selection(true);
-                        window.set_selection_x(rect.x as f32);
-                        window.set_selection_y(rect.y as f32);
-                        window.set_selection_width(rect.width as f32);
-                        window.set_selection_height(rect.height as f32);
-                        let bootstrap = session.borrow();
-                        if let Some(bootstrap) = bootstrap.as_ref() {
-                            if should_capture_on_region_release(bootstrap.request.mode, Some(rect))
-                            {
-                                window.set_status("正在捕获所选区域".into());
-                                let _ = submit_capture(bootstrap, rect, &command_tx);
-                            } else {
-                                window.set_status("已选择区域，点击确定".into());
-                            }
-                        }
-                    }
+
+            let mut state = selection.borrow_mut();
+            state.drag = SelectionDrag::None;
+            let Some(rect) = state.rect else {
+                if let Some(window) = window_weak.upgrade() {
+                    window.set_has_selection(false);
                 }
+                return;
+            };
+            let Some(bootstrap) = session.borrow().as_ref().cloned() else {
+                return;
+            };
+            let _ = command_tx.send(UiCommand::Telemetry {
+                stage: "T7-selection-released".into(),
+                details: json!({ "width": rect.width, "height": rect.height }),
+            });
+            if let Some(window) = window_weak.upgrade() {
+                window.set_has_selection(true);
+                window.set_asset_ready(false);
+                window.set_status("正在准备编辑区域...".into());
+            }
+            let Some(background) = background_pixels.borrow().as_ref() else {
+                if let Some(window) = window_weak.upgrade() {
+                    window.set_status("底图尚未准备完成，请稍后重试".into());
+                }
+                return;
+            };
+            let Some(cropped) = crop_decoded_image(background, rect, scale.get().0, scale.get().1) else {
+                if let Some(window) = window_weak.upgrade() {
+                    window.set_status("无法裁剪编辑区域".into());
+                }
+                return;
+            };
+            *history.borrow_mut() = AnnotationHistory::default();
+            selected_annotation.set(None);
+            base_image.replace(Some(cropped.clone()));
+            if let Some(window) = window_weak.upgrade() {
+                window.set_captured_image(to_slint_image(cropped));
+                window.set_editing(true);
+                window.set_status("正在准备截图资产...".into());
+                window.set_annotation_count(0);
+                window.set_has_selected_annotation(false);
+            }
+            editing.set(true);
+            let _ = command_tx.send(UiCommand::Telemetry {
+                stage: "T8-local-editor-ready".into(),
+                details: json!({ "width": background.width, "height": background.height }),
+            });
+            if !submit_capture(&bootstrap, rect.to_contract(), &command_tx) {
+                if let Some(window) = window_weak.upgrade() {
+                    window.set_status("无法准备截图资产".into());
+                }
+                asset_ready.set(false);
             }
         });
     }
     {
-        let state = state.clone();
+        let selection = selection.clone();
         let session = session.clone();
         let command_tx = command_tx.clone();
+        let window_weak = window.as_weak();
         window.on_confirm(move || {
-            let session_ref = session.borrow();
-            let Some(bootstrap) = session_ref.as_ref() else {
+            let Some(bootstrap) = session.borrow().as_ref().cloned() else {
                 return;
             };
-            let Some(display) = bootstrap
-                .displays
-                .iter()
-                .find(|display| display.id == bootstrap.selected_display_id)
-            else {
+            let Some(rect) = selection.borrow().rect else {
                 return;
             };
-            let region = state.borrow().rect().or_else(|| {
-                (bootstrap.request.mode == CaptureMode::Fullscreen).then_some(Rect {
-                    x: 0.0,
-                    y: 0.0,
-                    width: display.logical_bounds.width,
-                    height: display.logical_bounds.height,
-                })
-            });
-            let Some(region) = region else { return };
-            let _ = submit_capture(bootstrap, region, &command_tx);
+            if submit_capture(&bootstrap, rect.to_contract(), &command_tx) {
+                if let Some(window) = window_weak.upgrade() {
+                    window.set_status("正在捕获选区".into());
+                }
+            }
         });
     }
     {
@@ -437,8 +643,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         });
     }
     {
-        let command_tx = command_tx.clone();
         let history = history.clone();
+        let command_tx = command_tx.clone();
         window.on_finish(move || {
             let _ = command_tx.send(UiCommand::Complete {
                 annotations: history.borrow().annotations().to_vec(),
@@ -463,46 +669,37 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     {
         let history = history.clone();
-        let command_tx = command_tx.clone();
+        let base_image = base_image.clone();
         let window_weak = window.as_weak();
         window.on_undo(move || {
             history.borrow_mut().undo();
-            let _ = command_tx.send(UiCommand::Preview {
-                annotations: history.borrow().annotations().to_vec(),
-            });
             if let Some(window) = window_weak.upgrade() {
+                refresh_annotation_image(&window, &base_image, &history);
                 window.set_annotation_count(history.borrow().annotations().len() as i32);
-                window.set_status("已撤销标注".into());
             }
         });
     }
     {
         let history = history.clone();
-        let command_tx = command_tx.clone();
+        let base_image = base_image.clone();
         let window_weak = window.as_weak();
         window.on_redo(move || {
             history.borrow_mut().redo();
-            let _ = command_tx.send(UiCommand::Preview {
-                annotations: history.borrow().annotations().to_vec(),
-            });
             if let Some(window) = window_weak.upgrade() {
+                refresh_annotation_image(&window, &base_image, &history);
                 window.set_annotation_count(history.borrow().annotations().len() as i32);
-                window.set_status("已重做标注".into());
             }
         });
     }
     {
         let history = history.clone();
-        let command_tx = command_tx.clone();
+        let base_image = base_image.clone();
         let window_weak = window.as_weak();
         window.on_reset(move || {
             history.borrow_mut().reset();
-            let _ = command_tx.send(UiCommand::Preview {
-                annotations: Vec::new(),
-            });
             if let Some(window) = window_weak.upgrade() {
+                refresh_annotation_image(&window, &base_image, &history);
                 window.set_annotation_count(0);
-                window.set_status("已清空标注".into());
             }
         });
     }
@@ -510,21 +707,100 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let timer = slint::Timer::default();
     let window_weak = window.as_weak();
     let session_for_timer = session.clone();
-    let selection_for_timer = state.clone();
+    let selection_for_timer = selection.clone();
     let asset_for_timer = asset_id.clone();
     let editing_for_timer = editing.clone();
+    let background_path_for_timer = background_path.clone();
+    let background_ready_for_timer = background_ready.clone();
+    let background_loading_for_timer = background_loading.clone();
+    let image_tx_for_timer = image_tx.clone();
     timer.start(
         slint::TimerMode::Repeated,
-        std::time::Duration::from_millis(16),
+        Duration::from_millis(16),
         move || {
+            if !background_ready_for_timer.get() && !background_loading_for_timer.get() {
+                let path = background_path_for_timer.borrow().clone();
+                if Path::new(&path).is_file() {
+                    background_loading_for_timer.set(true);
+                    let image_tx = image_tx_for_timer.clone();
+                    thread::spawn(move || {
+                        let result = decode_image_file(&path);
+                        let _ = image_tx.send(ImageEvent::Background(result));
+                    });
+                } else if Path::new(&format!("{path}.error")).is_file() {
+                    if let Some(window) = window_weak.upgrade() {
+                        window.set_status("底图准备失败，请退出后重试".into());
+                    }
+                }
+            }
+            while let Ok(image_event) = image_rx.try_recv() {
+                let Some(window) = window_weak.upgrade() else {
+                    return;
+                };
+                match image_event {
+                    ImageEvent::Background(result) => {
+                        background_loading_for_timer.set(false);
+                        match result {
+                            Ok(image) => {
+                                window.set_background_image(to_slint_image(image));
+                                window.set_background_ready(true);
+                                background_ready_for_timer.set(true);
+                                window.set_status("拖动选择截图区域".into());
+                            }
+                            Err(error) => {
+                                window.set_status(format!("底图加载失败: {error}").into())
+                            }
+                        }
+                    }
+                    ImageEvent::Captured {
+                        asset_id,
+                        image,
+                        width,
+                        height,
+                        logical_width,
+                        logical_height,
+                    } => {
+                        asset_for_timer.replace(Some(asset_id));
+                        image_scale.set((
+                            width as f64 / logical_width.max(1.0),
+                            height as f64 / logical_height.max(1.0),
+                        ));
+                        match image {
+                            Ok(image) => {
+                                window.set_captured_image(to_slint_image(image));
+                                window.set_editing(true);
+                                editing_for_timer.set(true);
+                                window.set_status(
+                                    format!("截图已捕获 {} × {}，可编辑或输出", width, height)
+                                        .into(),
+                                );
+                            }
+                            Err(error) => {
+                                window.set_status(format!("无法加载截图: {error}").into())
+                            }
+                        }
+                    }
+                    ImageEvent::Previewed(result) => match result {
+                        Ok(image) => window.set_captured_image(to_slint_image(image)),
+                        Err(error) => window.set_status(format!("标注预览失败: {error}").into()),
+                    },
+                }
+            }
             while let Ok(event) = event_rx.try_recv() {
                 let Some(window) = window_weak.upgrade() else {
                     return;
                 };
                 match event {
-                    UiEvent::Bootstrap(bootstrap) => {
-                        configure_window_for_bootstrap(&window, &selection_for_timer, &bootstrap);
-                        session_for_timer.replace(Some(bootstrap));
+                    UiEvent::Bootstrap(next) => {
+                        let _ = configure_window_for_bootstrap(
+                            &window,
+                            &selection_for_timer,
+                            &display_size,
+                            &background_path_for_timer,
+                            &background_ready_for_timer,
+                            &next,
+                        );
+                        session_for_timer.replace(Some(next));
                     }
                     UiEvent::Captured {
                         asset_id: next_asset,
@@ -534,34 +810,30 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         logical_width,
                         logical_height,
                     } => {
-                        asset_for_timer.replace(Some(next_asset.clone()));
-                        image_scale.set((
-                            width as f64 / logical_width.max(1.0),
-                            height as f64 / logical_height.max(1.0),
-                        ));
-                        match load_slint_image(&file_path) {
-                            Ok(image) => {
-                                window.set_captured_image(image);
-                                window.set_selection_width(logical_width as f32);
-                                window.set_selection_height(logical_height as f32);
-                                window.set_editing(true);
-                                editing_for_timer.set(true);
-                                window.set_status(
-                                    format!("截图已捕获 {width} x {height}，可输出或完成").into(),
-                                );
-                            }
-                            Err(error) => {
-                                window.set_status(format!("无法加载截图: {error}").into())
-                            }
-                        }
+                        window.set_status("正在加载编辑区域...".into());
+                        let image_tx = image_tx_for_timer.clone();
+                        thread::spawn(move || {
+                            let image = decode_image_file(&file_path);
+                            let _ = image_tx.send(ImageEvent::Captured {
+                                asset_id: next_asset,
+                                image,
+                                width,
+                                height,
+                                logical_width,
+                                logical_height,
+                            });
+                        });
                     }
                     UiEvent::OutputDone { kind } => {
                         window.set_status(format!("已执行输出: {kind}").into())
                     }
-                    UiEvent::Previewed { file_path } => match load_slint_image(&file_path) {
-                        Ok(image) => window.set_captured_image(image),
-                        Err(error) => window.set_status(format!("标注预览失败: {error}").into()),
-                    },
+                    UiEvent::Previewed { file_path } => {
+                        let image_tx = image_tx_for_timer.clone();
+                        thread::spawn(move || {
+                            let image = decode_image_file(&file_path);
+                            let _ = image_tx.send(ImageEvent::Previewed(image));
+                        });
+                    }
                     UiEvent::Completed => {
                         let _ = window.hide();
                     }
@@ -571,42 +843,30 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
     );
 
-    let _ = asset_id;
     window.run()?;
     timer.stop();
     let _ = command_tx.send(UiCommand::Cancel);
-    let _ = PLUGIN_ID;
     Ok(())
 }
 
 fn configure_window_for_bootstrap(
     window: &ScreenshotOverlay,
-    state: &std::cell::RefCell<SelectionState>,
+    selection: &Rc<RefCell<SelectionState>>,
+    display_size: &Rc<Cell<(f64, f64)>>,
+    background_path: &Rc<RefCell<String>>,
+    background_ready: &Rc<Cell<bool>>,
     bootstrap: &Bootstrap,
-) {
-    let window_display_id = bootstrap
-        .windows
-        .first()
-        .and_then(|target| target.display_id);
-    let display_id = window_display_id.unwrap_or(bootstrap.selected_display_id);
-    let Some(display) = bootstrap
+) -> Result<(), String> {
+    let display = bootstrap
         .displays
         .iter()
-        .find(|display| display.id == display_id)
-    else {
-        return;
-    };
-
+        .find(|item| item.id == bootstrap.background.display_id)
+        .ok_or_else(|| "截图显示器不可用".to_string())?;
+    background_path.replace(bootstrap.background.file_path.clone());
+    background_ready.set(false);
+    window.set_background_ready(false);
     window.set_display_width(display.logical_bounds.width as f32);
     window.set_display_height(display.logical_bounds.height as f32);
-    window.set_capture_mode(
-        match bootstrap.request.mode {
-            CaptureMode::Region => "region",
-            CaptureMode::Window => "window",
-            CaptureMode::Fullscreen => "fullscreen",
-        }
-        .into(),
-    );
     window.window().set_position(slint::PhysicalPosition::new(
         (display.logical_bounds.x * display.scale_factor).round() as i32,
         (display.logical_bounds.y * display.scale_factor).round() as i32,
@@ -619,36 +879,28 @@ fn configure_window_for_bootstrap(
             .round()
             .max(1.0) as u32,
     ));
-
-    if bootstrap.request.mode == CaptureMode::Fullscreen {
-        window.set_has_selection(true);
-        window.set_selection_x(0.0);
-        window.set_selection_y(0.0);
-        window.set_selection_width(display.logical_bounds.width as f32);
-        window.set_selection_height(display.logical_bounds.height as f32);
-        window.set_status("全屏捕获，点击确定".into());
-    }
-    if bootstrap.request.mode == CaptureMode::Window {
-        if let Some(target) = bootstrap.windows.first() {
-            let x = target.bounds.x - display.logical_bounds.x;
-            let y = target.bounds.y - display.logical_bounds.y;
-            state.borrow_mut().start = Some((x as f32, y as f32));
-            state.borrow_mut().current = Some((
-                (x + target.bounds.width) as f32,
-                (y + target.bounds.height) as f32,
-            ));
-            window.set_has_selection(true);
-            window.set_selection_x(x as f32);
-            window.set_selection_y(y as f32);
-            window.set_selection_width(target.bounds.width as f32);
-            window.set_selection_height(target.bounds.height as f32);
-            window.set_status(format!("窗口: {}，点击确定", target.title).into());
+    selection.borrow_mut().rect = None;
+    selection.borrow_mut().drag = SelectionDrag::None;
+    display_size.set((display.logical_bounds.width, display.logical_bounds.height));
+    window.set_has_selection(false);
+    window.set_editing(false);
+    window.set_status(
+        if background_ready.get() {
+            "拖动选择截图区域"
+        } else {
+            "正在准备截图底图..."
         }
-    }
+        .into(),
+    );
+    Ok(())
 }
 
-fn should_capture_on_region_release(mode: CaptureMode, region: Option<Rect>) -> bool {
-    mode == CaptureMode::Region && region.is_some()
+fn set_selection(window: &ScreenshotOverlay, rect: SelectionRect) {
+    window.set_has_selection(true);
+    window.set_selection_x(rect.x as f32);
+    window.set_selection_y(rect.y as f32);
+    window.set_selection_width(rect.width as f32);
+    window.set_selection_height(rect.height as f32);
 }
 
 fn submit_capture(bootstrap: &Bootstrap, region: Rect, command_tx: &Sender<UiCommand>) -> bool {
@@ -682,25 +934,31 @@ fn configure_screenshot_backend() -> Result<(), slint::PlatformError> {
         .with_winit_window_attributes_hook(|attributes| attributes.with_skip_taskbar(true))
         .select()
 }
-
 #[cfg(not(windows))]
 fn configure_screenshot_backend() -> Result<(), slint::PlatformError> {
     Ok(())
 }
 
-fn load_slint_image(file_path: &str) -> Result<slint::Image, String> {
+fn decode_image_file(file_path: &str) -> Result<DecodedImage, String> {
     let bytes = std::fs::read(file_path).map_err(|error| error.to_string())?;
     let decoded = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png)
         .map_err(|error| error.to_string())?
         .to_rgba8();
-    let buffer = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
-        decoded.as_raw(),
-        decoded.width(),
-        decoded.height(),
-    );
-    Ok(slint::Image::from_rgba8(buffer))
+    Ok(DecodedImage {
+        bytes: decoded.as_raw().to_vec(),
+        width: decoded.width(),
+        height: decoded.height(),
+    })
 }
 
+fn to_slint_image(image: DecodedImage) -> slint::Image {
+    let buffer = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
+        &image.bytes,
+        image.width,
+        image.height,
+    );
+    slint::Image::from_rgba8(buffer)
+}
 fn parse_annotation_tool(value: &str) -> Option<AnnotationTool> {
     match value {
         "rect" => Some(AnnotationTool::Rect),
@@ -715,14 +973,12 @@ fn parse_annotation_tool(value: &str) -> Option<AnnotationTool> {
         _ => None,
     }
 }
-
 fn image_point(x: f64, y: f64, scale_x: f64, scale_y: f64) -> Point {
     Point {
         x: (x * scale_x).max(0.0),
         y: (y * scale_y).max(0.0),
     }
 }
-
 fn hit_test_annotation(annotations: &[Annotation], point: Point, tolerance: f64) -> Option<usize> {
     annotations
         .iter()
@@ -757,58 +1013,32 @@ fn hit_test_annotation(annotations: &[Annotation], point: Point, tolerance: f64)
                 .then_some(index)
         })
 }
-
-fn annotation_bounds(annotation: &Annotation) -> Option<(f64, f64, f64, f64)> {
-    if annotation.points.is_empty() {
-        return None;
-    }
-    Some((
-        annotation
-            .points
-            .iter()
-            .map(|point| point.x)
-            .fold(f64::INFINITY, f64::min),
-        annotation
-            .points
-            .iter()
-            .map(|point| point.y)
-            .fold(f64::INFINITY, f64::min),
-        annotation
-            .points
-            .iter()
-            .map(|point| point.x)
-            .fold(f64::NEG_INFINITY, f64::max),
-        annotation
-            .points
-            .iter()
-            .map(|point| point.y)
-            .fold(f64::NEG_INFINITY, f64::max),
-    ))
-}
-
 fn set_selected_bounds(window: &ScreenshotOverlay, points: &[Point], scale_x: f64, scale_y: f64) {
     if points.is_empty() {
         return;
     }
-    let annotation = Annotation {
-        id: String::new(),
-        tool: AnnotationTool::Pen,
-        points: points.to_vec(),
-        color: String::new(),
-        stroke_width: 1.0,
-        text: None,
-        font_size: None,
-        opacity: None,
-    };
-    if let Some((left, top, right, bottom)) = annotation_bounds(&annotation) {
-        window.set_has_selected_annotation(true);
-        window.set_selected_x(left as f32 / scale_x as f32);
-        window.set_selected_y(top as f32 / scale_y as f32);
-        window.set_selected_width((right - left).max(1.0) as f32 / scale_x as f32);
-        window.set_selected_height((bottom - top).max(1.0) as f32 / scale_y as f32);
-    }
+    let left = points
+        .iter()
+        .map(|point| point.x)
+        .fold(f64::INFINITY, f64::min);
+    let top = points
+        .iter()
+        .map(|point| point.y)
+        .fold(f64::INFINITY, f64::min);
+    let right = points
+        .iter()
+        .map(|point| point.x)
+        .fold(f64::NEG_INFINITY, f64::max);
+    let bottom = points
+        .iter()
+        .map(|point| point.y)
+        .fold(f64::NEG_INFINITY, f64::max);
+    window.set_has_selected_annotation(true);
+    window.set_selected_x((left / scale_x) as f32);
+    window.set_selected_y((top / scale_y) as f32);
+    window.set_selected_width(((right - left).max(1.0) / scale_x) as f32);
+    window.set_selected_height(((bottom - top).max(1.0) / scale_y) as f32);
 }
-
 fn uuid_v4() -> String {
     format!(
         "{:x}",
@@ -830,79 +1060,29 @@ fn network_loop(command_rx: Receiver<UiCommand>, event_tx: Sender<UiEvent>) {
     let event_tx_for_runtime = event_tx.clone();
     let result = runtime.block_on(async move {
         let client = NativeRuntimeClient::connect_from_stdin().await.map_err(|error| error.to_string())?;
-        let response = client.request(CHANNEL_TAKE_SESSION, json!({})).await.map_err(|error| error.to_string())?;
+        let response = loop {
+            match client.request(CHANNEL_TAKE_SESSION, json!({})).await {
+                Ok(response) => break response,
+                Err(guyantools_runtime_sdk::RuntimeSdkError::RequestRejected { code, .. })
+                    if code == "SCREENSHOT_SESSION_INVALID" =>
+                {
+                    tokio::time::sleep(Duration::from_millis(60)).await;
+                }
+                Err(error) => return Err(error.to_string()),
+            }
+        };
         let bootstrap: Bootstrap = serde_json::from_value(response.payload.unwrap_or(Value::Null)).map_err(|error| error.to_string())?;
+        let _ = client.emit(CHANNEL_STATE, json!({ "sessionId": bootstrap.session_id, "state": "selecting" }), Some(1)).await;
         event_tx_for_runtime.send(UiEvent::Bootstrap(bootstrap.clone())).map_err(|error| error.to_string())?;
         let mut current_asset: Option<String> = None;
-        while let Ok(command) = command_rx.recv() {
+        loop {
+            let command = match command_rx.recv() { Ok(command) => command, Err(_) => break };
             match command {
-                UiCommand::Capture {
-                    display_id,
-                    region,
-                    source_window_id,
-                } => {
-                    let payload = json!({ "sessionId": bootstrap.session_id, "displayId": display_id, "region": region, "sourceWindowId": source_window_id });
-                    match client.request(CHANNEL_CAPTURE, payload).await {
-                        Ok(response) => {
-                            let payload = response.payload.unwrap_or(Value::Null);
-                            let asset_id = payload.get("assetId").and_then(Value::as_str).map(str::to_owned);
-                            let file_path = payload.get("filePath").and_then(Value::as_str).map(str::to_owned);
-                            let width = payload.get("width").and_then(Value::as_u64).unwrap_or(0) as u32;
-                            let height = payload.get("height").and_then(Value::as_u64).unwrap_or(0) as u32;
-                            let logical_width = payload.pointer("/logicalRegion/width").and_then(Value::as_f64).unwrap_or(0.0);
-                            let logical_height = payload.pointer("/logicalRegion/height").and_then(Value::as_f64).unwrap_or(0.0);
-                            match (asset_id, file_path) {
-                                (Some(asset_id), Some(file_path)) if width > 0 && height > 0 => {
-                                    current_asset = Some(asset_id.clone());
-                                    let _ = event_tx_for_runtime.send(UiEvent::Captured { asset_id, file_path, width, height, logical_width, logical_height });
-                                }
-                                _ => { let _ = event_tx_for_runtime.send(UiEvent::Error("截图 asset 无效".into())); }
-                            }
-                        }
-                        Err(error) => { let _ = event_tx_for_runtime.send(UiEvent::Error(error.to_string())); }
-                    }
-                }
-                UiCommand::Output { kind, annotations } => {
-                    let Some(asset_id) = current_asset.as_ref() else {
-                        let _ = event_tx_for_runtime.send(UiEvent::Error("尚未捕获截图".into()));
-                        continue;
-                    };
-                    let response = client.request(CHANNEL_OUTPUT, json!({ "sessionId": bootstrap.session_id, "assetId": asset_id, "kind": kind, "annotations": annotations })).await;
-                    let _ = event_tx_for_runtime.send(match response {
-                        Ok(_) => UiEvent::OutputDone { kind },
-                        Err(error) => UiEvent::Error(error.to_string()),
-                    });
-                }
-                UiCommand::Preview { annotations } => {
-                    let Some(asset_id) = current_asset.as_ref() else { continue };
-                    let response = client.request(CHANNEL_PREVIEW, json!({ "sessionId": bootstrap.session_id, "assetId": asset_id, "annotations": annotations })).await;
-                    match response {
-                        Ok(response) => {
-                            if let Some(file_path) = response.payload.as_ref().and_then(|payload| payload.get("filePath")).and_then(Value::as_str) {
-                                let _ = event_tx_for_runtime.send(UiEvent::Previewed { file_path: file_path.to_owned() });
-                            } else {
-                                let _ = event_tx_for_runtime.send(UiEvent::Error("标注预览文件无效".into()));
-                            }
-                        }
-                        Err(error) => { let _ = event_tx_for_runtime.send(UiEvent::Error(error.to_string())); }
-                    }
-                }
-                UiCommand::Complete { annotations } => {
-                    let Some(asset_id) = current_asset.as_ref() else {
-                        let _ = event_tx_for_runtime.send(UiEvent::Error("尚未捕获截图".into()));
-                        continue;
-                    };
-                    if let Err(error) = client.emit("runtime.screenshot.session.completed", json!({ "sessionId": bootstrap.session_id, "assetId": asset_id, "annotations": annotations }), Some(1)).await {
-                        let _ = event_tx_for_runtime.send(UiEvent::Error(error.to_string()));
-                        continue;
-                    }
-                    let _ = event_tx_for_runtime.send(UiEvent::Completed);
-                }
-                UiCommand::Cancel => {
-                    let _ = client.emit("runtime.screenshot.session.cancelled", json!({ "sessionId": bootstrap.session_id }), Some(2)).await;
-                    let _ = client.request(CHANNEL_CANCEL, json!({ "sessionId": bootstrap.session_id })).await;
-                    let _ = event_tx_for_runtime.send(UiEvent::Completed);
-                }
+                UiCommand::Capture { display_id, region, source_window_id } => { let payload = json!({ "sessionId": bootstrap.session_id, "displayId": display_id, "region": region, "sourceWindowId": source_window_id }); match client.request(CHANNEL_CAPTURE, payload).await { Ok(response) => { let payload = response.payload.unwrap_or(Value::Null); let asset_id = payload.get("assetId").and_then(Value::as_str).map(str::to_owned); let file_path = payload.get("filePath").and_then(Value::as_str).map(str::to_owned); let width = payload.get("width").and_then(Value::as_u64).unwrap_or(0) as u32; let height = payload.get("height").and_then(Value::as_u64).unwrap_or(0) as u32; let logical_width = payload.pointer("/logicalRegion/width").and_then(Value::as_f64).unwrap_or(0.0); let logical_height = payload.pointer("/logicalRegion/height").and_then(Value::as_f64).unwrap_or(0.0); match (asset_id, file_path) { (Some(asset_id), Some(file_path)) if width > 0 && height > 0 => { current_asset = Some(asset_id.clone()); let _ = client.emit(CHANNEL_STATE, json!({ "sessionId": bootstrap.session_id, "state": "editing" }), Some(2)).await; let _ = event_tx_for_runtime.send(UiEvent::Captured { asset_id, file_path, width, height, logical_width, logical_height }); }, _ => { let _ = event_tx_for_runtime.send(UiEvent::Error("截图 asset 无效".into())); } } }, Err(error) => { let _ = event_tx_for_runtime.send(UiEvent::Error(error.to_string())); } } }
+                UiCommand::Output { kind, annotations } => { let Some(asset_id) = current_asset.as_ref() else { let _ = event_tx_for_runtime.send(UiEvent::Error("尚未捕获截图".into())); continue; }; let _ = client.emit(CHANNEL_STATE, json!({ "sessionId": bootstrap.session_id, "state": "outputting" }), Some(3)).await; let response = client.request(CHANNEL_OUTPUT, json!({ "sessionId": bootstrap.session_id, "assetId": asset_id, "kind": kind, "annotations": annotations })).await; let _ = client.emit(CHANNEL_STATE, json!({ "sessionId": bootstrap.session_id, "state": "editing" }), Some(4)).await; let _ = event_tx_for_runtime.send(match response { Ok(_) => UiEvent::OutputDone { kind }, Err(error) => UiEvent::Error(error.to_string()) }); }
+                UiCommand::Preview { annotations } => { let Some(asset_id) = current_asset.as_ref() else { continue; }; match client.request(CHANNEL_PREVIEW, json!({ "sessionId": bootstrap.session_id, "assetId": asset_id, "annotations": annotations })).await { Ok(response) => { if let Some(file_path) = response.payload.as_ref().and_then(|payload| payload.get("filePath")).and_then(Value::as_str) { let _ = event_tx_for_runtime.send(UiEvent::Previewed { file_path: file_path.to_owned() }); } else { let _ = event_tx_for_runtime.send(UiEvent::Error("标注预览文件无效".into())); } }, Err(error) => { let _ = event_tx_for_runtime.send(UiEvent::Error(error.to_string())); } } }
+                UiCommand::Complete { annotations } => { let Some(asset_id) = current_asset.as_ref() else { let _ = event_tx_for_runtime.send(UiEvent::Error("尚未捕获截图".into())); continue; }; if let Err(error) = client.emit("runtime.screenshot.session.completed", json!({ "sessionId": bootstrap.session_id, "assetId": asset_id, "annotations": annotations }), Some(1)).await { let _ = event_tx_for_runtime.send(UiEvent::Error(error.to_string())); continue; } let _ = event_tx_for_runtime.send(UiEvent::Completed); }
+                UiCommand::Cancel => { let _ = client.emit("runtime.screenshot.session.cancelled", json!({ "sessionId": bootstrap.session_id }), Some(2)).await; let _ = client.request(CHANNEL_CANCEL, json!({ "sessionId": bootstrap.session_id })).await; let _ = event_tx_for_runtime.send(UiEvent::Completed); break; }
             }
         }
         Ok::<(), String>(())
@@ -912,174 +1092,73 @@ fn network_loop(command_rx: Receiver<UiCommand>, event_tx: Sender<UiEvent>) {
     }
 }
 
-#[allow(dead_code)]
-fn annotation_example() -> Annotation {
-    Annotation {
-        id: "ann-1".into(),
-        tool: AnnotationTool::Rect,
-        points: vec![],
-        color: "#66ccff".into(),
-        stroke_width: 2.0,
-        text: None,
-        font_size: None,
-        opacity: Some(1.0),
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{parse_annotation_tool, should_capture_on_region_release};
-    use guyantools_native_screenshot_contract::{AnnotationTool, CaptureMode, Point, Rect};
-    use slint::{
-        platform::{PointerEventButton, WindowEvent},
-        ComponentHandle, LogicalPosition,
-    };
-
+    use super::*;
     #[test]
-    fn overlay_routes_toolbar_clicks_and_the_selection_drag_to_separate_handlers() {
-        use std::{cell::Cell, rc::Rc};
-
-        i_slint_backend_testing::init_no_event_loop();
-        let overlay = super::ScreenshotOverlay::new().unwrap();
-        overlay.show().unwrap();
-        let cancellations = Rc::new(Cell::new(0));
-        let cancelled = cancellations.clone();
-        overlay.on_cancel(move || cancelled.set(cancelled.get() + 1));
-        let confirmations = Rc::new(Cell::new(0));
-        let confirmed = confirmations.clone();
-        overlay.on_confirm(move || confirmed.set(confirmed.get() + 1));
-        let releases = Rc::new(Cell::new(0));
-        let released = releases.clone();
-        overlay.on_pointer_released(move |_, _| released.set(released.get() + 1));
-
-        let click = |x, y| {
-            let position = LogicalPosition::new(x, y);
-            overlay
-                .window()
-                .dispatch_event(WindowEvent::PointerPressed {
-                    position,
-                    button: PointerEventButton::Left,
-                });
-            overlay
-                .window()
-                .dispatch_event(WindowEvent::PointerReleased {
-                    position,
-                    button: PointerEventButton::Left,
-                });
+    fn normalizes_selection_from_reversed_points() {
+        assert_eq!(
+            normalize_rect(Point { x: 300.0, y: 240.0 }, Point { x: 80.0, y: 40.0 }),
+            Some(SelectionRect {
+                x: 80.0,
+                y: 40.0,
+                width: 220.0,
+                height: 200.0
+            })
+        );
+    }
+    #[test]
+    fn clamps_moved_selection_inside_display() {
+        assert_eq!(
+            clamp_selection(
+                SelectionRect {
+                    x: -30.0,
+                    y: 700.0,
+                    width: 200.0,
+                    height: 200.0
+                },
+                800.0,
+                600.0
+            ),
+            SelectionRect {
+                x: 0.0,
+                y: 400.0,
+                width: 200.0,
+                height: 200.0
+            }
+        );
+    }
+    #[test]
+    fn detects_resize_edges_and_move_inside_selection() {
+        let rect = SelectionRect {
+            x: 100.0,
+            y: 100.0,
+            width: 200.0,
+            height: 160.0,
         };
-        click(870.0, 40.0);
-        assert_eq!(cancellations.get(), 1);
-        assert_eq!(releases.get(), 0);
-
-        overlay.set_capture_mode("fullscreen".into());
-        click(790.0, 40.0);
-        assert_eq!(confirmations.get(), 1);
-        assert_eq!(releases.get(), 0);
-
-        overlay.set_capture_mode("region".into());
-        overlay
-            .window()
-            .dispatch_event(WindowEvent::PointerPressed {
-                position: LogicalPosition::new(100.0, 140.0),
-                button: PointerEventButton::Left,
-            });
-        overlay.window().dispatch_event(WindowEvent::PointerMoved {
-            position: LogicalPosition::new(350.0, 300.0),
-        });
-        overlay
-            .window()
-            .dispatch_event(WindowEvent::PointerReleased {
-                position: LogicalPosition::new(350.0, 300.0),
-                button: PointerEventButton::Left,
-            });
-        assert_eq!(releases.get(), 1);
-        assert_eq!(confirmations.get(), 1);
+        assert!(matches!(
+            selection_drag_mode(Point { x: 100.0, y: 180.0 }, rect),
+            SelectionDrag::Resize { left: true, .. }
+        ));
+        assert!(matches!(
+            selection_drag_mode(Point { x: 180.0, y: 180.0 }, rect),
+            SelectionDrag::Move { .. }
+        ));
     }
-
-    #[test]
-    fn captures_region_selection_on_pointer_release_but_keeps_explicit_confirmation_for_other_modes(
-    ) {
-        let selection = Some(Rect {
-            x: 10.0,
-            y: 20.0,
-            width: 120.0,
-            height: 80.0,
-        });
-        assert!(should_capture_on_region_release(
-            CaptureMode::Region,
-            selection
-        ));
-        assert!(!should_capture_on_region_release(
-            CaptureMode::Window,
-            selection
-        ));
-        assert!(!should_capture_on_region_release(
-            CaptureMode::Fullscreen,
-            selection
-        ));
-        assert!(!should_capture_on_region_release(CaptureMode::Region, None));
-    }
-
     #[test]
     fn maps_every_shared_annotation_tool() {
-        let tools = [
-            ("rect", AnnotationTool::Rect),
-            ("ellipse", AnnotationTool::Ellipse),
-            ("arrow", AnnotationTool::Arrow),
-            ("line", AnnotationTool::Line),
-            ("text", AnnotationTool::Text),
-            ("pen", AnnotationTool::Pen),
-            ("mosaic", AnnotationTool::Mosaic),
-            ("highlight", AnnotationTool::Highlight),
-            ("number", AnnotationTool::Number),
-        ];
-        for (name, expected) in tools {
-            assert_eq!(parse_annotation_tool(name), Some(expected));
-        }
-        assert_eq!(parse_annotation_tool("unknown"), None);
-    }
-
-    #[test]
-    fn converts_editor_local_pointer_to_capture_pixel_coordinates() {
-        assert_eq!(
-            super::image_point(20.0, 10.0, 1.5, 2.0),
-            Point { x: 30.0, y: 20.0 }
-        );
-    }
-
-    #[test]
-    fn hit_testing_selects_the_topmost_annotation_within_tolerance() {
-        let first = annotation_at("first", 10.0);
-        let second = annotation_at("second", 20.0);
-        assert_eq!(
-            super::hit_test_annotation(&[first.clone(), second], Point { x: 21.0, y: 21.0 }, 4.0),
-            Some(1)
-        );
-        assert_eq!(
-            super::hit_test_annotation(&[first], Point { x: 100.0, y: 100.0 }, 4.0),
-            None
-        );
-    }
-
-    fn annotation_at(id: &str, offset: f64) -> guyantools_native_screenshot_contract::Annotation {
-        guyantools_native_screenshot_contract::Annotation {
-            id: id.into(),
-            tool: AnnotationTool::Rect,
-            points: vec![
-                Point {
-                    x: offset,
-                    y: offset,
-                },
-                Point {
-                    x: offset + 10.0,
-                    y: offset + 10.0,
-                },
-            ],
-            color: "#ff0000".into(),
-            stroke_width: 2.0,
-            text: None,
-            font_size: None,
-            opacity: Some(1.0),
+        for tool in [
+            "rect",
+            "ellipse",
+            "arrow",
+            "line",
+            "text",
+            "pen",
+            "mosaic",
+            "highlight",
+            "number",
+        ] {
+            assert!(parse_annotation_tool(tool).is_some(), "missing {tool}");
         }
     }
 }

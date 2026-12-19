@@ -1,12 +1,17 @@
 export component ScreenshotOverlay inherits Window {
     in property <length> display-width: 1280px;
     in property <length> display-height: 720px;
-    in property <string> capture-mode: "region";
-    in property <string> status: "正在选择区域";
+    in property <string> status: "正在准备截图";
+    in property <image> background-image;
+    in property <bool> background-ready: false;
+    in property <image> captured-image;
     in property <bool> has-selection: false;
     in property <bool> editing: false;
-    in property <image> captured-image;
-    in property <string> active-tool: "rect";
+    in property <length> selection-x: 0px;
+    in property <length> selection-y: 0px;
+    in property <length> selection-width: 0px;
+    in property <length> selection-height: 0px;
+    in property <string> active-tool: "select";
     in-out property <string> annotation-text: "Text";
     in property <int> annotation-count: 0;
     in property <[string]> tools: ["select", "rect", "ellipse", "arrow", "line", "text", "pen", "mosaic", "highlight", "number"];
@@ -15,10 +20,7 @@ export component ScreenshotOverlay inherits Window {
     in property <length> selected-y: 0px;
     in property <length> selected-width: 0px;
     in property <length> selected-height: 0px;
-    in property <length> selection-x: 0px;
-    in property <length> selection-y: 0px;
-    in property <length> selection-width: 0px;
-    in property <length> selection-height: 0px;
+
     callback pointer-pressed(float, float);
     callback pointer-moved(float, float);
     callback pointer-released(float, float);
@@ -36,12 +38,34 @@ export component ScreenshotOverlay inherits Window {
     width: display-width;
     height: display-height;
     title: "GuYanTools Native Screenshot";
-    background: #00000022;
+    background: #00000000;
     always-on-top: true;
     no-frame: true;
 
+    forward-focus: shortcuts;
+    shortcuts := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Escape) { root.cancel(); return accept; }
+            return reject;
+        }
+    }
+
+    // The full-screen snapshot is the stable bottom layer. The live desktop is never
+    // used as the editing surface after the overlay is shown.
+    Image {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        source: root.background-image;
+        image-fit: fill;
+    }
+
+    // Selection input owns the screen before the crop is confirmed.
     TouchArea {
-        enabled: !root.editing;
+        enabled: !root.editing && root.background-ready;
+        x: 0px;
+        y: 0px;
         width: root.width;
         height: root.height;
         moved => { root.pointer-moved(self.mouse-x / 1px, self.mouse-y / 1px); }
@@ -51,14 +75,41 @@ export component ScreenshotOverlay inherits Window {
         }
     }
 
-    if root.has-selection : Rectangle {
-        x: root.selection-x;
+    // Dim everything outside the current selection.
+    if !root.has-selection && root.background-ready : Rectangle {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        background: #00000088;
+    }
+    if root.has-selection && root.background-ready : Rectangle {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.selection-y;
+        background: #00000088;
+    }
+    if root.has-selection && root.background-ready : Rectangle {
+        x: 0px;
         y: root.selection-y;
-        width: root.selection-width;
+        width: root.selection-x;
         height: root.selection-height;
-        background: #ffffff08;
-        border-color: #66ccff;
-        border-width: 2px;
+        background: #00000088;
+    }
+    if root.has-selection && root.background-ready : Rectangle {
+        x: root.selection-x + root.selection-width;
+        y: root.selection-y;
+        width: root.width - root.selection-x - root.selection-width;
+        height: root.selection-height;
+        background: #00000088;
+    }
+    if root.has-selection && root.background-ready : Rectangle {
+        x: 0px;
+        y: root.selection-y + root.selection-height;
+        width: root.width;
+        height: root.height - root.selection-y - root.selection-height;
+        background: #00000088;
     }
 
     if root.editing : Image {
@@ -67,7 +118,7 @@ export component ScreenshotOverlay inherits Window {
         width: root.selection-width;
         height: root.selection-height;
         source: root.captured-image;
-        image-fit: contain;
+        image-fit: fill;
     }
 
     if root.editing : TouchArea {
@@ -82,6 +133,97 @@ export component ScreenshotOverlay inherits Window {
         }
     }
 
+    if root.has-selection : Rectangle {
+        x: root.selection-x;
+        y: root.selection-y;
+        width: root.selection-width;
+        height: root.selection-height;
+        background: transparent;
+        border-color: #3b9cff;
+        border-width: 2px;
+    }
+
+    if root.has-selection && !root.editing : Rectangle {
+        x: root.selection-x - 4px;
+        y: root.selection-y - 4px;
+        width: 8px;
+        height: 8px;
+        border-radius: 4px;
+        background: #ffffff;
+        border-color: #3b9cff;
+        border-width: 2px;
+    }
+    if root.has-selection && !root.editing : Rectangle {
+        x: root.selection-x + root.selection-width / 2 - 4px;
+        y: root.selection-y - 4px;
+        width: 8px;
+        height: 8px;
+        border-radius: 4px;
+        background: #ffffff;
+        border-color: #3b9cff;
+        border-width: 2px;
+    }
+    if root.has-selection && !root.editing : Rectangle {
+        x: root.selection-x + root.selection-width - 4px;
+        y: root.selection-y - 4px;
+        width: 8px;
+        height: 8px;
+        border-radius: 4px;
+        background: #ffffff;
+        border-color: #3b9cff;
+        border-width: 2px;
+    }
+    if root.has-selection && !root.editing : Rectangle {
+        x: root.selection-x - 4px;
+        y: root.selection-y + root.selection-height / 2 - 4px;
+        width: 8px;
+        height: 8px;
+        border-radius: 4px;
+        background: #ffffff;
+        border-color: #3b9cff;
+        border-width: 2px;
+    }
+    if root.has-selection && !root.editing : Rectangle {
+        x: root.selection-x + root.selection-width - 4px;
+        y: root.selection-y + root.selection-height / 2 - 4px;
+        width: 8px;
+        height: 8px;
+        border-radius: 4px;
+        background: #ffffff;
+        border-color: #3b9cff;
+        border-width: 2px;
+    }
+    if root.has-selection && !root.editing : Rectangle {
+        x: root.selection-x - 4px;
+        y: root.selection-y + root.selection-height - 4px;
+        width: 8px;
+        height: 8px;
+        border-radius: 4px;
+        background: #ffffff;
+        border-color: #3b9cff;
+        border-width: 2px;
+    }
+    if root.has-selection && !root.editing : Rectangle {
+        x: root.selection-x + root.selection-width / 2 - 4px;
+        y: root.selection-y + root.selection-height - 4px;
+        width: 8px;
+        height: 8px;
+        border-radius: 4px;
+        background: #ffffff;
+        border-color: #3b9cff;
+        border-width: 2px;
+    }
+    if root.has-selection && !root.editing : Rectangle {
+        x: root.selection-x + root.selection-width - 4px;
+        y: root.selection-y + root.selection-height - 4px;
+        width: 8px;
+        height: 8px;
+        border-radius: 4px;
+        background: #ffffff;
+        border-color: #3b9cff;
+        border-width: 2px;
+    }
+
     if root.editing && root.has-selected-annotation : Rectangle {
         x: root.selection-x + root.selected-x;
         y: root.selection-y + root.selected-y;
@@ -90,94 +232,42 @@ export component ScreenshotOverlay inherits Window {
         background: transparent;
         border-color: #ffffff;
         border-width: 1px;
-        Rectangle { x: -4px; y: -4px; width: 8px; height: 8px; border-radius: 4px; background: #66ccff; }
-        Rectangle { x: parent.width / 2 - 4px; y: -4px; width: 8px; height: 8px; border-radius: 4px; background: #66ccff; }
-        Rectangle { x: parent.width - 4px; y: -4px; width: 8px; height: 8px; border-radius: 4px; background: #66ccff; }
-        Rectangle { x: -4px; y: parent.height / 2 - 4px; width: 8px; height: 8px; border-radius: 4px; background: #66ccff; }
-        Rectangle { x: parent.width - 4px; y: parent.height / 2 - 4px; width: 8px; height: 8px; border-radius: 4px; background: #66ccff; }
-        Rectangle { x: -4px; y: parent.height - 4px; width: 8px; height: 8px; border-radius: 4px; background: #66ccff; }
-        Rectangle { x: parent.width / 2 - 4px; y: parent.height - 4px; width: 8px; height: 8px; border-radius: 4px; background: #66ccff; }
-        Rectangle { x: parent.width - 4px; y: parent.height - 4px; width: 8px; height: 8px; border-radius: 4px; background: #66ccff; }
     }
 
     Rectangle {
         x: 16px;
-        y: 16px;
-        width: 900px;
-        height: 48px;
+        y: root.height - 54px;
+        width: 330px;
+        height: 38px;
         border-radius: 8px;
         background: #182532ee;
         border-color: #66ccff;
         border-width: 1px;
         HorizontalLayout {
-            padding: 8px;
-            spacing: 8px;
-            Text { text: root.status; color: #f1f8ff; vertical-alignment: center; }
-            if !root.editing && root.capture-mode != "region" : Rectangle {
-                width: 72px;
-                border-radius: 6px;
-                background: #66ccff;
-                Text { text: "确定"; color: #1e465a; horizontal-alignment: center; vertical-alignment: center; }
-                TouchArea { clicked => { root.confirm(); } }
-            }
+            padding: 6px;
+            spacing: 6px;
+            Text { text: root.status; color: #f1f8ff; vertical-alignment: center; horizontal-stretch: 1; }
             if root.editing : Rectangle {
-                width: 72px;
-                border-radius: 6px;
+                width: 54px;
+                border-radius: 5px;
                 background: #66ccff;
                 Text { text: "复制"; color: #1e465a; horizontal-alignment: center; vertical-alignment: center; }
                 TouchArea { clicked => { root.output("clipboard"); } }
             }
             if root.editing : Rectangle {
-                width: 72px;
-                border-radius: 6px;
+                width: 54px;
+                border-radius: 5px;
                 background: #66ccff;
                 Text { text: "保存"; color: #1e465a; horizontal-alignment: center; vertical-alignment: center; }
                 TouchArea { clicked => { root.output("file"); } }
             }
-            if root.editing : Rectangle {
-                width: 72px;
-                border-radius: 6px;
-                background: #66ccff;
-                Text { text: "贴图"; color: #1e465a; horizontal-alignment: center; vertical-alignment: center; }
-                TouchArea { clicked => { root.output("pin"); } }
-            }
-            if root.editing : Rectangle {
-                width: 72px;
-                border-radius: 6px;
-                background: #66ccff;
-                Text { text: "知识库"; color: #1e465a; horizontal-alignment: center; vertical-alignment: center; }
-                TouchArea { clicked => { root.output("knowledge"); } }
-            }
-            if root.editing : Rectangle {
-                width: 72px;
-                border-radius: 6px;
-                background: #66ccff;
-                Text { text: "AI"; color: #1e465a; horizontal-alignment: center; vertical-alignment: center; }
-                TouchArea { clicked => { root.output("ai"); } }
-            }
-            if root.editing : Rectangle {
-                width: 72px;
-                border-radius: 6px;
-                background: #66ccff;
-                Text { text: "完成"; color: #1e465a; horizontal-alignment: center; vertical-alignment: center; }
-                TouchArea { clicked => { root.finish(); } }
-            }
-            if root.editing : Rectangle {
-                width: 72px;
-                border-radius: 6px;
-                background: #14202b;
-                border-color: #8ad9ff;
-                border-width: 1px;
-                Text { text: "重试输出"; color: #f1f8ff; horizontal-alignment: center; vertical-alignment: center; }
-                TouchArea { clicked => { root.retry-output(); } }
-            }
             Rectangle {
-                width: 72px;
-                border-radius: 6px;
+                width: 54px;
+                border-radius: 5px;
                 background: #14202b;
                 border-color: #8ad9ff;
                 border-width: 1px;
-                Text { text: root.editing ? "取消" : "退出"; color: #f1f8ff; horizontal-alignment: center; vertical-alignment: center; }
+                Text { text: "退出"; color: #f1f8ff; horizontal-alignment: center; vertical-alignment: center; }
                 TouchArea { clicked => { root.cancel(); } }
             }
         }
@@ -185,8 +275,8 @@ export component ScreenshotOverlay inherits Window {
 
     if root.editing : Rectangle {
         x: 16px;
-        y: 72px;
-        width: 900px;
+        y: root.height - 100px;
+        width: 980px;
         height: 40px;
         border-radius: 8px;
         background: #182532ee;
@@ -210,7 +300,7 @@ export component ScreenshotOverlay inherits Window {
 
     if root.editing && (root.active-tool == "text" || root.active-tool == "number") : Rectangle {
         x: 16px;
-        y: 120px;
+        y: root.height - 140px;
         width: 280px;
         height: 36px;
         border-radius: 6px;
@@ -230,5 +320,4 @@ export component ScreenshotOverlay inherits Window {
             }
         }
     }
-
 }

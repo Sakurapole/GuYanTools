@@ -30,7 +30,6 @@ import {
 import { registerNotificationIpcHandlers } from './notification/ipc';
 import { registerShellIpcHandlers } from './shell/ipc';
 import { registerScreenshotIpcHandlers, startScreenshotCaptureFromHost } from './screenshot/ipc';
-import { prepareScreenshotWindow } from './screenshot/window';
 import { registerTabPreviewIpcHandlers } from './tab_preview/ipc';
 import { registerPinImageIpcHandlers } from './screenshot/pin_window';
 import { registerShortcutIpcHandlers } from './shortcuts/ipc';
@@ -226,14 +225,10 @@ class App {
     const readyFunc = async () => {
       try {
         this.registerAppProtocolHandlers();
-        const screenshotPreparePromise = prepareScreenshotWindow().catch((error) => {
-          console.warn('[screenshot] failed to prewarm capture window:', error);
-        });
         if (!dbManager.isInitialized()) {
           await dbManager.initialize();
         }
         await appConfigManager.initialize();
-        void screenshotPreparePromise;
 
         const { theme: startupTheme, language: startupLanguage } =
           appConfigManager.getCachedConfig().appearance;
@@ -331,6 +326,9 @@ class App {
         this.splashWindowCreator.updateProgress('plugin-host');
         await pluginHost.initialize();
         aiChatService.setPluginAiTools(pluginHost.aiTools);
+        await pluginHost.prewarmNativeScreenshot().catch((error) => {
+          console.warn('[screenshot] native runtime prewarm unavailable:', error);
+        });
 
         // Stage 5: Multi-device clipboard, global shortcuts, and quick launch prewarm
         this.splashWindowCreator.updateProgress('clipboard-shortcuts');
@@ -348,14 +346,14 @@ class App {
           captureClipboardToQuickNoteWindow,
           toggleQuickLaunchWindow,
           () => {
-            void startScreenshotCaptureFromHost({ mode: 'region', recognize: true }).catch(
+            void startScreenshotCaptureFromHost({ mode: 'region' }).catch(
               (error) => {
                 console.error('[screenshot] Failed to open capture window:', error);
               }
             );
           },
           () => {
-            void startScreenshotCaptureFromHost({ mode: 'region', recognize: false }).catch(
+            void startScreenshotCaptureFromHost({ mode: 'region' }).catch(
               (error) => {
                 console.error('[screenshot] Failed to open annotation window:', error);
               }

@@ -39,7 +39,7 @@ import type {
 } from '@/contracts/todo';
 import type { KnowledgeApi } from '@/contracts/knowledge';
 import type { MediaApi, CompressImageOptions, CompressVideoOptions } from '@/contracts/media';
-import type { ScreenshotApi, ScreenshotOverlayPayload } from '@/contracts/screenshot';
+import type { ScreenshotApi } from '@/contracts/screenshot';
 import type {
   MultiDeviceClipboardApi,
   MultiDeviceClipboardEvent,
@@ -199,6 +199,10 @@ const pluginHostApi: PluginHostApi = {
     return () => ipcRenderer.removeListener('plugin-host:native-runtimes-changed', handler);
   },
   openNativeWindow: (pluginId) => ipcRenderer.invoke('plugin-host:open-native-window', pluginId),
+  openPluginWindow: (pluginId, windowId) =>
+    ipcRenderer.invoke('plugin-host:open-plugin-window', pluginId, windowId),
+  resolvePluginPageTarget: (pluginId, pageId, preference) =>
+    ipcRenderer.invoke('plugin-host:resolve-plugin-page-target', pluginId, pageId, preference),
   stopNativeRuntime: (pluginId) => ipcRenderer.invoke('plugin-host:stop-native-runtime', pluginId),
   executeMenuCommand: (pluginId, menuId, context) =>
     ipcRenderer.invoke('plugin-host:execute-menu', pluginId, menuId, context),
@@ -501,28 +505,7 @@ contextBridge.exposeInMainWorld('notificationApi', notificationApi);
 
 const screenshotApi: ScreenshotApi = {
   startCapture: (input) => ipcRenderer.invoke('screenshot:start-capture', input),
-  recognizeImage: (image, options) =>
-    ipcRenderer.invoke('screenshot:recognize-image', image, options),
-  saveCaptureToKnowledge: (result) => ipcRenderer.invoke('screenshot:save-to-knowledge', result),
-  createAiAttachment: (result) => ipcRenderer.invoke('screenshot:create-ai-attachment', result),
-  captureRegion: (region, displayId) =>
-    ipcRenderer.invoke('screenshot:capture-region', region, displayId),
-  completeOverlayCapture: (result) => ipcRenderer.invoke('screenshot-overlay:complete', result),
-  closeOverlay: () => ipcRenderer.invoke('screenshot-overlay:close'),
-  getCaptureOptions: () => ipcRenderer.invoke('screenshot-overlay:get-options'),
-  onCaptureClosed: (listener) => {
-    const wrappedListener = () => listener();
-    ipcRenderer.on('screenshot:capture-closed', wrappedListener);
-    return () => ipcRenderer.removeListener('screenshot:capture-closed', wrappedListener);
-  },
-  onCaptureOptions: (listener) => {
-    const wrappedListener = (
-      _event: Electron.IpcRendererEvent,
-      payload: ScreenshotOverlayPayload
-    ) => listener(payload);
-    ipcRenderer.on('screenshot:capture-options', wrappedListener);
-    return () => ipcRenderer.removeListener('screenshot:capture-options', wrappedListener);
-  },
+  cancelCapture: () => ipcRenderer.invoke('screenshot:cancel-capture'),
   onCaptureResult: (listener) => {
     const wrappedListener = (
       _event: Electron.IpcRendererEvent,
@@ -531,17 +514,17 @@ const screenshotApi: ScreenshotApi = {
     ipcRenderer.on('screenshot:capture-result', wrappedListener);
     return () => ipcRenderer.removeListener('screenshot:capture-result', wrappedListener);
   },
-  onNativeAiRequest: (listener) => {
-    const wrappedListener = () => listener();
-    ipcRenderer.on('screenshot:native-ai-request', wrappedListener);
-    return () => ipcRenderer.removeListener('screenshot:native-ai-request', wrappedListener);
+  onCaptureState: (listener) => {
+    const wrappedListener = (
+      _event: Electron.IpcRendererEvent,
+      payload: Parameters<typeof listener>[0]
+    ) => listener(payload);
+    ipcRenderer.on('screenshot:capture-state', wrappedListener);
+    return () => ipcRenderer.removeListener('screenshot:capture-state', wrappedListener);
   },
   saveToClipboard: (pngBase64) => ipcRenderer.invoke('screenshot:save-to-clipboard', pngBase64),
   saveToFile: (pngBase64, defaultName) =>
     ipcRenderer.invoke('screenshot:save-to-file', pngBase64, defaultName),
-  detectWindows: () => ipcRenderer.invoke('screenshot:detect-windows'),
-  performOcr: (pngBase64) => ipcRenderer.invoke('screenshot:ocr', pngBase64),
-  pickColor: (x, y, displayId) => ipcRenderer.invoke('screenshot:pick-color', x, y, displayId),
   pinImage: (pngBase64) => ipcRenderer.invoke('pin-image:create', { pngBase64 }),
 };
 contextBridge.exposeInMainWorld('screenshotApi', screenshotApi);

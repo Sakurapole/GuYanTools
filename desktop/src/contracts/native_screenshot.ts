@@ -5,8 +5,8 @@ export const NATIVE_SCREENSHOT_CHANNELS = {
   takeSession: 'runtime.screenshot.session.take',
   capture: 'runtime.screenshot.capture',
   preview: 'runtime.screenshot.preview',
-  recognize: 'runtime.screenshot.recognize',
   output: 'runtime.screenshot.output',
+  state: 'runtime.screenshot.session.state',
   cancel: 'runtime.screenshot.session.cancel',
   complete: 'runtime.screenshot.session.complete',
 } as const;
@@ -16,15 +16,23 @@ export type NativeScreenshotSessionState =
   | 'starting'
   | 'selecting'
   | 'editing'
-  | 'recognizing'
   | 'outputting'
   | 'completed'
   | 'cancelled'
   | 'failed';
 export type NativeScreenshotAnnotationTool =
   'rect' | 'ellipse' | 'arrow' | 'line' | 'text' | 'pen' | 'mosaic' | 'highlight' | 'number';
-export type NativeScreenshotOcrMode = 'local-heuristic' | 'ai-vision' | 'paddleocr-onnx';
 export type NativeScreenshotOutputKind = 'clipboard' | 'file' | 'pin' | 'knowledge' | 'ai';
+
+export interface NativeScreenshotBackground {
+  filePath: string;
+  width: number;
+  height: number;
+  displayId: number;
+  logicalBounds: ScreenshotRect;
+  pixelFormat: 'bgra8';
+  byteSize: number;
+}
 
 export interface NativeScreenshotDisplay {
   id: number;
@@ -45,18 +53,17 @@ export interface NativeScreenshotWindowTarget {
 
 export interface NativeScreenshotSessionRequest {
   mode: NativeScreenshotCaptureMode;
-  recognize?: boolean;
-  recognitionMode?: NativeScreenshotOcrMode;
-  saveToKnowledge?: boolean;
-  sendToAi?: boolean;
+  traceId?: string;
 }
 
 export interface NativeScreenshotSessionBootstrap {
   sessionId: string;
+  traceId: string;
   request: NativeScreenshotSessionRequest;
   displays: NativeScreenshotDisplay[];
   windows: NativeScreenshotWindowTarget[];
   selectedDisplayId: number;
+  background: NativeScreenshotBackground;
   sessionDirectory: string;
   assetRoot: string;
 }
@@ -64,7 +71,9 @@ export interface NativeScreenshotSessionBootstrap {
 export interface NativeScreenshotAssetRef {
   assetId: string;
   filePath: string;
-  mimeType: 'image/png';
+  mimeType: 'image/png' | 'image/x-guyantools-bgra8';
+  pixelFormat?: 'bgra8';
+  stride?: number;
   byteSize: number;
   width: number;
   height: number;
@@ -84,26 +93,11 @@ export interface NativeScreenshotAnnotation {
   opacity?: number;
 }
 
-export type NativeScreenshotSessionCommand =
-  | { type: 'undo' }
-  | { type: 'redo' }
-  | { type: 'reset' }
-  | { type: 'cancel' }
-  | { type: 'confirm' }
-  | { type: 'select-mode'; mode: NativeScreenshotCaptureMode }
-  | { type: 'set-annotations'; annotations: NativeScreenshotAnnotation[] };
-
 export interface NativeScreenshotCaptureInput {
   sessionId: string;
   displayId: number;
   region: ScreenshotRect;
   sourceWindowId?: string;
-}
-
-export interface NativeScreenshotRecognitionInput {
-  sessionId: string;
-  assetId: string;
-  mode: NativeScreenshotOcrMode;
 }
 
 export interface NativeScreenshotOutputInput {
@@ -126,7 +120,6 @@ export interface NativeScreenshotHostError {
     | 'SCREENSHOT_ASSET_INVALID'
     | 'SCREENSHOT_BOUNDS_INVALID'
     | 'SCREENSHOT_CAPTURE_FAILED'
-    | 'SCREENSHOT_OCR_UNAVAILABLE'
     | 'SCREENSHOT_OUTPUT_DENIED'
     | 'SCREENSHOT_HOST_DISCONNECTED';
   message: string;

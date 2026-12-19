@@ -6,8 +6,8 @@ pub const MAX_ASSET_BYTES: u64 = 64 * 1024 * 1024;
 pub const CHANNEL_TAKE_SESSION: &str = "runtime.screenshot.session.take";
 pub const CHANNEL_CAPTURE: &str = "runtime.screenshot.capture";
 pub const CHANNEL_PREVIEW: &str = "runtime.screenshot.preview";
-pub const CHANNEL_RECOGNIZE: &str = "runtime.screenshot.recognize";
 pub const CHANNEL_OUTPUT: &str = "runtime.screenshot.output";
+pub const CHANNEL_STATE: &str = "runtime.screenshot.session.state";
 pub const CHANNEL_CANCEL: &str = "runtime.screenshot.session.cancel";
 pub const CHANNEL_COMPLETE: &str = "runtime.screenshot.session.complete";
 
@@ -56,14 +56,6 @@ pub enum CaptureMode {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-pub enum OcrMode {
-    LocalHeuristic,
-    AiVision,
-    PaddleOcrOnnx,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
 pub enum OutputKind {
     Clipboard,
     File,
@@ -100,13 +92,6 @@ pub struct Display {
 #[serde(rename_all = "camelCase")]
 pub struct SessionRequest {
     pub mode: CaptureMode,
-    #[serde(default)]
-    pub recognize: bool,
-    pub recognition_mode: Option<OcrMode>,
-    #[serde(default)]
-    pub save_to_knowledge: bool,
-    #[serde(default)]
-    pub send_to_ai: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -375,14 +360,9 @@ mod tests {
     fn serializes_types_using_typescript_camel_case_names() {
         let request = SessionRequest {
             mode: CaptureMode::Fullscreen,
-            recognize: true,
-            recognition_mode: Some(OcrMode::LocalHeuristic),
-            save_to_knowledge: false,
-            send_to_ai: false,
         };
         let json = serde_json::to_value(request).unwrap();
         assert_eq!(json["mode"], "fullscreen");
-        assert_eq!(json["recognitionMode"], "local-heuristic");
         assert_eq!(PLUGIN_ID, "guyantools.screenshot-native");
     }
 

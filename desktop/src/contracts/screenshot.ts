@@ -1,4 +1,4 @@
-import type { AiChatAttachment } from './ai';
+import type { NativeScreenshotSessionState } from './native_screenshot';
 
 export type ScreenshotCaptureMode = 'region' | 'window' | 'fullscreen';
 
@@ -14,18 +14,9 @@ export interface ScreenshotRect {
   height: number;
 }
 
-export interface ScreenshotDisplayInfo {
-  id: number;
-  scaleFactor: number;
-  bounds: ScreenshotRect;
-  workArea: ScreenshotRect;
-}
-
 export interface ScreenshotCaptureRequest {
   mode: ScreenshotCaptureMode;
-  recognize?: boolean;
-  saveToKnowledge?: boolean;
-  sendToAi?: boolean;
+  traceId?: string;
 }
 
 export interface ScreenshotCaptureImage {
@@ -60,13 +51,6 @@ export interface ScreenshotUiBlock {
   metadata?: Record<string, unknown>;
 }
 
-export interface ScreenshotRecognitionOptions {
-  minBlockWidth?: number;
-  minBlockHeight?: number;
-  mergeGap?: number;
-  maxBlocks?: number;
-}
-
 export interface ScreenshotRecognitionResult {
   image: ScreenshotCaptureImage;
   blocks: ScreenshotUiBlock[];
@@ -75,44 +59,25 @@ export interface ScreenshotRecognitionResult {
   annotations?: ScreenshotAnnotationElement[];
 }
 
-export interface ScreenshotOverlayPayload {
-  request: ScreenshotCaptureRequest;
-  displays: ScreenshotDisplayInfo[];
-  bounds: ScreenshotRect;
-}
-
 export interface ScreenshotStartCaptureResult {
   accepted: boolean;
+  sessionId?: string;
+}
+
+export interface ScreenshotSessionStateEvent {
+  sessionId?: string;
+  state: NativeScreenshotSessionState;
+  message?: string;
 }
 
 export interface ScreenshotApi {
   startCapture: (input?: ScreenshotCaptureRequest) => Promise<ScreenshotStartCaptureResult>;
-  recognizeImage: (
-    image: ScreenshotCaptureImage,
-    options?: ScreenshotRecognitionOptions
-  ) => Promise<ScreenshotRecognitionResult>;
-  saveCaptureToKnowledge: (result: ScreenshotRecognitionResult) => Promise<{ assetId: string }>;
-  createAiAttachment: (result: ScreenshotRecognitionResult) => Promise<AiChatAttachment>;
-  captureRegion: (region: ScreenshotRect, displayId: number) => Promise<ScreenshotCaptureImage>;
-  completeOverlayCapture: (result: ScreenshotRecognitionResult) => Promise<void>;
-  closeOverlay: () => Promise<void>;
-  getCaptureOptions: () => Promise<ScreenshotOverlayPayload | null>;
-  onCaptureOptions: (listener: (payload: ScreenshotOverlayPayload) => void) => () => void;
-  onCaptureClosed: (listener: () => void) => () => void;
+  cancelCapture: () => Promise<void>;
   onCaptureResult: (listener: (result: ScreenshotRecognitionResult) => void) => () => void;
-  onNativeAiRequest: (listener: () => void) => () => void;
-
-  // Phase 1: 剪贴板/文件/窗口检测
-  saveToClipboard?: (pngBase64: string) => Promise<void>;
-  saveToFile?: (pngBase64: string, defaultName?: string) => Promise<{ filePath: string } | null>;
-  detectWindows?: () => Promise<ScreenshotDetectedWindow[]>;
-
-  // Phase 2: OCR + 贴图
-  performOcr?: (pngBase64: string) => Promise<ScreenshotOcrResult>;
-  pinImage?: (pngBase64: string) => Promise<{ pinId: number }>;
-
-  // Phase 3: 取色器
-  pickColor?: (x: number, y: number, displayId: number) => Promise<ScreenshotColorInfo>;
+  onCaptureState: (listener: (event: ScreenshotSessionStateEvent) => void) => () => void;
+  saveToClipboard: (pngBase64: string) => Promise<void>;
+  saveToFile: (pngBase64: string, defaultName?: string) => Promise<{ filePath: string } | null>;
+  pinImage: (pngBase64: string) => Promise<{ pinId: number }>;
 }
 
 // ── 标注相关类型 ──────────────────────────────────────────────
@@ -138,35 +103,3 @@ export interface ScreenshotAnnotationStyle {
 }
 
 // ── 窗口检测类型 ──────────────────────────────────────────────
-
-export interface ScreenshotDetectedWindow {
-  id: string;
-  title: string;
-  bounds: ScreenshotRect;
-  displayId?: number;
-  boundsExact?: boolean;
-  processName?: string;
-}
-
-// ── OCR 相关类型 ──────────────────────────────────────────────
-
-export interface ScreenshotOcrBlock {
-  text: string;
-  confidence: number;
-  rect: ScreenshotRect;
-}
-
-export interface ScreenshotOcrResult {
-  text: string;
-  blocks: ScreenshotOcrBlock[];
-  elapsedMs: number;
-  engine: 'paddleocr-onnx' | 'windows-ocr' | 'tesseract' | 'local-heuristic';
-}
-
-// ── 取色器类型 ────────────────────────────────────────────────
-
-export interface ScreenshotColorInfo {
-  hex: string;
-  rgb: string;
-  position: { x: number; y: number };
-}

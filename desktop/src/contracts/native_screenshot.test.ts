@@ -12,8 +12,8 @@ describe('native screenshot contract', () => {
       'runtime.screenshot.session.take',
       'runtime.screenshot.capture',
       'runtime.screenshot.preview',
-      'runtime.screenshot.recognize',
       'runtime.screenshot.output',
+      'runtime.screenshot.session.state',
       'runtime.screenshot.session.cancel',
       'runtime.screenshot.session.complete',
     ]);

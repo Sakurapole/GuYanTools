@@ -9,6 +9,8 @@ use napi_derive::napi;
 #[cfg(feature = "napi")]
 use std::ptr::null_mut;
 #[cfg(feature = "napi")]
+use std::fs;
+#[cfg(feature = "napi")]
 use std::sync::{Mutex, OnceLock};
 
 #[cfg(feature = "napi")]
@@ -57,6 +59,32 @@ pub async fn capture_screenshot_frame_native(
         .await
         .map_err(|error| Error::from_reason(format!("桌面帧采集任务失败: {}", error)))?
         .map_err(Error::from_reason)
+}
+
+#[cfg(feature = "napi")]
+#[napi(js_name = "writeScreenshotFrameNative")]
+pub async fn write_screenshot_frame_native(file_path: String) -> Result<String> {
+    tokio::task::spawn_blocking(move || {
+        let frame = LATEST_FRAME
+            .get_or_init(|| Mutex::new(None))
+            .lock()
+            .map_err(|_| "SCREENSHOT_FRAME_LOCK_POISONED".to_string())?;
+        let frame = frame
+            .as_ref()
+            .ok_or_else(|| "SCREENSHOT_FRAME_UNAVAILABLE".to_string())?;
+        fs::write(&file_path, &frame.bgra)
+            .map_err(|error| format!("SCREENSHOT_FRAME_FILE_WRITE_FAILED: {}", error))?;
+        serde_json::to_string(&serde_json::json!({
+            "width": frame.width,
+            "height": frame.height,
+            "byteSize": frame.bgra.len(),
+            "pixelFormat": "bgra8"
+        }))
+        .map_err(|error| format!("截图原始帧元数据序列化失败: {}", error))
+    })
+    .await
+    .map_err(|error| Error::from_reason(format!("截图原始帧写入任务失败: {}", error)))?
+    .map_err(Error::from_reason)
 }
 
 #[cfg(feature = "napi")]
@@ -167,6 +195,35 @@ pub fn list_visible_windows_native() -> Result<String> {
 }
 
 #[cfg(feature = "napi")]
+#[napi(js_name = "captureScreenshotRegionNativeToFile")]
+pub async fn capture_screenshot_region_native_to_file(
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    scale_factor: f64,
+    allow_fresh_capture: bool,
+    file_path: String,
+) -> Result<String> {
+    tokio::task::spawn_blocking(move || {
+        let (pixel_width, pixel_height, bgra) =
+            capture_region_bgra(x, y, width, height, scale_factor, allow_fresh_capture)?;
+        fs::write(&file_path, &bgra)
+            .map_err(|error| format!("SCREENSHOT_REGION_FILE_WRITE_FAILED: {}", error))?;
+        serde_json::to_string(&serde_json::json!({
+            "width": pixel_width,
+            "height": pixel_height,
+            "byteSize": bgra.len(),
+            "pixelFormat": "bgra8"
+        }))
+        .map_err(|error| format!("截图原始区域元数据序列化失败: {}", error))
+    })
+    .await
+    .map_err(|error| Error::from_reason(format!("截图原始区域写入任务失败: {}", error)))?
+    .map_err(Error::from_reason)
+}
+
+#[cfg(feature = "napi")]
 #[napi(js_name = "captureScreenshotRegionNative")]
 pub async fn capture_screenshot_region_native(
     x: f64,
@@ -177,14 +234,15 @@ pub async fn capture_screenshot_region_native(
     allow_fresh_capture: Option<bool>,
 ) -> Result<Buffer> {
     tokio::task::spawn_blocking(move || {
-        capture_region_png(
+        let (pixel_width, pixel_height, bgra) = capture_region_bgra(
             x,
             y,
             width,
             height,
             scale_factor,
             allow_fresh_capture.unwrap_or(false),
-        )
+        )?;
+        encode_bgra_png(&bgra, pixel_width, pixel_height)
     })
     .await
     .map_err(|error| Error::from_reason(format!("截图捕获任务执行失败: {}", error)))?
@@ -193,57 +251,14 @@ pub async fn capture_screenshot_region_native(
 }
 
 #[cfg(feature = "napi")]
-fn capture_desktop_frame(
-    x: f64,
-    y: f64,
-    width: f64,
-    height: f64,
-    scale_factor: f64,
-) -> std::result::Result<String, String> {
-    #[cfg(target_os = "windows")]
-    {
-        let (origin_x, origin_y, width, height, bgra) =
-            capture_display_frame(x, y, width, height, scale_factor)?;
-        let mut slot = LATEST_FRAME
-            .get_or_init(|| Mutex::new(None))
-            .lock()
-            .map_err(|_| "SCREENSHOT_FRAME_LOCK_POISONED".to_string())?;
-        *slot = Some(CapturedDesktopFrame {
-            width,
-            height,
-            origin_x,
-            origin_y,
-            scale_factor: if scale_factor.is_finite() && scale_factor > 0.0 {
-                scale_factor
-            } else {
-                1.0
-            },
-            bgra,
-        });
-        serde_json::to_string(&serde_json::json!({
-            "width": width,
-            "height": height,
-            "originX": origin_x,
-            "originY": origin_y,
-        }))
-        .map_err(|error| format!("截图帧元数据序列化失败: {}", error))
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        let _ = (x, y, width, height, scale_factor);
-        Err("NATIVE_SCREEN_CAPTURE_UNSUPPORTED".to_string())
-    }
-}
-
-#[cfg(feature = "napi")]
-fn capture_region_png(
+fn capture_region_bgra(
     x: f64,
     y: f64,
     width: f64,
     height: f64,
     scale_factor: f64,
     allow_fresh_capture: bool,
-) -> std::result::Result<Vec<u8>, String> {
+) -> std::result::Result<(u32, u32, Vec<u8>), String> {
     #[cfg(target_os = "windows")]
     {
         let (left, top, pixel_width, pixel_height) =
@@ -276,7 +291,7 @@ fn capture_region_png(
             None if allow_fresh_capture => capture_bgra(left, top, pixel_width, pixel_height)?,
             None => return Err("SCREENSHOT_CACHED_FRAME_UNAVAILABLE".to_string()),
         };
-        encode_bgra_png(&bgra, pixel_width, pixel_height)
+        Ok((pixel_width, pixel_height, bgra))
     }
     #[cfg(not(target_os = "windows"))]
     {
