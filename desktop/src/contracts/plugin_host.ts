@@ -82,12 +82,23 @@ export type PluginCapabilityDeclaration =
 export type PluginCapabilityDependency =
   import('@guyantools/plugin-sdk').PluginCapabilityDependency;
 
+export type PluginPageOpenMode = 'main' | 'window' | 'both';
+export type PluginPageOpenPreference = 'inherit' | 'main' | 'window';
+export interface PluginPageOpenTarget {
+  mode: 'main' | 'window';
+  routePath: string;
+  windowId?: string;
+}
+
+export type PluginWindowContribution = import('@guyantools/plugin-sdk').PluginWindowContribution;
+
 export interface PluginPageContribution {
   id: string;
   title: string;
   routePath?: string;
   icon?: string;
   description?: string;
+  openMode?: PluginPageOpenMode;
 }
 
 export interface PluginShortcutContribution {
@@ -125,6 +136,7 @@ export interface PluginKnowledgeEditorContribution {
 
 export interface PluginContributes {
   pages?: PluginPageContribution[];
+  windows?: PluginWindowContribution[];
   widgets?: PluginWidgetContribution[];
   commands?: PluginCommandContribution[];
   events?: PluginEventContribution[];
@@ -442,6 +454,7 @@ export interface PluginPermissionCopy {
 export interface PluginContributionsSummary {
   pages: PluginPageDescriptor[];
   widgets: Array<{ pluginId: string; pluginName: string; contribution: PluginWidgetContribution }>;
+  windows?: Array<{ pluginId: string; pluginName: string; contribution: PluginWindowContribution }>;
   commands: Array<{ pluginId: string; contribution: PluginCommandContribution }>;
   menus: Array<{ pluginId: string; contribution: PluginMenuContribution }>;
   shortcuts: Array<{ pluginId: string; contribution: PluginShortcutContribution }>;
@@ -528,6 +541,12 @@ export interface PluginHostApi
     listener: (runtimes: import('./native_runtime').NativeRuntimeHandleSummary[]) => void
   ) => () => void;
   openNativeWindow: (pluginId: string) => Promise<void>;
+  openPluginWindow: (pluginId: string, windowId: string) => Promise<void>;
+  resolvePluginPageTarget: (
+    pluginId: string,
+    pageId: string,
+    preference?: PluginPageOpenPreference
+  ) => Promise<PluginPageOpenTarget>;
   stopNativeRuntime: (pluginId: string) => Promise<void>;
   executeMenuCommand: (
     pluginId: string,

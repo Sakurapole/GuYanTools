@@ -21,6 +21,7 @@ import {
   type QuickLaunchStartEverythingResponse,
 } from '@/contracts/quick_launch';
 import { appConfigManager } from '@/main/app-config/manager';
+import { pluginHost } from '@/main/plugin-host';
 import { PluginLaunchSession, textInput } from './plugin_session';
 import { selectPluginInput } from './plugin_input';
 import { quickLaunchHistoryStore } from './history_store';
@@ -343,6 +344,11 @@ export class QuickLaunchService {
     action: Exclude<QuickLaunchAction, { type: 'plugin-selection' | 'execute-plugin-command' }>,
     mode: QuickLaunchExecutionMode = 'default'
   ): Promise<void> {
+    if (mode === 'open-detached-window' && action.type === 'open-plugin-window') {
+      await pluginHost.openPluginWindow(action.pluginId, action.windowId);
+      return;
+    }
+
     if (mode === 'open-detached-window') {
       const target = workspaceWindowTargetFromAction(action, () => this.nextRequestId());
       if (!target) {
@@ -399,10 +405,17 @@ export class QuickLaunchService {
           `/knowledge?openKnowledgeRequestId=${this.nextRequestId()}&nodeId=${encodeURIComponent(action.nodeId ?? action.sourceId)}`
         );
         return;
-      case 'open-plugin-page':
-        await this.openMainRoute(
-          action.routePath || `/plugins/${action.pluginId}/${action.pageId}`
-        );
+      case 'open-plugin-page': {
+        const target = pluginHost.resolvePluginPageTarget(action.pluginId, action.pageId);
+        if (target.mode === 'window' && target.windowId) {
+          await pluginHost.openPluginWindow(action.pluginId, target.windowId);
+        } else {
+          await this.openMainRoute(target.routePath || action.routePath);
+        }
+        return;
+      }
+      case 'open-plugin-window':
+        await pluginHost.openPluginWindow(action.pluginId, action.windowId);
         return;
       case 'open-path':
         await this.openPath(action.path);

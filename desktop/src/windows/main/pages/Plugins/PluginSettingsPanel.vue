@@ -19,11 +19,45 @@ const props = defineProps<{
   schema?: Record<string, PluginSettingSchema>;
   standaloneWindow?: boolean;
   startupPage?: string;
+  pageOpenModes?: Array<{ pageId: string; title: string; policy: 'main' | 'window' | 'both' }>;
 }>();
 const appConfig = useAppConfigStore();
 const windowSettings = computed(() => appConfig.config.plugins.items[props.pluginId]);
 const savingStartup = ref(false);
 const startupError = ref('');
+const savingOpenMode = ref('');
+const openModeError = ref('');
+const pageOpenModeOptions = computed(() =>
+  (props.pageOpenModes ?? []).filter((item) => item.policy === 'both')
+);
+function pageOpenModeValue(pageId: string) {
+  const modes = windowSettings.value?.pageOpenModes;
+  const value =
+    modes && typeof modes === 'object' && !Array.isArray(modes)
+      ? (modes as Record<string, unknown>)[pageId]
+      : undefined;
+  return value === 'window' ? 'window' : 'main';
+}
+async function setPageOpenMode(pageId: string, value: string | number) {
+  if (savingOpenMode.value) return;
+  const mode = value === 'window' ? 'window' : 'main';
+  savingOpenMode.value = pageId;
+  openModeError.value = '';
+  try {
+    const current = windowSettings.value?.pageOpenModes;
+    const pageOpenModes = {
+      ...(current && typeof current === 'object' && !Array.isArray(current) ? current : {}),
+      [pageId]: mode,
+    };
+    await appConfig.updateConfig({
+      plugins: { items: { [props.pluginId]: { ...windowSettings.value, pageOpenModes } } },
+    });
+  } catch {
+    openModeError.value = '页面打开方式保存失败，请重试。';
+  } finally {
+    savingOpenMode.value = '';
+  }
+}
 
 // Only the host can write this preference. Plugin settings and backups cannot opt into auto-open.
 async function setWindowStartup(openWindowOnStartup: boolean) {
@@ -272,6 +306,27 @@ async function commit(key: string, reset = false) {
       <p v-else>仅在插件已启用时生效。关闭后仍可在「详情说明」中手动打开窗口。</p>
       <p v-if="startupError" class="plugin-settings__error" role="alert">{{ startupError }}</p>
     </div>
+    <div v-if="pageOpenModeOptions.length" class="plugin-settings__field">
+      <div class="plugin-settings__heading">
+        <strong>页面打开方式</strong>
+      </div>
+      <p>仅对声明为“主窗口和独立窗口”的插件页面生效；首页卡片可以单独覆盖此设置。</p>
+      <div v-for="page in pageOpenModeOptions" :key="page.pageId" class="plugin-settings__field">
+        <div class="plugin-settings__heading">
+          <strong>{{ page.title }}</strong>
+        </div>
+        <UiSelect
+          :model-value="pageOpenModeValue(page.pageId)"
+          :options="[
+            { label: '主窗口', value: 'main' },
+            { label: '独立窗口', value: 'window' },
+          ]"
+          :disabled="Boolean(savingOpenMode)"
+          @update:model-value="setPageOpenMode(page.pageId, $event)"
+        />
+      </div>
+      <p v-if="openModeError" class="plugin-settings__error" role="alert">{{ openModeError }}</p>
+    </div>
     <p v-if="!fields.length && !standaloneWindow && !startupPage">当前插件没有可配置的设置。</p>
     <template v-if="fields.length">
       <UiTabs
@@ -381,23 +436,33 @@ async function commit(key: string, reset = false) {
 .plugin-settings__field {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
+  gap: 12px;
   min-width: 0;
   color: var(--ui-text-primary);
   font-size: var(--ui-font-size-sm);
   overflow-wrap: anywhere;
 }
+
 .plugin-settings p {
   margin: 0;
   color: var(--ui-text-muted);
   font-size: var(--ui-font-size-xs);
-  line-height: 1.6;
+  line-height: 1.55;
 }
+
 .plugin-settings__field {
-  border-top: 1px solid var(--ui-border-subtle);
-  padding-top: 10px;
-  gap: 6px;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-surface-panel-muted);
 }
+
+.plugin-settings__field .plugin-settings__field {
+  padding: 10px 12px;
+  background: var(--ui-surface-panel);
+}
+
 .plugin-settings__heading,
 .plugin-settings__feedback {
   display: flex;
@@ -405,20 +470,28 @@ async function commit(key: string, reset = false) {
   align-items: center;
   gap: 10px;
 }
+
 .plugin-settings__controls {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
 }
+
 .plugin-settings :is(gt-input, gt-select) {
   min-width: 0;
   width: 100%;
 }
+
 .plugin-settings .plugin-settings__error {
   color: var(--ui-state-error);
 }
+
 .plugin-settings .plugin-settings__success {
+  padding: 7px 10px;
+  border: 1px solid color-mix(in srgb, var(--ui-state-success) 32%, transparent);
+  border-radius: var(--ui-radius-xs);
+  background: color-mix(in srgb, var(--ui-state-success) 10%, transparent);
   color: var(--ui-state-success);
 }
 </style>

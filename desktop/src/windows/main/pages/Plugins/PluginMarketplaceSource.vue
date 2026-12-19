@@ -58,10 +58,17 @@ async function save() {
   display: grid;
   gap: 8px;
   min-width: 0;
+  margin-top: 8px;
+  padding: 12px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-surface-panel);
   overflow-wrap: anywhere;
-  font-size: var(--ui-font-size-sm);
+  font-size: var(--ui-font-size-xs);
+  color: var(--ui-text-secondary);
 }
 small {
   color: var(--ui-text-muted);
+  font-family: var(--ui-font-mono, Consolas, monospace);
 }
 </style>

@@ -46,9 +46,12 @@ function changePageSize(value: string | number): void {
 
 <template>
   <nav v-if="total > 0" class="plugin-pagination" aria-label="插件分页">
-    <span class="plugin-pagination__summary">{{ startItem }}-{{ endItem }} / {{ total }}</span>
+    <span class="plugin-pagination__summary"
+      >显示 {{ startItem }}–{{ endItem }} / 共 {{ total }} 项</span
+    >
     <div class="plugin-pagination__controls">
       <UiButton
+        class="plugin-pagination__nav"
         variant="ghost"
         size="sm"
         :disabled="page <= 1"
@@ -59,22 +62,24 @@ function changePageSize(value: string | number): void {
       <UiButton
         v-for="item in pages"
         :key="item"
+        class="plugin-pagination__page"
         variant="ghost"
         size="sm"
         :active="item === page"
         :aria-label="`第 ${item} 页`"
         :aria-current="item === page ? 'page' : undefined"
         @click="goTo(item)"
-        ><template #prefix><PluginActionIcon name="page" /></template>{{ item }}</UiButton
+        >{{ item }}</UiButton
       >
       <UiButton
+        class="plugin-pagination__nav"
         variant="ghost"
         size="sm"
         :disabled="page >= pageCount"
         aria-label="下一页"
         @click="goTo(page + 1)"
-        ><template #prefix><PluginActionIcon name="next" /></template>下一页</UiButton
-      >
+        >下一页<template #suffix><PluginActionIcon name="next" /></template
+      ></UiButton>
     </div>
     <UiSelect
       class="plugin-pagination__page-size"
@@ -92,12 +97,17 @@ function changePageSize(value: string | number): void {
   display: flex;
   flex: 0 0 auto;
   align-items: center;
-  justify-content: center;
-  gap: 10px;
+  justify-content: space-between;
+  gap: 12px;
   width: 100%;
-  min-height: 34px;
+  max-width: 1440px;
+  margin-inline: auto;
+  padding-top: 8px;
+  border-top: 1px solid var(--ui-border-subtle);
+  min-height: 36px;
   color: var(--ui-text-muted);
   font-size: var(--ui-font-size-xs);
+  font-variant-numeric: tabular-nums;
 }
 
 .plugin-pagination__summary {
@@ -109,13 +119,21 @@ function changePageSize(value: string | number): void {
   display: flex;
   flex: 0 0 auto;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
 }
 
 .plugin-pagination__controls > gt-button {
   min-width: 30px;
   --ui-control-height-sm: 30px;
-  --ui-control-padding-x-sm: 7px;
+  --ui-control-padding-x-sm: 8px;
+  font-size: var(--ui-font-size-xs);
+}
+
+.plugin-pagination__page[active] {
+  --gt-button-background: color-mix(in srgb, var(--primary-color) 18%, var(--ui-surface-panel));
+  --gt-button-border-color: color-mix(in srgb, var(--primary-color) 42%, var(--ui-border-subtle));
+  --gt-button-color: var(--ui-text-primary);
+  font-weight: 700;
 }
 
 .plugin-pagination__page-size {
@@ -125,8 +143,9 @@ function changePageSize(value: string | number): void {
   max-width: 104px;
 }
 
-@media (max-width: 480px) {
+@media (max-width: 640px) {
   .plugin-pagination {
+    justify-content: center;
     flex-wrap: wrap;
   }
 }

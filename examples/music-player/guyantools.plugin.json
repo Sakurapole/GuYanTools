@@ -20,12 +20,13 @@
     "widgets": [{
       "id": "player", "title": "潮汐音乐", "target": "home",
       "render": "remote", "remoteUiVersion": 1, "entry": "dist/widgets/player.js",
-      "pageId": "main", "layout": "responsive",
+      "pageId": "main", "windowId": "player", "layout": "responsive",
       "size": { "colSpan": 4, "rowSpan": 2 },
       "minSize": { "colSpan": 2, "rowSpan": 2 },
       "maxSize": { "colSpan": 6, "rowSpan": 4 }
     }],
     "commands": [{ "id": "guyantools.music-player.control", "title": "音乐播放控制", "visibility": "internal", "resultType": "object" }],
-    "pages": [{ "id": "main", "title": "潮汐音乐", "routePath": "/plugins/guyantools.music-player/main" }]
+    "pages": [{ "id": "main", "title": "潮汐音乐", "routePath": "/plugins/guyantools.music-player/main", "openMode": "both" }],
+    "windows": [{ "id": "player", "title": "潮汐音乐", "pageId": "main", "width": 1120, "height": 760, "minWidth": 720, "minHeight": 520 }]
   }
 }

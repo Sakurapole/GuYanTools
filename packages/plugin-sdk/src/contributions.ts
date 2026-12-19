@@ -9,6 +9,7 @@ import {
 import { validateMenuContributions, type PluginMenuContribution } from './context.js';
 import { validateEventContributions, type PluginEventContribution } from './events.js';
 import { validateWidgetContributions, type PluginWidgetContribution } from './widgets.js';
+import { validatePluginWindowContributions, type PluginWindowContribution } from './windows.js';
 
 export function validateCommandBindings(
   pluginId: string,
@@ -20,6 +21,7 @@ export function validateCommandBindings(
     aiTools?: unknown;
     extensions?: PluginExtensionContribution[];
     widgets?: PluginWidgetContribution[];
+    windows?: PluginWindowContribution[];
     menus?: PluginMenuContribution[];
     events?: PluginEventContribution[];
     backgroundTasks?: { id: string }[];
@@ -30,13 +32,19 @@ export function validateCommandBindings(
   const commands = new Map(input.commands?.map((command) => [command.id, command] as const));
   const ids = new Set(commands.keys());
   validateQuickLaunchContributions(input.quickLaunch, input.commands);
+  validatePluginWindowContributions(
+    input.windows,
+    new Set(input.pages?.map((page) => page.id)),
+    permissions
+  );
   validateAiToolContributions(input.aiTools, input.commands, permissions);
   validateExtensionContributions(input.extensions, ids, permissions);
   validateWidgetContributions(
     input.widgets,
     ids,
     permissions,
-    new Set(input.pages?.map((page) => page.id))
+    new Set(input.pages?.map((page) => page.id)),
+    new Set(input.windows?.map((window) => window.id))
   );
   validateMenuContributions(input.menus, ids);
   validateEventContributions(input.events, ids, permissions);

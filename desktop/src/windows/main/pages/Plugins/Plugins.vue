@@ -19,12 +19,14 @@ import type {
 import type { JobRecord } from '@/contracts/plugin_media';
 import UiButton from '../../components/ui/UiButton.vue';
 import UiDrawer from '../../components/ui/UiDrawer.vue';
+import UiIconButton from '../../components/ui/UiIconButton.vue';
 import UiInput from '../../components/ui/UiInput.vue';
 import UiSelect from '../../components/ui/UiSelect.vue';
 import UiSwitch from '../../components/ui/UiSwitch.vue';
 import UiTabs from '../../components/ui/UiTabs.vue';
 import UiDisclosure from '../../components/ui/UiDisclosure.vue';
 import UiTagChip from '../../components/ui/UiTagChip.vue';
+import UiTooltip from '../../components/ui/UiTooltip.vue';
 import UiScrollbar from '../../components/ui/UiScrollbar.vue';
 import PluginPagination from './PluginPagination.vue';
 import PluginActionIcon from './PluginActionIcon.vue';
@@ -277,6 +279,46 @@ function installSourceLabel(plugin: InstalledPluginRecord): string {
   }
 }
 
+function installSourceColor(type: InstalledPluginRecord['installSource']['type']): string {
+  switch (type) {
+    case 'marketplace':
+      return 'var(--gt-color-primary)';
+    case 'builtin':
+      return 'var(--ui-state-success)';
+    case 'git':
+      return 'var(--ui-state-warning)';
+    default:
+      return 'var(--ui-text-muted)';
+  }
+}
+
+function pluginStatusLabel(status: InstalledPluginRecord['status']): string {
+  if (status === 'errored') return '运行异常';
+  if (status === 'enabled') return '已启用';
+  return '已停用';
+}
+
+function pluginStatusClass(status: InstalledPluginRecord['status']): string {
+  if (status === 'errored') return 'plugin-state-badge--error';
+  if (status === 'enabled') return 'plugin-state-badge--on';
+  return 'plugin-state-badge--off';
+}
+
+const AVATAR_TONES = ['sky', 'teal', 'indigo', 'amber', 'violet'] as const;
+type AvatarTone = (typeof AVATAR_TONES)[number];
+
+function pluginAvatarTone(seed: string): AvatarTone {
+  let hash = 0;
+  for (let index = 0; index < seed.length; index += 1) {
+    hash = (hash * 31 + seed.charCodeAt(index)) >>> 0;
+  }
+  return AVATAR_TONES[hash % AVATAR_TONES.length];
+}
+
+function toggleMetricStatusFilter(target: 'enabled' | 'updatable'): void {
+  statusFilter.value = statusFilter.value === target ? 'all' : target;
+}
+
 function setActiveTab(value: string): void {
   activeTab.value = value as PluginTab;
 }
@@ -321,6 +363,13 @@ watch(marketplaceGridPlugins, () => {
 });
 const selectedPlugin = computed(
   () => plugins.value.find((plugin) => plugin.manifest.id === selectedPluginId.value) ?? null
+);
+const selectedPluginPageOpenModes = computed(() =>
+  (selectedPlugin.value?.manifest.contributes.pages ?? []).map((page) => ({
+    pageId: page.id,
+    title: page.title,
+    policy: page.openMode ?? 'main',
+  }))
 );
 
 function comparePluginVersions(left: string, right: string): number {
@@ -737,67 +786,95 @@ onBeforeUnmount(() => {
 <template>
   <div class="plugins-page">
     <header class="plugins-commandbar">
-      <UiTabs
-        :model-value="activeTab"
-        :items="mainTabs"
-        variant="segmented"
-        size="sm"
-        aria-label="插件视图"
-        @update:model-value="setActiveTab"
-      />
-      <div v-if="!isToolTab" class="plugin-search-shell">
-        <UiInput
-          v-if="activeTab === 'installed'"
-          v-model="installedQuery"
-          class="plugin-search"
-          placeholder="搜索已安装插件、ID、指令、关键词…"
-          aria-label="搜索已安装插件"
+      <div class="plugins-commandbar__inner">
+        <UiTabs
+          class="plugins-commandbar__tabs"
+          :model-value="activeTab"
+          :items="mainTabs"
+          variant="segmented"
+          size="sm"
+          aria-label="插件视图"
+          @update:model-value="setActiveTab"
         />
-        <UiInput
-          v-else
-          v-model="marketplaceQuery"
-          class="plugin-search"
-          placeholder="搜索插件市场…"
-          aria-label="搜索插件市场"
-        />
-      </div>
-      <div class="plugins-commandbar__actions">
-        <UiButton variant="secondary" size="sm" @click="router.push('/plugins/docs')">
-          插件开发文档
-        </UiButton>
-        <UiButton
-          size="sm"
-          variant="secondary"
-          @click="router.push('/components/gt-button?version=web-component')"
-          >组件库</UiButton
-        >
-        <UiButton
-          variant="secondary"
-          size="sm"
-          :disabled="!pluginDirectory"
-          @click="openPluginDirectory"
-          ><template #prefix><PluginActionIcon name="folder" /></template>插件目录</UiButton
-        >
-        <UiButton
-          variant="secondary"
-          size="sm"
-          :disabled="isMarketplaceRefreshing"
-          @click="handleRefreshMarketplace"
-          ><template #prefix><PluginActionIcon name="refresh" /></template
-          >{{ isMarketplaceRefreshing ? '检查中…' : '检查更新' }}</UiButton
-        >
-        <UiButton variant="primary" size="sm" @click="openInstallDrawer('local')"
-          ><template #prefix><PluginActionIcon name="download" /></template>安装本地插件</UiButton
-        >
+        <div v-if="!isToolTab" class="plugin-search-shell">
+          <UiInput
+            v-if="activeTab === 'installed'"
+            v-model="installedQuery"
+            class="plugin-search"
+            size="sm"
+            placeholder="搜索已安装插件、ID、关键词…"
+            aria-label="搜索已安装插件"
+          />
+          <UiInput
+            v-else
+            v-model="marketplaceQuery"
+            class="plugin-search"
+            size="sm"
+            placeholder="搜索插件市场名称、ID、简介…"
+            aria-label="搜索插件市场"
+          />
+        </div>
+        <div v-else class="plugin-search-spacer" aria-hidden="true" />
+        <div class="plugins-commandbar__actions">
+          <div class="plugins-commandbar__utilities" role="group" aria-label="开发与目录快捷入口">
+            <UiTooltip content="插件开发文档" placement="bottom">
+              <UiIconButton
+                variant="ghost"
+                size="sm"
+                aria-label="插件开发文档"
+                @click="router.push('/plugins/docs')"
+              >
+                <PluginActionIcon name="docs" />
+              </UiIconButton>
+            </UiTooltip>
+            <UiTooltip content="组件库" placement="bottom">
+              <UiIconButton
+                variant="ghost"
+                size="sm"
+                aria-label="组件库"
+                @click="router.push('/components/gt-button?version=web-component')"
+              >
+                <PluginActionIcon name="components" />
+              </UiIconButton>
+            </UiTooltip>
+            <UiTooltip content="打开插件目录" placement="bottom">
+              <UiIconButton
+                variant="ghost"
+                size="sm"
+                :disabled="!pluginDirectory"
+                aria-label="打开插件目录"
+                @click="openPluginDirectory"
+              >
+                <PluginActionIcon name="folder" />
+              </UiIconButton>
+            </UiTooltip>
+          </div>
+          <span class="plugins-commandbar__divider" aria-hidden="true" />
+          <UiButton
+            variant="secondary"
+            size="sm"
+            :disabled="isMarketplaceRefreshing"
+            @click="handleRefreshMarketplace"
+            ><template #prefix><PluginActionIcon name="refresh" /></template
+            >{{ isMarketplaceRefreshing ? '检查中…' : '检查更新' }}</UiButton
+          >
+          <UiButton variant="primary" size="sm" @click="openInstallDrawer('local')"
+            ><template #prefix><PluginActionIcon name="download" /></template>安装插件</UiButton
+          >
+        </div>
       </div>
     </header>
 
-    <div v-if="errorMessage" class="plugins-error ui-status-banner ui-status-banner--danger">
+    <div
+      v-if="errorMessage"
+      class="plugins-banner plugins-error ui-status-banner ui-status-banner--danger"
+      role="alert"
+    >
       {{ errorMessage }}
     </div>
     <section
       v-if="installProgress"
-      class="install-progress"
+      class="plugins-banner install-progress"
       :class="{ 'install-progress--failed': installProgress.phase === 'failed' }"
       aria-live="polite"
     >
@@ -819,117 +896,165 @@ onBeforeUnmount(() => {
     </section>
 
     <section v-if="activeTab === 'installed'" class="plugins-filterbar" aria-label="插件筛选">
-      <div v-if="activeTab === 'installed'" class="plugin-categories-shell">
-        <UiScrollbar class="plugin-categories-scroll" :x="true" :y="false" aria-label="插件分类">
-          <div class="plugin-categories" role="group">
-            <UiButton
-              v-for="category in categoryTabs"
-              :key="category.key"
-              variant="ghost"
+      <div class="plugins-filterbar__inner">
+        <div class="plugin-categories-shell">
+          <UiScrollbar class="plugin-categories-scroll" :x="true" :y="false" aria-label="插件分类">
+            <div class="plugin-categories" role="group">
+              <UiButton
+                v-for="category in categoryTabs"
+                :key="category.key"
+                class="plugin-category-btn"
+                variant="ghost"
+                size="sm"
+                :active="categoryFilter === category.key"
+                :aria-pressed="categoryFilter === category.key"
+                @click="setCategory(category.key)"
+                ><template #prefix
+                  ><PluginActionIcon
+                    :name="
+                      (
+                        {
+                          all: 'grid',
+                          devops: 'terminal',
+                          productivity: 'check',
+                          ai: 'sparkles',
+                          network: 'network',
+                        } as const
+                      )[category.key as PluginCategory]
+                    " /></template
+                >{{ category.label }}</UiButton
+              >
+            </div>
+          </UiScrollbar>
+        </div>
+        <div class="plugins-filterbar__aside">
+          <label class="plugin-status-filter"
+            ><span>状态</span
+            ><UiSelect
+              :model-value="statusFilter"
+              :options="statusOptions"
               size="sm"
-              :active="categoryFilter === category.key"
-              :aria-pressed="categoryFilter === category.key"
-              @click="setCategory(category.key)"
-              ><template #prefix
-                ><PluginActionIcon
-                  :name="
-                    (
-                      {
-                        all: 'grid',
-                        devops: 'terminal',
-                        productivity: 'check',
-                        ai: 'sparkles',
-                        network: 'network',
-                      } as const
-                    )[category.key as PluginCategory]
-                  " /></template
-              >{{ category.label }}</UiButton
-            >
+              aria-label="筛选插件状态"
+              @update:model-value="setStatus"
+          /></label>
+          <div class="plugin-view-switch" role="group" aria-label="插件布局">
+            <UiTooltip content="卡片布局" placement="bottom">
+              <UiIconButton
+                class="plugin-view-switch__btn"
+                variant="ghost"
+                size="sm"
+                :active="viewMode === 'cards'"
+                :aria-pressed="viewMode === 'cards'"
+                aria-label="卡片布局"
+                @click="viewMode = 'cards'"
+              >
+                <PluginActionIcon name="grid" />
+              </UiIconButton>
+            </UiTooltip>
+            <UiTooltip content="列表布局" placement="bottom">
+              <UiIconButton
+                class="plugin-view-switch__btn"
+                variant="ghost"
+                size="sm"
+                :active="viewMode === 'list'"
+                :aria-pressed="viewMode === 'list'"
+                aria-label="列表布局"
+                @click="viewMode = 'list'"
+              >
+                <PluginActionIcon name="list" />
+              </UiIconButton>
+            </UiTooltip>
           </div>
-        </UiScrollbar>
-      </div>
-      <div v-if="activeTab === 'installed'" class="plugins-filterbar__aside">
-        <label class="plugin-status-filter"
-          ><span>状态:</span
-          ><UiSelect
-            :model-value="statusFilter"
-            :options="statusOptions"
-            size="sm"
-            aria-label="筛选插件状态"
-            @update:model-value="setStatus"
-        /></label>
-        <div class="plugin-view-switch" role="group" aria-label="插件布局">
-          <UiButton
-            variant="ghost"
-            size="sm"
-            :active="viewMode === 'cards'"
-            :aria-pressed="viewMode === 'cards'"
-            aria-label="卡片布局"
-            @click="viewMode = 'cards'"
-            ><template #prefix><PluginActionIcon name="grid" /></template
-          ></UiButton>
-          <UiButton
-            variant="ghost"
-            size="sm"
-            :active="viewMode === 'list'"
-            :aria-pressed="viewMode === 'list'"
-            aria-label="列表布局"
-            @click="viewMode = 'list'"
-            ><template #prefix><PluginActionIcon name="list" /></template
-          ></UiButton>
         </div>
       </div>
     </section>
 
     <main v-if="activeTab === 'installed'" class="plugin-view" role="tabpanel">
       <section class="plugin-metrics" aria-label="插件概览">
-        <div class="plugin-metric">
-          <div>
-            <span>已启用插件</span
-            ><strong
+        <div
+          role="button"
+          tabindex="0"
+          class="plugin-metric plugin-metric--interactive"
+          :class="{ 'plugin-metric--active': statusFilter === 'enabled' }"
+          :aria-pressed="statusFilter === 'enabled'"
+          @click="toggleMetricStatusFilter('enabled')"
+          @keydown.enter.prevent="toggleMetricStatusFilter('enabled')"
+          @keydown.space.prevent="toggleMetricStatusFilter('enabled')"
+        >
+          <div class="plugin-metric__copy">
+            <span>已启用插件</span>
+            <strong
               >{{ enabledCount }} <small>/ {{ plugins.length }}</small></strong
             >
           </div>
-          <span class="plugin-metric__icon" aria-hidden="true"
+          <span class="plugin-metric__icon plugin-metric__icon--success" aria-hidden="true"
             ><PluginActionIcon name="check"
           /></span>
         </div>
         <div class="plugin-metric">
-          <div>
-            <span>常驻内存消耗</span><strong>— <small>暂无采集</small></strong>
+          <div class="plugin-metric__copy">
+            <span>常驻内存消耗</span>
+            <strong class="plugin-metric__placeholder">—</strong>
           </div>
-          <span class="plugin-metric__icon" aria-hidden="true"
+          <span class="plugin-metric__icon plugin-metric__icon--neutral" aria-hidden="true"
             ><PluginActionIcon name="memory"
           /></span>
         </div>
-        <div class="plugin-metric">
-          <div>
-            <span>可用更新</span
-            ><strong>{{ availableUpdates.length }} <small>项升级</small></strong>
+        <div
+          role="button"
+          tabindex="0"
+          class="plugin-metric plugin-metric--interactive"
+          :class="{
+            'plugin-metric--active': statusFilter === 'updatable',
+            'plugin-metric--highlight': availableUpdates.length > 0,
+          }"
+          :aria-pressed="statusFilter === 'updatable'"
+          @click="toggleMetricStatusFilter('updatable')"
+          @keydown.enter.prevent="toggleMetricStatusFilter('updatable')"
+          @keydown.space.prevent="toggleMetricStatusFilter('updatable')"
+        >
+          <div class="plugin-metric__copy">
+            <span>可用更新</span>
+            <strong>{{ availableUpdates.length }} <small>项升级</small></strong>
           </div>
-          <span class="plugin-metric__icon" aria-hidden="true"
+          <span class="plugin-metric__icon plugin-metric__icon--warning" aria-hidden="true"
             ><PluginActionIcon name="refresh"
           /></span>
         </div>
         <div class="plugin-metric">
-          <div>
-            <span>沙盒安全指标</span><strong>— <small>暂无采集</small></strong>
+          <div class="plugin-metric__copy">
+            <span>沙盒安全指标</span>
+            <strong class="plugin-metric__placeholder">—</strong>
           </div>
-          <span class="plugin-metric__icon" aria-hidden="true"
+          <span class="plugin-metric__icon plugin-metric__icon--neutral" aria-hidden="true"
             ><PluginActionIcon name="shield"
           /></span>
         </div>
       </section>
 
-      <UiScrollbar class="plugin-list-scroll" :x="true" :y="true" aria-label="已安装插件列表">
+      <UiScrollbar
+        class="plugin-list-scroll"
+        :x="viewMode === 'list'"
+        :y="true"
+        :size="6"
+        aria-label="已安装插件列表"
+      >
         <section v-if="plugins.length === 0" class="empty-state">
-          <strong>本地还没有已安装插件</strong><span>可以从本地目录安装插件。</span
-          ><UiButton variant="primary" size="sm" @click="openInstallDrawer('local')"
-            ><template #prefix><PluginActionIcon name="download" /></template>安装本地插件</UiButton
+          <span class="empty-state__icon" aria-hidden="true">
+            <PluginActionIcon name="plug" />
+          </span>
+          <strong>本地还没有已安装插件</strong>
+          <span>可以从本地目录、NPM、Git 或插件市场安装扩展能力。</span>
+          <UiButton variant="primary" size="sm" @click="openInstallDrawer('local')"
+            ><template #prefix><PluginActionIcon name="download" /></template>安装插件</UiButton
           >
         </section>
         <section v-else-if="filteredPlugins.length === 0" class="empty-state">
-          <strong>没有匹配插件</strong><span>试试其他名称或插件 ID。</span>
+          <span class="empty-state__icon" aria-hidden="true">
+            <PluginActionIcon name="search" />
+          </span>
+          <strong>没有匹配的插件</strong>
+          <span>试试调整搜索关键词、分类或状态筛选条件。</span>
         </section>
         <section
           v-else-if="viewMode === 'cards'"
@@ -940,23 +1065,32 @@ onBeforeUnmount(() => {
             v-for="plugin in paginatedPlugins"
             :key="plugin.manifest.id"
             class="installed-card"
-            :class="{ 'installed-card--disabled': !plugin.enabled }"
+            :class="{
+              'installed-card--disabled': !plugin.enabled,
+              'installed-card--errored': plugin.status === 'errored',
+            }"
           >
             <div class="installed-card__top">
-              <div class="plugin-avatar" aria-hidden="true">
+              <div
+                class="plugin-avatar"
+                :data-tone="pluginAvatarTone(plugin.manifest.id)"
+                aria-hidden="true"
+              >
                 {{ plugin.manifest.displayName.slice(0, 1) }}
               </div>
               <div class="installed-card__identity">
-                <div>
-                  <h2>{{ plugin.manifest.displayName }}</h2>
-                  <span>v{{ plugin.manifest.version }}</span>
+                <div class="installed-card__title-row">
+                  <h2 :title="plugin.manifest.displayName">{{ plugin.manifest.displayName }}</h2>
+                  <span class="plugin-version-pill">v{{ plugin.manifest.version }}</span>
                 </div>
-                <small>{{ plugin.manifest.id }}</small>
-                <UiTagChip
-                  :label="installSourceLabel(plugin)"
-                  :color="plugin.installSource.type === 'marketplace' ? '#0284c7' : '#64748b'"
-                  subtle
-                />
+                <div class="installed-card__meta-row">
+                  <small :title="plugin.manifest.id">{{ plugin.manifest.id }}</small>
+                  <UiTagChip
+                    :label="installSourceLabel(plugin)"
+                    :color="installSourceColor(plugin.installSource.type)"
+                    subtle
+                  />
+                </div>
               </div>
               <UiSwitch
                 :model-value="plugin.enabled"
@@ -969,21 +1103,27 @@ onBeforeUnmount(() => {
               {{ plugin.manifest.description || '暂无插件说明' }}
             </p>
             <div
-              v-if="pagesForPlugin(plugin.manifest.id).length || nativeWindowActions(plugin, nativeRuntimes).length"
+              v-if="
+                pagesForPlugin(plugin.manifest.id).length ||
+                nativeWindowActions(plugin, nativeRuntimes).length
+              "
               class="plugin-page-links"
               aria-label="插件页面"
             >
               <UiButton
                 v-for="item in nativeWindowActions(plugin, nativeRuntimes)"
                 :key="item.action"
+                class="plugin-page-link"
                 variant="secondary"
                 size="sm"
                 :disabled="isBusy"
                 @click="controlNativeWindow(plugin.manifest.id, item.action)"
-              >{{ item.label }}</UiButton>
+                >{{ item.label }}</UiButton
+              >
               <UiButton
                 v-for="page in pagesForPlugin(plugin.manifest.id)"
                 :key="page.pageId"
+                class="plugin-page-link"
                 variant="secondary"
                 size="sm"
                 @click="openPluginPage(page)"
@@ -993,32 +1133,25 @@ onBeforeUnmount(() => {
             </div>
             <div class="installed-card__footer">
               <div class="installed-card__signals">
+                <span v-if="availableUpdateIds.has(plugin.manifest.id)" class="plugin-update-badge"
+                  >可更新 v{{ availableVersion(plugin.manifest.id) }}</span
+                >
+                <span v-else class="plugin-state-badge" :class="pluginStatusClass(plugin.status)">{{
+                  pluginStatusLabel(plugin.status)
+                }}</span>
                 <span
+                  v-if="signatureBadgeText(plugin) !== '—'"
                   class="signature-badge"
                   :class="signatureBadgeClass(plugin)"
                   :title="signatureBadgeTitle(plugin)"
                   >{{ signatureBadgeText(plugin) }}</span
                 >
-                <span v-if="availableUpdateIds.has(plugin.manifest.id)" class="plugin-update-badge"
-                  >可更新至 v{{ availableVersion(plugin.manifest.id) }}</span
-                >
-                <span
-                  v-else
-                  class="plugin-state-badge"
-                  :class="{ 'plugin-state-badge--off': plugin.status !== 'enabled' }"
-                  >{{
-                    plugin.status === 'errored'
-                      ? '运行异常'
-                      : plugin.status === 'enabled'
-                        ? '已启用'
-                        : '已停用'
-                  }}</span
-                >
-                <span v-if="devSessionFor(plugin.manifest.id)"
-                  >本地开发 · {{ devSessionFor(plugin.manifest.id)?.port }}</span
+                <span v-if="devSessionFor(plugin.manifest.id)" class="plugin-dev-badge"
+                  >开发 · {{ devSessionFor(plugin.manifest.id)?.port }}</span
                 >
               </div>
               <UiButton
+                class="installed-card__detail-btn"
                 variant="ghost"
                 size="sm"
                 :disabled="isBusy"
@@ -1034,15 +1167,20 @@ onBeforeUnmount(() => {
               <tr>
                 <th>状态</th>
                 <th>插件标识 / 名称</th>
-                <th>当前版本</th>
+                <th>版本</th>
                 <th>分类</th>
-                <th>内存占用</th>
-                <th>作者</th>
-                <th>操作</th>
+                <th>来源</th>
+                <th>签名</th>
+                <th>内存</th>
+                <th class="installed-table__actions-col">操作</th>
               </tr>
             </thead>
             <tbody>
-              <tr v-for="plugin in paginatedPlugins" :key="plugin.manifest.id">
+              <tr
+                v-for="plugin in paginatedPlugins"
+                :key="plugin.manifest.id"
+                :class="{ 'installed-table__row--disabled': !plugin.enabled }"
+              >
                 <td>
                   <UiSwitch
                     :model-value="plugin.enabled"
@@ -1053,33 +1191,37 @@ onBeforeUnmount(() => {
                 </td>
                 <td>
                   <div class="installed-table__plugin">
-                    <div class="plugin-avatar" aria-hidden="true">
+                    <div
+                      class="plugin-avatar plugin-avatar--sm"
+                      :data-tone="pluginAvatarTone(plugin.manifest.id)"
+                      aria-hidden="true"
+                    >
                       {{ plugin.manifest.displayName.slice(0, 1) }}
                     </div>
-                    <div>
-                      <strong>{{ plugin.manifest.displayName }}</strong><small>{{
-                        plugin.manifest.id
-                      }}</small>
-                      <UiTagChip
-                        :label="installSourceLabel(plugin)"
-                        :color="plugin.installSource.type === 'marketplace' ? '#0284c7' : '#64748b'"
-                        subtle
-                      />
+                    <div class="installed-table__plugin-copy">
+                      <strong>{{ plugin.manifest.displayName }}</strong>
+                      <small>{{ plugin.manifest.id }}</small>
                       <div
-                        v-if="pagesForPlugin(plugin.manifest.id).length || nativeWindowActions(plugin, nativeRuntimes).length"
+                        v-if="
+                          pagesForPlugin(plugin.manifest.id).length ||
+                          nativeWindowActions(plugin, nativeRuntimes).length
+                        "
                         class="plugin-page-links"
                       >
                         <UiButton
                           v-for="item in nativeWindowActions(plugin, nativeRuntimes)"
                           :key="item.action"
+                          class="plugin-page-link"
                           variant="secondary"
                           size="sm"
                           :disabled="isBusy"
                           @click="controlNativeWindow(plugin.manifest.id, item.action)"
-                        >{{ item.label }}</UiButton>
+                          >{{ item.label }}</UiButton
+                        >
                         <UiButton
                           v-for="page in pagesForPlugin(plugin.manifest.id)"
                           :key="page.pageId"
+                          class="plugin-page-link"
                           variant="secondary"
                           size="sm"
                           @click="openPluginPage(page)"
@@ -1091,21 +1233,37 @@ onBeforeUnmount(() => {
                   </div>
                 </td>
                 <td>
-                  <span>v{{ plugin.manifest.version }}</span
-                  ><span
-                    v-if="availableUpdateIds.has(plugin.manifest.id)"
-                    class="plugin-update-badge"
-                    >↑ v{{ availableVersion(plugin.manifest.id) }}</span
-                  >
+                  <div class="installed-table__version">
+                    <span class="plugin-version-pill">v{{ plugin.manifest.version }}</span>
+                    <span
+                      v-if="availableUpdateIds.has(plugin.manifest.id)"
+                      class="plugin-update-badge"
+                      >↑ v{{ availableVersion(plugin.manifest.id) }}</span
+                    >
+                  </div>
                 </td>
                 <td>
                   <span class="plugin-category-label">{{
                     categoryLabel(getPluginCategory(plugin))
                   }}</span>
                 </td>
-                <td class="installed-table__muted">暂无采集</td>
-                <td class="installed-table__muted">未提供</td>
                 <td>
+                  <UiTagChip
+                    :label="installSourceLabel(plugin)"
+                    :color="installSourceColor(plugin.installSource.type)"
+                    subtle
+                  />
+                </td>
+                <td>
+                  <span
+                    class="signature-badge"
+                    :class="signatureBadgeClass(plugin)"
+                    :title="signatureBadgeTitle(plugin)"
+                    >{{ signatureBadgeText(plugin) }}</span
+                  >
+                </td>
+                <td class="installed-table__muted">—</td>
+                <td class="installed-table__actions-col">
                   <UiButton
                     variant="ghost"
                     size="sm"
@@ -1120,7 +1278,7 @@ onBeforeUnmount(() => {
         </div>
       </UiScrollbar>
       <PluginPagination
-        v-if="filteredPlugins.length"
+        v-if="filteredPlugins.length > installedPageSize"
         v-model:page="installedPage"
         v-model:page-size="installedPageSize"
         :total="filteredPlugins.length"
@@ -1132,54 +1290,58 @@ onBeforeUnmount(() => {
       class="plugin-view plugin-view--market"
       role="tabpanel"
     >
-      <div class="marketplace-heading">
-        <div class="marketplace-heading__identity">
-          <span aria-hidden="true">◉</span>
-          <h2>插件市场</h2>
-          <small
-            >{{ marketplaceStatus?.catalog.name || marketplaceId }} ·
-            {{
-              marketOverview
-                ? (marketOverview.fromCache ? '离线缓存' : '已同步') +
-                  ' · ' +
-                  new Date(marketOverview.refreshedAt).toLocaleString()
-                : '尚未同步'
-            }}</small
-          >
+      <div class="marketplace-toolbar">
+        <div class="marketplace-heading">
+          <div class="marketplace-heading__identity">
+            <span class="marketplace-heading__mark" aria-hidden="true">
+              <PluginActionIcon name="store" />
+            </span>
+            <h2>插件市场</h2>
+            <span class="marketplace-source-pill">
+              {{ marketplaceStatus?.catalog.name || marketplaceId }}
+              <template v-if="marketOverview">
+                · {{ marketOverview.fromCache ? '离线缓存' : '已同步' }} ·
+                {{ new Date(marketOverview.refreshedAt).toLocaleString() }}
+              </template>
+              <template v-else> · 尚未同步</template>
+            </span>
+          </div>
+          <div class="marketplace-sorting" role="group" aria-label="市场排序">
+            <span>排序</span>
+            <UiButton
+              class="marketplace-sort-btn"
+              variant="ghost"
+              size="sm"
+              :active="marketplaceSort === 'catalog'"
+              @click="marketplaceSort = 'catalog'"
+              ><template #prefix><PluginActionIcon name="order" /></template>目录顺序</UiButton
+            >
+            <UiButton
+              class="marketplace-sort-btn"
+              variant="ghost"
+              size="sm"
+              :active="marketplaceSort === 'version'"
+              @click="marketplaceSort = 'version'"
+              ><template #prefix><PluginActionIcon name="refresh" /></template>最新版本</UiButton
+            >
+            <UiButton
+              class="marketplace-sort-btn"
+              variant="ghost"
+              size="sm"
+              :active="marketplaceSort === 'name'"
+              @click="marketplaceSort = 'name'"
+              ><template #prefix><PluginActionIcon name="order" /></template>名称</UiButton
+            >
+          </div>
         </div>
-        <div class="marketplace-sorting" role="group" aria-label="市场排序">
-          <span>排序:</span>
-          <UiButton
-            variant="ghost"
-            size="sm"
-            :active="marketplaceSort === 'catalog'"
-            @click="marketplaceSort = 'catalog'"
-            ><template #prefix><PluginActionIcon name="order" /></template>目录顺序</UiButton
-          >
-          <UiButton
-            variant="ghost"
-            size="sm"
-            :active="marketplaceSort === 'version'"
-            @click="marketplaceSort = 'version'"
-            ><template #prefix><PluginActionIcon name="refresh" /></template>最新版本</UiButton
-          >
-          <UiButton
-            variant="ghost"
-            size="sm"
-            :active="marketplaceSort === 'name'"
-            @click="marketplaceSort = 'name'"
-            ><template #prefix><PluginActionIcon name="order" /></template>名称</UiButton
-          >
-        </div>
+        <UiDisclosure title="市场来源设置" class="marketplace-settings">
+          <div class="marketplace-settings__body">
+            <UiInput v-model="marketplaceId" size="sm" placeholder="市场 ID" />
+            <UiInput v-model="marketplaceRef" size="sm" placeholder="分支或标签" />
+            <UiInput v-model="marketplaceUrl" size="sm" placeholder="catalog.json HTTPS URL" />
+          </div>
+        </UiDisclosure>
       </div>
-      <UiDisclosure title="市场来源设置" class="marketplace-settings">
-        <div class="marketplace-settings__body">
-          <UiInput v-model="marketplaceId" placeholder="市场 ID" /><UiInput
-            v-model="marketplaceRef"
-            placeholder="分支或标签"
-          /><UiInput v-model="marketplaceUrl" placeholder="catalog.json HTTPS URL" />
-        </div>
-      </UiDisclosure>
       <div
         v-if="isMarketplaceRefreshing && sortedMarketplacePlugins.length === 0"
         class="marketplace-loading"
@@ -1188,76 +1350,96 @@ onBeforeUnmount(() => {
         正在同步市场目录…
       </div>
       <div v-else-if="sortedMarketplacePlugins.length === 0" class="empty-state">
-        <strong>暂无市场插件</strong><span>检查市场来源或调整搜索条件。</span>
+        <span class="empty-state__icon" aria-hidden="true">
+          <PluginActionIcon name="store" />
+        </span>
+        <strong>暂无市场插件</strong>
+        <span>检查市场来源设置或调整搜索条件。</span>
       </div>
       <template v-else>
-        <article v-if="sortedMarketplacePlugins[0]" class="marketplace-feature">
-          <div class="marketplace-feature__content">
-            <span class="marketplace-feature__eyebrow"
-              >市场目录插件 · v{{ sortedMarketplacePlugins[0].version }}</span
-            >
-            <h3>{{ sortedMarketplacePlugins[0].name }}</h3>
-            <UiTagChip
-              :label="marketOverview?.fromCache ? '本地缓存' : '远端目录'"
-              color="#0284c7"
-              subtle
-            />
-            <p>{{ sortedMarketplacePlugins[0].description || sortedMarketplacePlugins[0].id }}</p>
-            <div class="marketplace-feature__meta">
-              <span>{{ sortedMarketplacePlugins[0].id }}</span><span
-                >运行时权限:
-                {{ sortedMarketplacePlugins[0].permissions?.length || 0 }} 项需确认</span
-              >
-            </div>
-          </div>
-          <div class="marketplace-feature__action">
-            <UiButton
-              variant="primary"
-              :disabled="isBusy"
-              @click="openMarketDetails(sortedMarketplacePlugins[0].id)"
-              >详情与版本</UiButton
-            ><small
-              >{{ sortedMarketplacePlugins[0].refType }} ·
-              {{ sortedMarketplacePlugins[0].ref }}</small
-            >
-          </div>
-        </article>
-        <UiScrollbar class="plugin-list-scroll" :x="false" :y="true" aria-label="市场插件列表">
-          <section class="marketplace-grid" aria-label="市场插件列表">
-            <article
-              v-for="plugin in paginatedMarketplacePlugins"
-              :key="plugin.id"
-              class="marketplace-card"
-            >
-              <div class="marketplace-card__top">
-                <div class="plugin-avatar plugin-avatar--market" aria-hidden="true">
-                  {{ plugin.name.slice(0, 1) }}
+        <UiScrollbar
+          class="plugin-list-scroll"
+          :x="false"
+          :y="true"
+          :size="6"
+          aria-label="市场插件列表"
+        >
+          <div class="marketplace-content">
+            <article v-if="sortedMarketplacePlugins[0]" class="marketplace-feature">
+              <div class="marketplace-feature__content">
+                <div class="marketplace-feature__badges">
+                  <span class="marketplace-feature__eyebrow">精选目录插件</span>
+                  <span class="version-badge">v{{ sortedMarketplacePlugins[0].version }}</span>
                 </div>
-                <span class="version-badge">v{{ plugin.version }}</span>
+                <h3>{{ sortedMarketplacePlugins[0].name }}</h3>
+                <p>
+                  {{ sortedMarketplacePlugins[0].description || sortedMarketplacePlugins[0].id }}
+                </p>
+                <div class="marketplace-feature__meta">
+                  <code>{{ sortedMarketplacePlugins[0].id }}</code>
+                  <span
+                    >运行时权限：{{
+                      sortedMarketplacePlugins[0].permissions?.length || 0
+                    }}
+                    项需确认</span
+                  >
+                </div>
               </div>
-              <h3>{{ plugin.name }}</h3>
-              <small>{{ plugin.id }} · v{{ plugin.version }}</small>
-              <UiTagChip
-                :label="marketOverview?.fromCache ? '本地缓存' : '远端目录'"
-                color="#0284c7"
-                subtle
-              />
-              <p>{{ plugin.description || plugin.id }}</p>
-              <div class="marketplace-card__footer">
-                <span>{{ plugin.permissions?.length || 0 }} 项权限</span
-                ><UiButton
-                  variant="secondary"
+              <div class="marketplace-feature__action">
+                <UiButton
+                  variant="primary"
                   size="sm"
                   :disabled="isBusy"
-                  @click="openMarketDetails(plugin.id)"
-                  >查看详情</UiButton
+                  @click="openMarketDetails(sortedMarketplacePlugins[0].id)"
+                  >详情与版本</UiButton
+                >
+                <small
+                  >{{ sortedMarketplacePlugins[0].refType }} ·
+                  {{ sortedMarketplacePlugins[0].ref }}</small
                 >
               </div>
             </article>
-          </section>
+            <section
+              v-if="paginatedMarketplacePlugins.length"
+              class="marketplace-grid"
+              aria-label="市场插件列表"
+            >
+              <article
+                v-for="plugin in paginatedMarketplacePlugins"
+                :key="plugin.id"
+                class="marketplace-card"
+              >
+                <div class="marketplace-card__top">
+                  <div
+                    class="plugin-avatar"
+                    :data-tone="pluginAvatarTone(plugin.id)"
+                    aria-hidden="true"
+                  >
+                    {{ plugin.name.slice(0, 1) }}
+                  </div>
+                  <div class="marketplace-card__identity">
+                    <h3 :title="plugin.name">{{ plugin.name }}</h3>
+                    <small :title="plugin.id">{{ plugin.id }}</small>
+                  </div>
+                  <span class="version-badge">v{{ plugin.version }}</span>
+                </div>
+                <p>{{ plugin.description || plugin.id }}</p>
+                <div class="marketplace-card__footer">
+                  <span>{{ plugin.permissions?.length || 0 }} 项权限</span>
+                  <UiButton
+                    variant="secondary"
+                    size="sm"
+                    :disabled="isBusy"
+                    @click="openMarketDetails(plugin.id)"
+                    >查看详情</UiButton
+                  >
+                </div>
+              </article>
+            </section>
+          </div>
         </UiScrollbar>
         <PluginPagination
-          v-if="marketplaceGridPlugins.length"
+          v-if="marketplaceGridPlugins.length > marketplacePageSize"
           v-model:page="marketplacePage"
           v-model:page-size="marketplacePageSize"
           :total="marketplaceGridPlugins.length"
@@ -1267,24 +1449,31 @@ onBeforeUnmount(() => {
 
     <PluginWorkflowEditor v-else-if="activeTab === 'workflows'" />
     <PluginPlayground v-else-if="activeTab === 'playground'" />
+
     <UiDrawer
       :model-value="!!selectedListing"
-      width="min(520px, 100vw)"
+      width="min(540px, 100vw)"
       :style="drawerOffsetStyle"
       z-index="var(--ui-z-secure-modal)"
       aria-label="市场插件详情"
       @update:model-value="!$event && (marketSelection = null)"
     >
-      <template #header
-        ><div class="drawer-header-row">
-          <strong>{{ selectedListing?.releases[0].name }}</strong><UiButton
+      <template #header>
+        <div class="drawer-header-row">
+          <div class="drawer-heading">
+            <h2>{{ selectedListing?.releases[0].name }}</h2>
+            <p v-if="selectedListing">{{ selectedListing.pluginId }}</p>
+          </div>
+          <UiIconButton
             variant="ghost"
             size="sm"
+            aria-label="关闭市场插件详情"
             @click="marketSelection = null"
-            >关闭</UiButton
           >
-        </div></template
-      >
+            <PluginActionIcon name="close" />
+          </UiIconButton>
+        </div>
+      </template>
       <div v-if="selectedMarket && selectedListing" class="drawer-body">
         <PluginMarketplaceDetails
           :key="selectedMarket.catalogSha256 + selectedListing.pluginId"
@@ -1296,6 +1485,7 @@ onBeforeUnmount(() => {
         />
       </div>
     </UiDrawer>
+
     <UiDrawer
       :model-value="installDrawerVisible"
       width="min(480px, 100vw)"
@@ -1307,16 +1497,17 @@ onBeforeUnmount(() => {
       <template #header>
         <div class="drawer-header-row">
           <div class="drawer-heading">
-            <span class="drawer-kicker">PLUGIN INSTALL</span>
             <h2>添加插件</h2>
+            <p>支持本地目录注册、本地开发连接、NPM 包与 Git 仓库安装</p>
           </div>
-          <UiButton
+          <UiIconButton
             variant="ghost"
             size="sm"
             aria-label="关闭添加插件"
             @click="installDrawerVisible = false"
-            ><template #prefix><PluginActionIcon name="close" /></template>关闭</UiButton
           >
+            <PluginActionIcon name="close" />
+          </UiIconButton>
         </div>
       </template>
       <div class="drawer-body">
@@ -1333,8 +1524,9 @@ onBeforeUnmount(() => {
           <label class="field"
             ><span>插件目录或清单</span>
             <div class="field-row">
-              <UiInput v-model="localPath" placeholder="选择插件目录或 plugin.json" /><UiButton
-                variant="ghost"
+              <UiInput v-model="localPath" placeholder="选择插件目录或 plugin.json" />
+              <UiButton
+                variant="secondary"
                 :disabled="isBusy"
                 @click="pickLocalPluginPath('install')"
                 ><template #prefix><PluginActionIcon name="folder" /></template>选择</UiButton
@@ -1349,18 +1541,17 @@ onBeforeUnmount(() => {
             ><template #prefix><PluginActionIcon name="plug" /></template>注册插件</UiButton
           >
           <div class="drawer-subsection">
-            <div class="drawer-subsection__title">本地开发</div>
+            <div class="drawer-subsection__title">本地开发会话</div>
             <label class="field"
               ><span>开发目录</span>
               <div class="field-row">
-                <UiInput v-model="localDevPath" placeholder="含 plugin.dev.json 的目录" /><UiButton
-                  variant="ghost"
-                  :disabled="isBusy"
-                  @click="pickLocalPluginPath('dev')"
+                <UiInput v-model="localDevPath" placeholder="含 plugin.dev.json 的目录" />
+                <UiButton variant="secondary" :disabled="isBusy" @click="pickLocalPluginPath('dev')"
                   ><template #prefix><PluginActionIcon name="folder" /></template>选择</UiButton
                 >
               </div></label
-            ><UiButton
+            >
+            <UiButton
               variant="secondary"
               block
               :disabled="isBusy || !localDevPath.trim()"
@@ -1371,9 +1562,10 @@ onBeforeUnmount(() => {
         </div>
         <div v-else-if="installMethod === 'npm'" class="drawer-form">
           <label class="field"
-            ><span>NPM 包名</span
-            ><UiInput v-model="packageName" placeholder="例如：guyantools-plugin-demo" /></label
-          ><UiButton
+            ><span>NPM 包名</span>
+            <UiInput v-model="packageName" placeholder="例如：guyantools-plugin-demo"
+          /></label>
+          <UiButton
             variant="primary"
             block
             :disabled="isBusy || !packageName.trim()"
@@ -1383,11 +1575,12 @@ onBeforeUnmount(() => {
         </div>
         <div v-else class="drawer-form">
           <label class="field"
-            ><span>Git 仓库</span
-            ><UiInput v-model="gitUrl" placeholder="https://github.com/owner/plugin"
+            ><span>Git 仓库</span>
+            <UiInput v-model="gitUrl" placeholder="https://github.com/owner/plugin"
           /></label>
           <div class="field-row field-row--git">
-            <UiInput v-model="gitRef" placeholder="v1.0.0" /><UiSelect
+            <UiInput v-model="gitRef" placeholder="v1.0.0" />
+            <UiSelect
               :model-value="gitRefType"
               :options="gitRefOptions"
               size="sm"
@@ -1408,7 +1601,7 @@ onBeforeUnmount(() => {
 
     <UiDrawer
       :model-value="detailDrawerVisible"
-      width="min(480px, 100vw)"
+      width="min(500px, 100vw)"
       :style="drawerOffsetStyle"
       z-index="var(--ui-z-secure-modal)"
       aria-label="插件详情"
@@ -1417,40 +1610,41 @@ onBeforeUnmount(() => {
     >
       <template v-if="selectedPlugin" #header>
         <div class="plugin-inspector">
-          <div class="plugin-inspector__path">
-            <span>PLUGIN INSPECTOR</span><span>/</span><code>{{ selectedPlugin.manifest.id }}</code
-            ><UiButton
-              variant="ghost"
-              size="sm"
-              aria-label="关闭插件详情"
-              @click="closePluginDetails"
-              ><template #prefix><PluginActionIcon name="close" /></template>关闭</UiButton
-            >
-          </div>
           <div class="plugin-inspector__identity">
-            <div class="plugin-avatar" aria-hidden="true">
+            <div
+              class="plugin-avatar"
+              :data-tone="pluginAvatarTone(selectedPlugin.manifest.id)"
+              aria-hidden="true"
+            >
               {{ selectedPlugin.manifest.displayName.slice(0, 1) }}
             </div>
-            <div>
-              <h2>{{ selectedPlugin.manifest.displayName }}</h2>
-              <p>v{{ selectedPlugin.manifest.version }}</p>
-              <UiTagChip
-                :label="installSourceLabel(selectedPlugin)"
-                :color="selectedPlugin.installSource.type === 'marketplace' ? '#0284c7' : '#64748b'"
-                subtle
-              />
+            <div class="plugin-inspector__title">
+              <div class="plugin-inspector__title-row">
+                <h2>{{ selectedPlugin.manifest.displayName }}</h2>
+                <span class="plugin-version-pill">v{{ selectedPlugin.manifest.version }}</span>
+              </div>
+              <div class="plugin-inspector__meta">
+                <code>{{ selectedPlugin.manifest.id }}</code>
+                <UiTagChip
+                  :label="installSourceLabel(selectedPlugin)"
+                  :color="installSourceColor(selectedPlugin.installSource.type)"
+                  subtle
+                />
+              </div>
             </div>
-            <span
-              class="plugin-state-badge"
-              :class="{ 'plugin-state-badge--off': selectedPlugin.status !== 'enabled' }"
-              >{{
-                selectedPlugin.status === 'errored'
-                  ? '运行异常'
-                  : selectedPlugin.status === 'enabled'
-                    ? '已启用'
-                    : '已停用'
-              }}</span
-            >
+            <div class="plugin-inspector__head-right">
+              <span class="plugin-state-badge" :class="pluginStatusClass(selectedPlugin.status)">{{
+                pluginStatusLabel(selectedPlugin.status)
+              }}</span>
+              <UiIconButton
+                variant="ghost"
+                size="sm"
+                aria-label="关闭插件详情"
+                @click="closePluginDetails"
+              >
+                <PluginActionIcon name="close" />
+              </UiIconButton>
+            </div>
           </div>
           <div class="plugin-inspector__actions">
             <UiButton
@@ -1484,6 +1678,7 @@ onBeforeUnmount(() => {
             :items="detailTabs"
             variant="segmented"
             size="sm"
+            stretch
             aria-label="插件详情内容"
             @update:model-value="setDetailTab"
           />
@@ -1491,9 +1686,12 @@ onBeforeUnmount(() => {
       </template>
       <div v-if="selectedPlugin" class="drawer-body plugin-details">
         <template v-if="detailTab === 'overview'">
-          <div class="detail-status">
-            <span>插件状态</span
-            ><UiSwitch
+          <div class="detail-status-card">
+            <div class="detail-status-card__copy">
+              <strong>插件启用状态</strong>
+              <span>控制插件是否加载运行并注册功能入口</span>
+            </div>
+            <UiSwitch
               :model-value="selectedPlugin.enabled"
               :disabled="isBusy"
               aria-label="启用插件"
@@ -1513,11 +1711,11 @@ onBeforeUnmount(() => {
           </p>
           <dl class="detail-facts">
             <div>
-              <dt>来源</dt>
-              <dd>{{ selectedPlugin.installSource.type }}</dd>
+              <dt>安装来源</dt>
+              <dd>{{ installSourceLabel(selectedPlugin) }}</dd>
             </div>
             <div>
-              <dt>来源值</dt>
+              <dt>来源标识</dt>
               <dd>
                 {{
                   selectedPlugin.installSource.value ||
@@ -1528,39 +1726,48 @@ onBeforeUnmount(() => {
               </dd>
             </div>
             <div>
-              <dt>状态</dt>
-              <dd>{{ selectedPlugin.status }}</dd>
+              <dt>运行状态</dt>
+              <dd>{{ pluginStatusLabel(selectedPlugin.status) }}</dd>
             </div>
             <div>
-              <dt>权限</dt>
+              <dt>已授权限</dt>
               <dd>
                 {{ selectedPlugin.approvedPermissions.length }} /
                 {{ selectedPlugin.manifest.permissions.length }}
               </dd>
             </div>
             <div>
-              <dt>能力</dt>
-              <dd>{{ selectedPlugin.manifest.capabilities.length }}</dd>
+              <dt>能力声明</dt>
+              <dd>{{ selectedPlugin.manifest.capabilities.length }} 项</dd>
             </div>
             <div v-if="selectedPlugin.installSource.resolvedCommit">
               <dt>解析提交</dt>
-              <dd>{{ selectedPlugin.installSource.resolvedCommit }}</dd>
+              <dd class="detail-facts__mono">{{ selectedPlugin.installSource.resolvedCommit }}</dd>
             </div>
           </dl>
-          <div v-if="pagesForPlugin(selectedPlugin.manifest.id).length || nativeWindowActions(selectedPlugin, nativeRuntimes).length" class="detail-section">
+          <div
+            v-if="
+              pagesForPlugin(selectedPlugin.manifest.id).length ||
+              nativeWindowActions(selectedPlugin, nativeRuntimes).length
+            "
+            class="detail-section"
+          >
             <h3>{{ selectedPlugin.manifest.nativeUi ? '应用窗口' : '插件页面' }}</h3>
             <div class="plugin-page-links">
               <UiButton
                 v-for="item in nativeWindowActions(selectedPlugin, nativeRuntimes)"
                 :key="item.action"
+                class="plugin-page-link"
                 variant="secondary"
                 size="sm"
                 :disabled="isBusy"
                 @click="controlNativeWindow(selectedPlugin.manifest.id, item.action)"
-              >{{ item.label }}</UiButton>
+                >{{ item.label }}</UiButton
+              >
               <UiButton
                 v-for="page in pagesForPlugin(selectedPlugin.manifest.id)"
                 :key="page.pageId"
+                class="plugin-page-link"
                 variant="secondary"
                 size="sm"
                 @click="openPluginPage(page)"
@@ -1574,51 +1781,64 @@ onBeforeUnmount(() => {
               devSessionFor(selectedPlugin.manifest.id) ||
               selectedPlugin.installSource.type === 'local'
             "
-            class="detail-section"
+            class="detail-section detail-card"
           >
-            <h3>开发会话</h3>
+            <div class="detail-section__head">
+              <h3>开发会话</h3>
+              <span v-if="devSessionFor(selectedPlugin.manifest.id)" class="plugin-dev-badge"
+                >127.0.0.1:{{ devSessionFor(selectedPlugin.manifest.id)?.port }}</span
+              >
+            </div>
             <p v-if="devSessionFor(selectedPlugin.manifest.id)" class="detail-note">
-              已连接 · 127.0.0.1:{{ devSessionFor(selectedPlugin.manifest.id)?.port }}
+              已连接本地热重载开发服务
             </p>
             <p v-else class="detail-note">当前未连接开发会话</p>
-            <UiButton
-              v-if="devSessionFor(selectedPlugin.manifest.id)"
-              variant="secondary"
-              size="sm"
-              :disabled="isBusy"
-              @click="stopDevSession(selectedPlugin.manifest.id)"
-              ><template #prefix><PluginActionIcon name="unplug" /></template>断开开发会话</UiButton
-            ><UiButton
-              v-else
-              variant="secondary"
-              size="sm"
-              :disabled="isBusy || !selectedPlugin.localPath"
-              @click="reconnectLocalDevSession(selectedPlugin)"
-              ><template #prefix><PluginActionIcon name="plug" /></template>重连开发会话</UiButton
-            >
+            <div>
+              <UiButton
+                v-if="devSessionFor(selectedPlugin.manifest.id)"
+                variant="secondary"
+                size="sm"
+                :disabled="isBusy"
+                @click="stopDevSession(selectedPlugin.manifest.id)"
+                ><template #prefix><PluginActionIcon name="unplug" /></template
+                >断开开发会话</UiButton
+              >
+              <UiButton
+                v-else
+                variant="secondary"
+                size="sm"
+                :disabled="isBusy || !selectedPlugin.localPath"
+                @click="reconnectLocalDevSession(selectedPlugin)"
+                ><template #prefix><PluginActionIcon name="plug" /></template>重连开发会话</UiButton
+              >
+            </div>
           </div>
           <div v-if="jobsByPlugin[selectedPlugin.manifest.id]?.length" class="detail-section">
             <h3>任务</h3>
             <PluginJobPanel :jobs="jobsByPlugin[selectedPlugin.manifest.id] || []" />
           </div>
-          <UiButton
+          <div
             v-if="
               selectedPlugin.installSource.type === 'git' ||
               selectedPlugin.installSource.type === 'marketplace'
             "
-            variant="ghost"
-            size="sm"
-            :disabled="isBusy"
-            @click="rollbackPlugin(selectedPlugin)"
-            ><template #prefix><PluginActionIcon name="undo" /></template>回滚版本</UiButton
+            class="detail-actions"
           >
+            <UiButton
+              variant="ghost"
+              size="sm"
+              :disabled="isBusy"
+              @click="rollbackPlugin(selectedPlugin)"
+              ><template #prefix><PluginActionIcon name="undo" /></template>回滚上一版本</UiButton
+            >
+          </div>
         </template>
         <div v-else-if="detailTab === 'permissions'" class="detail-section">
           <p class="detail-note">
             此插件已声明 {{ selectedPlugin.manifest.permissions.length }} 项权限，其中
             {{ selectedPlugin.approvedPermissions.length }} 项已批准。
           </p>
-          <div class="permission-list">
+          <div v-if="selectedPlugin.manifest.permissions.length" class="permission-list">
             <span
               v-for="permission in selectedPlugin.manifest.permissions"
               :key="permission"
@@ -1629,21 +1849,27 @@ onBeforeUnmount(() => {
               >{{ permission }}</span
             >
           </div>
-          <UiButton
+          <p v-else class="detail-note">此插件未声明任何宿主权限。</p>
+          <div
             v-if="
               selectedPlugin.approvedPermissions.length < selectedPlugin.manifest.permissions.length
             "
-            variant="primary"
-            size="sm"
-            :disabled="isBusy"
-            @click="requestApprovePermissions(selectedPlugin)"
-            ><template #prefix><PluginActionIcon name="check" /></template>确认权限</UiButton
           >
+            <UiButton
+              variant="primary"
+              size="sm"
+              :disabled="isBusy"
+              @click="requestApprovePermissions(selectedPlugin)"
+              ><template #prefix><PluginActionIcon name="check" /></template>确认权限</UiButton
+            >
+          </div>
         </div>
         <div v-else-if="detailTab === 'changelog'" class="detail-section">
-          <h3>更新日志</h3>
-          <template v-if="installedListing">
+          <div class="detail-section__head">
+            <h3>更新日志</h3>
             <UiButton
+              v-if="installedListing"
+              variant="secondary"
               size="sm"
               @click="
                 openMarketDetails(
@@ -1653,9 +1879,15 @@ onBeforeUnmount(() => {
               "
               >版本、更新策略与反馈</UiButton
             >
-            <article v-for="release in installedListing.releases" :key="release.version">
+          </div>
+          <template v-if="installedListing">
+            <article
+              v-for="release in installedListing.releases"
+              :key="release.version"
+              class="changelog-card"
+            >
               <strong>v{{ release.version }}</strong>
-              <p class="detail-note" style="white-space: pre-line">
+              <p class="detail-note changelog-card__body">
                 {{ release.changelog || '此版本未提供更新日志。' }}
               </p>
             </article>
@@ -1669,6 +1901,7 @@ onBeforeUnmount(() => {
           :schema="selectedPlugin.manifest.settings"
           :standalone-window="supportsStandaloneWindow(selectedPlugin)"
           :startup-page="getPluginStartupPage(selectedPlugin)?.title"
+          :page-open-modes="selectedPluginPageOpenModes"
         />
       </div>
     </UiDrawer>

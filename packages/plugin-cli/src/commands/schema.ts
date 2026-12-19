@@ -47,6 +47,7 @@ const widget = {
       remoteUiVersion: { const: 1 },
       entry: widgetModule,
       pageId: text,
+      windowId: text,
       layout: choice('fixed', 'responsive'),
       size,
       minSize: size,
@@ -126,9 +127,30 @@ export const contributionSchemas = {
       'effect',
     ])
   ),
+  windows: list(
+    object(
+      {
+        id: text,
+        title: text,
+        pageId: text,
+        width: { type: 'integer', minimum: 240 },
+        height: { type: 'integer', minimum: 240 },
+        minWidth: { type: 'integer', minimum: 240 },
+        minHeight: { type: 'integer', minimum: 240 },
+      },
+      ['id', 'title', 'pageId']
+    )
+  ),
   pages: list(
     object(
-      { ...identity, ...noLegacySurface, entry: false, render: choice('remote'), routePath: text },
+      {
+        ...identity,
+        ...noLegacySurface,
+        entry: false,
+        render: choice('remote'),
+        routePath: text,
+        openMode: choice('main', 'window', 'both'),
+      },
       ['id', 'title']
     )
   ),
@@ -159,7 +181,7 @@ export function manifestSchema() {
   return {
     $schema: 'http://json-schema.org/draft-07/schema#',
     title: 'GuYanTools Plugin Manifest',
-    allOf: ['pages', 'widgets'].map((field) => ({
+    allOf: ['pages', 'windows', 'widgets'].map((field) => ({
       if: {
         required: ['contributes'],
         properties: {

@@ -161,36 +161,56 @@ defineExpose({ refresh: () => perform('stats') });
 <style scoped lang="scss">
 .plugin-storage {
   display: grid;
-  gap: 8px;
-  border-top: 1px solid var(--ui-border-subtle);
-  padding-top: 12px;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-surface-panel-muted);
   font-size: var(--ui-font-size-sm);
 }
+
 .plugin-storage__row,
 .plugin-storage__actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
 }
+
 .plugin-storage__row {
   justify-content: space-between;
   font-variant-numeric: tabular-nums;
 }
+
+.plugin-storage__row > span:first-child {
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-xs);
+}
+
+.plugin-storage__row > span:last-child {
+  font-family: var(--ui-font-mono, Consolas, monospace);
+  font-size: var(--ui-font-size-xs);
+  color: var(--ui-text-primary);
+}
+
 .plugin-storage p {
   margin: 0;
-  line-height: 1.6;
+  line-height: 1.55;
   color: var(--ui-text-muted);
   font-size: var(--ui-font-size-xs);
 }
+
 .plugin-storage [role='alert'] {
   color: var(--ui-state-error);
 }
+
 .plugin-storage__confirmation {
   display: grid;
   gap: 10px;
-  background: var(--ui-surface-bg-muted);
   padding: 12px;
+  border: 1px solid color-mix(in srgb, var(--ui-state-error) 34%, var(--ui-border-subtle));
   border-radius: var(--ui-radius-sm);
+  background: color-mix(in srgb, var(--ui-state-error) 10%, var(--ui-surface-panel));
+  font-size: var(--ui-font-size-xs);
 }
 </style>

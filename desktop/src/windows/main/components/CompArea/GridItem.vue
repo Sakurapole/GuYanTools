@@ -66,8 +66,13 @@ const itemHeight = computed(() => parseStyleSize(props.style.height, 72));
 const usesInternalScroll = computed(() => props.item.widgetType === 'webview_keepalive');
 const pluginWidgets = usePluginWidgets();
 const hasOpenAction = computed(() => {
-  if (props.item.widgetType === 'plugin')
-    return !!findPluginWidget(pluginWidgets.value, props.item.widgetConfig)?.contribution.pageId;
+  if (props.item.widgetType === 'plugin') {
+    const contribution = findPluginWidget(
+      pluginWidgets.value,
+      props.item.widgetConfig
+    )?.contribution;
+    return Boolean(contribution?.pageId || contribution?.windowId);
+  }
   const definition = getHomeWidgetDefinition(props.item.widgetType);
   const action = props.item.action;
 

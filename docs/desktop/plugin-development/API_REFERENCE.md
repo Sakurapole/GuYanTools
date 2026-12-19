@@ -315,3 +315,32 @@ if (input && output) {
 
 - 目录参数只支持经对话框选择的 read 或 write 根授权。不接收自由字符串、绝对路径、环境变量、工作目录或 shell。每个插件同时最多运行一个工具，最长 15 分钟，输出按流限长；返回 exitCode、signal、stdout、stderr、durationMs、truncated。字符串参数中的开关必须命中 manifest 的 flags 白名单。用 `api.process.stop()` 取消当前运行，页面卸载应释放目录授权。权限撤回、工作区切换、运行时销毁时宿主停止直接子进程。
 - CLI 校验、打包和宿主安装都核对文件。启动前重新验证 EXE 字节，工作目录固定为插件包根目录，只允许加载包内随包提供的 DLL；不会加载插件目录之外的 DLL。摘要防替换，不保证程序无害。详见 [NCM 转换器](../../../examples/ncmdump-converter/README.md)。
+
+## 独立窗口
+
+插件可以使用 contributes.windows 注册由页面驱动的独立窗口。窗口必须绑定一个已声明的 contributes.pages 页面，并申请 ui.contribute 权限。
+
+    {
+      "contributes": {
+        "pages": [{ "id": "main", "title": "播放器", "openMode": "both" }],
+        "windows": [{
+          "id": "player",
+          "title": "播放器",
+          "pageId": "main",
+          "width": 1120,
+          "height": 760,
+          "minWidth": 720,
+          "minHeight": 520
+        }],
+        "widgets": [{
+          "id": "player-card",
+          "title": "播放器",
+          "windowId": "player",
+          "render": "remote",
+          "remoteUiVersion": 1,
+          "entry": "dist/widgets/player.js"
+        }]
+      }
+    }
+
+页面 openMode 可声明为 main（仅主窗口）、window（仅独立窗口）或 both（两者都允许）。both 页面可在插件设置中选择默认打开方式；首页卡片还可以用 windowId 和卡片打开方式单独覆盖全局设置。快速启动会按全局设置打开页面，已注册的独立窗口结果仍可直接打开或聚焦。

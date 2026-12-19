@@ -1,11 +1,15 @@
 import { beforeEach, describe, it, expect, vi } from 'vitest';
 import { QuickLaunchService } from './service';
-import type { QuickLaunchResult } from '@/contracts/quick_launch';
-const { execute, copy, record, other, config } = vi.hoisted(() => ({
+import {
+  QUICK_LAUNCH_PROVIDER_DISPLAY_ORDER,
+  type QuickLaunchResult,
+} from '@/contracts/quick_launch';
+const { execute, copy, record, other, openWindow, config } = vi.hoisted(() => ({
   execute: vi.fn(),
   copy: vi.fn(),
   record: vi.fn(),
   other: vi.fn(),
+  openWindow: vi.fn(),
   config: { features: { quickLaunch: { enabled: true, enabledProviders: ['plugin', 'app'] } } },
 }));
 vi.mock('electron', () => ({ clipboard: { writeText: copy } }));
@@ -15,11 +19,14 @@ vi.mock('@/main/app-config/manager', () => ({
 vi.mock('@/main/plugin-host', () => ({
   pluginHost: {
     executePluginCommand: execute,
+    openPluginWindow: openWindow,
     listPages: (): never[] => [],
+    listPluginWindows: (): never[] => [],
     listPlugins: () => [
       {
         enabled: true,
         status: 'enabled',
+        approvedPermissions: ['commands.execute'],
         manifest: {
           id: 'demo',
           displayName: 'Demo',
@@ -76,6 +83,22 @@ beforeEach(() => {
   other.mockResolvedValue([]);
 });
 describe('quick launch service', () => {
+  it('keeps general file results after every other provider section', () => {
+    expect(QUICK_LAUNCH_PROVIDER_DISPLAY_ORDER.at(-1)).toBe('file');
+  });
+
+  it('opens a registered plugin window from a quick-launch action', async () => {
+    const service = new QuickLaunchService();
+    await service.execute({
+      id: 'plugin-window:demo:player',
+      providerId: 'plugin',
+      title: '播放器',
+      score: 100,
+      action: { type: 'open-plugin-window', pluginId: 'demo', windowId: 'player' },
+    });
+    expect(openWindow).toHaveBeenCalledWith('demo', 'player');
+  });
+
   it('keeps opted-in input within the selected provider, copies by token and avoids history', async () => {
     const service = new QuickLaunchService();
     const liveToken = await start(service);

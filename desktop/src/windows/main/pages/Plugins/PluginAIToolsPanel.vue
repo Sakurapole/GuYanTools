@@ -159,6 +159,10 @@ async function toggle(item: PluginAiToolSummary) {
 </template>
 <style scoped>
 .plugin-ai-tools {
+  padding: 10px 14px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-surface-panel-muted);
   color: var(--ui-text-primary);
   font-size: var(--ui-font-size-sm);
   min-width: 0;
@@ -169,8 +173,8 @@ async function toggle(item: PluginAiToolSummary) {
 }
 summary {
   cursor: pointer;
-  padding: 6px 0;
-  font-weight: 600;
+  padding: 4px 0;
+  font-weight: 650;
 }
 .plugin-ai-tools__body {
   max-height: min(32vh, 320px);
@@ -189,9 +193,10 @@ p,
 small {
   margin: 4px 0;
   color: var(--ui-text-muted);
+  font-size: var(--ui-font-size-xs);
   line-height: 1.5;
 }
 [role='alert'] {
-  color: var(--ui-danger);
+  color: var(--ui-state-error);
 }
 </style>

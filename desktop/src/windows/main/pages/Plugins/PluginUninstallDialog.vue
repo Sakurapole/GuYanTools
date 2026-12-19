@@ -44,7 +44,13 @@ const keep = ref(true);
   font-size: var(--ui-font-size-sm);
 }
 .plugin-uninstall [role='alert'] {
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--ui-state-error) 36%, transparent);
+  border-radius: var(--ui-radius-sm);
+  background: color-mix(in srgb, var(--ui-state-error) 12%, var(--ui-surface-panel));
   color: var(--ui-state-error);
+  font-size: var(--ui-font-size-xs);
+  line-height: 1.5;
 }
 .plugin-uninstall__actions {
   display: flex;

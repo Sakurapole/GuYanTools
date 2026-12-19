@@ -15,6 +15,8 @@ interface WidgetBase {
   description?: string;
   /** Page opened when navigating from this widget. */
   pageId?: string;
+  /** Standalone plugin window to open from this card. */
+  windowId?: string;
   layout?: 'responsive' | 'fixed';
   minSize?: PluginWidgetSize;
   maxSize?: PluginWidgetSize;
@@ -270,7 +272,8 @@ export function validateWidgetContributions(
   widgets: unknown,
   commandIds: ReadonlySet<string>,
   permissions: readonly string[] | undefined,
-  pageIds?: ReadonlySet<string>
+  pageIds?: ReadonlySet<string>,
+  windowIds?: ReadonlySet<string>
 ): asserts widgets is PluginWidgetContribution[] | undefined {
   if (widgets === undefined) return;
   if (!Array.isArray(widgets))
@@ -307,6 +310,13 @@ export function validateWidgetContributions(
       if ((widget.target ?? 'home') !== 'home' || !isPluginWidgetEntry(widget.entry))
         invalid('entry');
     } else if (widget.entry !== undefined) invalid('entry');
+    if (
+      widget.windowId !== undefined &&
+      (typeof widget.windowId !== 'string' ||
+        !widget.windowId.trim() ||
+        (windowIds && !windowIds.has(widget.windowId)))
+    )
+      invalid('windowId');
     if (
       widget.pageId !== undefined &&
       (typeof widget.pageId !== 'string' ||

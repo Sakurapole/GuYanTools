@@ -27,3 +27,13 @@ pnpm --dir examples/music-player run validate
 - 在 `src/ui/library.ts` 添加曲目时，提供对应 `src/ui/tracks/<id>.ogg` 和 `src/ui/covers/<id>.webp`。`vite.config.ts` 按原名输出到 `dist/assets/`，界面与媒体服务使用 `asset:dist/assets/` 引用。重新构建、校验后可用 `pnpm --dir examples/music-player run pack` 打包。
 
 自动化测试通过真实 Remote UI 适配器和模拟播放句柄验证交互，不验证实际音频解码、设备切换或听感。
+
+## 独立窗口
+
+潮汐音乐现在把 main 页面声明为 openMode=both（主窗口和独立窗口都可以打开），并注册了一个名为 player 的独立窗口：
+
+- contributes.windows.player 绑定到 pages.main，定义窗口标题、初始尺寸和最小尺寸。
+- 首页卡片通过 windowId: "player" 打开独立窗口；卡片内的 Remote UI 与完整页面继续共享同一个 Worker 播放队列。
+- 插件设置中的“页面打开方式”可以选择主窗口或独立窗口；卡片编辑器还可以单独选择跟随插件设置、主窗口或独立窗口；快速启动会自动索引已注册的独立窗口。搜索“潮汐音乐”或“独立窗口”后，可以直接打开并聚焦该窗口。
+
+插件开发时可以复用同一模式：先在 contributes.pages 声明页面，再在 contributes.windows 绑定页面，最后在卡片中填写对应的 windowId。独立窗口需要 ui.contribute 权限。

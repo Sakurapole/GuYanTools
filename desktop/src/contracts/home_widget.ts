@@ -85,6 +85,7 @@ export type PluginWidgetConfig = {
   pluginId: string;
   widgetId: string;
   layout: 'fixed' | 'responsive';
+  openMode?: 'inherit' | 'main' | 'window';
 };
 
 export type WidgetConfig =

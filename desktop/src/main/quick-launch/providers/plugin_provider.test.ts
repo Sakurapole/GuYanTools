@@ -2,20 +2,27 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import hello from '../../../../../examples/hello-plugin/guyantools.plugin.json';
 import { executeQuickLaunchPluginCommand, pluginProvider } from './plugin_provider';
 
-const { listPlugins, executePluginCommand } = vi.hoisted(() => ({
+const { listPlugins, listPluginWindows, executePluginCommand } = vi.hoisted(() => ({
   listPlugins: vi.fn(),
+  listPluginWindows: vi.fn(),
   executePluginCommand: vi.fn(),
 }));
 vi.mock('@/main/plugin-host', () => ({
-  pluginHost: { listPlugins, listPages: (): never[] => [], executePluginCommand },
+  pluginHost: { listPlugins, listPages: (): never[] => [], listPluginWindows, executePluginCommand },
 }));
 
 const search = (query: string) => pluginProvider.search({ query, limit: 10 });
-const plugin = { enabled: true, status: 'enabled', manifest: hello };
+const plugin = {
+  enabled: true,
+  status: 'enabled',
+  approvedPermissions: ['commands.execute'],
+  manifest: hello,
+};
 
 describe('quick launch plugin commands', () => {
   beforeEach(() => {
     listPlugins.mockReturnValue([plugin]);
+    listPluginWindows.mockReturnValue([]);
     executePluginCommand.mockReset().mockResolvedValue({ accepted: true, result: 42 });
   });
 
@@ -46,6 +53,19 @@ describe('quick launch plugin commands', () => {
     listPlugins.mockReturnValue([{ ...plugin, manifest: { ...hello, contributes: { commands } } }]);
     expect(await search('alias')).toEqual([]);
     expect((await search('')).map((result) => result.title)).toEqual(['Legacy']);
+  });
+
+  it('exposes registered standalone windows', async () => {
+    listPluginWindows.mockReturnValue([
+      { pluginId: hello.id, pluginName: 'Hello Plugin', contribution: { id: 'player', title: '播放器', pageId: 'main' } },
+    ]);
+    const [result] = await search('播放器');
+    expect(result.action).toEqual({ type: 'open-plugin-window', pluginId: hello.id, windowId: 'player' });
+  });
+
+  it('does not expose commands without approved command permission', async () => {
+    listPlugins.mockReturnValue([{ ...plugin, approvedPermissions: [] }]);
+    expect(await search('打招呼')).toEqual([]);
   });
 
   it('rechecks the live manifest before forwarding the original payload to the public host API', async () => {

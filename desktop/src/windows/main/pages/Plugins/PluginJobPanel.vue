@@ -24,25 +24,42 @@ defineProps<{ jobs: JobRecord[] }>();
 .job-panel {
   display: grid;
   gap: 8px;
-  margin-top: 16px;
+  margin-top: 12px;
+  font-size: var(--ui-font-size-xs);
 }
+
 .job-panel__row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
   gap: 10px;
-  padding: 8px 10px;
+  padding: 9px 12px;
   border: 1px solid var(--ui-border-subtle);
-  border-radius: 6px;
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-surface-panel-muted);
+  font-variant-numeric: tabular-nums;
 }
+
+.job-panel__row code {
+  font-family: var(--ui-font-mono, Consolas, monospace);
+  color: var(--ui-text-primary);
+}
+
+.job-panel__row small {
+  color: var(--ui-text-muted);
+}
+
 .job-panel__empty {
   color: var(--ui-text-muted);
 }
+
 .job-panel__error {
   overflow: hidden;
-  color: var(--ui-color-danger);
+  color: var(--ui-state-error);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
 @media (max-width: 720px) {
   .job-panel__row {
     grid-template-columns: 1fr;

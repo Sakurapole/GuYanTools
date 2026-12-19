@@ -1,5 +1,10 @@
-import { getPluginStartupPage, supportsStandaloneWindow } from '@/contracts/plugin_host';
+import {
+  getPluginPageRoutePath,
+  getPluginStartupPage,
+  supportsStandaloneWindow,
+} from '@/contracts/plugin_host';
 import { refreshExtensionWindows } from './extension_windows';
+import { PluginWindowManager } from './plugin_window_manager';
 import { createWorkflowRuntime } from './workflow_runtime';
 import { PluginAiToolBridge } from './ai_tools';
 import { MarketplaceManagementService } from './marketplace_management';
@@ -46,6 +51,8 @@ import type {
   PluginContributionsSummary,
   PluginAuditEvent,
   PluginPermissionCopy,
+  PluginPageOpenPreference,
+  PluginPageOpenTarget,
 } from '@/contracts/plugin_host';
 import { HostServiceRegistry } from './host_services';
 import { resolvePluginProcessRecord, type PluginProcessRecord } from './services/process_service';
@@ -88,7 +95,6 @@ import {
   type NativeScreenshotCaptureInput,
   type NativeScreenshotOutputInput,
   type NativeScreenshotPreviewInput,
-  type NativeScreenshotRecognitionInput,
   type NativeScreenshotSessionRequest,
 } from '@/contracts/native_screenshot';
 import {
@@ -98,7 +104,7 @@ import {
 } from './builtin_native_plugins';
 import { NativeServices } from './native_services';
 import { NativeScreenshotHost } from '@/main/screenshot/native_host';
-import { showScreenshotWindow } from '@/main/screenshot/window';
+import { broadcastScreenshotResult, broadcastScreenshotState } from '@/main/screenshot/events';
 
 const REGISTRY_FILE = path.join(PLUGIN_INSTALL_DIR, 'guyantools-plugin-registry.json');
 
@@ -300,6 +306,7 @@ export class PluginHost {
     },
   });
   private readonly nativeScreenshotHost = new NativeScreenshotHost();
+  private nativeScreenshotPrewarmed = false;
   private nativeGeneration = 0;
   private readonly manifestResolver = new PluginManifestResolver();
   private readonly permissionManager = new PluginPermissionManager();
@@ -372,6 +379,9 @@ export class PluginHost {
     },
     (pluginId) => this.remoteWidgets.clearPlugin(pluginId)
   );
+  private readonly pluginWindows = new PluginWindowManager(async (entry) => {
+    await this.runtimeRouter.unmountUiPage(entry.window, entry.pluginId);
+  });
   private readonly mediaLeases = new Map<number, AbortController>();
   private syncPlaybackLease(runtimeId: number, active: boolean) {
     const previous = this.mediaLeases.get(runtimeId);
@@ -620,6 +630,7 @@ export class PluginHost {
     this.contexts.dispose();
     this.backgroundTasks.dispose();
     await this.extensions.dispose();
+    await this.pluginWindows.dispose();
     await this.activation.dispose();
     for (const record of this.registry.list())
       await this.modelRuntime.disposePlugin(record.manifest.id);
@@ -1046,6 +1057,7 @@ export class PluginHost {
     this.hostServices.process?.stopPlugin?.(pluginId);
     await this.hostServices.android.stopSessionsForOwner(pluginId);
     await this.runtimeRouter.stopWorker(pluginId).catch((): void => undefined);
+    await this.pluginWindows.closePlugin(pluginId);
     await this.nativeRuntimes.stop(pluginId, 'plugin-cleanup');
     if (this.mainWindow) {
       await this.runtimeRouter.unmountUiPage(this.mainWindow, pluginId);
@@ -1057,21 +1069,10 @@ export class PluginHost {
 
   private async handleUnexpectedWorkerExit(pluginId: string) {
     const record = this.registry.get(pluginId);
-    const fallbackRequest =
-      pluginId === NATIVE_SCREENSHOT_PLUGIN_ID
-        ? this.nativeScreenshotHost.getActiveRequest()
-        : undefined;
     await this.cleanupPluginRuntime(pluginId);
     if (pluginId === NATIVE_SCREENSHOT_PLUGIN_ID) {
       await this.nativeScreenshotHost.dispose();
-      if (fallbackRequest) {
-        await showScreenshotWindow(fallbackRequest).catch((error) => {
-          console.warn(
-            '[screenshot] Electron fallback could not be shown after native crash',
-            error
-          );
-        });
-      }
+      broadcastScreenshotState({ state: 'failed', message: '截图插件运行时异常退出' });
     }
     if (record?.enabled && record.status === 'enabled') {
       const failure = this.crashPolicy.recordStartFailure(
@@ -1096,8 +1097,6 @@ export class PluginHost {
         return this.nativeScreenshotHost.capture(payload as NativeScreenshotCaptureInput);
       case NATIVE_SCREENSHOT_CHANNELS.preview:
         return this.nativeScreenshotHost.preview(payload as NativeScreenshotPreviewInput);
-      case NATIVE_SCREENSHOT_CHANNELS.recognize:
-        return this.nativeScreenshotHost.recognize(payload as NativeScreenshotRecognitionInput);
       case NATIVE_SCREENSHOT_CHANNELS.output: {
         const input = payload as NativeScreenshotOutputInput;
         const record = this.registry.get(NATIVE_SCREENSHOT_PLUGIN_ID);
@@ -1127,8 +1126,7 @@ export class PluginHost {
             [],
             input.annotations ?? []
           );
-          this.broadcastNativeScreenshotResult(result);
-          this.broadcastNativeScreenshotAiRequest();
+          broadcastScreenshotResult(result);
         }
         return output;
       }
@@ -1152,7 +1150,7 @@ export class PluginHost {
           [],
           completed.annotations
         );
-        this.broadcastNativeScreenshotResult(result);
+        broadcastScreenshotResult(result);
         return { accepted: true, sessionId: input.sessionId };
       }
       default:
@@ -1166,11 +1164,24 @@ export class PluginHost {
       sessionId: string;
       assetId?: string;
       annotations?: NativeScreenshotOutputInput['annotations'];
-      blocks?: import('@/contracts/screenshot').ScreenshotRecognitionResult['blocks'];
+      state?: import('@/contracts/native_screenshot').NativeScreenshotSessionState;
     };
+    if (message.channel === NATIVE_SCREENSHOT_CHANNELS.state && input.state) {
+      broadcastScreenshotState({ sessionId: input.sessionId, state: input.state });
+      return;
+    }
     if (message.channel === 'runtime.screenshot.session.cancelled') {
       await this.nativeScreenshotHost.cancel(input.sessionId);
       await this.nativeRuntimes.stop(pluginId, 'screenshot-cancelled');
+      this.activeNativePlugins.delete(pluginId);
+      void this.prewarmNativeScreenshot().catch((error) => {
+        console.warn('[screenshot] native runtime re-prewarm failed:', error);
+      });
+      broadcastScreenshotState({
+        sessionId: input.sessionId,
+        state: 'cancelled',
+        message: '截图已取消',
+      });
       return;
     }
     if (message.channel !== 'runtime.screenshot.session.completed' || !input.assetId) return;
@@ -1182,75 +1193,72 @@ export class PluginHost {
     ) {
       throw new Error('NATIVE_SCREENSHOT_TRUST_INVALID');
     }
-    const request = this.nativeScreenshotHost.getRequest(input.sessionId);
     try {
-      let blocks: import('@/contracts/screenshot').ScreenshotRecognitionResult['blocks'] = [];
-      const warnings: string[] = [];
-      if (request.recognize) {
-        try {
-          blocks = (
-            await this.nativeScreenshotHost.recognize({
-              sessionId: input.sessionId,
-              assetId: input.assetId,
-              mode: request.recognitionMode ?? 'local-heuristic',
-            })
-          ).blocks;
-        } catch (error) {
-          warnings.push(error instanceof Error ? error.message : String(error));
-        }
-      }
       const result = await this.nativeScreenshotHost.materializeResult(
         input.sessionId,
         input.assetId,
-        input.blocks ?? blocks,
-        input.annotations ?? [],
-        warnings
+        [],
+        input.annotations ?? []
       );
-      if (request.saveToKnowledge) {
-        await this.nativeScreenshotHost.output({
-          sessionId: input.sessionId,
-          assetId: input.assetId,
-          kind: 'knowledge',
-          annotations: input.annotations ?? [],
-        });
-      }
-      if (request.sendToAi) {
-        // The final result event carries the image; the renderer submits it through AiChatService.
-      }
-      this.broadcastNativeScreenshotResult(result);
-      if (request.sendToAi) this.broadcastNativeScreenshotAiRequest();
-      if (request.sendToAi) this.broadcastNativeScreenshotAiRequest();
+      broadcastScreenshotResult(result);
+      broadcastScreenshotState({
+        sessionId: input.sessionId,
+        state: 'completed',
+        message: '截图完成',
+      });
     } catch (error) {
-      console.error('[screenshot] native completion failed; restoring Electron fallback', error);
+      console.error('[screenshot] native completion failed', error);
       await this.nativeScreenshotHost.cancel(input.sessionId).catch((): void => undefined);
       await this.nativeRuntimes.stop(pluginId, 'screenshot-completion-failed');
-      await showScreenshotWindow(request).catch((fallbackError) => {
-        console.error(
-          '[screenshot] Electron fallback could not recover failed native completion',
-          fallbackError
-        );
+      this.activeNativePlugins.delete(pluginId);
+      void this.prewarmNativeScreenshot().catch((prewarmError) => {
+        console.warn('[screenshot] native runtime re-prewarm failed:', prewarmError);
+      });
+      broadcastScreenshotState({
+        sessionId: input.sessionId,
+        state: 'failed',
+        message: error instanceof Error ? error.message : String(error),
       });
       return;
     }
     await this.nativeScreenshotHost.cancel(input.sessionId);
     await this.nativeRuntimes.stop(pluginId, 'screenshot-completed');
+    this.activeNativePlugins.delete(pluginId);
+    void this.prewarmNativeScreenshot().catch((error) => {
+      console.warn('[screenshot] native runtime re-prewarm failed:', error);
+    });
   }
 
-  private broadcastNativeScreenshotResult(
-    result: import('@/contracts/screenshot').ScreenshotRecognitionResult
-  ) {
-    for (const window of BrowserWindow.getAllWindows()) {
-      if (!window.isDestroyed()) window.webContents.send('screenshot:capture-result', result);
+  async prewarmNativeScreenshot() {
+    if (this.nativeScreenshotPrewarmed && this.nativeRuntimes.get(NATIVE_SCREENSHOT_PLUGIN_ID)) {
+      return;
     }
-  }
-
-  private broadcastNativeScreenshotAiRequest() {
-    for (const window of BrowserWindow.getAllWindows()) {
-      if (!window.isDestroyed()) window.webContents.send('screenshot:native-ai-request');
+    const record = this.registry.get(NATIVE_SCREENSHOT_PLUGIN_ID);
+    if (!record) throw new Error('NATIVE_SCREENSHOT_PLUGIN_UNAVAILABLE');
+    if (
+      record.installSource.type !== 'builtin' ||
+      !isAllowedBuiltinNativeManifest(record.manifest)
+    ) {
+      throw new Error('NATIVE_SCREENSHOT_TRUST_INVALID');
+    }
+    if (!this.nativePlugins) throw new Error('NATIVE_RUNTIME_UNAVAILABLE');
+    this.permissionManager.validateManifest(record.manifest);
+    this.permissionManager.validateCompatibility(record.manifest);
+    this.permissionManager.validateApprovedPermissions(record.manifest, record.approvedPermissions);
+    this.nativePlugins.assertTrusted(record);
+    this.activeNativePlugins.add(NATIVE_SCREENSHOT_PLUGIN_ID);
+    try {
+      await this.ensureNativeRuntime(record);
+      this.nativeScreenshotPrewarmed = true;
+      console.info('[screenshot] native runtime prewarmed');
+    } catch (error) {
+      this.activeNativePlugins.delete(NATIVE_SCREENSHOT_PLUGIN_ID);
+      throw error;
     }
   }
 
   async startNativeScreenshot(request: NativeScreenshotSessionRequest) {
+    const startedAt = Date.now();
     const record = this.registry.get(NATIVE_SCREENSHOT_PLUGIN_ID);
     if (!record) throw new Error('NATIVE_SCREENSHOT_PLUGIN_UNAVAILABLE');
     if (
@@ -1262,23 +1270,54 @@ export class PluginHost {
     this.permissionManager.validateManifest(record.manifest);
     this.permissionManager.validateCompatibility(record.manifest);
     this.permissionManager.validateApprovedPermissions(record.manifest, record.approvedPermissions);
-    await this.cleanupPluginRuntime(NATIVE_SCREENSHOT_PLUGIN_ID);
+    const reusePrewarmedRuntime =
+      this.nativeScreenshotPrewarmed &&
+      Boolean(this.nativeRuntimes.get(NATIVE_SCREENSHOT_PLUGIN_ID));
+    if (!reusePrewarmedRuntime) {
+      // The screenshot plugin has no worker, contributions or background services.
+      // Avoid the generic plugin cleanup/activation path on every capture start.
+      await this.nativeRuntimes.stop(NATIVE_SCREENSHOT_PLUGIN_ID, 'screenshot-replaced');
+      this.activeNativePlugins.delete(NATIVE_SCREENSHOT_PLUGIN_ID);
+      this.nativeLaunches.delete(NATIVE_SCREENSHOT_PLUGIN_ID);
+    }
+    this.nativeScreenshotPrewarmed = false;
     await this.nativeScreenshotHost.dispose();
-    await this.nativeScreenshotHost.start(request);
+    const bootstrap = await this.nativeScreenshotHost.start(request);
+    console.info('[screenshot] native host session started', {
+      sessionId: bootstrap.sessionId,
+      elapsedMs: Date.now() - startedAt,
+    });
     try {
-      await this.activateRuntime(record);
+      if (!this.nativePlugins) throw new Error('NATIVE_RUNTIME_UNAVAILABLE');
+      this.nativePlugins.assertTrusted(record);
+      this.activeNativePlugins.add(NATIVE_SCREENSHOT_PLUGIN_ID);
       await this.ensureNativeRuntime(record);
-      return { accepted: true };
+      console.info('[screenshot] native runtime ready', {
+        sessionId: bootstrap.sessionId,
+        elapsedMs: Date.now() - startedAt,
+      });
+      broadcastScreenshotState({ sessionId: bootstrap.sessionId, state: 'selecting' });
+      return { accepted: true, sessionId: bootstrap.sessionId };
     } catch (error) {
       await this.nativeRuntimes.stop(NATIVE_SCREENSHOT_PLUGIN_ID, 'screenshot-start-failed');
+      this.activeNativePlugins.delete(NATIVE_SCREENSHOT_PLUGIN_ID);
       await this.nativeScreenshotHost.dispose();
+      broadcastScreenshotState({
+        sessionId: bootstrap.sessionId,
+        state: 'failed',
+        message: error instanceof Error ? error.message : String(error),
+      });
       throw error;
     }
   }
 
   async stopNativeScreenshot(reason = 'screenshot-finished') {
     await this.nativeRuntimes.stop(NATIVE_SCREENSHOT_PLUGIN_ID, reason);
+    this.activeNativePlugins.delete(NATIVE_SCREENSHOT_PLUGIN_ID);
     await this.nativeScreenshotHost.dispose();
+    void this.prewarmNativeScreenshot().catch((error) => {
+      console.warn('[screenshot] native runtime re-prewarm failed:', error);
+    });
   }
 
   private async activateRuntime(installed: InstalledPluginRecord) {
@@ -1879,6 +1918,10 @@ export class PluginHost {
     return this.contributionAssembler.listPages(this.listPlugins());
   }
 
+  listPluginWindows() {
+    return this.contributionAssembler.listWindows(this.listPlugins());
+  }
+
   listStartupPages(): PluginPageDescriptor[] {
     if (this.startup.safeMode) return [];
     const { items } = appConfigManager.getCachedConfig().plugins;
@@ -2169,6 +2212,62 @@ export class PluginHost {
     }
   }
 
+  resolvePluginPageTarget(
+    pluginId: string,
+    pageId: string,
+    preference: PluginPageOpenPreference = 'inherit'
+  ): PluginPageOpenTarget {
+    const record = this.registry.get(pluginId);
+    this.startup.assertAllowed(record);
+    if (!record?.enabled || record.status !== 'enabled')
+      throw new PluginApiError('PLUGIN_DISABLED', 'Plugin inactive');
+    const page = record.manifest.contributes.pages?.find((item) => item.id === pageId);
+    if (!page) throw new PluginApiError('INVALID_INPUT', 'Unknown plugin page');
+    const window = record.manifest.contributes.windows?.find((item) => item.pageId === pageId);
+    const policy = page.openMode ?? (window ? 'both' : 'main');
+    const stored = appConfigManager.getCachedConfig().plugins.items[pluginId]?.pageOpenModes;
+    const storedPreference =
+      stored && typeof stored === 'object' && !Array.isArray(stored)
+        ? (stored as Record<string, unknown>)[pageId]
+        : undefined;
+    const requested = preference === 'inherit' ? storedPreference : preference;
+    const mode =
+      policy === 'window'
+        ? 'window'
+        : policy === 'both'
+          ? requested === 'window'
+            ? 'window'
+            : 'main'
+          : 'main';
+    if (mode === 'window' && !window)
+      throw new PluginApiError('INVALID_INPUT', 'Plugin page has no standalone window');
+    return {
+      mode,
+      routePath: page.routePath ?? getPluginPageRoutePath(pluginId, pageId),
+      windowId: mode === 'window' ? window?.id : undefined,
+    };
+  }
+
+  async openPluginWindow(pluginId: string, windowId: string) {
+    const record = this.registry.get(pluginId);
+    this.startup.assertAllowed(record);
+    if (!record?.enabled || record.status !== 'enabled')
+      throw new PluginApiError('PLUGIN_DISABLED', 'Plugin inactive');
+    if (!['ui', 'hybrid', 'worker'].includes(record.manifest.runtime))
+      throw new PluginApiError('PERMISSION_DENIED', 'Plugin window requires a UI-capable plugin');
+    if (!record.approvedPermissions.includes('ui.contribute'))
+      throw new PluginApiError('PERMISSION_DENIED', 'Plugin UI access denied');
+    const contribution = record.manifest.contributes.windows?.find((item) => item.id === windowId);
+    if (!contribution) throw new PluginApiError('INVALID_INPUT', 'Unknown plugin window');
+    const target = this.resolvePluginPageTarget(pluginId, contribution.pageId, 'window');
+    if (target.mode !== 'window' || target.windowId !== windowId)
+      throw new PluginApiError(
+        'PERMISSION_DENIED',
+        'Plugin page is not available in a standalone window'
+      );
+    await this.pluginWindows.open(pluginId, contribution);
+  }
+
   private getNativeTool(pluginId: string) {
     const record = this.registry.get(pluginId);
     if (
@@ -2285,6 +2384,41 @@ export class PluginHost {
     pluginId: string,
     pageId: string,
     bounds: PluginViewportBounds,
+    knowledgeEditor?: { pageId: string; assetId: string; editorId: string; formatId: string }
+  ) {
+    if (!this.mainWindow) throw new Error('Main window is not bound to plugin host');
+    return this.mountPageOnWindow(this.mainWindow, pluginId, pageId, bounds, knowledgeEditor);
+  }
+
+  private requirePageHostWindow(senderId: number) {
+    if (this.mainWindow?.webContents.id === senderId) return this.mainWindow;
+    const window = this.pluginWindows.getByWebContentsId(senderId);
+    if (!window || window.isDestroyed())
+      throw new PluginApiError('PERMISSION_DENIED', 'PLUGIN_PAGE_HOST_INVALID');
+    return window;
+  }
+
+  async mountPageForSender(
+    senderId: number,
+    pluginId: string,
+    pageId: string,
+    bounds: PluginViewportBounds,
+    knowledgeEditor?: { pageId: string; assetId: string; editorId: string; formatId: string }
+  ) {
+    return this.mountPageOnWindow(
+      this.requirePageHostWindow(senderId),
+      pluginId,
+      pageId,
+      bounds,
+      knowledgeEditor
+    );
+  }
+
+  private async mountPageOnWindow(
+    targetWindow: BrowserWindow,
+    pluginId: string,
+    pageId: string,
+    bounds: PluginViewportBounds,
     knowledgeEditor?: {
       pageId: string;
       assetId: string;
@@ -2292,7 +2426,7 @@ export class PluginHost {
       formatId: string;
     }
   ) {
-    if (!this.mainWindow) {
+    if (!targetWindow) {
       throw new Error('Main window is not bound to plugin host');
     }
 
@@ -2325,7 +2459,11 @@ export class PluginHost {
     }
 
     await this.wakeView(record, ('onPage:' + pageId) as PluginActivationEvent);
-    await this.runtimeRouter.mountUiPage(this.mainWindow, record, pageId, bounds, knowledgeEditor);
+    await this.runtimeRouter.mountUiPage(targetWindow, record, pageId, bounds, knowledgeEditor);
+  }
+
+  async updateMountedPageBoundsForSender(senderId: number, bounds: PluginViewportBounds) {
+    await this.runtimeRouter.updateMountedBounds(this.requirePageHostWindow(senderId), bounds);
   }
 
   async updateMountedPageBounds(bounds: PluginViewportBounds) {
@@ -2420,6 +2558,10 @@ export class PluginHost {
     if (!this.mainWindow || !record?.enabled || record.manifest.ui?.showDevToolsButton !== true)
       throw new Error('PLUGIN_DEVTOOLS_DISABLED');
     this.runtimeRouter.openMountedDevTools(this.mainWindow, pluginId, pageId);
+  }
+
+  async unmountPageForSender(senderId: number, pluginId?: string) {
+    await this.runtimeRouter.unmountUiPage(this.requirePageHostWindow(senderId), pluginId);
   }
 
   async unmountPage(pluginId?: string) {

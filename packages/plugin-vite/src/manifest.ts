@@ -45,6 +45,7 @@ export function validateProductionManifest(
   validatePluginSettings(value.settings);
   const allowedContributions = new Set([
     'pages',
+    'windows',
     'widgets',
     'commands',
     'menus',
@@ -83,7 +84,8 @@ export function validateProductionManifest(
       value.contributes.widgets,
       commandIds,
       value.permissions,
-      new Set((value.contributes.pages ?? []).map((page: any) => page?.id))
+      new Set((value.contributes.pages ?? []).map((page: any) => page?.id)),
+      new Set((value.contributes.windows ?? []).map((window: any) => window?.id))
     );
     for (const field of ['menus', 'shortcuts', 'backgroundTasks']) {
       const entries = value.contributes[field] ?? [];

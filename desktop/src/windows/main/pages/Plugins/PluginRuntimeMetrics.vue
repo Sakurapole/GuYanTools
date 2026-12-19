@@ -453,11 +453,14 @@ watch(
 
 <style scoped lang="scss">
 .runtime-metrics {
-  margin-top: 18px;
   min-width: 0;
+  padding: 13px 14px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-surface-panel-muted);
   overflow-wrap: anywhere;
   color: var(--ui-text-primary);
-  font-size: 0.8rem;
+  font-size: var(--ui-font-size-xs);
   font-variant-numeric: tabular-nums;
   header,
   .actions {
@@ -467,7 +470,8 @@ watch(
     flex-wrap: wrap;
   }
   h3 {
-    font-size: 0.92rem;
+    font-size: var(--ui-font-size-sm);
+    font-weight: 700;
     margin: 0;
   }
   .actions {
@@ -479,40 +483,52 @@ watch(
     color: var(--ui-text-muted);
   }
   .state[data-status='running'] {
-    color: var(--ui-state-success, #2f9e64);
+    color: var(--ui-state-success);
+    font-weight: 600;
   }
   .error,
   [role='alert'],
   .state[data-status='error'] {
-    color: var(--ui-state-danger, #c33);
+    color: var(--ui-state-error);
   }
   dl {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(95px, 1fr));
-    gap: 12px;
+    grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+    gap: 8px;
     margin: 12px 0;
+  }
+  dl > div {
+    padding: 8px 10px;
+    border: 1px solid var(--ui-border-subtle);
+    border-radius: var(--ui-radius-xs);
+    background: var(--ui-surface-panel);
   }
   dd {
     margin: 4px 0 0;
-    font-size: 1rem;
-    font-weight: 600;
+    color: var(--ui-text-primary);
+    font-size: var(--ui-font-size-md);
+    font-weight: 700;
   }
   .notice,
   .infrastructure {
-    border-inline-start: 2px solid var(--ui-border-subtle);
+    border-inline-start: 2px solid
+      color-mix(in srgb, var(--primary-color) 45%, var(--ui-border-subtle));
     padding-inline-start: 10px;
-    margin-block: 12px;
+    margin-block: 10px;
   }
   h4 {
-    margin: 12px 0 4px;
+    margin: 10px 0 4px;
+    color: var(--ui-text-primary);
   }
   details {
     margin-bottom: 8px;
     summary {
       cursor: pointer;
       padding: 4px 0;
+      color: var(--ui-text-secondary);
+      font-weight: 600;
       &:focus-visible {
-        outline: 2px solid currentColor;
+        outline: 2px solid var(--ui-input-focus-border);
         outline-offset: 2px;
       }
     }

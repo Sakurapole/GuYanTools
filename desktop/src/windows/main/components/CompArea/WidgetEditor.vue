@@ -212,6 +212,34 @@ const pluginWidget = computed(() =>
     ? findPluginWidget(pluginWidgets.value, props.item.widgetConfig)
     : undefined
 );
+const pluginOpenModeOptions = computed(() => {
+  const policy = pluginWidget.value?.contribution.openMode ?? 'main';
+  if (policy === 'both')
+    return [
+      { label: '跟随插件设置', value: 'inherit' },
+      { label: '主窗口', value: 'main' },
+      { label: '独立窗口', value: 'window' },
+    ];
+  return [{ label: policy === 'window' ? '独立窗口' : '主窗口', value: policy }];
+});
+const pluginOpenMode = computed({
+  get: () => {
+    const value = editWidgetConfig.value;
+    return value &&
+      typeof value === 'object' &&
+      'openMode' in value &&
+      ['inherit', 'main', 'window'].includes(String(value.openMode))
+      ? String(value.openMode)
+      : 'inherit';
+  },
+  set: (value: string | number) => {
+    const current =
+      editWidgetConfig.value && typeof editWidgetConfig.value === 'object'
+        ? editWidgetConfig.value
+        : {};
+    editWidgetConfig.value = { ...current, openMode: String(value) };
+  },
+});
 const limits = computed(() => ({
   min: pluginWidget.value?.contribution.minSize ?? { colSpan: 1, rowSpan: 1 },
   max: pluginWidget.value?.contribution.maxSize ?? { colSpan: 12, rowSpan: 12 },
@@ -831,6 +859,13 @@ watch(
               {{ settings.error.value || '请检查卡片设置的取值范围' }}
             </div>
           </template>
+          <UiField
+            v-if="props.item.widgetType === 'plugin' && pluginOpenModeOptions.length > 1"
+            label="卡片打开方式"
+          >
+            <UiSelect v-model="pluginOpenMode" :options="pluginOpenModeOptions" size="md" />
+          </UiField>
+
           <HomeWidgetConfigFields
             v-if="hasWidgetConfig"
             v-model="editWidgetConfig"

@@ -291,3 +291,32 @@ pnpm run publish -- --dry-run
 - [Hello Plugin](../../../examples/hello-plugin/README.md)：`page:main` 与两张声明式卡片复用命令和私有存储。离线测试覆盖工作区摘要、网络失败后重试及卸载；桌面示例源码浏览不等于真实页面预览已验收。
 - [潮汐音乐](MUSIC_PLAYER.md)：页面和交互卡片共享播放状态，宿主负责音频。核对实际产物的来源和摘要，并单独审批 `media.playback`。
 - [任务面板](../../../examples/remote-dashboard/guyantools.plugin.json)：检查清单是否仍使用 `browser` 和 HTML Worker。旧版只作协议参考，不是 pooled 准入示例。
+
+## 独立窗口
+
+插件可以使用 contributes.windows 注册由页面驱动的独立窗口。窗口必须绑定一个已声明的 contributes.pages 页面，并申请 ui.contribute 权限。
+
+    {
+      "contributes": {
+        "pages": [{ "id": "main", "title": "播放器", "openMode": "both" }],
+        "windows": [{
+          "id": "player",
+          "title": "播放器",
+          "pageId": "main",
+          "width": 1120,
+          "height": 760,
+          "minWidth": 720,
+          "minHeight": 520
+        }],
+        "widgets": [{
+          "id": "player-card",
+          "title": "播放器",
+          "windowId": "player",
+          "render": "remote",
+          "remoteUiVersion": 1,
+          "entry": "dist/widgets/player.js"
+        }]
+      }
+    }
+
+页面 openMode 可声明为 main（仅主窗口）、window（仅独立窗口）或 both（两者都允许）。both 页面可在插件设置中选择默认打开方式；首页卡片还可以用 windowId 和卡片打开方式单独覆盖全局设置。快速启动会按全局设置打开页面，已注册的独立窗口结果仍可直接打开或聚焦。

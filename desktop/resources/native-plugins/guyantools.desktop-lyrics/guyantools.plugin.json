@@ -12,6 +12,7 @@
   "entry": {},
   "permissions": [
     "ui.native-window",
+    "commands.execute",
     "media.preview",
     "system.dialog",
     "files.read"

@@ -203,7 +203,7 @@ onBeforeUnmount(() => {
         </svg>
       </UiIconButton>
       <UiButton
-        v-if="card?.pageId"
+        v-if="card?.pageId || card?.windowId"
         size="sm"
         variant="ghost"
         :disabled="!interactive"

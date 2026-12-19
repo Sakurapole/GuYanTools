@@ -280,85 +280,108 @@ watch(
 </template>
 <style scoped lang="scss">
 .canvas {
+  --canvas-dot: color-mix(in srgb, var(--ui-text-muted) 26%, transparent);
   position: relative;
   min-height: 0;
   min-width: 0;
   overflow: hidden;
   background:
-    radial-gradient(circle, var(--ui-border-color, var(--ui-border-subtle)) 1px, transparent 1.25px)
-      0 0 / 16px 16px,
-    var(--ui-surface-bg-muted);
+    radial-gradient(circle, var(--canvas-dot) 1px, transparent 1.25px) 0 0 / 18px 18px,
+    var(--background-color);
 }
+
 .canvas__scroll {
   width: 100%;
   height: 100%;
   display: block;
 }
+
 .canvas__space {
   position: relative;
   overflow: hidden;
   min-width: 100%;
   min-height: 100%;
 }
+
 .canvas__stage {
   position: absolute;
   transform-origin: top left;
 }
+
 .canvas__lines {
   position: absolute;
   inset: 0;
   pointer-events: none;
   fill: none;
   stroke: var(--ui-text-muted);
-  stroke-width: 1.6;
-  opacity: 0.72;
+  stroke-width: 1.7;
+  opacity: 0.65;
 }
+
 .canvas__lines .active {
-  stroke: var(--ui-primary-color);
+  stroke: var(--primary-color);
   stroke-width: 2.4;
+  opacity: 1;
 }
+
 .step {
   position: absolute;
-  --ink: var(--ui-primary-color);
+  --ink: var(--gt-color-primary);
 }
+
 .step[data-kind='trigger'] {
-  --ink: var(--ui-success-color);
+  --ink: var(--ui-state-success);
 }
+
 .step[data-kind='condition'] {
-  --ink: var(--ui-state-warning, #be8023);
+  --ink: var(--ui-state-warning);
 }
+
 .step[data-kind='output'] {
   --ink: var(--ui-text-secondary);
 }
+
 .step__body {
-  background: var(--ui-surface-bg);
-  border: 1px solid var(--ui-border-subtle);
   display: grid;
-  gap: 4px;
-  border-radius: var(--ui-radius-sm);
-  padding: 10px 14px;
-  box-sizing: border-box;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
   width: 100%;
   height: 100%;
+  padding: 11px 14px;
+  box-sizing: border-box;
+  border: 1px solid var(--ui-border-subtle);
+  border-left: 3px solid var(--ink);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-surface-panel);
+  box-shadow: 0 3px 12px rgba(15, 23, 42, 0.06);
   text-align: left;
-  box-shadow: 0 2px 6px #1231;
   cursor: grab;
-  color: inherit;
+  color: var(--ui-text-primary);
   font: inherit;
   touch-action: none;
   user-select: none;
+  transition:
+    border-color 140ms ease,
+    box-shadow 140ms ease;
 }
+
+:global(html.dark) .step__body {
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
+}
+
 .step__body span {
   display: flex;
   gap: 6px;
   align-items: center;
   color: var(--ink);
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--ui-font-size-xs);
+  font-weight: 650;
 }
+
 .step__body b {
   margin-left: auto;
 }
+
 .step__body svg {
   width: 15px;
   height: 15px;
@@ -368,6 +391,7 @@ watch(
   stroke-linejoin: round;
   stroke-linecap: round;
 }
+
 .step__body strong,
 .step__body small {
   overflow: hidden;
@@ -375,19 +399,24 @@ watch(
   white-space: nowrap;
   min-width: 0;
 }
+
 .step__body strong {
-  font-size: 14px;
+  font-size: var(--ui-font-size-sm);
+  color: var(--ui-text-primary);
 }
+
 .step__body small {
   color: var(--ui-text-muted);
-  font-size: 11px;
+  font-size: 0.72rem;
 }
+
 .chosen .step__body,
 .step__body:hover,
 .step__body:focus-visible {
   border-color: var(--ink);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ink) 17%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ink) 18%, transparent);
 }
+
 .step__port {
   position: absolute;
   right: -11px;
@@ -399,43 +428,60 @@ watch(
   padding: 0;
   border-radius: 50%;
   color: var(--ink);
-  background: var(--ui-surface-bg);
-  border: 1px solid var(--ink);
+  background: var(--ui-surface-panel);
+  border: 1.5px solid var(--ink);
   cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
 }
+
 .connecting .step__port,
 .step__port:hover {
-  color: white;
+  color: var(--ui-text-inverse);
   background: var(--ink);
 }
+
 .canvas__tools {
   display: flex;
   align-items: center;
   gap: 2px;
   position: absolute;
-  bottom: 12px;
-  left: 12px;
-  background: var(--ui-surface-bg);
-  padding: 3px;
-  border-radius: var(--ui-radius-sm);
+  bottom: 14px;
+  left: 14px;
+  background: var(--ui-surface-panel);
+  padding: 4px;
+  border-radius: var(--ui-radius-md);
   border: 1px solid var(--ui-border-subtle);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08);
 }
+
 .canvas__scale {
-  font-size: 12px;
-  width: 46px;
+  font-size: var(--ui-font-size-xs);
+  font-variant-numeric: tabular-nums;
+  width: 48px;
+  height: 28px;
+  border-radius: var(--ui-radius-xs);
   background: none;
   border: 0;
-  color: inherit;
+  color: var(--ui-text-secondary);
   cursor: pointer;
 }
-.step__body {
-  grid-template-columns: minmax(0, 1fr);
+
+.canvas__scale:hover {
+  background: color-mix(in srgb, var(--primary-color) 12%, transparent);
+  color: var(--ui-text-primary);
 }
+
 .canvas__hint {
   position: absolute;
-  bottom: 57px;
-  left: 14px;
-  font-size: 12px;
+  bottom: 62px;
+  left: 16px;
+  padding: 4px 10px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-full);
+  background: color-mix(in srgb, var(--ui-surface-panel) 88%, transparent);
+  font-size: var(--ui-font-size-xs);
   color: var(--ui-text-muted);
   pointer-events: none;
 }

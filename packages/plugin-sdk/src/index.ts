@@ -16,3 +16,4 @@ export * from './runtime.js';
 export * from './remote_ui.js';
 export * from './media_playback.js';
 export type { PooledPluginActivation } from './worker.js';
+export * from './windows.js';

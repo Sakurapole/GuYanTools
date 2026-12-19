@@ -162,6 +162,25 @@ function validateKnowledgeEditors(
   }
 }
 
+function validatePageOpenModes(contributions: NonNullable<PluginManifest['contributes']>) {
+  const pages = contributions.pages ?? [];
+  const windows = contributions.windows ?? [];
+  for (const page of pages) {
+    if (page.openMode !== undefined && !['main', 'window', 'both'].includes(page.openMode))
+      fail('PLUGIN_CONTRIBUTION_INVALID', 'pages.openMode is invalid');
+    if (page.openMode === 'main' && windows.some((window) => window.pageId === page.id))
+      fail('PLUGIN_CONTRIBUTION_INVALID', 'main-only pages cannot declare a standalone window');
+    if (
+      (page.openMode === 'window' || page.openMode === 'both') &&
+      !windows.some((window) => window.pageId === page.id)
+    )
+      fail(
+        'PLUGIN_CONTRIBUTION_INVALID',
+        'window pages require a matching contributes.windows entry'
+      );
+  }
+}
+
 export function validatePluginManifest(
   input: unknown,
   options: { allowTrustedNative?: boolean } = {}
@@ -178,6 +197,7 @@ export function validatePluginManifest(
     }
     const allowed = new Set([
       'pages',
+      'windows',
       'widgets',
       'commands',
       'menus',
@@ -212,6 +232,7 @@ export function validatePluginManifest(
       commandIds.add(command.id);
     }
     validateCommandBindings(manifest.id, manifest.permissions, contributions);
+    validatePageOpenModes(contributions);
     for (const field of ['menus', 'shortcuts', 'backgroundTasks'] as const) {
       const entries = contributions[field] ?? [];
       if (!Array.isArray(entries))
@@ -474,6 +495,12 @@ export function validatePluginManifest(
     (typeof entry.ui !== 'string' || typeof entry.worker !== 'string')
   ) {
     fail('PLUGIN_ENTRY_INVALID', 'hybrid runtime requires entry.ui and entry.worker');
+  }
+  if (
+    manifest.contributes?.windows?.length &&
+    !['ui', 'worker', 'hybrid'].includes(manifest.runtime ?? '')
+  ) {
+    fail('PLUGIN_RUNTIME_INVALID', 'contributes.windows requires a UI-capable plugin runtime');
   }
   if (!['ui', 'worker', 'hybrid', 'native-ui', 'native-hybrid'].includes(manifest.runtime ?? '')) {
     fail(

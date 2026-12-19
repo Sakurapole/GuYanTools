@@ -415,44 +415,59 @@ function budget(
 .group,
 label {
   display: grid;
-  gap: 7px;
+  gap: 8px;
   min-width: 0;
 }
+
 .inspector {
   gap: 14px;
   padding: 16px;
   font-size: var(--ui-font-size-sm);
   overflow-wrap: anywhere;
 }
+
 .inspector > * {
   min-width: 0;
 }
+
 .group {
-  background: var(--ui-surface-bg-muted);
-  padding: 10px;
+  padding: 12px;
+  border: 1px solid var(--ui-border-subtle);
   border-radius: var(--ui-radius-sm);
+  background: var(--ui-surface-panel-muted);
 }
+
 .row,
 .row label:has(gt-switch) {
   display: flex;
-  gap: 7px;
+  gap: 8px;
   justify-content: space-between;
   align-items: center;
 }
+
 .row > * {
   min-width: 0;
 }
+
 .row gt-input,
 .row gt-select {
   flex: 1;
 }
+
 small,
 code {
-  font-size: 12px;
+  font-size: var(--ui-font-size-xs);
   color: var(--ui-text-muted);
   line-height: 1.55;
 }
+
+code {
+  font-family: var(--ui-font-mono, Consolas, monospace);
+}
+
 label {
   color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-xs);
+  font-weight: 600;
 }
 </style>

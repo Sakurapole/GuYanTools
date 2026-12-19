@@ -27,6 +27,10 @@ const paths = {
   memory: 'M5 4h14v16H5V4Zm4 4h6m-6 4h6m-6 4h4',
   shield: 'M12 3 20 6v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3Zm-3 9 2 2 4-4',
   page: 'M6 3h8l4 4v14H6V3Zm8 0v5h4M9 12h6m-6 4h6',
+  docs: 'M4 5.5A2.5 2.5 0 0 1 6.5 3H20v17H6.5A2.5 2.5 0 0 1 4 17.5v-12ZM8 7h8M8 11h6',
+  components: 'M12 3 3 7.5 12 12l9-4.5L12 3Zm-9 9 9 4.5 9-4.5M3 16.5 12 21l9-4.5',
+  store: 'M3 9l1.5-5h15L21 9M4 9v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9M9 21v-7h6v7',
+  search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm10 17-4.35-4.35',
 } as const;
 
 defineProps<{ name: keyof typeof paths }>();

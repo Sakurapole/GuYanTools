@@ -9,11 +9,11 @@ export const QUICK_LAUNCH_PROVIDER_DISPLAY_ORDER: QuickLaunchProviderId[] = [
   'internal-route',
   'ssh',
   'ftp',
-  'file',
   'terminal',
   'todo',
   'knowledge',
   'plugin',
+  'file',
 ];
 
 export const QUICK_LAUNCH_PROVIDER_SECTION_LABELS: Record<QuickLaunchProviderId, string> = {
@@ -37,6 +37,7 @@ export type QuickLaunchAction =
   | { type: 'open-todo'; todoId: string }
   | { type: 'open-knowledge-result'; sourceId: string; nodeId?: string }
   | { type: 'open-plugin-page'; pluginId: string; pageId: string; routePath: string }
+  | { type: 'open-plugin-window'; pluginId: string; windowId: string }
   | { type: 'execute-plugin-command'; pluginId: string; commandId: string; payload?: unknown }
   | { type: 'open-path'; path: string }
   | { type: 'open-windows-app'; appUserModelId: string }

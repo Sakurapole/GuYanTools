@@ -10,7 +10,7 @@
   "trustLevel": "trusted",
   "runtime": "native-ui",
   "entry": {},
-  "permissions": ["ui.native-window", "system.dialog", "files.read"],
+  "permissions": ["ui.native-window", "system.dialog", "files.read", "commands.execute"],
   "capabilities": [],
   "contributes": {
     "commands": [{ "id": "guyantools.image-viewer.open", "title": "打开图片查看器" }]

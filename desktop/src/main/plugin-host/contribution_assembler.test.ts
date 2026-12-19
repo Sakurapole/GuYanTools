@@ -20,6 +20,7 @@ function record(overrides: Partial<InstalledPluginRecord> = {}): InstalledPlugin
       capabilities: [],
       contributes: {
         pages: [{ id: 'home', title: '首页' }],
+        windows: [{ id: 'home', title: '独立首页', pageId: 'home' }],
         commands: [{ id: 'guyantools.demo.resolve', title: '解析' }],
         widgets: [{ id: 'status', title: '状态', target: 'home' }],
         menus: [{ id: 'open', title: '打开', target: 'app', commandId: 'guyantools.demo.resolve' }],
@@ -48,6 +49,7 @@ describe('PluginContributionAssembler', () => {
     expect(all.pages).toHaveLength(1);
     expect(all.commands).toHaveLength(1);
     expect(all.widgets).toHaveLength(1);
+    expect(all.windows).toHaveLength(1);
     expect(all.menus).toHaveLength(1);
     expect(all.shortcuts).toHaveLength(1);
     expect(all.backgroundTasks).toHaveLength(1);

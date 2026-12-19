@@ -56,6 +56,33 @@ export const pluginProvider: QuickLaunchProvider = {
       });
     }
 
+    for (const window of pluginHost.listPluginWindows()) {
+      const match = scoreQuickLaunchFields(
+        context.query,
+        { value: window.contribution.title, weight: 72 },
+        { value: window.pluginName + ' · 独立窗口', weight: 32 },
+        [
+          { value: window.pluginId, weight: 24 },
+          { value: window.contribution.id, weight: 26 },
+        ]
+      );
+      if (!match) continue;
+      results.push({
+        id: 'plugin-window:' + window.pluginId + ':' + window.contribution.id,
+        providerId: 'plugin',
+        title: window.contribution.title,
+        subtitle: compactSnippet(window.pluginName + ' · 独立窗口'),
+        keywords: [window.pluginId, window.contribution.id, '独立窗口'],
+        score: match.score,
+        highlights: { title: match.titleHighlights, subtitle: match.subtitleHighlights },
+        action: {
+          type: 'open-plugin-window',
+          pluginId: window.pluginId,
+          windowId: window.contribution.id,
+        },
+      });
+    }
+
     for (const plugin of plugins) {
       for (const command of publicCommands(plugin)) {
         const keywords = command.keywords ?? [];

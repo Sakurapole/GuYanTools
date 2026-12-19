@@ -7,6 +7,8 @@ import type {
   PluginPageDescriptor,
   PluginShortcutContribution,
   PluginKnowledgeEditorDescriptor,
+  PluginWindowContribution,
+  PluginPageOpenMode,
 } from '../../contracts/plugin_host';
 import { getPluginPageRoutePath, isEmbeddedOnlyPluginPage } from '../../contracts/plugin_host';
 
@@ -52,23 +54,29 @@ export class PluginContributionAssembler {
       const { widgets, commands } = manifest.contributes;
       if (!Array.isArray(widgets)) return [];
       // Restored registry records may predate the current manifest validation policy.
-      const ids = new Set(commands?.map(command => command.id));
+      const ids = new Set(commands?.map((command) => command.id));
       try {
         validateWidgetContributions(
-          widgets, ids, manifest.permissions, new Set(manifest.contributes.pages?.map(page => page.id))
+          widgets,
+          ids,
+          manifest.permissions,
+          new Set(manifest.contributes.pages?.map((page) => page.id)),
+          new Set(manifest.contributes.windows?.map((window) => window.id))
         );
         validateRemoteWidgetRuntime(manifest);
       } catch {
         return [];
       }
       const canRun = (id?: string) =>
-        id === undefined ||
-        (approvedPermissions.includes('commands.execute') && ids.has(id));
+        id === undefined || (approvedPermissions.includes('commands.execute') && ids.has(id));
       return widgets
-        .filter((widget) =>
-          widget && (widget.target ?? 'home') === 'home' &&
-          canRun(widget.actionId) && canRun(widget.dataCommandId) &&
-          (widget.actions ?? []).every((action) => canRun(action.commandId))
+        .filter(
+          (widget) =>
+            widget &&
+            (widget.target ?? 'home') === 'home' &&
+            canRun(widget.actionId) &&
+            canRun(widget.dataCommandId) &&
+            (widget.actions ?? []).every((action) => canRun(action.commandId))
         )
         .map((contribution) => ({
           pluginId: manifest.id,
@@ -82,6 +90,27 @@ export class PluginContributionAssembler {
     records: InstalledPluginRecord[]
   ): QualifiedPluginContribution<PluginCommandContribution>[] {
     return this.collect(records, (record) => record.manifest.contributes.commands ?? []);
+  }
+
+  listWindows(
+    records: InstalledPluginRecord[]
+  ): Array<QualifiedPluginContribution<PluginWindowContribution> & { pluginName: string }> {
+    return records.flatMap((record) => {
+      if (!this.isEnabled(record) || !record.approvedPermissions.includes('ui.contribute'))
+        return [];
+      return (record.manifest.contributes.windows ?? [])
+        .filter((contribution) => {
+          const page = record.manifest.contributes.pages?.find(
+            (item) => item.id === contribution.pageId
+          );
+          return page?.openMode !== 'main';
+        })
+        .map((contribution) => ({
+          pluginId: record.manifest.id,
+          pluginName: record.manifest.displayName || record.manifest.name,
+          contribution,
+        }));
+    });
   }
 
   listMenus(
@@ -126,6 +155,7 @@ export class PluginContributionAssembler {
   listAll(records: InstalledPluginRecord[]) {
     return {
       pages: this.listPages(records),
+      windows: this.listWindows(records),
       widgets: this.listWidgets(records),
       commands: this.listCommands(records),
       menus: this.listMenus(records),

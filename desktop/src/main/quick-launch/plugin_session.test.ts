@@ -19,6 +19,7 @@ const entry = {
 const plugin = {
   enabled: true,
   status: 'enabled',
+  approvedPermissions: ['commands.execute'],
   manifest: {
     id: 'demo',
     displayName: 'Demo',

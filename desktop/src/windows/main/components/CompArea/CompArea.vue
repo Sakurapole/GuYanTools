@@ -417,6 +417,12 @@ function handleAreaPanContextMenu(event: MouseEvent) {
   suppressNextAreaContextMenu = false;
 }
 
+function widgetConfigForItem(item: GridItem) {
+  return item.widgetType === 'plugin' && item.widgetConfig && typeof item.widgetConfig === 'object'
+    ? (item.widgetConfig as { openMode?: 'inherit' | 'main' | 'window' })
+    : undefined;
+}
+
 // 打开小组件
 const barStore = useBarStore();
 
@@ -435,17 +441,39 @@ async function handleItemOpen(item: GridItem) {
           }
         : undefined
       : item.action;
-  if (!action || action.type === 'none') return;
+  const opensPluginWindow =
+    item.widgetType === 'plugin' &&
+    Boolean(widget?.contribution.pageId || widget?.contribution.windowId);
+  if ((!action || action.type === 'none') && !opensPluginWindow) return;
 
   try {
-    if (action.type === 'external_app' && action.target) {
+    if (item.widgetType === 'plugin' && widget?.contribution.pageId) {
+      const config = widgetConfigForItem(item);
+      const target = await window.pluginHostApi?.resolvePluginPageTarget(
+        widget.pluginId,
+        widget.contribution.pageId,
+        config?.openMode ?? 'inherit'
+      );
+      if (target?.mode === 'window' && target.windowId) {
+        await window.pluginHostApi.openPluginWindow(widget.pluginId, target.windowId);
+      } else {
+        const pluginPages = await window.pluginHostApi?.listPages();
+        registerPluginRoutes(pluginPages ?? []);
+        const routePath =
+          target?.routePath ??
+          resolvePluginPageRoute(pluginPages, widget.pluginId, widget.contribution.pageId);
+        barStore.openTab(routePath, item.label || '插件页面', item.icon);
+        await router.push(routePath);
+      }
+    } else if (item.widgetType === 'plugin' && widget?.contribution.windowId) {
+      await window.pluginHostApi?.openPluginWindow(widget.pluginId, widget.contribution.windowId);
+    } else if (action?.type === 'external_app' && action.target) {
       await window.shellApi.openPath(action.target);
-    } else if (action.type === 'internal_route' && action.target) {
+    } else if (action?.type === 'internal_route' && action.target) {
       // 添加到底栏（可关闭）并导航
       barStore.openTab(action.target, item.label || '页面', item.icon);
       await router.push(action.target);
-    } else if (action.type === 'plugin_page' && action.pluginId && action.pageId) {
-      // 优先使用宿主贡献描述中的路径，兼容插件声明自定义 routePath。
+    } else if (action?.type === 'plugin_page' && action.pluginId && action.pageId) {
       const pluginPages = await window.pluginHostApi?.listPages();
       if (
         widget &&
@@ -455,16 +483,27 @@ async function handleItemOpen(item: GridItem) {
       )
         return;
       registerPluginRoutes(pluginPages ?? []);
-      const routePath = resolvePluginPageRoute(pluginPages, action.pluginId, action.pageId);
-      barStore.openTab(routePath, item.label || '插件页面', item.icon);
-      await router.push(routePath);
-    } else if (action.type === 'plugin_command' && action.pluginId && action.commandId) {
+      const config = widget?.pluginId === action.pluginId ? widgetConfigForItem(item) : undefined;
+      const target = await window.pluginHostApi?.resolvePluginPageTarget(
+        action.pluginId,
+        action.pageId,
+        config?.openMode ?? 'inherit'
+      );
+      if (target?.mode === 'window' && target.windowId) {
+        await window.pluginHostApi.openPluginWindow(action.pluginId, target.windowId);
+      } else {
+        const routePath =
+          target?.routePath ?? resolvePluginPageRoute(pluginPages, action.pluginId, action.pageId);
+        barStore.openTab(routePath, item.label || '插件页面', item.icon);
+        await router.push(routePath);
+      }
+    } else if (action?.type === 'plugin_command' && action.pluginId && action.commandId) {
       await window.pluginHostApi?.executePluginCommand(
         action.pluginId,
         action.commandId,
         action.payload
       );
-    } else if (action.type === 'open_webpage' && action.url) {
+    } else if (action?.type === 'open_webpage' && action.url) {
       if (action.openMode === 'new_window') {
         // 新窗口打开 → 独立 Electron 窗口
         await window.webviewApi.openNewWindow(action.url);

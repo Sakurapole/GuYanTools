@@ -25,7 +25,12 @@ type Selection = Binding & { action?: PluginQuickLaunchAction };
 type Live = Binding & { token: string; args?: Record<string, unknown> };
 
 export function publicCommands(plugin: InstalledPluginRecord) {
-  if (!plugin.enabled || plugin.status !== 'enabled') return [];
+  if (
+    !plugin.enabled ||
+    plugin.status !== 'enabled' ||
+    !plugin.approvedPermissions.includes('commands.execute')
+  )
+    return [];
   return (plugin.manifest.contributes.commands ?? []).filter((command) =>
     isCommandAllowed(command, 'quick-launch')
   );

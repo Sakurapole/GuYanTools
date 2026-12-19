@@ -129,8 +129,14 @@ async function submit(remote: boolean) {
 article {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 9px;
+  gap: 10px;
   overflow-wrap: anywhere;
+}
+.market-feedback {
+  padding: 14px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-surface-panel-muted);
 }
 .market-feedback__actions {
   display: flex;
@@ -139,11 +145,14 @@ article {
 }
 small {
   color: var(--ui-text-muted);
-  line-height: 1.6;
+  font-size: var(--ui-font-size-xs);
+  line-height: 1.55;
 }
 article {
-  padding-top: 10px;
-  border-top: 1px solid var(--ui-border-subtle);
-  gap: 5px;
+  padding: 10px 12px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-surface-panel);
+  gap: 4px;
 }
 </style>

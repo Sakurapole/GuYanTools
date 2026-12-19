@@ -4,6 +4,8 @@ import { computed, ref, watch } from 'vue';
 import type { PluginPermission } from '@/contracts/plugin_host';
 import UiButton from '../../components/ui/UiButton.vue';
 import UiCheckbox from '../../components/ui/UiCheckbox.vue';
+import UiDialog from '../../components/ui/UiDialog.vue';
+import UiIconButton from '../../components/ui/UiIconButton.vue';
 import UiScrollbar from '../../components/ui/UiScrollbar.vue';
 import {
   getPermissionCopy,
@@ -71,22 +73,31 @@ function confirm() {
 </script>
 
 <template>
-  <div v-if="visible && plugin" class="permission-dialog" role="dialog" aria-modal="true">
-    <div class="permission-dialog__panel ui-glass-surface">
+  <UiDialog
+    :model-value="visible && Boolean(plugin)"
+    width="560px"
+    max-width="94vw"
+    :aria-label="title"
+    z-index="calc(var(--ui-z-secure-modal) + 1)"
+    @close="emit('cancel')"
+  >
+    <template #header>
       <div class="permission-dialog__header">
         <h2>{{ title }}</h2>
-        <UiButton variant="ghost" aria-label="取消" @click="emit('cancel')"
-          ><template #prefix><PluginActionIcon name="close" /></template>关闭</UiButton
-        >
+        <UiIconButton variant="ghost" size="sm" aria-label="关闭" @click="emit('cancel')">
+          <PluginActionIcon name="close" />
+        </UiIconButton>
       </div>
+    </template>
+    <div v-if="plugin" class="permission-dialog__body">
       <p v-if="declaredPermissions.includes('process.execute')" class="permission-dialog__danger">
         此插件包含第三方 EXE。勾选“运行插件包内
         EXE”后，程序将以当前用户身份运行，可能访问系统资源；不勾选则不会启动它。
       </p>
-      <p>
+      <p class="permission-dialog__lead">
         以下权限会授予宿主原语；capability 只描述插件业务能力，不会自动扩大权限。确认前可取消勾选。
       </p>
-      <UiScrollbar class="permission-dialog__scroll" :x="false" :y="true" always-visible>
+      <UiScrollbar class="permission-dialog__scroll" :x="false" :y="true" :size="6">
         <ul class="permission-dialog__list">
           <li
             v-for="permission in declaredPermissions"
@@ -123,32 +134,21 @@ function confirm() {
           </li>
         </ul>
       </UiScrollbar>
+    </div>
+    <template #footer>
       <div class="permission-dialog__actions">
-        <UiButton variant="ghost" @click="emit('cancel')"
+        <UiButton variant="ghost" size="sm" @click="emit('cancel')"
           ><template #prefix><PluginActionIcon name="close" /></template>取消</UiButton
         >
-        <UiButton variant="primary" @click="confirm"
+        <UiButton variant="primary" size="sm" @click="confirm"
           ><template #prefix><PluginActionIcon name="check" /></template>确认</UiButton
         >
       </div>
-    </div>
-  </div>
+    </template>
+  </UiDialog>
 </template>
 
 <style scoped lang="scss">
-.permission-dialog {
-  position: fixed;
-  inset: 0;
-  z-index: calc(var(--ui-z-secure-modal) + 1);
-  display: grid;
-  place-items: center;
-  padding: 24px;
-  background: rgb(0 0 0 / 35%);
-}
-.permission-dialog__panel {
-  width: min(560px, 100%);
-  padding: 22px;
-}
 .permission-dialog__header,
 .permission-dialog__actions {
   display: flex;
@@ -156,64 +156,112 @@ function confirm() {
   justify-content: space-between;
   gap: 12px;
 }
+
+.permission-dialog__header h2 {
+  margin: 0;
+  color: var(--ui-text-primary);
+  font-size: var(--ui-font-size-lg);
+  font-weight: 700;
+}
+
+.permission-dialog__body {
+  display: grid;
+  gap: 12px;
+  color: var(--ui-text-primary);
+}
+
+.permission-dialog__lead {
+  margin: 0;
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-xs);
+  line-height: 1.55;
+}
+
 .permission-dialog__actions {
   justify-content: flex-end;
-  margin-top: 18px;
 }
-.permission-dialog__list {
-  padding: 0;
-  margin: 12px 0 0;
-  list-style: none;
-}
+
 .permission-dialog__scroll {
   display: block;
-  height: 280px;
+  height: min(300px, 46vh);
   min-height: 0;
 }
-.permission-dialog__item {
-  padding: 8px 0;
-  border-bottom: 1px solid rgb(128 128 128 / 18%);
+
+.permission-dialog__list {
+  display: grid;
+  gap: 8px;
+  padding: 2px 4px 2px 0;
+  margin: 0;
+  list-style: none;
 }
+
+.permission-dialog__item {
+  padding: 10px 12px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-surface-panel-muted);
+}
+
 .permission-dialog__label {
   display: flex;
   gap: 10px;
   align-items: flex-start;
   cursor: pointer;
 }
+
 .permission-dialog__text {
   display: grid;
-  gap: 2px;
+  gap: 3px;
+  min-width: 0;
 }
+
+.permission-dialog__text code {
+  color: var(--ui-text-muted);
+  font-family: var(--ui-font-mono, Consolas, monospace);
+  font-size: 0.74rem;
+}
+
 .permission-dialog__title {
-  font-weight: 600;
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-wrap: wrap;
+  color: var(--ui-text-primary);
+  font-size: var(--ui-font-size-sm);
+  font-weight: 600;
 }
+
 .permission-dialog__danger {
-  margin: 10px 0 0;
+  margin: 0;
   padding: 10px 12px;
-  border: 1px solid rgb(180 35 24 / 25%);
-  border-radius: 8px;
-  color: #b42318;
-  background: rgb(254 243 242 / 80%);
-  font-size: 0.8rem;
+  border: 1px solid color-mix(in srgb, var(--ui-state-error) 36%, transparent);
+  border-radius: var(--ui-radius-sm);
+  background: color-mix(in srgb, var(--ui-state-error) 12%, var(--ui-surface-panel));
+  color: var(--ui-state-error);
+  font-size: var(--ui-font-size-xs);
+  line-height: 1.5;
+}
+
+.permission-dialog__desc {
+  color: var(--ui-text-muted);
+  font-size: var(--ui-font-size-xs);
   line-height: 1.45;
 }
-.permission-dialog__desc {
-  color: var(--ui-text-muted, #888);
-  font-size: 0.78rem;
-}
+
 .permission-dialog__badge {
   font-style: normal;
-  font-size: 0.68rem;
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: rgb(255 170 0 / 18%);
-  color: var(--ui-state-warning, #c60);
+  font-size: 0.7rem;
+  font-weight: 650;
+  padding: 1px 7px;
+  border: 1px solid color-mix(in srgb, var(--ui-state-warning) 36%, transparent);
+  border-radius: var(--ui-radius-full);
+  background: color-mix(in srgb, var(--ui-state-warning) 14%, transparent);
+  color: var(--ui-state-warning);
 }
+
 .permission-dialog__badge--builtin {
-  background: rgb(255 80 80 / 16%);
-  color: var(--ui-state-error, #c33);
+  border-color: color-mix(in srgb, var(--ui-state-error) 36%, transparent);
+  background: color-mix(in srgb, var(--ui-state-error) 14%, transparent);
+  color: var(--ui-state-error);
 }
 </style>

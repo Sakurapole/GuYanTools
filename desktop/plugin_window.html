@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self' http://localhost:8097 ws://localhost:8097; script-src 'self' http://localhost:8097 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: app: https: http:; media-src 'self' blob: data: app:; frame-src 'self' app: blob: data:; object-src 'self' app: blob: data:; connect-src 'self' app: http://localhost:8097 ws://localhost:8097 https:;"
+    />
+    <title>GuYanTools Plugin Window</title>
+  </head>
+  <body>
+    <div id="guyan-plugin-window"></div>
+    <script type="module" src="/src/windows/plugin-window/main.ts"></script>
+  </body>
+</html>

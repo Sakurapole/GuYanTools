@@ -119,3 +119,32 @@ CLI 校验通过只说明包形态满足检查；Mock 成功只说明离线行�
 ### 本地开发会话
 
 非打包桌面端允许已认证的本地 DevSession 使用当前开发 Worker。会话必须由 `guyantools-plugin dev` 创建，URL 只能指向 `127.0.0.1`，并且 Worker 根目录必须与已注册的本地插件目录一致。该模式仍然执行 manifest、权限和 sender 校验，但不会改变打包程序的执行准入；打包程序始终只读取 `resources/` 中的发行产物。
+
+## 独立窗口贡献
+
+插件可以使用 contributes.windows 注册由页面驱动的独立窗口。窗口必须绑定一个已声明的 contributes.pages 页面，并申请 ui.contribute 权限。
+
+    {
+      "contributes": {
+        "pages": [{ "id": "main", "title": "播放器", "openMode": "both" }],
+        "windows": [{
+          "id": "player",
+          "title": "播放器",
+          "pageId": "main",
+          "width": 1120,
+          "height": 760,
+          "minWidth": 720,
+          "minHeight": 520
+        }],
+        "widgets": [{
+          "id": "player-card",
+          "title": "播放器",
+          "windowId": "player",
+          "render": "remote",
+          "remoteUiVersion": 1,
+          "entry": "dist/widgets/player.js"
+        }]
+      }
+    }
+
+页面 openMode 可声明为 main（仅主窗口）、window（仅独立窗口）或 both（两者都允许）。both 页面可在插件设置中选择默认打开方式；首页卡片还可以用 windowId 和卡片打开方式单独覆盖全局设置。快速启动会按全局设置打开页面，已注册的独立窗口结果仍可直接打开或聚焦。

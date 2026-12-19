@@ -122,8 +122,7 @@ onBeforeUnmount(() => mock.dispose());
                 aria-label="进度"
               />
               <div v-for="(item, i) in card.rows" :key="i" class="row">
-                <span>{{ item.label }}</span
-                ><b>{{ item.value }}</b>
+                <span>{{ item.label }}</span><b>{{ item.value }}</b>
               </div>
             </article>
             <p v-else role="alert">请检查卡片 JSON、字段类型和 0–100 的进度值</p>
@@ -192,8 +191,9 @@ onBeforeUnmount(() => mock.dispose());
         <p v-if="!calls.length">切换主题、尺寸或发送事件后查看耗时。</p>
         <ol>
           <li v-for="(call, index) in calls" :key="index">
-            <code>{{ call.operation }}</code
-            ><span :class="{ warning: call.outcome !== 'ok' }">{{ labels[call.outcome] }}</span
+            <code>{{ call.operation }}</code><span :class="{ warning: call.outcome !== 'ok' }">{{
+              labels[call.outcome]
+            }}</span
             ><span>{{ call.durationMs.toFixed(2) }} ms</span>
           </li>
         </ol>
@@ -204,20 +204,28 @@ onBeforeUnmount(() => mock.dispose());
 
 <style lang="scss" scoped>
 .playground {
+  display: block;
   flex: 1;
+  width: 100%;
   min-height: 0;
   min-width: 0;
+  background: var(--background-color);
 }
+
 .lab {
+  width: 100%;
+  max-width: 1440px;
+  margin-inline: auto;
   box-sizing: border-box;
-  padding: 18px;
+  padding: 18px clamp(16px, 2.2vw, 28px) 28px;
   display: grid;
-  gap: 20px;
+  gap: 16px;
   color: var(--ui-text-primary);
-  font-size: 13px;
+  font-size: var(--ui-font-size-sm);
   min-width: 0;
   grid-template-columns: minmax(0, 1fr);
 }
+
 header,
 .bar,
 label,
@@ -227,126 +235,187 @@ label,
   gap: 10px;
   flex-wrap: wrap;
 }
+
+header {
+  justify-content: space-between;
+  padding-bottom: 4px;
+}
+
 header span,
 .bar > span,
 p {
   color: var(--ui-text-muted);
+  font-size: var(--ui-font-size-xs);
 }
+
 h2,
 h3,
 p,
 ol {
   margin: 0;
 }
+
 h2 {
-  font-size: 18px;
+  font-size: var(--ui-font-size-lg);
+  font-weight: 700;
 }
+
 h3 {
-  font-size: 14px;
+  font-size: var(--ui-font-size-sm);
+  font-weight: 700;
   margin-right: auto;
 }
+
 .bar {
-  min-height: 34px;
+  min-height: 32px;
   margin-bottom: 10px;
 }
+
 .workspace {
   display: grid;
-  grid-template-columns: minmax(0, 1.5fr) minmax(240px, 1fr);
-  gap: 18px;
+  grid-template-columns: minmax(0, 1.5fr) minmax(280px, 1fr);
+  gap: 16px;
 }
+
 section {
   min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-surface-panel);
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
 }
+
+:global(html.dark) .lab section {
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22);
+}
+
 .stage {
   display: grid;
   grid-template-columns: max-content;
   justify-content: safe center;
   overflow: auto;
-  min-height: 232px;
+  min-height: 244px;
   max-height: 420px;
-  padding: 16px;
+  padding: 18px;
   box-sizing: border-box;
-  border-radius: 12px;
-  background-color: #eef3f2;
-  background-image: radial-gradient(#c3d3d1 1px, transparent 1px);
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-md);
+  background-color: #f4f7fa;
+  background-image: radial-gradient(rgba(30, 70, 90, 0.16) 1px, transparent 1px);
   background-size: 16px 16px;
-  color: #173933;
+  color: #1e465a;
 }
+
 article {
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
   margin: auto;
-  justify-content: center;
-  padding: 14px;
-  gap: 7px;
-  border-radius: 14px;
-  background: white;
-  box-shadow: 0 3px 10px #142d3212;
+  justify-content: safe center;
+  padding: 14px 16px;
+  gap: 8px;
+  border: 1px solid rgba(30, 70, 90, 0.12);
+  border-radius: var(--ui-radius-md);
+  background: #ffffff;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.08);
   overflow: auto;
   overflow-wrap: anywhere;
 }
+
 article > * {
   flex-shrink: 0;
 }
+
 strong {
   font-size: 24px;
+  line-height: 1.2;
 }
+
 progress {
   width: 100%;
   height: 8px;
-  accent-color: #16826b;
+  accent-color: #3f9dc8;
 }
+
 .row {
   justify-content: space-between;
 }
-article {
-  justify-content: safe center;
-}
+
 .dark {
-  background-color: #132524;
-  background-image: radial-gradient(#33514e 1px, transparent 1px);
-  color: #e7f7f4;
+  background-color: #0f1922;
+  background-image: radial-gradient(rgba(190, 226, 250, 0.15) 1px, transparent 1px);
+  color: #d9edf7;
+
   article {
-    background: #203c3a;
+    background: #172632;
+    border-color: rgba(217, 237, 247, 0.14);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.34);
+  }
+
+  progress {
+    accent-color: #66ccff;
   }
 }
+
 .dimensions {
-  margin: 10px 0 0;
+  margin: 12px 0 0;
+
   :deep(gt-select) {
-    width: 70px;
+    width: 72px;
   }
 }
+
 .simulation :deep(gt-select) {
   flex: 1 1 235px;
   min-width: 0;
   width: auto;
   max-width: 420px;
 }
+
+ol {
+  padding: 0;
+  list-style: none;
+}
+
 li {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto 84px;
+  align-items: center;
   gap: 10px;
-  padding: 8px 0;
-  border-top: 1px solid var(--ui-border-color, #8883);
+  padding: 9px 10px;
+  border-top: 1px solid var(--ui-border-subtle);
+  font-size: var(--ui-font-size-xs);
   font-variant-numeric: tabular-nums;
+
   span:last-child {
     text-align: right;
+    color: var(--ui-text-muted);
   }
+
   code {
+    font-family: var(--ui-font-mono, Consolas, monospace);
     overflow-wrap: anywhere;
   }
 }
-ol {
-  padding: 0;
+
+li:first-child {
+  border-top: 0;
 }
+
 p {
   margin-top: 6px;
 }
+
+[role='status'] {
+  color: var(--ui-state-success);
+}
+
 .warning,
 [role='alert'] {
-  color: var(--ui-state-danger, #c55050);
+  color: var(--ui-state-error);
 }
+
 @media (max-width: 900px) {
   .workspace {
     grid-template-columns: minmax(0, 1fr);

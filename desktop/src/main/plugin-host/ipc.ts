@@ -844,6 +844,14 @@ export function registerPluginHostIpcHandlers(getMainWindow: () => BrowserWindow
       action: import('@/contracts/native_runtime').NativeWindowAction
     ) => pluginHost.controlNativeWindow(event.sender.id, pluginId, action)
   );
+  ipcMain.handle('plugin-host:open-plugin-window', (_event, pluginId: string, windowId: string) =>
+    pluginHost.openPluginWindow(pluginId, windowId)
+  );
+  ipcMain.handle(
+    'plugin-host:resolve-plugin-page-target',
+    (_event, pluginId: string, pageId: string, preference) =>
+      pluginHost.resolvePluginPageTarget(pluginId, pageId, preference)
+  );
   ipcMain.handle('plugin-host:open-native-window', (event, pluginId: string) => {
     requireMain(event);
     return pluginHost.openNativeWindow(pluginId);
@@ -963,8 +971,8 @@ export function registerPluginHostIpcHandlers(getMainWindow: () => BrowserWindow
   );
   ipcMain.handle(
     'plugin-host:mount-page',
-    async (_event, pluginId: string, pageId: string, bounds, knowledgeEditor) =>
-      pluginHost.mountPage(pluginId, pageId, bounds, knowledgeEditor)
+    async (event, pluginId: string, pageId: string, bounds, knowledgeEditor) =>
+      pluginHost.mountPageForSender(event.sender.id, pluginId, pageId, bounds, knowledgeEditor)
   );
   ipcMain.handle('plugin-host:mount-knowledge-editor', async (event, input) => {
     const mainWindow = getMainWindow();
@@ -993,8 +1001,8 @@ export function registerPluginHostIpcHandlers(getMainWindow: () => BrowserWindow
       throw new PluginApiError('PERMISSION_DENIED', 'KNOWLEDGE_EDITOR_HOST_ONLY');
     return pluginHost.getKnowledgeEditorDirty(mountId);
   });
-  ipcMain.handle('plugin-host:update-page-bounds', async (_event, bounds) =>
-    pluginHost.updateMountedPageBounds(bounds)
+  ipcMain.handle('plugin-host:update-page-bounds', async (event, bounds) =>
+    pluginHost.updateMountedPageBoundsForSender(event.sender.id, bounds)
   );
   ipcMain.handle('host-overlay:present', (event, state) =>
     pluginHost.presentHostOverlay(event.sender.id, state)
@@ -1007,8 +1015,8 @@ export function registerPluginHostIpcHandlers(getMainWindow: () => BrowserWindow
   ipcMain.handle('host-overlay:dispatch', (event, action) =>
     pluginHost.dispatchHostOverlayAction(event.sender.id, action)
   );
-  ipcMain.handle('plugin-host:unmount-page', async (_event, pluginId?: string) =>
-    pluginHost.unmountPage(pluginId)
+  ipcMain.handle('plugin-host:unmount-page', async (event, pluginId?: string) =>
+    pluginHost.unmountPageForSender(event.sender.id, pluginId)
   );
   ipcMain.handle('plugin-host:open-devtools', (event, pluginId: string, pageId: string) => {
     const mainWindow = getMainWindow();
