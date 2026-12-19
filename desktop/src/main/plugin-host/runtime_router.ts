@@ -176,7 +176,8 @@ export class PluginRuntimeRouter {
         const prepared = await prepareWorker(
           record,
           this.policy!.workspaceKey(),
-          this.executions!.workspaceEpoch
+          this.executions!.workspaceEpoch,
+          this.devSessions.get(event.pluginId)
         );
         if (event.domain !== prepared.domain) throw stale();
         await this.bindPooled(record, lease, prepared.source, event.version, signal);
@@ -261,7 +262,12 @@ export class PluginRuntimeRouter {
     const { id } = record.manifest;
     const version = installationKey(record);
     const epoch = this.executions.workspaceEpoch;
-    const prepared = await prepareWorker(record, this.policy.workspaceKey(), epoch);
+    const prepared = await prepareWorker(
+      record,
+      this.policy.workspaceKey(),
+      epoch,
+      this.devSessions.get(id)
+    );
     signal?.throwIfAborted();
     const state = {
       version,
@@ -975,8 +981,28 @@ export class PluginRuntimeRouter {
     await Promise.all([...views.values()].map((mounted) => this.disposeKnowledgeView(mounted)));
   }
 
-  connectDevSession(session: PluginDevSession) {
-    return this.devSessions.connect(session);
+  async connectDevSession(session: PluginDevSession) {
+    const previous = this.devSessions.get(session.pluginId);
+    const reload =
+      this.isWorkerLoaded(session.pluginId) &&
+      (!previous || previous.startedAt !== session.startedAt);
+    const record = reload ? this.policy?.record(session.pluginId) : undefined;
+    this.devSessions.connect(session);
+    if (record) {
+      try {
+        await this.stopWorker(session.pluginId);
+        await this.startWorker(record);
+      } catch (error) {
+        if (previous) {
+          this.devSessions.connect(previous);
+          await this.startWorker(record).catch(() => undefined);
+        } else {
+          this.devSessions.disconnect(session.pluginId);
+        }
+        throw error;
+      }
+    }
+    return { ...session };
   }
   disconnectDevSession(pluginId: string) {
     this.devSessions.disconnect(pluginId);

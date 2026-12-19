@@ -44,6 +44,31 @@ describe('PluginProcessService', () => {
     ).rejects.toThrow('PLUGIN_PROCESS_UNAVAILABLE');
   });
 
+  it('reports an unconfigured external executable without failing the plugin page', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'guyantools-process-config-'));
+    try {
+      const service = new PluginProcessService(
+        new FileGrantService(),
+        () => ({
+          manifest: {
+            ...manifest(),
+            bundledProcesses: { ncmdump: { external: true, platforms: {}, sha256: {}, flags: [] } },
+          },
+          packageRoot: root,
+        }),
+        undefined,
+        path.join(root, 'process.json'),
+        async () => null
+      );
+      await expect(service.getStatus('guyantools.process-test', 'ncmdump')).resolves.toEqual({
+        configured: false,
+        available: false,
+      });
+    } finally {
+      await fs.remove(root);
+    }
+  });
+
   it('runs only the declared package executable on Windows', async () => {
     if (process.platform !== 'win32') return;
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'guyantools-process-'));

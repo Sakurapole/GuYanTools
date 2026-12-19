@@ -170,6 +170,9 @@ export function createPluginApi(
     },
     network: { fetch: (input) => call('plugin-runtime:network:fetch', input) },
     process: {
+      getStatus: (executableId) => call('plugin-runtime:process:status', executableId),
+      pickExecutable: (executableId) =>
+        call('plugin-runtime:process:pick-executable', executableId),
       run: (input) => call('plugin-runtime:process:run', input),
       stop: () => call('plugin-runtime:process:stop'),
     },

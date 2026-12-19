@@ -24,18 +24,36 @@ describe('NativeRuntimeSupervisor', () => {
       rootPath: fakeRoot,
       resolvedEntryPath: fakeExecutable,
     });
-    const messages: Array<import('@/contracts/native_runtime').NativeRuntimeMessage> = [];
-    const unsubscribe = process.onMessage((message) => messages.push(message));
-    await process.waitForReady?.();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(messages).toContainEqual(expect.objectContaining({
-      type: 'event',
-      channel: 'runtime.fake.ready',
-      sequence: 1,
-    }));
+    let unsubscribe: () => void = () => {};
+    let clearReadyTimeout: () => void = () => {};
+    const readyMessage = new Promise<import('@/contracts/native_runtime').NativeRuntimeMessage>(
+      (resolve, reject) => {
+        const timeout = setTimeout(
+          () => reject(new Error('Timed out waiting for runtime.fake.ready')),
+          2_000
+        );
+        clearReadyTimeout = () => clearTimeout(timeout);
+        unsubscribe = process.onMessage((message) => {
+          if (message.type === 'event' && message.channel === 'runtime.fake.ready') {
+            clearTimeout(timeout);
+            resolve(message);
+          }
+        });
+      }
+    );
     const exited = new Promise<number | null>((resolve) => process.onExit(resolve));
-    process.kill();
-    await expect(exited).resolves.toBeNull();
-    unsubscribe();
+    try {
+      await process.waitForReady?.();
+      await expect(readyMessage).resolves.toEqual(expect.objectContaining({
+        type: 'event',
+        channel: 'runtime.fake.ready',
+        sequence: 1,
+      }));
+    } finally {
+      clearReadyTimeout();
+      process.kill();
+      await expect(exited).resolves.toBeNull();
+      unsubscribe();
+    }
   });
 });

@@ -57,7 +57,10 @@ export async function main(args: string[]) {
     return;
   }
   if (command === 'dev') {
-    console.log(JSON.stringify((await devPlugin()).session));
+    const address = process.env.GUYANTOOLS_PLUGIN_DEV_CHANNEL_ADDRESS;
+    const token = process.env.GUYANTOOLS_PLUGIN_DEV_CHANNEL_TOKEN;
+    const channel = address && token ? { address, token } : undefined;
+    console.log(JSON.stringify((await devPlugin({ channel })).session));
     return;
   }
   if (command === 'validate') {

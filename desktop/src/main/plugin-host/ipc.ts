@@ -363,6 +363,19 @@ const runtimeRoutes: RuntimeRoutes = {
       return pluginHost.getHostServices().network.fetch(input, context.pluginId);
     },
   },
+  'plugin-runtime:process:status': {
+    handler: (event, executableId: string) => {
+      const context = getSenderPluginContext(event.sender.id);
+      return pluginHost.getHostServices().process.getStatus(context.pluginId, executableId);
+    },
+  },
+  'plugin-runtime:process:pick-executable': {
+    permission: 'system.dialog',
+    handler: (event, executableId: string) => {
+      const context = getSenderPluginContext(event.sender.id);
+      return pluginHost.getHostServices().process.pickExecutable(context.pluginId, executableId);
+    },
+  },
   'plugin-runtime:process:run': {
     permission: 'process.execute',
     handler: (event, input) => {

@@ -188,7 +188,16 @@ export class HostServiceRegistry {
     this.process = new PluginProcessService(
       this.files,
       (pluginId) => resolveProcessRecord?.(pluginId),
-      (pluginId, message, meta) => this.observability.info(pluginId, message, meta)
+      (pluginId, message, meta) => this.observability.info(pluginId, message, meta),
+      path.join(pluginDataRoot, 'process-executables.json'),
+      async (pluginId, executableId) => {
+        const result = await dialog.showOpenDialog({
+          title: '选择 ' + executableId + ' 可执行文件',
+          properties: ['openFile'],
+          filters: [{ name: 'Windows 可执行文件', extensions: ['exe'] }],
+        });
+        return result.canceled ? null : (result.filePaths[0] ?? null);
+      }
     );
     this.downloads = new DownloadsService(this.network, this.files);
     this.media = new MediaService(this.files, undefined, undefined, (pluginId, key) =>

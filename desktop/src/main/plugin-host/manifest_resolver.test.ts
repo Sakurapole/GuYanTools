@@ -246,6 +246,19 @@ describe('plugin manifest validation', () => {
     ).not.toThrow();
   });
 
+  it('allows an external process declaration without a bundled executable', () => {
+    expect(() =>
+      validatePluginManifest(
+        manifest({
+          permissions: ['process.execute'],
+          bundledProcesses: {
+            ncmdump: { external: true, platforms: {}, sha256: {}, flags: ['-d'] },
+          },
+        })
+      )
+    ).not.toThrow();
+  });
+
   it('requires both process permission and a safe digest-pinned tool declaration', () => {
     const tool = (file: string) => ({
       convert: {

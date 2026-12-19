@@ -1,4 +1,4 @@
-import fs from 'node:fs/promises';
+import { watch, type FSWatcher } from 'node:fs';
 import path from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import { spawn } from 'node:child_process';
@@ -15,6 +15,8 @@ export interface DevOptions {
   commandArgs?: string[];
   attach?: (session: PluginDevSession) => Promise<void>;
   channel?: PluginDevChannelEndpoint;
+  /** Rebuild the pooled worker when source files change and reattach the session. */
+  watch?: boolean;
 }
 
 export async function devPlugin(options: DevOptions = {}) {
@@ -49,7 +51,7 @@ export async function devPlugin(options: DevOptions = {}) {
     workerUrl: 'http://127.0.0.1:' + actualPort + '/worker.js',
     sessionToken: createSessionToken(),
   };
-  const devSession: PluginDevSession = {
+  let currentDevSession: PluginDevSession = {
     ...session,
     rootPath,
     host: '127.0.0.1',
@@ -57,28 +59,103 @@ export async function devPlugin(options: DevOptions = {}) {
     startedAt: new Date().toISOString(),
   };
   let sessionPath: string;
-  const cleanup = async () => {
-    process.off('SIGINT', cleanup);
-    process.off('SIGTERM', cleanup);
-    child.off('exit', cleanup);
-    child.off('error', cleanup);
-    if (child.exitCode === null && !child.killed) child.kill();
-    await closed;
-    await removeSessionFile(rootPath);
+  let watcher: FSWatcher | undefined;
+  let rebuildTimer: NodeJS.Timeout | undefined;
+  let rebuilding = false;
+  let rebuildQueued = false;
+  let cleanupPromise: Promise<void> | undefined;
+  let stopped = false;
+  const onChildExit = () => void cleanup();
+
+  const attachSession = async (next: PluginDevSession) => {
+    if (options.attach) await options.attach(next);
+    else if (options.channel) await attachToDevChannel(options.channel, next);
   };
+
+  const rebuild = async () => {
+    if (stopped) return;
+    if (rebuilding) {
+      rebuildQueued = true;
+      return;
+    }
+    rebuilding = true;
+    try {
+      const result = await buildPlugin(rootPath, true);
+      if (result.manifest.id !== pluginId) throw new Error('PLUGIN_DEV_ID_CHANGED');
+      currentDevSession = {
+        ...currentDevSession,
+        // A new timestamp makes the host replace the active worker generation.
+        startedAt: new Date().toISOString(),
+      };
+      await writeSessionFile(rootPath, currentDevSession);
+      await attachSession(currentDevSession);
+    } catch (error) {
+      console.error(
+        '[guyantools-plugin] rebuild failed:',
+        error instanceof Error ? error.message : error
+      );
+    } finally {
+      rebuilding = false;
+      if (rebuildQueued && !stopped) {
+        rebuildQueued = false;
+        scheduleRebuild();
+      }
+    }
+  };
+
+  const scheduleRebuild = () => {
+    if (stopped) return;
+    if (rebuildTimer) clearTimeout(rebuildTimer);
+    rebuildTimer = setTimeout(() => {
+      rebuildTimer = undefined;
+      void rebuild();
+    }, 180);
+  };
+
+  const cleanup = async () => {
+    if (cleanupPromise) return cleanupPromise;
+    cleanupPromise = (async () => {
+      stopped = true;
+      process.off('SIGINT', cleanup);
+      process.off('SIGTERM', cleanup);
+      child.off('exit', onChildExit);
+      child.off('error', cleanup);
+      if (rebuildTimer) clearTimeout(rebuildTimer);
+      watcher?.close();
+      watcher = undefined;
+      if (child.exitCode === null && !child.killed) child.kill();
+      await closed;
+      await removeSessionFile(rootPath);
+    })();
+    return cleanupPromise;
+  };
+
   child.once('error', cleanup);
-  child.once('exit', cleanup);
+  child.once('exit', onChildExit);
   process.once('SIGINT', cleanup);
   process.once('SIGTERM', cleanup);
   try {
-    sessionPath = await writeSessionFile(rootPath, session);
-    if (options.attach) await options.attach(devSession);
-    else if (options.channel) await attachToDevChannel(options.channel, devSession);
+    sessionPath = await writeSessionFile(rootPath, currentDevSession);
+    await attachSession(currentDevSession);
+    if (options.watch !== false) {
+      try {
+        watcher = watch(rootPath, { recursive: true }, (_event, filename) => {
+          const relative = filename?.toString().replaceAll('\\', '/') ?? '';
+          if (/^(?:dist|node_modules|\.guyantools)(?:\/|$)/.test(relative)) return;
+          scheduleRebuild();
+        });
+      } catch (error) {
+        console.warn(
+          '[guyantools-plugin] source watch unavailable:',
+          error instanceof Error ? error.message : error
+        );
+      }
+    }
   } catch (error) {
     await cleanup();
     throw error;
   }
-  return { child, session, devSession, sessionPath, stop: cleanup };
+  return { child, session, devSession: currentDevSession, sessionPath, stop: cleanup };
 }
 
 function waitForVitePort(child: ReturnType<typeof spawn>): Promise<number> {

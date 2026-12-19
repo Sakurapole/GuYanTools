@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import fs from 'fs-extra';
 import path from 'node:path';
+import type { PluginProcessStatus } from '@guyantools/plugin-sdk';
 import type { InstalledPluginRecord, PluginManifest } from '@/contracts/plugin_host';
 import type {
   PluginProcessRunRequest,
@@ -45,8 +46,100 @@ export class PluginProcessService {
   constructor(
     private readonly files: FileGrantService,
     private readonly resolveRecord: (pluginId: string) => PluginProcessRecord | undefined,
-    private readonly onAudit?: (pluginId: string, message: string, meta?: unknown) => void
+    private readonly onAudit?: (pluginId: string, message: string, meta?: unknown) => void,
+    private readonly configFile = path.join(process.cwd(), 'guyantools-process-executables.json'),
+    private readonly pickExecutablePath?: (
+      pluginId: string,
+      executableId: string
+    ) => Promise<string | null>
   ) {}
+
+  async getStatus(pluginId: string, executableId: string): Promise<PluginProcessStatus> {
+    const record = this.resolveRecord(pluginId);
+    const declaration = record?.manifest.bundledProcesses?.[executableId];
+    if (!record || !declaration) throw new Error('PLUGIN_PROCESS_UNAVAILABLE');
+    const configured = await this.readConfiguredPath(pluginId, executableId);
+    const executable = configured || (await this.resolveBundledPath(record, declaration));
+    if (!executable) return { configured: false, available: false };
+    return { configured: Boolean(configured), available: true, name: path.basename(executable) };
+  }
+
+  async pickExecutable(pluginId: string, executableId: string): Promise<PluginProcessStatus> {
+    const record = this.resolveRecord(pluginId);
+    if (!record?.manifest.bundledProcesses?.[executableId])
+      throw new Error('PLUGIN_PROCESS_UNAVAILABLE');
+    if (!this.pickExecutablePath) throw new Error('PLUGIN_PROCESS_PICKER_UNAVAILABLE');
+    const selected = await this.pickExecutablePath(pluginId, executableId);
+    if (!selected) return this.getStatus(pluginId, executableId);
+    const resolved = await fs.realpath(selected);
+    const stats = await fs.stat(resolved);
+    if (!stats.isFile() || !resolved.toLowerCase().endsWith('.exe'))
+      throw new Error('PLUGIN_PROCESS_FILE_INVALID');
+    const config = await this.readConfig();
+    config[pluginId] = { ...(config[pluginId] ?? {}), [executableId]: resolved };
+    await fs.ensureDir(path.dirname(this.configFile));
+    await fs.writeJson(this.configFile, config, { spaces: 2 });
+    this.onAudit?.(pluginId, 'bundled process path configured', { executableId });
+    return { configured: true, available: true, name: path.basename(resolved) };
+  }
+
+  private async readConfig(): Promise<Record<string, Record<string, string>>> {
+    try {
+      return await fs.readJson(this.configFile);
+    } catch {
+      return {};
+    }
+  }
+
+  private async readConfiguredPath(pluginId: string, executableId: string) {
+    const configured = (await this.readConfig())[pluginId]?.[executableId];
+    if (!configured) return undefined;
+    try {
+      const resolved = await fs.realpath(configured);
+      const stats = await fs.stat(resolved);
+      return stats.isFile() && resolved.toLowerCase().endsWith('.exe') ? resolved : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private async resolveBundledPath(
+    record: PluginProcessRecord,
+    declaration: NonNullable<PluginManifest['bundledProcesses']>[string]
+  ) {
+    const platform = platformKey();
+    const relative = platform ? declaration.platforms?.[platform] : undefined;
+    if (!relative) return undefined;
+    try {
+      const root = await fs.realpath(record.packageRoot);
+      const executable = await fs.realpath(path.resolve(root, relative));
+      if (!isInside(root, executable) || !executable.toLowerCase().endsWith('.exe'))
+        return undefined;
+      const stats = await fs.stat(executable);
+      if (!stats.isFile()) return undefined;
+      const expectedHash = declaration.sha256?.[platform];
+      if (
+        expectedHash &&
+        (await this.sha256(executable)).toLowerCase() !== expectedHash.toLowerCase()
+      )
+        return undefined;
+      return executable;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private async resolveExecutable(
+    record: PluginProcessRecord,
+    executableId: string,
+    declaration: NonNullable<PluginManifest['bundledProcesses']>[string]
+  ) {
+    const configured = await this.readConfiguredPath(record.manifest.id, executableId);
+    if (configured) return { path: configured, cwd: path.dirname(configured) };
+    const bundled = await this.resolveBundledPath(record, declaration);
+    if (bundled) return { path: bundled, cwd: record.packageRoot };
+    throw new Error('PLUGIN_PROCESS_UNAVAILABLE');
+  }
 
   async run(pluginId: string, input: PluginProcessRunRequest): Promise<PluginProcessRunResult> {
     const record = this.resolveRecord(pluginId);
@@ -59,27 +152,8 @@ export class PluginProcessService {
     if (!Array.isArray(input.args) || input.args.length > 128)
       throw new Error('PLUGIN_PROCESS_ARGS_INVALID');
 
-    const packageRoot = await fs.realpath(record.packageRoot);
-    const relativeExecutable = declaration.platforms[platform];
-    if (
-      !relativeExecutable ||
-      path.isAbsolute(relativeExecutable) ||
-      path.win32.isAbsolute(relativeExecutable)
-    ) {
-      throw new Error('PLUGIN_PROCESS_PLATFORM_UNSUPPORTED');
-    }
-    const executable = await fs.realpath(path.resolve(packageRoot, relativeExecutable));
-    if (!isInside(packageRoot, executable) || !executable.toLowerCase().endsWith('.exe')) {
-      throw new Error('PLUGIN_PROCESS_PATH_DENIED');
-    }
-    const stats = await fs.stat(executable);
-    if (!stats.isFile()) throw new Error('PLUGIN_PROCESS_FILE_INVALID');
-    const expectedHash = declaration.sha256?.[platform];
-    if (expectedHash) {
-      const actualHash = await this.sha256(executable);
-      if (actualHash.toLowerCase() !== expectedHash.toLowerCase())
-        throw new Error('PLUGIN_PROCESS_HASH_MISMATCH');
-    }
+    const executableInfo = await this.resolveExecutable(record, input.executableId, declaration);
+    const executable = executableInfo.path;
 
     const args: string[] = [];
     const allowedFlags = new Set(declaration.flags ?? []);
@@ -87,6 +161,8 @@ export class PluginProcessService {
       if (typeof argument === 'string') {
         if (argument.length > 8192 || argument.includes('\0'))
           throw new Error('PLUGIN_PROCESS_ARGS_INVALID');
+        if (argument.startsWith('-') && !allowedFlags.has(argument))
+          throw new Error('PLUGIN_PROCESS_FLAG_DENIED');
         args.push(argument);
         continue;
       }
@@ -94,7 +170,7 @@ export class PluginProcessService {
         !argument ||
         typeof argument !== 'object' ||
         typeof argument.grantId !== 'string' ||
-        !['read', 'write', 'read-write'].includes(argument.mode)
+        !['read', 'write'].includes(argument.mode)
       ) {
         throw new Error('PLUGIN_PROCESS_FILE_ARG_INVALID');
       }
@@ -111,7 +187,7 @@ export class PluginProcessService {
     const startedAt = Date.now();
     this.onAudit?.(pluginId, 'bundled process started', { executableId: input.executableId });
     const child = spawn(executable, args, {
-      cwd: packageRoot,
+      cwd: executableInfo.cwd,
       shell: false,
       windowsHide: true,
       env: {

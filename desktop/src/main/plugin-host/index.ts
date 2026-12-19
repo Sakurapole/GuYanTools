@@ -535,8 +535,8 @@ export class PluginHost {
       this.hostServices.commandRouter.execute(owner, id, payload, { source: 'automation', signal }),
     audit: (event) => this.auditStore.record(event),
   });
-  private readonly devChannel = new LocalPluginDevChannel((session) => {
-    this.runtimeRouter.connectDevSession(session);
+  private readonly devChannel = new LocalPluginDevChannel(async (session) => {
+    await this.runtimeRouter.connectDevSession(session);
   });
   private readonly marketplaceResolver = new MarketplaceResolver(async (url, ref) => {
     const source = new URL(url);
@@ -639,6 +639,7 @@ export class PluginHost {
     await this.registerBuiltinModelPlugin();
     await this.registerBuiltinKnowledgePlugins();
     await this.registerBuiltinNativePlugins();
+    if (!app.isPackaged) await this.connectAvailableDevelopmentSessions();
     await this.discardLegacyHomePluginWidgets();
     this.jobService = this.getJobService();
     for (const record of this.registry.list()) {
@@ -787,9 +788,34 @@ export class PluginHost {
       }
     }
   }
+  private async connectAvailableDevelopmentSessions() {
+    for (const record of this.registry.list()) {
+      const root = record.localPath ?? record.installSource.value;
+      if (!root || !path.isAbsolute(root)) continue;
+      try {
+        if (await fs.pathExists(path.join(root, '.guyantools', 'plugin.dev.json')))
+          await this.connectDevSessionFromFile(root);
+      } catch (error) {
+        console.warn('[plugin-host] ignoring invalid local plugin dev session', error);
+      }
+    }
+  }
+
   private async registerBuiltinModelPlugin() {
     const root = this.getBuiltinModelRoot();
-    const { manifest, resolvedEntryPaths } = await this.manifestResolver.resolveFromDirectory(root);
+    let resolved: Awaited<ReturnType<PluginManifestResolver['resolveFromDirectory']>>;
+    try {
+      resolved = await this.manifestResolver.resolveFromDirectory(root);
+    } catch (error) {
+      if (this.isMissingDevelopmentBuiltin(error)) {
+        console.warn(
+          '[plugin-host] development model plugin is not built; run its dev session to load it'
+        );
+        return;
+      }
+      throw error;
+    }
+    const { manifest, resolvedEntryPaths } = resolved;
     // The legacy real-cugan identity is retired. Its state and registry record are
     // discarded; no enabled flag, permissions, or other state crosses the ID boundary.
     await this.clearLegacyBuiltinModelState();
@@ -817,11 +843,18 @@ export class PluginHost {
   private async registerBuiltinKnowledgePlugins() {
     const names = ['knowledge-excalidraw', 'knowledge-drawio', 'knowledge-text'];
     for (const name of names) {
-      const root = app.isPackaged
-        ? path.join(process.resourcesPath, 'knowledge-plugins', name)
-        : path.join(app.getAppPath(), 'resources', 'knowledge-plugins', name);
+      const root = this.getBuiltinKnowledgeRoot(name);
       if (!(await fs.pathExists(path.join(root, 'guyantools.plugin.json')))) continue;
-      const resolved = await this.manifestResolver.resolveFromDirectory(root);
+      let resolved: Awaited<ReturnType<PluginManifestResolver['resolveFromDirectory']>>;
+      try {
+        resolved = await this.manifestResolver.resolveFromDirectory(root);
+      } catch (error) {
+        if (this.isMissingDevelopmentBuiltin(error)) {
+          console.warn('[plugin-host] development knowledge plugin is not built: ' + name);
+          continue;
+        }
+        throw error;
+      }
       const manifest = resolved.manifest;
       const previous = this.registry.get(manifest.id);
       await this.resetBuiltinStateIfContractChanged(previous, manifest);
@@ -941,6 +974,18 @@ export class PluginHost {
     return app.isPackaged
       ? path.join(process.resourcesPath, 'model-plugins', 'image-enhancement')
       : path.join(app.getAppPath(), 'resources', 'model-plugins', 'image-enhancement');
+  }
+
+  private getBuiltinKnowledgeRoot(name: string) {
+    return app.isPackaged
+      ? path.join(process.resourcesPath, 'knowledge-plugins', name)
+      : path.join(app.getAppPath(), '..', 'examples', name);
+  }
+
+  private isMissingDevelopmentBuiltin(error: unknown) {
+    return (
+      !app.isPackaged && error instanceof Error && error.message.startsWith('PLUGIN_ENTRY_MISSING:')
+    );
   }
 
   getJobService() {
@@ -1788,7 +1833,7 @@ export class PluginHost {
     return this.runtimeRouter.getRuntimeContext(webContentsId);
   }
 
-  connectDevSession(session: import('@/contracts/plugin_host').PluginDevSession) {
+  async connectDevSession(session: import('@/contracts/plugin_host').PluginDevSession) {
     return this.runtimeRouter.connectDevSession(session);
   }
   async connectDevSessionFromFile(rootPath: string) {

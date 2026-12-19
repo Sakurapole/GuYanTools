@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { afterEach, beforeEach, it, expect, vi } from 'vitest';
+import { app } from 'electron';
 import type { InstalledPluginRecord } from '@/contracts/plugin_host';
 import { prepareWorker } from './admission';
 import { digest } from './registry';
@@ -35,11 +36,33 @@ beforeEach(async () => {
   });
 });
 afterEach(async () => {
+  (app as any).isPackaged = true;
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
   approvals.splice(0);
   expect(path.dirname(root)).toBe(os.tmpdir());
   expect(path.basename(root)).toMatch(/^gt-admission-[a-zA-Z0-9]+$/);
   await fs.rm(root, { recursive: true, force: true });
+});
+it('loads an authenticated local dev worker without using packaged approval bytes', async () => {
+  (app as any).isPackaged = false;
+  const devSource = 'export function activate(){ return 2; }';
+  const fetchMock = vi.fn(async () => new Response(devSource, { status: 200 }));
+  vi.stubGlobal('fetch', fetchMock);
+  const result = await prepareWorker(record, 'dev', 1, {
+    pluginId: 'test.local',
+    rootPath: root,
+    host: '127.0.0.1',
+    port: 5173,
+    uiUrl: 'http://127.0.0.1:5173/guyantools.plugin.json',
+    workerUrl: 'http://127.0.0.1:5173/worker.js',
+    sessionToken: 'a'.repeat(32),
+    startedAt: new Date().toISOString(),
+  });
+  expect(result.source).toBe(devSource);
+  expect(result.domain.startsWith('DEV:')).toBe(true);
+  expect(fetchMock).toHaveBeenCalledOnce();
+  (app as any).isPackaged = true;
 });
 it('uses only the approved bytes and changes isolation domains on workspace rotation', async () => {
   const a = await prepareWorker(record, 'a', 1);

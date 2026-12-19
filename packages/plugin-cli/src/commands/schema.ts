@@ -212,6 +212,7 @@ export function manifestSchema() {
           additionalProperties: {
             type: 'object',
             properties: {
+              external: { type: 'boolean' },
               platforms: {
                 type: 'object',
                 minProperties: 1,

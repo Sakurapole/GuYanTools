@@ -1,7 +1,9 @@
 export type ProcessPlatform = 'win32-x64' | 'win32-arm64';
 export interface PluginBundledProcessDeclaration {
-  platforms: Partial<Record<ProcessPlatform, string>>;
-  sha256: Partial<Record<ProcessPlatform, string>>;
+  /** Optional bundled fallback. When external is true, the user may configure a path in the plugin page. */
+  external?: boolean;
+  platforms?: Partial<Record<ProcessPlatform, string>>;
+  sha256?: Partial<Record<ProcessPlatform, string>>;
   flags?: string[];
 }
 export type BundledProcesses = Record<string, PluginBundledProcessDeclaration>;
@@ -18,7 +20,14 @@ export interface PluginProcessRunResult {
   durationMs: number;
   truncated: boolean;
 }
+export interface PluginProcessStatus {
+  configured: boolean;
+  available: boolean;
+  name?: string;
+}
 export interface PluginProcessApi {
+  getStatus(executableId: string): Promise<PluginProcessStatus>;
+  pickExecutable(executableId: string): Promise<PluginProcessStatus>;
   run(input: PluginProcessRunRequest): Promise<PluginProcessRunResult>;
   stop(): Promise<void>;
 }
@@ -50,11 +59,16 @@ export function validateBundledProcesses(manifest: {
     if (
       !/^[a-z0-9][a-z0-9.-]{0,63}$/.test(id) ||
       !record(tool) ||
-      Object.keys(tool).some((key) => !['platforms', 'sha256', 'flags'].includes(key)) ||
-      !record(tool.platforms) ||
-      !Object.keys(tool.platforms).length ||
-      !record(tool.sha256) ||
-      Object.keys(tool.sha256).length !== Object.keys(tool.platforms).length ||
+      Object.keys(tool).some(
+        (key) => !['external', 'platforms', 'sha256', 'flags'].includes(key)
+      ) ||
+      (!tool.external &&
+        (!record(tool.platforms) ||
+          !Object.keys(tool.platforms ?? {}).length ||
+          !record(tool.sha256) ||
+          Object.keys(tool.sha256 ?? {}).length !== Object.keys(tool.platforms ?? {}).length)) ||
+      (tool.external && tool.platforms !== undefined && !record(tool.platforms)) ||
+      (tool.external && tool.sha256 !== undefined && !record(tool.sha256)) ||
       (tool.flags !== undefined &&
         (!Array.isArray(tool.flags) ||
           tool.flags.length > 64 ||
@@ -63,8 +77,8 @@ export function validateBundledProcesses(manifest: {
           )))
     )
       throw new Error('PLUGIN_PROCESS_INVALID: ' + id);
-    for (const [platform, file] of Object.entries(tool.platforms)) {
-      const hash = tool.sha256[platform];
+    for (const [platform, file] of Object.entries(tool.platforms ?? {})) {
+      const hash = (tool.sha256 as Record<string, unknown> | undefined)?.[platform];
       if (
         !['win32-x64', 'win32-arm64'].includes(platform) ||
         typeof file !== 'string' ||
@@ -72,8 +86,7 @@ export function validateBundledProcesses(manifest: {
         !/^bin\/(?:[\w-]+\/)*[\w-][\w.-]*\.exe$/i.test(file) ||
         /\/(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|\/)/i.test(file) ||
         paths.has(file.toLowerCase()) ||
-        typeof hash !== 'string' ||
-        !/^[a-f0-9]{64}$/i.test(hash)
+        (!tool.external && (typeof hash !== 'string' || !/^[a-f0-9]{64}$/i.test(hash)))
       )
         throw new Error('PLUGIN_PROCESS_INVALID: ' + id);
       paths.add(file.toLowerCase());

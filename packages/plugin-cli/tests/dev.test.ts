@@ -35,6 +35,40 @@ describe('plugin dev', () => {
     }
   }, 15000);
 
+  it('rebuilds the worker and reattaches the session after a source change', async () => {
+    const parent = await fs.mkdtemp(path.join(process.cwd(), '.guyantools-watch-'));
+    let result: Awaited<ReturnType<typeof devPlugin>> | undefined;
+    try {
+      const root = await createPlugin('watch-demo', 'vue', parent, { remoteWidget: true });
+      const attached: string[] = [];
+      result = await devPlugin({
+        rootPath: root,
+        port: 0,
+        attach: async (session) => {
+          attached.push(session.startedAt);
+        },
+      });
+      const before = await (await fetch(result.devSession.workerUrl)).text();
+      await fs.appendFile(
+        path.join(root, 'src/worker.ts'),
+        '\nexport const __livePluginUpdate = \"live plugin update\";\n'
+      );
+      for (let attempt = 0; attempt < 50; attempt++) {
+        const after = await (
+          await fetch(result.devSession.workerUrl + '?reload=' + attempt)
+        ).text();
+        if (after.includes('live plugin update') && attached.length > 1) return;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      const after = await (await fetch(result.devSession.workerUrl)).text();
+      expect(after).not.toBe(before);
+      expect(attached.length).toBeGreaterThan(1);
+    } finally {
+      await result?.stop();
+      await fs.rm(parent, { recursive: true, force: true });
+    }
+  }, 15000);
+
   it.each(['vue', 'react'] as const)(
     'serves a real loopback %s worker and cleans up the session',
     async (framework) => {

@@ -2,7 +2,7 @@ import { app } from 'electron';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { lstat, readFile, realpath } from 'node:fs/promises';
-import type { InstalledPluginRecord } from '@/contracts/plugin_host';
+import type { InstalledPluginRecord, PluginDevSession } from '@/contracts/plugin_host';
 import { getPluginResourceRoot } from '../runtime_security';
 import { PluginApiError } from '../plugin_api_error';
 import { decideIsolation } from '../pool/isolation';
@@ -49,8 +49,8 @@ async function hasApprovedBundledProcess(record: InstalledPluginRecord, root: st
   return true;
 }
 
-// Build policy comes from the platform build, not the plugin directory. Local development
-// and the packaged app must never infer an L1 grant from an id, a path or a self-signature.
+// Packaged execution remains platform-approved. Non-packaged execution may use an
+// authenticated loopback DevSession, but only for the explicitly connected local plugin root.
 async function approvals(record: InstalledPluginRecord): Promise<readonly Approval[]> {
   const root = process.env.GT_BENCH_ROOT;
   if (
@@ -72,10 +72,22 @@ async function approvals(record: InstalledPluginRecord): Promise<readonly Approv
   }
   return approvedWorkers.filter((a) => a.source === record.installSource.type);
 }
+async function fetchDevWorker(url: string) {
+  let response: Response;
+  try {
+    response = await fetch(url, { signal: AbortSignal.timeout(5000) });
+  } catch {
+    throw new PluginApiError('TOOL_UNAVAILABLE', 'PLUGIN_DEV_WORKER_UNAVAILABLE');
+  }
+  if (!response.ok) throw new PluginApiError('TOOL_UNAVAILABLE', 'PLUGIN_DEV_WORKER_UNAVAILABLE');
+  return Buffer.from(await response.arrayBuffer());
+}
+
 export async function prepareWorker(
   record: InstalledPluginRecord,
   workspaceKey: string,
-  workspaceEpoch: number
+  workspaceEpoch: number,
+  devSession?: PluginDevSession | null
 ) {
   if (process.env.GUYANTOOLS_DISABLE_PLUGIN_POOL === '1')
     throw new PluginApiError('ISOLATION_UNAVAILABLE', 'PLUGIN_POOL_DISABLED');
@@ -94,7 +106,18 @@ export async function prepareWorker(
   const stat = await lstat(resolved);
   if (!stat.isFile() || stat.size > 8 * 1024 * 1024)
     throw new PluginApiError('QUOTA_EXCEEDED', 'WORKER_SIZE');
-  const code = await readFile(resolved);
+  if (devSession) {
+    if (app.isPackaged) throw new PluginApiError('PERMISSION_DENIED', 'PLUGIN_DEV_PACKAGED');
+    if (!['local', 'builtin'].includes(record.installSource.type))
+      throw new PluginApiError('PERMISSION_DENIED', 'PLUGIN_DEV_SOURCE_DENIED');
+    const sessionRoot = await realpath(devSession.rootPath);
+    if (sessionRoot !== root)
+      throw new PluginApiError('PERMISSION_DENIED', 'PLUGIN_DEV_ROOT_MISMATCH');
+  }
+  const code = devSession?.workerUrl
+    ? await fetchDevWorker(devSession.workerUrl)
+    : await readFile(resolved);
+  if (code.length > 8 * 1024 * 1024) throw new PluginApiError('QUOTA_EXCEEDED', 'WORKER_SIZE');
   const sha = digest(code),
     id = record.manifest.id;
   const approval = (await approvals(record)).find(
@@ -105,6 +128,22 @@ export async function prepareWorker(
       /^[\w.-]{1,64}$/.test(a.cohort)
   );
   const source = record.installSource.type;
+  if (devSession && !app.isPackaged) {
+    return {
+      domain: 'DEV:' + JSON.stringify([record.manifest.id, sha, workspaceKey, workspaceEpoch]),
+      source: code.toString('utf8'),
+      sha,
+    };
+  }
+  if (record.manifest.bundledProcesses && record.manifest.permissions.includes('process.execute')) {
+    return {
+      domain:
+        'L1:process-capability:' +
+        JSON.stringify([record.manifest.id, sha, workspaceKey, workspaceEpoch]),
+      source: code.toString('utf8'),
+      sha,
+    };
+  }
   if (await hasApprovedBundledProcess(record, root)) {
     return {
       domain:
