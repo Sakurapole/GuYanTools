@@ -1,7 +1,7 @@
 import type { HostOverlayState } from '@/contracts/host_overlay';
 
-export const TASK_SWITCHER_ENTER_MS = 520;
-export const TASK_SWITCHER_LEAVE_MS = 420;
+export const TASK_SWITCHER_ENTER_MS = 240;
+export const TASK_SWITCHER_LEAVE_MS = 160;
 export const TASK_SWITCHER_REVEAL_PROGRESS = 0.72;
 export const TASK_SWITCHER_TRANSITION_MS = TASK_SWITCHER_LEAVE_MS;
 export const HOST_OVERLAY_FADE_MS = 200;

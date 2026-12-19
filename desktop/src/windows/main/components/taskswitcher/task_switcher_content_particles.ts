@@ -30,9 +30,13 @@ export interface TaskSwitcherContentParticle {
 
 const PARTICLE_SOURCE_SELECTOR = '[data-task-switcher-particle-source]';
 const PARTICLE_HIDDEN_ATTRIBUTE = 'data-task-switcher-particle-hidden';
-const MAX_CONTENT_PARTICLES = 7200;
-const MIN_CELL_SIZE = 3;
-const MAX_CELL_SIZE = 14;
+const MAX_CONTENT_PARTICLES = 3600;
+const MIN_CELL_SIZE = 4;
+const MAX_CELL_SIZE = 48;
+
+export function shouldIgnoreTaskSwitcherCaptureElement(element: Element): boolean {
+  return element.tagName.toLowerCase() === 'canvas';
+}
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -139,6 +143,10 @@ export async function captureTaskSwitcherContent(): Promise<HTMLCanvasElement | 
         useCORS: true,
         windowHeight: height,
         windowWidth: width,
+        // The app contains unrelated drawing canvases. Cloning them makes html2canvas
+        // read their backing stores on every switcher open and causes avoidable readback
+        // warnings; the switcher itself is composed of DOM, SVG and image snapshots.
+        ignoreElements: shouldIgnoreTaskSwitcherCaptureElement,
         onclone: revealCapturedClone,
       });
       context.drawImage(

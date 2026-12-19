@@ -32,6 +32,7 @@ let focus: TaskSwitcherVortexFocus | null = null;
 let contentSurface: HTMLCanvasElement | null = null;
 let contentParticles: TaskSwitcherContentParticle[] = [];
 let phaseRequestId = 0;
+let renderContext: CanvasRenderingContext2D | null = null;
 
 const CONTENT_SOURCE_SELECTOR = '[data-task-switcher-particle-source]';
 const CONTENT_HIDDEN_ATTRIBUTE = 'data-task-switcher-particle-hidden';
@@ -62,12 +63,20 @@ function stopLoop(clear = false) {
 
 function clearCanvas() {
   const canvas = canvasRef.value;
-  const ctx = canvas?.getContext('2d');
+  const ctx = getRenderContext();
   if (!canvas || !ctx) return;
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   ctx.restore();
+}
+
+function getRenderContext(): CanvasRenderingContext2D | null {
+  if (renderContext) return renderContext;
+  const canvas = canvasRef.value;
+  if (!canvas) return null;
+  renderContext = canvas.getContext('2d', { alpha: true, desynchronized: true });
+  return renderContext;
 }
 
 function syncCanvasSize() {
@@ -102,22 +111,22 @@ function renderContentParticles(ctx: CanvasRenderingContext2D) {
     const halfHeight = Math.max(0.5, (particle.height * particle.scale) / 2);
     const cosine = Math.cos(particle.rotation);
     const sine = Math.sin(particle.rotation);
-    const corners = [
-      [-halfWidth, -halfHeight],
-      [halfWidth, -halfHeight],
-      [halfWidth, halfHeight],
-      [-halfWidth, halfHeight],
-    ] as const;
-
     ctx.globalAlpha = Math.min(1, particle.alpha * particle.baseAlpha);
     ctx.fillStyle = `rgb(${particle.red}, ${particle.green}, ${particle.blue})`;
+    const topLeftX = particle.x - halfWidth * cosine + halfHeight * sine;
+    const topLeftY = particle.y - halfWidth * sine - halfHeight * cosine;
+    const topRightX = particle.x + halfWidth * cosine + halfHeight * sine;
+    const topRightY = particle.y + halfWidth * sine - halfHeight * cosine;
+    const bottomRightX = particle.x + halfWidth * cosine - halfHeight * sine;
+    const bottomRightY = particle.y + halfWidth * sine + halfHeight * cosine;
+    const bottomLeftX = particle.x - halfWidth * cosine - halfHeight * sine;
+    const bottomLeftY = particle.y - halfWidth * sine + halfHeight * cosine;
+
     ctx.beginPath();
-    corners.forEach(([x, y], index) => {
-      const rotatedX = particle.x + x * cosine - y * sine;
-      const rotatedY = particle.y + x * sine + y * cosine;
-      if (index === 0) ctx.moveTo(rotatedX, rotatedY);
-      else ctx.lineTo(rotatedX, rotatedY);
-    });
+    ctx.moveTo(topLeftX, topLeftY);
+    ctx.lineTo(topRightX, topRightY);
+    ctx.lineTo(bottomRightX, bottomRightY);
+    ctx.lineTo(bottomLeftX, bottomLeftY);
     ctx.closePath();
     ctx.fill();
   }
@@ -125,7 +134,7 @@ function renderContentParticles(ctx: CanvasRenderingContext2D) {
 }
 
 function tick(now: number) {
-  const ctx = canvasRef.value?.getContext('2d');
+  const ctx = getRenderContext();
   if (!ctx || !focus || activePhase === 'idle') {
     activePhase = 'idle';
     setContentSourcesHidden(false);
@@ -219,6 +228,7 @@ onBeforeUnmount(() => {
   setContentSourcesHidden(false);
   window.removeEventListener('resize', handleResize);
   stopLoop(false);
+  renderContext = null;
 });
 </script>
 

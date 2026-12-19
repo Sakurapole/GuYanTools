@@ -16,6 +16,7 @@ import { getTaskSwitcherVortexFocus } from './task_switcher_particles';
 import {
   captureTaskSwitcherContentLeaveState,
   createTaskSwitcherContentParticles,
+  shouldIgnoreTaskSwitcherCaptureElement,
   stepTaskSwitcherContentParticles,
 } from './task_switcher_content_particles';
 
@@ -61,8 +62,8 @@ describe('task switcher transition state', () => {
   });
 
   it('configures swirling particle vortex durations for enter and leave while keeping non-switcher overlays fast', () => {
-    expect(TASK_SWITCHER_ENTER_MS).toBe(520);
-    expect(TASK_SWITCHER_LEAVE_MS).toBe(420);
+    expect(TASK_SWITCHER_ENTER_MS).toBe(240);
+    expect(TASK_SWITCHER_LEAVE_MS).toBe(160);
     expect(TASK_SWITCHER_TRANSITION_MS).toBe(TASK_SWITCHER_LEAVE_MS);
 
     expect(getHostOverlayTransitionName('task-switcher')).toBe('host-overlay-vortex');
@@ -101,6 +102,13 @@ describe('task switcher transition state', () => {
     expect(taskSwitcher).toContain('<TaskSwitcherParticleCanvas');
     expect(styles).toContain('.host-overlay-vortex-enter-from');
     expect(styles).toContain('.host-overlay-vortex-leave-to');
+    expect(taskSwitcher).toContain('task-switcher__rail-toolbar-button-visual');
+    expect(styles).toContain('.task-switcher__rail-mode-button,');
+  });
+
+  it('skips unrelated canvas elements while capturing switcher content', () => {
+    expect(shouldIgnoreTaskSwitcherCaptureElement(document.createElement('canvas'))).toBe(true);
+    expect(shouldIgnoreTaskSwitcherCaptureElement(document.createElement('div'))).toBe(false);
   });
 
   it('calculates the inverse position and size for tab layout movement', () => {

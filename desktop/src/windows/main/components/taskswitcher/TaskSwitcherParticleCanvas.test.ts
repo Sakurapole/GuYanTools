@@ -32,7 +32,7 @@ beforeEach(() => {
     setTransform() {},
     clearRect() {},
     restore() {},
-  } as CanvasRenderingContext2D);
+  } as unknown as CanvasRenderingContext2D);
 });
 
 afterEach(() => {
