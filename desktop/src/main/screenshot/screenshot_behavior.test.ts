@@ -21,7 +21,7 @@ describe('native screenshot interaction behavior', () => {
   it('captures and persists a full-screen background before native selection starts', () => {
     const source = readFileSync(resolve(sourceRoot, 'main/screenshot/native_host.ts'), 'utf8');
     expect(source).toContain('captureScreenshotFrameNative');
-    expect(source).toContain('captureScreenshotRegionNative(');
+    expect(source).toContain('captureScreenshotRegionRawNative(');
     expect(source).toContain('background.bgra');
     expect(source).toContain('writeScreenshotFrameNative');
     expect(source).toContain('background: session.background');
