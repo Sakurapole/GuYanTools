@@ -41,7 +41,7 @@ public static class GalleryPreview {
                         if (!PrintWindow(h,dc,3)) throw new Exception("Preview capture failed");
                     } finally { g.ReleaseHdc(dc); }
                 }
-                int height = Math.Min(hgt, (int)(144*dpi/96));
+                int height = Math.Min(hgt, (int)(224*dpi/96));
                 using (var band = surface.Clone(new Rectangle(0,(hgt-height)/2,w,height),surface.PixelFormat))
                 using (var stream = new MemoryStream()) {
                     band.Save(stream,ImageFormat.Png);

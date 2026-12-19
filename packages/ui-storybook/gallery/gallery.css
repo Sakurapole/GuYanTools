@@ -689,7 +689,7 @@ iframe {
 #panes figure > div {
   display: flex;
   justify-content: center;
-  height: 144px;
+  height: 224px;
   background: #f7fbff;
   overflow: hidden;
 }
@@ -700,7 +700,7 @@ iframe {
 #panes iframe {
   flex: none;
   min-height: 0;
-  height: 144px;
+  height: 224px;
   border: none;
   background: transparent;
 }

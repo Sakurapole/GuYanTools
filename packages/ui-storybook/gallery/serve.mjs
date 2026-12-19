@@ -13,10 +13,14 @@ const types = {
   '.css': 'text/css',
 };
 function asset(path) {
+  if (path === '/composition.mjs')
+    return new URL('../../ui-core/scripts/native-port/composition.mjs', import.meta.url);
   if (path === '/interaction-browser.mjs')
     return new URL('../../ui-core/scripts/native-port/interaction-browser.mjs', import.meta.url);
   if (path === '/vectors.mjs')
     return new URL('../../ui-core/scripts/native-port/vectors.mjs', import.meta.url);
+  if (path === '/capability.generated.mjs')
+    return new URL('./capability.generated.mjs', import.meta.url);
   if (path === '/') path = '/index.html';
   if (/^\/((?:index|canvas)\.html|(?:gallery|canvas)\.css|(?:app|canvas|catalog)\.mjs)$/.test(path))
     return new URL('.' + path, import.meta.url);

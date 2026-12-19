@@ -6,6 +6,62 @@ const { once } = require('node:events');
 const { setTimeout: delay } = require('node:timers/promises');
 const root = path.resolve(__dirname, '../../..');
 const out = path.join(root, 'output/native-port/gallery');
+const { DEFAULT_THRESHOLDS, compareScene } = require('./visual-pixel.cjs');
+const { readVisualScene } = require('./visual-dom.cjs');
+
+function visualKitSlug(name) {
+  return name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+}
+
+function visualReportData(report) {
+  return JSON.parse(
+    JSON.stringify(report, (key, value) =>
+      key === 'diffPoints' || key === 'overlays' ? undefined : value
+    )
+  );
+}
+
+function visualFailureLines(index, id, report) {
+  const lines = [];
+  for (const kit of Object.values(report.kits)) {
+    const failed = kit.regions.filter((region) => !region.pass);
+    lines.push(
+      String(index).padStart(2, '0') +
+        '-' +
+        id +
+        ' · ' +
+        kit.name +
+        ' · ' +
+        (kit.pass ? 'PASS' : 'FAIL') +
+        ' · regions ' +
+        (kit.regions.length - failed.length) +
+        '/' +
+        kit.regions.length
+    );
+    for (const failure of kit.failures) {
+      if (failure.source === 'dom')
+        lines.push('  ' + kit.name + '/DOM.' + failure.name + ': ' + failure.message);
+      else
+        lines.push(
+          '  ' +
+            kit.name +
+            '/' +
+            failure.name +
+            ': ' +
+            failure.failures.join(', ') +
+            ' (pixel=' +
+            failure.pixelDiffRatio +
+            ', color=' +
+            failure.colorDelta +
+            ')'
+        );
+    }
+  }
+  return lines;
+}
 
 // Measure the filled button, not the text width, border of the pane or the
 // native viewport. Electron captures this comparison surface at scale factor 1.
@@ -195,6 +251,7 @@ async function capture(BrowserWindow) {
       ['icon-button', { ...moon, reducedMotion: true }],
     ];
     const metrics = [];
+    const visualReports = [];
     let pressedInk;
     for (const [i, [id, values]] of cases.entries()) {
       await run((id) => {
@@ -383,8 +440,107 @@ async function capture(BrowserWindow) {
     fs.writeFileSync(path.join(out, 'metrics.json'), JSON.stringify(metrics, null, 2) + '\n');
     if (metrics[0].maxDelta > 3)
       throw Error('Long button differs from Web by more than 3 logical pixels');
+
+    // The first three visual cases intentionally use the catalog defaults. The
+    // Gallery story owns composition; this runner only reads the resulting DOM.
+    const { stories } = await import('./catalog.mjs');
+    const defaults = (id) => structuredClone(stories.find((story) => story.id === id).props);
+    const visualCases = [
+      [17, 'card', defaults('card')],
+      [18, 'toolbar', defaults('toolbar')],
+      [19, 'panel-header', defaults('panel-header')],
+    ];
+    const { nativeImage } = require('electron');
+    for (const [index, id, values] of visualCases) {
+      await run((storyId) => {
+        location.hash = storyId;
+      }, id);
+      await wait(() => document.querySelector('h1 span').textContent === location.hash.slice(1));
+      await run(
+        (dark) => {
+          document.querySelector('#reset').click();
+          if (document.documentElement.classList.contains('dark') !== dark)
+            document.querySelector('#theme').click();
+        },
+        index % 2 === 0
+      );
+      await wait(
+        () =>
+          (() => {
+            const source = JSON.parse(document.querySelector('#source').textContent);
+            const title = source.implementation === 'generated' ? '自动生成' : '手写实现';
+            return (
+              !document.querySelector('#compare').disabled &&
+              [...document.querySelectorAll('.launch small')].every((el) =>
+                el.textContent.includes(title)
+              )
+            );
+          })(),
+        30000
+      );
+      // hidden is presentation-only for manual stories; programmatic click keeps
+      // this check independent from future Gallery button visibility policy.
+      await run(() => document.querySelector('#compare').click());
+      await wait(
+        () =>
+          document.querySelector('dialog').open &&
+          document.querySelectorAll('#panes img').length === 3 &&
+          [...document.querySelectorAll('#panes img')].every((im) => im.naturalWidth > 0) &&
+          document
+            .querySelector('#panes iframe')
+            ?.contentDocument?.querySelector('main > *')
+            ?.shadowRoot?.querySelector('[part="base"]')
+      );
+      await delay(160);
+      const rect = await run(() => {
+        const { x, y, width, height } = document.querySelector('dialog').getBoundingClientRect();
+        return {
+          x: Math.floor(x),
+          y: Math.floor(y),
+          width: Math.ceil(width),
+          height: Math.ceil(height),
+        };
+      });
+      const scene = await run(readVisualScene, rect, id, values);
+      const image = await wc.capturePage(rect);
+      const report = compareScene(image, scene, DEFAULT_THRESHOLDS);
+      const diffImages = {};
+      for (const [kit, overlay] of Object.entries(report.overlays)) {
+        const file = path.join(out, index + '-' + id + '-' + visualKitSlug(kit) + '-diff.png');
+        fs.writeFileSync(
+          file,
+          nativeImage
+            .createFromBitmap(overlay.data, { width: overlay.width, height: overlay.height })
+            .toPNG()
+        );
+        diffImages[kit] = path.basename(file);
+      }
+      const reportData = visualReportData(report);
+      reportData.index = index;
+      reportData.component = id;
+      reportData.diffImages = diffImages;
+      visualReports.push(reportData);
+      fs.writeFileSync(
+        path.join(out, 'visual-report.json'),
+        JSON.stringify({ thresholds: DEFAULT_THRESHOLDS, cases: visualReports }, null, 2) + '\n'
+      );
+      for (const line of visualFailureLines(index, id, report)) console.log('Visual ' + line);
+      await run(() => document.querySelector('#dismiss').click());
+      if (!report.pass) {
+        throw Error(
+          'Visual regression blocked for ' +
+            index +
+            '-' +
+            id +
+            '\n' +
+            visualFailureLines(index, id, report).join('\n')
+        );
+      }
+    }
+
+    // Keep the existing manual implementation fallback and close-all check.
     await run(() => {
-      location.hash = 'card';
+      location.hash = 'state-card';
     });
     await wait(
       () =>

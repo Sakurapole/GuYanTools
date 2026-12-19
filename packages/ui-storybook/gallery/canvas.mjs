@@ -1,11 +1,12 @@
 import { defineCustomElements } from '/core/loader.js';
 import { generatedStories, stories } from './catalog.mjs';
+import { bindingsFor, mountSlots } from './composition.mjs';
 import { iconElement } from './vectors.mjs';
 import { installInteractionProbe } from './interaction-browser.mjs';
 
 defineCustomElements();
 const stage = document.querySelector('main');
-let current, root, preview;
+let current, root, preview, toolbarItems;
 let revision = 0;
 
 // Never replace real pointer input with a preview state. A late Stencil render
@@ -82,6 +83,7 @@ function appendMenu(menu, items) {
 }
 function mount(story, p) {
   current = story;
+  toolbarItems = p.items;
   stage.replaceChildren();
   root = element(story.tag);
   configure(story, p);
@@ -120,9 +122,9 @@ function mount(story, p) {
       icon(p.icon);
       break;
     case 'card':
-      add('strong', p.heading, 'header');
-      add('span', p.description);
-      add('small', p.footer, 'footer');
+    case 'toolbar':
+    case 'panel-header':
+      mountSlots(root, p, bindingsFor(story.tag));
       break;
     case 'field':
       add('gt-input').value = p.value;
@@ -167,12 +169,6 @@ function mount(story, p) {
     case 'disclosure':
     case 'expandable-card':
       root.textContent = p.description;
-      break;
-    case 'panel-header':
-      button(p.actionLabel, 'actions');
-      break;
-    case 'toolbar':
-      p.items.forEach((item, i) => button(item.label, i ? 'trailing' : 'leading'));
       break;
     case 'setting-row': {
       // The control part wraps a default slot, not a slot named "control".
@@ -244,6 +240,11 @@ for (const event of [
   document.addEventListener('gt-' + event, (e) => {
     if (!current) return;
     const data = e.detail;
+    if (current.id === 'toolbar' && e.type === 'gt-click' && e.target.dataset.portIndex != null) {
+      const index = Number(e.target.dataset.portIndex);
+      emit(e.type, { disabled: data.disabled, id: toolbarItems[index]?.id });
+      return;
+    }
     if (current.id === 'menu' && e.type === 'gt-click' && e.target.localName === 'gt-menu-item') {
       emit(e.type, { ...data, id: e.target.menuItemId });
       return;

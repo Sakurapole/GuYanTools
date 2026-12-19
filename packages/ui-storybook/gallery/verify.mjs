@@ -13,6 +13,9 @@ const checks = {
   checkbox: ['activate', null, 'gt-change', { checked: false, indeterminate: false }],
   switch: ['activate', null, 'gt-change', { checked: false }],
   'setting-row': ['activate', null, 'gt-change', { checked: false }],
+  toolbar: ['child', 0, 'gt-click', { disabled: false, id: 'new' }],
+  'panel-header': ['child', 0, 'gt-click', { disabled: false }],
+  card: null,
   radio: ['activate', null, 'gt-change', { checked: true, value: 'standard' }],
   input: ['input', '工作区', 'gt-input', { value: '工作区' }],
   textarea: ['change', 'one\ntwo', 'gt-change', { value: 'one\ntwo' }],
@@ -84,7 +87,7 @@ for (const kit of selected.length ? selected : Object.keys(kits)) {
           assert.equal(closed.props.visible, false);
           assert.deepEqual(closed.props.menuPath, []);
         }
-        if (checks[story.id]) {
+        if (checks[story.id] && !['card', 'toolbar', 'panel-header'].includes(story.id)) {
           const [name, value, expected, detail] = checks[story.id];
           send({ type: 'action', name, value });
           const msg = await expect(expected, story.id);
@@ -98,14 +101,18 @@ for (const kit of selected.length ? selected : Object.keys(kits)) {
         send({ component, props, dark, implementation: 'generated', revision: ++revision });
         assert.equal((await expect('loaded', component)).implementation, 'generated');
         await new Promise((resolve) => setTimeout(resolve, 64));
-        const [name, value, expected, detail] = checks[component];
-        send({ type: 'action', name, value });
-        const event = await expect(expected, component);
-        assert.equal(event.implementation, 'generated');
-        assert.deepEqual(event.detail, detail);
+        let nextProps = props;
+        if (checks[component]) {
+          const [name, value, expected, detail] = checks[component];
+          send({ type: 'action', name, value });
+          const event = await expect(expected, component);
+          assert.equal(event.implementation, 'generated');
+          assert.deepEqual(event.detail, detail);
+          nextProps = event.props;
+        }
         send({
           component,
-          props: event.props,
+          props: nextProps,
           dark,
           implementation: 'manual',
           revision: ++revision,

@@ -1,3 +1,5 @@
+import { capabilities, generatedStories, implementationFor } from './capability.generated.mjs';
+
 // Values use the public gt-* property names. Textual slots travel as label/heading/description.
 const tools = [
   { id: 'file', label: '文件', icon: '▤' },
@@ -266,6 +268,7 @@ const groups = {
       {
         density: 'compact',
         wrap: true,
+        align: 'start',
         items: [
           { id: 'new', label: 'New' },
           { id: 'refresh', label: 'Refresh' },
@@ -412,17 +415,7 @@ export const stories = Object.entries(groups).flatMap(([group, entries]) =>
   }))
 );
 export const kits = { slint: 'Slint', gpui: 'GPUI', wgpu: 'wgpu' };
-export const generatedStories = [
-  'switch',
-  'radio',
-  'checkbox',
-  'button',
-  'icon-button',
-  'setting-row',
-];
-export function implementationFor(component, requested) {
-  return requested === 'generated' && generatedStories.includes(component) ? 'generated' : 'manual';
-}
+export { capabilities, generatedStories, implementationFor };
 export const options = {
   'toolbar.align': ['start', 'center', 'end', 'between'],
   'select.animation': ['fade', 'slide', 'scale', 'slideScale'],
@@ -493,6 +486,13 @@ export function validControl(story, key, value) {
     const textField = story.id === 'toast-stack' ? 'message' : 'label';
     const ids = new Set();
     return value.every((item) => {
+      if (
+        story.id === 'toolbar' &&
+        ((item?.slot !== undefined && !['leading', 'main', 'trailing'].includes(item.slot)) ||
+          (item?.disabled !== undefined && typeof item.disabled !== 'boolean') ||
+          !item?.label?.trim?.())
+      )
+        return false;
       if (story.id === 'menu') {
         if (item?.divider === true) return item.children === undefined;
         if (item?.children !== undefined && !validControl(story, key, item.children)) return false;
