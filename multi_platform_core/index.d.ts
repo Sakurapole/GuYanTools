@@ -1,7 +1,9 @@
 export function recognizeScreenshotUiBlocks(pngBytes: Buffer, optionsJson?: string): Promise<string>;
 export function captureScreenshotFrameNative(x: number, y: number, width: number, height: number, scaleFactor: number): Promise<string>;
+export function writeScreenshotFrameNative(filePath: string): Promise<string>;
 export function clearScreenshotFrameNative(): void;
 export function captureScreenshotRegionNative(x: number, y: number, width: number, height: number, scaleFactor: number, allowFreshCapture?: boolean): Promise<Buffer>;
+export function captureScreenshotRegionNativeToFile(x: number, y: number, width: number, height: number, scaleFactor: number, allowFreshCapture: boolean, filePath: string): Promise<string>;
 export function listVisibleWindowsNative(): Promise<string>;
 
 export class JsTerminalHost {
