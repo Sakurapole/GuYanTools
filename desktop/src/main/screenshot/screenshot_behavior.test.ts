@@ -8,7 +8,7 @@ describe('native screenshot interaction behavior', () => {
   it('routes renderer capture directly to the host-owned native runtime', () => {
     const source = readFileSync(resolve(sourceRoot, 'main/screenshot/ipc.ts'), 'utf8');
     expect(source).toContain("ipcMain.handle('screenshot:start-capture'");
-    expect(source).toContain('return pluginHost.startNativeScreenshot(request);');
+    expect(source).toContain('return pluginHost.startNativeScreenshot({ ...request, traceId });');
     expect(source).not.toContain('showScreenshotWindow');
   });
 
@@ -62,7 +62,7 @@ describe('native screenshot interaction behavior', () => {
       resolve(process.cwd(), '../native_apps/apps/screenshot-native/src/main.rs'),
       'utf8'
     );
-    expect(source).toContain('正在加载编辑区域');
+    expect(source).toContain('正在准备编辑区域');
     expect(source).toContain('submit_capture(&bootstrap, rect.to_contract(), &command_tx)');
   });
 });
