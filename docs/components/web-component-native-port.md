@@ -2,7 +2,7 @@
 
 2026-12-18，Windows 工作区验证。**结论：以组件族为单位做构建期转换。** 不把浏览器带进 Rust 应用，也不把 Stencil 的任意 TypeScript 翻译成 Rust。先让浏览器求出实际布局和样式，再用小型、可校验的中间表示（IR）生成各自的原生源码。一个组件族第一次需要编写适配器；其覆盖的尺寸、配色和有限交互规则，之后只改 Web 一处。
 
-目前是 **Gallery 可选实验**。已验证三个组件族、六个标签：Switch、Radio、Checkbox 的受控选择标记，Button、IconButton 的操作行，以及复用 Switch 的 SettingRow 组合布局。集成测试和 Gallery 复用同一份生成物，未替换生产组件、默认手写实现或 P0 设计样本。其他 54 个标签目前只扫描接口。
+目前是 **Gallery 可选实验**。自动生成仍只对四个组件族、九个标签开放：Switch、Radio、Checkbox 的受控选择标记，Button、IconButton 的操作行，SettingRow 组合布局，以及 Card、Toolbar、PanelHeader 的通用布局树。全量 60 个标签现在都进入能力矩阵和 canonical contract；当前状态为 9 个 `constrained-generated`、39 个 `native-required`、10 个 `contract-only`、2 个 `blocked`。复杂组件的三端骨架只表达共享契约和 gap，不替代尚未完成的原生视图。
 
 ## 复现
 
@@ -11,8 +11,15 @@
 ```powershell
 pnpm run native-components:port
 pnpm run native-components:port:test
+pnpm run native-components:capabilities
+pnpm run native-components:contracts
+pnpm run native-components:readiness
+pnpm run native-components:promotion
+pnpm run native-components:check
 ```
 
+- `native-components:capabilities` 从 60 个组件源码生成能力报告、Gallery 能力模块、Rust 状态表和三端 `native-required` 骨架入口；`native-components:contracts` 生成全量 TypeScript canonical contract。`native-components:readiness` 汇总三个 kit 的 backend 状态，`native-components:promotion` 检查 production promotion gate。上述命令都不启动 Web 采样浏览器。
+- `native-components:port` 同步能力产物和当前 9 个生成组件的三端源码；`native-components:check` 检查能力产物、契约产物和三端生成输出是否一致。
 - 第一条从当前 TSX 和 CSS 生成三套源码，不用先构建 `dist`。输出清单、采样和 IR 到 `output/native-port/report.json`（已忽略）。不改变未变化的生成文件，不覆盖缺少生成标记的文件。
 - 第二条重新采样并检查生成物、模拟 Web CSS 修改、测试拒绝路径，随后在三个独立 kit 中分别执行 `cargo test --locked --test web_port`。初次运行需准备 Cargo 依赖和系统字体。
 - `pnpm run native-components:port --check` 只检查是否需要重新生成，不改仓库文件，不编译 Rust。`pnpm --silent run native-components:port --inventory` 只向标准输出打印接口 JSON，不启动 Electron。
@@ -73,13 +80,13 @@ Slint、GPUI 的 Gallery 测试检查了原生点击、空格激活和切回手�
 - **字体**：在 Shadow DOM 内读取实际标签的字号、字重，用 Canvas 文本度量判断 CSS 字体栈中第一个可用的字体。Radio 和 Checkbox 的字号、间距和禁用透明度不再由三个框架分别写死。wgpu 复用 `fontdb` 与字形缓存，按字体、字重选面，缺字按字符回退；测量与绘制共用同一组字形。生成环境的字体会影响结果，不等同于完整的复杂文字排版。
 - **视觉效果**：`foundation.mjs` 解析浅深主题的焦点环和滑块阴影。Slint 和 GPUI 用独立描边显示焦点，wgpu 画外环，命中区域保持原大小。wgpu 在不透明画布上对局部绘制结果做一次透明度合成，避免禁用态逐层叠加；滑块阴影采用径向近似，不承诺逐像素一致。
 - **矢量**：`vectors.mjs` 是 Web 画布和生成器共用的注册表。支持 `+`、`-`、`check`、`close`、`arrow-right` 五个图标键，支持多段绝对坐标折线。未知键保留原先的文本回退，不接受外部 SVG 标记或任意路径脚本。
-- **动效**：Switch 滑块的位置用 `motion-fast` 和 `motion-settle`。Slint 使用属性动画，GPUI 和 wgpu 在各自渲染循环中使用共享 `SwitchMotion` 插值。反向切换从当前位置开始；启用减少动效时直接到终点。尚未完整转换 hover、按压、颜色过渡和关键帧。
+- **动效**：生成层现在同步有限且可验证的 motion contract：Switch/SettingRow 的滑块使用 `SwitchMotion`，Button/IconButton 的 hover lift 与 press scale、Checkbox/Radio 的 hover scale 和 indicator 变化由 Slint 属性动画或 GPUI/wgpu 的 `ScalarMotion` 插值驱动。按压动画不改变命中框，`reducedMotion` 或 disabled 会立即收敛到终态。仍不承诺任意 CSS transition、keyframes 或复杂组件时间线。
 
 `pnpm run gallery:compare` 在 Windows 125% 实机环境复测。按四格截图中按钮主色填充的横向跨度统计，英文长按钮由 Web / Slint / GPUI / wgpu 的 282 / 282 / 306 / 294 变为 282 / 282 / 282 / 282。中英混排按钮这次为 196 / 196 / 198 / 198。测量的是对照图逻辑像素，不是原生设备像素。`metrics.json` 记录 Web DOM 宽度、四格填充宽度、差值和焦点环样本；长按钮偏差超过 3px 或焦点示例在任一格缺少可辨识描边时验证失败。该检查不验证完整图标轮廓或动画逐帧相等。
 
-## 第五轮：布局、交互、矢量并行验证
+## 第五轮（基础控件）：布局、交互、矢量并行验证
 
-`pnpm run native-components:port` 从工作区一次生成 15 个原生文件和 1 个浏览器用的图标注册表。报告的 `summary` 区分 **1,584 个 Web 样本** 和 **6,016 次交互视觉读取**。后者是先前 1,504 个样本各读四个伪态，不代表额外的点击次数。另有 80 个组合布局样本。`--check` 重新读取白名单资产并校验全部 16 份输出。
+`pnpm run native-components:port` 从工作区一次生成 17 个 Web/Slint/GPUI/wgpu 生成文件，并同步能力矩阵衍生产物。报告的 `summary` 区分 **3,004 个 Web 样本**、80 个布局样本、1,420 个组合布局样本和 **6,016 次交互视觉读取**。`--check` 同时检查能力产物、全量 canonical contract、native-required skeleton registry、白名单生成物和共享 tree/templates.rs。
 
 ### Layout：横向伸缩和纵向文本列
 
@@ -110,6 +117,40 @@ GPUI 与 wgpu 共用 `native-ui-contract/src/gallery/input.rs` 的单控件输�
 ### 验收与已知偏差
 
 Windows 125% 的 16 组四端对照中，带值和省略标题的设置行，开关中心相对画布中心的横向偏移为 Web / Slint / GPUI / wgpu 的 199 / 199.5 / 199.5 / 199 个逻辑像素。四端短标题可见跨度均为 100px。长标题省略位置受字体渲染影响，末端分别约在 310 / 309 / 302 / 301px。检查同时覆盖标题墨迹、开关位置、图标墨迹、悬停主色和减少动效前后按压图标的面积变化。`gallery:verify` 三端各通过 146 次加载、62 次事件和标准输入结束退出检查。协议测试与真实控件输入、视觉测试分开执行。
+
+## 第六轮：布局树、组合插槽和视觉回归
+
+本轮把“新增一个组合 Web 组件是否还要改三个 Rust 后端”作为验收目标，而不是继续为每个标签复制三套模板。
+
+### 组合编译链
+
+- tsx.mjs 使用 TypeScript AST 解析当前 Stencil render，输出受限的可序列化树：part、静态 slot、hidden 依赖、条件子树和已注册的 gt-* 子组件。拒绝动态 JSX、调用表达式、spread、重复槽位、不安全属性和未注册依赖。
+- composition.mjs 是浏览器可直接复用的插槽链接器。Card 的空 heading/footer 不创建节点，PanelHeader 的空 actionLabel 不创建按钮，Toolbar 的默认位置是第一项 leading、后续 trailing；named slot 的按钮用包装节点保持 display: contents 语义。
+- 当前三个组件都通过同一个 gallery::tree::Scene 进入 Slint、GPUI 和 wgpu。后端只负责文字测量、绘制和原生输入，不再为 Card、Toolbar、PanelHeader 各写一个布局模板。
+
+### 共享布局树
+
+native-ui-contract/src/gallery/tree.rs 支持受限的 row/column、gap、padding、grow/shrink、wrap、对齐、自动高度、文本换行、Box、Rule 和 Button。tree/templates.rs 是生成文件，由 Web 真实 Shadow DOM 样本归纳出属性规则；运行时只接受白名单组件和受控 props。
+
+| 组件        | 组合结构                                      | 原生事件                |
+| ----------- | --------------------------------------------- | ----------------------- |
+| Card        | header / body / footer 三层，空 slot 自动省略 | 无；空白表面不可点击    |
+| Toolbar     | leading / main / trailing，默认槽位按序映射   | child index -> gt-click |
+| PanelHeader | 可伸缩文本列 + 可选 actions                   | child 0 -> gt-click     |
+
+本轮共采样 3,004 组 Web 状态，其中 1,420 组组合布局样本，并继续保留 6,016 次 Hover/Pressed 视觉观察。生成结果为 17 个文件，其中新增共享 contract 场景模板；三端原生测试均覆盖组合按钮命中、禁用、移出释放、Tab、Enter/Space、失焦和空白区域不激活。
+
+### 四端视觉回归
+
+gallery:compare 保留既有 1–16 组对照，并新增 17-card、18-toolbar、19-panel-header。视觉比较读取真实 Web iframe 的 Shadow DOM、part、slot、文本 Range 和几何，再在同一张四端截图中按 surface/text/icon/rule 区域比较每个 kit。不是整图像素相等；失败会生成 visual-report.json 和按 kit 的 diff 图。Card 外框的阴影扩散不作为硬边界，仍要求颜色、像素差、文本、分隔线和子按钮区域通过。
+
+组合组件验证已在 Windows 125% 下完成，Card、Toolbar、PanelHeader 的四端截图门禁通过；三端每个 Gallery 协议套件目前为 158 次 story loads、74 次事件。
+
+### 运行边界
+
+这不是完整 CSS/Flexbox 编译器：不支持任意 Grid、复杂伪元素、跨组件动态 slot、IME、拖拽或异步布局。新增组件必须先通过 TSX 安全解析、插槽依赖校验、真实 Web 采样和四端视觉回归，再加入生成白名单。
+
+native-components:port --check 当前还会检查 capability matrix 派生产物、TypeScript canonical contract、Rust capability/skeleton registry、Web 生成的 vectors.mjs、三个 kit 生成物和共享 tree/templates.rs，避免边界状态与生成代码漂移。
 
 ## 方案取舍与后续建议（未实施）
 

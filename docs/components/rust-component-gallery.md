@@ -20,7 +20,7 @@ pnpm run gallery
 
 ## 对照手写和生成实现
 
-目录中带「生成」标记的 Button、IconButton、Switch、Checkbox、Radio 和 SettingRow 支持切换。默认仍是「手写实现」。选择「自动生成」后三个窗口会在原处替换控件，不重置参数、主题和选中状态。切换到其他组件时自动使用手写实现，返回支持的组件时沿用本页的选择。Web 参考画布始终使用真实的 `gt-*`。
+目录中带「生成」标记的 Button、IconButton、Switch、Checkbox、Radio、SettingRow、Card、Toolbar 和 PanelHeader 支持切换。默认仍是「手写实现」。选择「自动生成」后三个窗口会在原处替换控件，不重置参数、主题和选中状态。切换到其他组件时自动使用手写实现，返回支持的组件时沿用本页的选择。Web 参考画布始终使用真实的 `gt-*`。
 
 在 Windows 上点击「全部打开」，等三个窗口都报告当前实现，再点「四端对照」。左上角为同一组参数的只读 Web 参考，其余三格是本次请求时三个原生窗口的真实画面，标注各自的系统缩放。原生画面不是实时流，关闭对照框、调整参数后再次打开即可更新。建议试一下 `button` 的 `prefix`、`suffix` 和长标题，`icon-button` 清空 `label` 后切到 `circle`，以及 `checkbox` 的 `indeterminate`。
 
@@ -78,11 +78,22 @@ pnpm run gallery
 - 原生菜单在 `guyantools_native_ui_contract::menu` 中共用 `panels` 和 `apply`。各框架负责绘制、命中测试和焦点。指针动作 `menu-hover` / `menu-pick` 的参数为 `[层级, 行索引]`（均从零开始，包含分隔线），键盘动作 `menu-key` 传入键名。`menuPath` 和 `menuFocus` 是当前窗口的导航状态，不需要配置。
 - 展开父项不发出点击事件。选择叶子项后，事件面板先显示 `gt-click`（含 `id`），再显示 `gt-close`（`reason: "select"`）。关闭时清空展开路径，下一次从根菜单打开。
 
+## 组合生成组件
+
+Card、Toolbar、PanelHeader 使用同一个共享布局树生成器。TSX 解析器先确认 part、slot、条件渲染和 gt-button 依赖，Gallery 再从真实 Web Shadow DOM 读取布局；三个 Rust kit 只实现 Scene 绘制、文字测量和原生按钮输入。
+
+- Card：空 heading/footer 不生成 slot，卡片空白不可点击。
+- Toolbar：默认第一项放 leading，后续放 trailing；显式 slot 只允许 leading/main/trailing。
+- PanelHeader：actionLabel 为空时不生成按钮，有值时通过 child index 派发 gt-click。
+- 组合组件支持 Tab、Enter、Space、禁用、移出释放、失焦和 story 切换取消。
+
+四端对照新增 17-card、18-toolbar、19-panel-header；失败会写入 visual-report.json 和按 kit 定位 diff 图。
+
 ## 验证
 
 - `pnpm run gallery:test` 检查目录与 ui-core 的覆盖、本机服务及 Rust 行为测试。
 - `pnpm run gallery:verify` 额外构建并运行三个真实窗口，按浅色、深色切换所有示例，断言事件载荷与退出流程。请在图形桌面执行。
-- `pnpm run gallery:compare` 检查生成文件，在 Windows 上启动临时服务及三个真实窗口，自动操作 Gallery、检查半选状态及手写回退，将界面、16 张对照图和 `metrics.json` 写入 `output/native-port/gallery/`。需要最新的 `packages/ui-core/dist` 和桌面端 Electron。验证英文长按钮宽度、焦点描边、设置行标题与开关的占位、图标墨迹和悬停配色；系统未启用减少动效时，额外比较月牙图标的按压缩放。不是全图逐像素相等断言。
+- `pnpm run gallery:compare` 检查生成文件，在 Windows 上启动临时服务及三个真实窗口，自动操作 Gallery、检查半选状态及手写回退，将界面、19 组对照图和 `metrics.json` 写入 `output/native-port/gallery/`。需要最新的 `packages/ui-core/dist` 和桌面端 Electron。验证英文长按钮宽度、焦点描边、设置行标题与开关的占位、图标墨迹和悬停配色；系统未启用减少动效时，额外比较月牙图标的按压缩放。不是全图逐像素相等断言。
 - `cargo test --locked --manifest-path native_apps/crates/native-ui-kit-gpui/Cargo.toml` 运行单套组件测试，替换为 slint 或 wgpu 可以检查另外两套。组件库测试涉及真实字体、图形适配器和 Node 目录数据。
 - `pnpm --dir packages/ui-storybook run test:catalog` 与 `pnpm run native-components:test` 检查既有 Storybook 和 P0 设计 fixture。
 
