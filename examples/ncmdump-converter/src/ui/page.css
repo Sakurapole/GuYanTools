@@ -1,10 +1,6 @@
-:host {
-  display: block;
-  min-height: 100%;
+.ncmdump-page {
   color: var(--gt-color-text, #1f2329);
   background: var(--gt-color-surface, #f7f8fa);
-}
-.ncmdump-page {
   box-sizing: border-box;
   min-height: 100%;
   padding: 34px clamp(22px, 5vw, 72px);
@@ -79,6 +75,19 @@ button:disabled {
 .notice span {
   color: #6941c6;
   line-height: 1.55;
+}
+.tool-config {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  max-width: 980px;
+  margin: 0 auto 18px;
+  padding: 16px 20px;
+}
+.tool-config div {
+  display: grid;
+  gap: 5px;
 }
 .workspace {
   display: grid;

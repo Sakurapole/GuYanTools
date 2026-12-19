@@ -296,13 +296,21 @@ function main() {
     'ui-vue',
     'image-enhancement-ui',
     'knowledge-plugins',
+    'plugin-development-demo',
     'native-core',
     'native-apps',
   ];
+  const withPluginBuilds = process.argv.includes('--with-plugin-builds');
+  const startupTasks = withPluginBuilds
+    ? tasks
+    : tasks.filter(
+        ({ id }) =>
+          !['image-enhancement-ui', 'knowledge-plugins', 'plugin-development-demo'].includes(id)
+      );
   runBuildTasks({
     root,
     stateFile,
-    tasks: [...tasks].sort(
+    tasks: [...startupTasks].sort(
       (left, right) => taskOrder.indexOf(left.id) - taskOrder.indexOf(right.id)
     ),
     execute: executeTask,

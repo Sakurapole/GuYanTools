@@ -284,13 +284,14 @@ SDK 调用失败会携带稳定错误码，如 `PERMISSION_DENIED`、`QUOTA_EXCE
 
 第三方 Windows 工具包另有一条**用户确认**路径：安装、更新和回退前由主进程核对 Worker、清单与包内 EXE 的摘要并弹出系统警告。拒绝则不启用该版本。确认只准许这份包的 Worker 在独立于 L1 共享组的执行域运行，不能自授 trusted 或替代普通 L2 审核。实际启动 EXE 还需在权限页手动勾选 `process.execute`（默认不选）。EXE **不在 JS 沙箱中**，拥有当前用户的文件和网络权限，请只安装你信任的来源。
 
-仅支持 sandboxed pooled Worker。声明与权限必须同时出现。每个工具在 bin/ 下按平台提供单文件 EXE、实际文件 SHA-256（包括本地安装）及可选的固定开关白名单。例如：
+仅支持 sandboxed pooled Worker。声明与权限必须同时出现。工具可以使用 bundled EXE，也可以声明 `external: true`，由插件页面调用 `pickExecutable` 让用户选择本机 EXE；外部模式不要求包内存在二进制。bundled 模式需要平台路径和 SHA-256，二者都可以配置固定开关白名单。例如：
 
 ```json
 {
   "permissions": ["ui.contribute", "system.dialog", "files.read", "files.write", "process.execute"],
   "bundledProcesses": {
     "convert": {
+      "external": true,
       "platforms": { "win32-x64": "bin/win32-x64/convert.exe" },
       "sha256": { "win32-x64": "替换成 64 位十六进制摘要" },
       "flags": ["-d", "-o", "-r"]

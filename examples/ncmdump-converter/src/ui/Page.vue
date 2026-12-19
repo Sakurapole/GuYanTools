@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref } from 'vue';
 import type { FileGrant, PluginRuntimeApi } from '@guyantools/plugin-sdk';
 
 const props = defineProps<{ api: PluginRuntimeApi }>();
@@ -8,10 +8,37 @@ const outputGrant = ref<FileGrant | null>(null);
 const recursive = ref(true);
 const busy = ref(false);
 const status = ref<'idle' | 'running' | 'success' | 'warning' | 'error'>('idle');
-const message = ref('请选择 NCM 输入目录和音频输出目录。');
+const message = ref('请先配置 ncmdump.exe，然后选择 NCM 输入目录和音频输出目录。');
 const details = ref('');
 const permissionMessage = ref('');
-const canRun = computed(() => Boolean(inputGrant.value && outputGrant.value && !busy.value));
+const executableConfigured = ref(false);
+const executableName = ref('');
+const canRun = computed(() =>
+  Boolean(inputGrant.value && outputGrant.value && executableConfigured.value && !busy.value)
+);
+
+async function refreshExecutableStatus() {
+  try {
+    const result = await props.api.process.getStatus('ncmdump');
+    executableConfigured.value = result.configured && result.available;
+    executableName.value = result.name ?? '';
+  } catch {
+    executableConfigured.value = false;
+    executableName.value = '';
+  }
+}
+
+async function configureExecutable() {
+  permissionMessage.value = '';
+  try {
+    const result = await props.api.process.pickExecutable('ncmdump');
+    executableConfigured.value = result.configured && result.available;
+    executableName.value = result.name ?? '';
+    message.value = executableConfigured.value ? '已配置 ncmdump，可开始转换。' : message.value;
+  } catch (error) {
+    details.value = error instanceof Error ? error.message : String(error);
+  }
+}
 
 async function pickInput() {
   permissionMessage.value = '';
@@ -35,7 +62,9 @@ async function clearSelection() {
   inputGrant.value = null;
   outputGrant.value = null;
   status.value = 'idle';
-  message.value = '请选择 NCM 输入目录和音频输出目录。';
+  message.value = executableConfigured.value
+    ? '请选择 NCM 输入目录和音频输出目录。'
+    : '请先配置 ncmdump.exe，然后选择输入和输出目录。';
   details.value = '';
   permissionMessage.value = '';
 }
@@ -77,7 +106,7 @@ async function convert() {
       permissionMessage.value = '尚未批准“运行插件包内 EXE”权限，请在插件详情中确认后重试。';
       message.value = '需要用户确认外部工具权限。';
     } else if (text.includes('UNAVAILABLE')) {
-      message.value = '当前平台没有可用的 ncmdump.exe，请先安装带 Windows CLI 的插件包。';
+      message.value = '尚未配置可用的 ncmdump.exe，请点击上方“配置 EXE 路径”。';
     } else {
       message.value = '调用 ncmdump 失败，源文件未删除。';
     }
@@ -86,6 +115,10 @@ async function convert() {
     busy.value = false;
   }
 }
+
+onMounted(() => {
+  void refreshExecutableStatus();
+});
 
 async function openUpstream() {
   await props.api.system.openExternal('https://github.com/taurusxin/ncmdump');
@@ -113,9 +146,19 @@ onUnmounted(() => {
     <section class="notice" role="note">
       <strong>安全提示</strong>
       <span
-        >此插件会在你确认后运行包内
+        >此插件会在你确认后运行已配置的
         ncmdump.exe。程序以当前用户身份运行；目标文件可能被同名文件覆盖，源 NCM 不会被删除。</span
       >
+    </section>
+
+    <section class="tool-config card">
+      <div>
+        <span class="label">ncmdump 可执行文件</span
+        ><strong>{{ executableConfigured ? executableName : '尚未配置' }}</strong>
+      </div>
+      <button type="button" data-action-key="configure-executable" @click="configureExecutable">
+        {{ executableConfigured ? '更换路径' : '配置 EXE 路径' }}
+      </button>
     </section>
 
     <section class="workspace">

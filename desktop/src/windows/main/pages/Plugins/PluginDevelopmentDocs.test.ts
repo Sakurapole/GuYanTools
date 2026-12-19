@@ -194,6 +194,10 @@ describe('PluginDevelopmentDocs parsing, highlighting, and style contracts', () 
     expect(demoPageSource).not.toContain(nativeButtonTag);
     expect(demoPageSource).toContain('highlightPluginCodeLines');
     expect(demoPageSource).toContain('detectFileLanguage');
+    expect(demoPageSource).toContain('remoteWidgetSession');
+    expect(demoPageSource).toContain('mountRemotePage');
+    expect(demoPageSource).not.toContain('window.pluginHostApi.mountPage');
+    expect(demoPageSource).not.toContain('window.pluginHostApi?.unmountPage');
     expect(demoStyleSource).toContain(':global(html.dark .plugin-demo)');
     expect(demoStyleSource).toContain('.plugin-demo__file-btn::part(base)');
     expect(demoStyleSource).toContain('.plugin-demo__run-btn::part(base)');

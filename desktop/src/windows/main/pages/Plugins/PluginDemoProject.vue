@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import type { RemoteHostApi } from '@guyantools/plugin-sdk';
 import { useRouter } from 'vue-router';
 import type { InstalledPluginRecord, PluginPermission } from '@/contracts/plugin_host';
 import UiButton from '@/windows/main/components/ui/UiButton.vue';
 import UiScrollbar from '@/windows/main/components/ui/UiScrollbar.vue';
 import PluginActionIcon from './PluginActionIcon.vue';
 import PluginPermissionDialog from './PluginPermissionDialog.vue';
+import { remoteWidgetSession } from '../../widgets/home/remote_widget_session';
 import { detectFileLanguage, highlightPluginCodeLines } from './plugin_docs_content';
 
 import manifestSource from '../../../../../../examples/hello-plugin/guyantools.plugin.json?raw';
@@ -103,6 +105,7 @@ const plugin = ref<InstalledPluginRecord | null>(null);
 const selectedFile = ref<DemoSourceFile>(files[0]);
 const fileGroups = Array.from(new Set(files.map((file) => file.group)));
 const previewHost = ref<HTMLElement | null>(null);
+const previewSurface = ref<HTMLElement | null>(null);
 const sourceScrollbar = ref<InstanceType<typeof UiScrollbar> | null>(null);
 const busy = ref(false);
 const errorMessage = ref('');
@@ -121,6 +124,7 @@ const pendingPermissions = computed(() =>
 );
 let resizeObserver: ResizeObserver | null = null;
 let boundsTimers: ReturnType<typeof setTimeout>[] = [];
+let remoteSession: ReturnType<typeof remoteWidgetSession> | undefined;
 const isMounted = ref(false);
 
 function selectFile(file: DemoSourceFile): void {
@@ -131,35 +135,67 @@ function selectFile(file: DemoSourceFile): void {
   });
 }
 
-function readBounds() {
+function readPreviewSize() {
   const rect = previewHost.value?.getBoundingClientRect();
   if (!rect || rect.width <= 0 || rect.height <= 0) return null;
   return {
-    x: Math.round(rect.x),
-    y: Math.round(rect.y),
     width: Math.round(rect.width),
     height: Math.round(rect.height),
+    colSpan: 12,
+    rowSpan: 12,
+  };
+}
+
+function remotePageTransport(): RemoteHostApi {
+  const api = window.pluginHostApi;
+  return {
+    mountRemoteWidget: ({ pluginId, widgetId, width, height }) =>
+      api.mountRemotePage({ pluginId, pageId: widgetId, width, height }),
+    sendRemoteWidget: api.sendRemoteWidget,
+    readRemoteWidgetAsset: api.readRemoteWidgetAsset,
+    onRemoteWidgetFrame: api.onRemoteWidgetFrame,
   };
 }
 
 async function mountPreview() {
-  if (!plugin.value || !window.pluginHostApi) return;
-  const bounds = readBounds();
-  if (!bounds) return;
-  await window.pluginHostApi.mountPage(plugin.value.manifest.id, 'main', bounds);
+  if (!plugin.value || !window.pluginHostApi || !previewSurface.value) return;
+  const size = readPreviewSize();
+  if (!size) return;
+
+  remoteSession?.dispose();
+  const root =
+    previewSurface.value.shadowRoot ?? previewSurface.value.attachShadow({ mode: 'open' });
+  const session = remoteWidgetSession(root, remotePageTransport(), (state, reason) => {
+    if (state === 'ready') {
+      errorMessage.value = '';
+      return;
+    }
+    isMounted.value = false;
+    errorMessage.value =
+      reason === 'upgrade'
+        ? '当前插件使用旧版运行时，请升级到共享运行时版本。'
+        : reason === 'unavailable'
+          ? '当前插件尚未获准在共享运行时执行。'
+          : '插件共享页面加载失败，请重试。';
+  });
+  remoteSession = session;
   isMounted.value = true;
-  errorMessage.value = '';
+  await session.mount({
+    ...size,
+    pluginId: plugin.value.manifest.id,
+    widgetId: 'main',
+    instanceId: 'plugin-docs-demo',
+  });
 }
 
-async function updateBounds() {
-  if (!isMounted.value || !window.pluginHostApi) return;
-  const bounds = readBounds();
-  if (bounds) await window.pluginHostApi.updateMountedPageBounds(bounds);
+function updatePreviewSize() {
+  const size = readPreviewSize();
+  if (size) remoteSession?.resize(size);
 }
 
 function scheduleBounds() {
   boundsTimers.forEach((timer) => clearTimeout(timer));
-  boundsTimers = [0, 100, 300].map((delay) => setTimeout(() => void updateBounds(), delay));
+  boundsTimers = [0, 100, 300].map((delay) => setTimeout(updatePreviewSize, delay));
 }
 
 async function preparePreview() {
@@ -257,7 +293,8 @@ onBeforeUnmount(() => {
   copiedTimer = undefined;
   window.removeEventListener('resize', scheduleBounds);
   window.removeEventListener('scroll', scheduleBounds, true);
-  if (isMounted.value) void window.pluginHostApi?.unmountPage('guyantools.hello-plugin', 'main');
+  remoteSession?.dispose();
+  remoteSession = undefined;
 });
 </script>
 
@@ -444,6 +481,7 @@ onBeforeUnmount(() => {
           <span class="plugin-demo__sandbox-label">PluginHost Sandbox</span>
         </div>
         <div ref="previewHost" class="plugin-demo__preview-host">
+          <div ref="previewSurface" class="plugin-demo__preview-surface" />
           <div v-if="!isMounted" class="plugin-demo__placeholder">
             <div class="plugin-demo__launch-card">
               <span class="plugin-demo__launch-icon" aria-hidden="true">
@@ -478,7 +516,7 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <p class="plugin-demo__panel-foot">
-          <span>隔离 WebContentsView 运行，可在插件平台管理停用或卸载</span>
+          <span>共享 Remote UI 运行，可在插件平台管理停用或卸载</span>
         </p>
       </section>
     </main>

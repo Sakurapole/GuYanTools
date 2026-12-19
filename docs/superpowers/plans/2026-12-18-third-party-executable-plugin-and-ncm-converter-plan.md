@@ -52,4 +52,4 @@
 5. 在独立临时插件目录注册插件：未批准 process.execute 时调用被拒绝；批准后缺少 exe、错误摘要、超时和成功路径分别可观察。
 6. 运行桌面端时确认插件不出现在 desktop/resources/native-plugins/catalog.json，也不创建专属原生窗口。
 
-当前工作树未提交 ncmdump.exe，仅完成契约、构建、SHA-256/pack 拒绝路径与 broker 的 cmd.exe 受控 fixture 验证；没有声称真实 NCM 解密转换已通过。将上游 CLI 放入 bin/win32-x64/ 并通过 pack 后，才进行真实 NCM 样本人工验收。
+当前插件使用 external 模式：页面首次打开即可配置本机 ncmdump.exe，路径由宿主按插件持久化；包内 bundled EXE 仍作为可选 fallback。当前完成契约、构建、SHA-256/pack 拒绝路径与 broker fixture 验证；没有声称真实 NCM 解密转换已通过。

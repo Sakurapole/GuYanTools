@@ -22,12 +22,9 @@
   },
   "bundledProcesses": {
     "ncmdump": {
-      "platforms": {
-        "win32-x64": "bin/win32-x64/ncmdump.exe"
-      },
-      "sha256": {
-        "win32-x64": "765dc674b34dcdb813b47cbc433cfce67796e760f9df7544b403557553abe4da"
-      },
+      "external": true,
+      "platforms": {},
+      "sha256": {},
       "flags": ["-d", "-o", "-r"]
     }
   },

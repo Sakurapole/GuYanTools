@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "guyantools-plugin build",
+    "dev": "guyantools-plugin dev",
     "validate": "guyantools-plugin validate",
     "test": "guyantools-plugin build && guyantools-plugin test",
     "pack": "guyantools-plugin pack"

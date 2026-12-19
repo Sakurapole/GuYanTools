@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "node ../../../../scripts/build-image-enhancement.cjs",
+    "dev": "node ../../../../packages/plugin-cli/dist/index.js dev",
     "validate": "node ../../../../packages/plugin-cli/dist/index.js validate",
     "doctor": "node ../../../../packages/plugin-cli/dist/index.js doctor",
     "test": "node ../../../../packages/plugin-cli/dist/index.js test",

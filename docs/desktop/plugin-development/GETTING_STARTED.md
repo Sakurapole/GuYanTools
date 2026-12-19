@@ -61,7 +61,7 @@ pnpm run pack
 
 ## 运行与调试
 
-`pnpm run dev` 预览带源码映射的构建结果，监听 `127.0.0.1`，写入 `.guyantools/plugin.dev.json`。修改后重启预览。它不是独立网页，不会授予执行资格；不要把 URL 或会话令牌写进生产清单。详见[工具链与 Mock](TOOLING.md)。
+`pnpm run dev` 启动只监听 `127.0.0.1` 的本地开发会话，写入 `.guyantools/plugin.dev.json`。开发态桌面启动不会编译插件；先在插件目录运行该命令，再在桌面端注册/连接本地开发目录。源码保存后 CLI 会重新构建并重新连接活动 Worker，页面下次加载即可看到更新。开发会话只在未打包桌面端有效，不要把 URL 或会话令牌写进生产清单。详见[工具链与 Mock](TOOLING.md)。
 
 ## 下一步
 

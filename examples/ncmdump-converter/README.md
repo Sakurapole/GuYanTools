@@ -9,15 +9,11 @@
 - 上游许可证：MIT
 - 本插件只维护 GUI、manifest 和 GuYanTools SDK 适配；不修改 ncmdump 转换逻辑。
 
-## 本地准备
+## 配置 ncmdump
 
-将经过校验的 Windows x64 CLI 放到：
+插件页面提供“配置 EXE 路径”按钮。首次使用时直接选择你本机的 `ncmdump.exe`，路径会由 GuYanTools 按插件保存，不需要手动复制到插件目录。
 
-```text
-bin/win32-x64/ncmdump.exe
-```
-
-二进制不提交到本仓库。发布脚本应从固定上游 ref 获取资产、验证 SHA-256 后再放入发布包；manifest 已固定 ncmdump v2.0.0 Windows x64 CLI 的 SHA-256，pack 会再次校验实际文件。
+发布包也可以包含经过 SHA-256 校验的 bundled CLI 作为默认 fallback；当前示例将 EXE 配置为外部路径模式。
 
 ## 运行
 

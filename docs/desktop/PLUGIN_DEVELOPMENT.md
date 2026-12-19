@@ -40,6 +40,6 @@ pooled Worker 构建输出固定为 `dist/worker.js`，manifest 会被复制到 
 
 ## 包内 EXE 的第三方插件
 
-第三方 Windows 工具包安装、更新和回退前由主进程核对 Worker、清单与包内 EXE 的摘要并弹出系统警告。用户拒绝则不启用该版本；实际启动 EXE 还需在权限页手动勾选 process.execute，该项默认不选。EXE 不在 JS 沙箱中，以当前用户身份运行，可能访问系统资源。
+第三方 Windows 工具包可以使用 bundled EXE，也可以声明 `external: true`。external 模式不要求插件包内存在 EXE；插件页面调用 `api.process.pickExecutable(executableId)` 打开文件选择器，宿主按插件持久化用户选择的路径。安装、更新和回退前仍由主进程核对 Worker 和清单；实际启动 EXE 还需在权限页手动勾选 `process.execute`，该项默认不选。EXE 不在 JS 沙箱中，以当前用户身份运行，可能访问系统资源。
 
 插件代码只通过 api.process.run 调用 manifest 已声明的 executable ID，文件参数必须来自用户选择的 FileGrant；不能使用 Node、Electron、shell、任意外部路径、cwd 或 env。该能力不等同于 trusted native，不能声明 ui.native-window。示例见 [NCM 音频转换](../../examples/ncmdump-converter/README.md)。

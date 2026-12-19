@@ -48,7 +48,7 @@ pnpm exec guyantools-plugin doctor
 
 两行应一致。若与目标宿主的[审批记录](../../../desktop/src/main/plugin-host/execution/approved_workers.json)不同，交由平台维护者审核实际发行产物。SDK、依赖、源码映射和构建选项都可能改变摘要。**不要手改索引、复用别人的插件 ID 或把自己的摘要当作批准。**
 
-`pnpm run dev` 提供本地预览，生成带源码映射的模块。`.guyantools/plugin.dev.json` 中的 `workerUrl` 指向 `/worker.js`；兼容字段 `uiUrl` 指向清单，不是页面地址。重启预览以应用修改，不承诺自动热替换。正式交付要重新 `build`、`validate`、`pack`，不要直接使用预览文件。
+`pnpm run dev` 启动本地预览并生成带源码映射的模块。`.guyantools/plugin.dev.json` 中的 `workerUrl` 指向 `/worker.js`；兼容字段 `uiUrl` 指向清单，不是页面地址。CLI 监听源码变化，重新构建后通过 DevChannel 重新连接活动 Worker；桌面端开发模式会从开发会话读取 Worker，而不是重新编译所有插件。正式交付要重新 `build`、`validate`、`pack`，不要直接使用预览文件。
 
 ## 编辑器补全与版本诊断
 

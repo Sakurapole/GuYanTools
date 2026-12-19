@@ -8,20 +8,20 @@ GuYanTools 插件运行在受限的 Electron WebContentsView 中。插件可以�
 
 ## 1. 能力总览
 
-| 范围         | 当前能力                                                                                                                          |
-| ------------ | --------------------------------------------------------------------------------------------------------------------------------- |
-| UI 框架      | Vue 3、React；任意能使用标准 Custom Elements 的前端框架也可接入                                                                   |
-| 共享 UI      | Stencil `@guyantools/ui-core`、Vue 兼容包 `@guyantools/ui-vue`，以及插件 facade `@guyantools/plugin-ui`                           |
-| 主题         | 读取 light/dark 主题描述，订阅主题变更                                                                                            |
-| 页面         | 通过 `contributes.pages` 注册插件页面；由宿主路由加载 sandboxed UI                                                                |
-| Worker       | `ui`、`worker`、`hybrid` runtime；第三方 worker 必须是 sandboxed `worker.html`，由受控 preload 提供 SDK                           |
-| 数据与文件   | 插件私有存储、受时限/目录约束的 FileGrant、目录选择、读取和写入                                                                   |
-| 网络与下载   | 受权限控制的 HTTP(S) 请求、重定向控制、直链下载到 FileGrant                                                                       |
-| 任务与媒体   | 插件任务队列、媒体探测、转码、预览代理、媒体标签写入                                                                              |
-| 受控外部工具 | 普通第三方插件可声明包内 Windows EXE，并在用户明确批准 process.execute 后通过 broker 运行；不提供 shell、任意路径或 native window |
-| 其他宿主能力 | 导航、命令分发、通知、日志、插件私有 secrets；命令可由 UI 或 sandboxed worker 注册并返回结果                                      |
-| 本地开发     | 插件自有 Vite Server、127.0.0.1 DevSession、热更新、桌面端连接/重连/停止                                                          |
-| 交付         | 校验、构建、zip 打包、SHA-256、GitHub Release、Marketplace PR 或 direct 更新                                                      |
+| 范围         | 当前能力                                                                                                                                                                                |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| UI 框架      | Vue 3、React；任意能使用标准 Custom Elements 的前端框架也可接入                                                                                                                         |
+| 共享 UI      | Stencil `@guyantools/ui-core`、Vue 兼容包 `@guyantools/ui-vue`，以及插件 facade `@guyantools/plugin-ui`                                                                                 |
+| 主题         | 读取 light/dark 主题描述，订阅主题变更                                                                                                                                                  |
+| 页面         | 通过 `contributes.pages` 注册插件页面；由宿主路由加载 sandboxed UI                                                                                                                      |
+| Worker       | `ui`、`worker`、`hybrid` runtime；第三方 worker 必须是 sandboxed `worker.html`，由受控 preload 提供 SDK                                                                                 |
+| 数据与文件   | 插件私有存储、受时限/目录约束的 FileGrant、目录选择、读取和写入                                                                                                                         |
+| 网络与下载   | 受权限控制的 HTTP(S) 请求、重定向控制、直链下载到 FileGrant                                                                                                                             |
+| 任务与媒体   | 插件任务队列、媒体探测、转码、预览代理、媒体标签写入                                                                                                                                    |
+| 受控外部工具 | 普通第三方插件可声明 bundled Windows EXE，或声明 external: true 后在插件页面让用户选择本机 EXE；用户明确批准 process.execute 后通过 broker 运行，不提供 shell、任意路径或 native window |
+| 其他宿主能力 | 导航、命令分发、通知、日志、插件私有 secrets；命令可由 UI 或 sandboxed worker 注册并返回结果                                                                                            |
+| 本地开发     | 插件自有 Vite Server、127.0.0.1 DevSession、热更新、桌面端连接/重连/停止                                                                                                                |
+| 交付         | 校验、构建、zip 打包、SHA-256、GitHub Release、Marketplace PR 或 direct 更新                                                                                                            |
 
 ## 2. 快速开始
 
@@ -192,13 +192,13 @@ await window.pluginAPI.commands.register('example.media-tool.resolve', async (pa
 
 ## 7. 本地热加载开发
 
-`pnpm run dev` 启动插件自己的 Vite Server，固定监听 `127.0.0.1`。CLI 识别 Vite 实际端口后创建：
+`pnpm run dev` 启动插件自己的 Vite Server，固定监听 `127.0.0.1`。开发态桌面启动不再编译插件；CLI 识别 Vite 实际端口后创建：
 
 ```text
 .guyantools/plugin.dev.json
 ```
 
-其中包含插件 ID、loopback UI/Worker URL 和随机 session token。桌面端的 DevChannel 首选 Windows named pipe，必要时回退到带 token 校验的 loopback HTTP；只接受活动 DevSession 的 `127.0.0.1:<port>` URL。停止 CLI、连接失败或窗口关闭会清理 session，运行时回退到已安装插件的静态入口。
+其中包含插件 ID、loopback UI/Worker URL 和随机 session token。桌面端的 DevChannel 首选 Windows named pipe，必要时回退到带 token 校验的 loopback HTTP；只接受活动 DevSession 的 `127.0.0.1:<port>` URL。CLI 监听源码变化，重新构建后通过 DevChannel 重新连接活动 Worker；停止 CLI、连接失败或窗口关闭会清理 session。未连接开发会话时，运行时使用当前已注册的静态入口；打包桌面端始终使用 `resources/` 中的插件产物。
 
 在桌面端“插件”页面的已安装插件区域选择本地 checkout 后，可连接、重连或停止 DevSession。Marketplace 记录不会自动被当作本地开发目录。
 
