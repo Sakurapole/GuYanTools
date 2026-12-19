@@ -1446,7 +1446,6 @@ version = "0.1.0"
 dependencies = [
  "guyantools-native-screenshot-contract",
  "guyantools-runtime-sdk",
- "image",
  "serde",
  "serde_json",
  "slint",
