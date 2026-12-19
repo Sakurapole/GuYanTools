@@ -12,6 +12,9 @@ fn generated_is_opt_in_and_rejects_unknown_or_stale_stories() {
         "button",
         "icon-button",
         "setting-row",
+        "card",
+        "toolbar",
+        "panel-header",
     ] {
         assert!(g.set_story(
             json!({"component":id,"revision":2,"props":{},"implementation":"generated"})
@@ -20,6 +23,9 @@ fn generated_is_opt_in_and_rejects_unknown_or_stale_stories() {
     }
     assert!(!g.set_story(
         json!({"component":"tabs","revision":3,"props":{},"implementation":"generated"})
+    ));
+    assert!(!g.set_story(
+        json!({"component":"input","revision":4,"props":{},"implementation":"generated"})
     ));
     assert!(!g.set_story(json!({"component":"button","revision":1,"props":{}})));
     assert!(g.generated());

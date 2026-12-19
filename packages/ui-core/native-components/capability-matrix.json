@@ -1,0 +1,548 @@
+{
+  "$schema": "./capability-matrix.schema.json",
+  "version": "1.0.0",
+  "components": {
+    "gt-action-confirm": {
+      "status": "native-required",
+      "family": "action",
+      "gaps": ["POINTER_CAPTURE_REQUIRED", "TIMER_LIFECYCLE_REQUIRED"],
+      "promotion": "native-candidate",
+      "backends": {
+        "slint": "ready",
+        "gpui": "ready",
+        "wgpu": "ready"
+      }
+    },
+    "gt-activity-wave": {
+      "status": "contract-only",
+      "family": "motion",
+      "promotion": "gallery-only"
+    },
+    "gt-animated-number": {
+      "status": "contract-only",
+      "family": "motion",
+      "promotion": "gallery-only"
+    },
+    "gt-animated-timeline": {
+      "status": "native-required",
+      "family": "motion",
+      "gaps": ["MOTION_TIMELINE_REQUIRED"],
+      "promotion": "native-candidate",
+      "backends": {
+        "slint": "ready",
+        "gpui": "ready",
+        "wgpu": "ready"
+      }
+    },
+    "gt-button": {
+      "status": "constrained-generated",
+      "family": "action",
+      "promotion": "gallery-only"
+    },
+    "gt-card": {
+      "status": "constrained-generated",
+      "family": "composition",
+      "promotion": "gallery-only"
+    },
+    "gt-checkbox": {
+      "status": "constrained-generated",
+      "family": "selection",
+      "promotion": "gallery-only"
+    },
+    "gt-color-picker": {
+      "status": "native-required",
+      "family": "platform",
+      "gaps": ["POPUP_LIFECYCLE_REQUIRED", "DRAG_CAPTURE_REQUIRED"],
+      "promotion": "native-candidate",
+      "backends": {
+        "slint": "ready",
+        "gpui": "ready",
+        "wgpu": "ready"
+      }
+    },
+    "gt-command-palette": {
+      "status": "native-required",
+      "family": "navigation",
+      "gaps": ["IME_REQUIRED", "KEYBOARD_NAVIGATION_REQUIRED", "POPUP_LIFECYCLE_REQUIRED"],
+      "promotion": "native-candidate",
+      "backends": {
+        "slint": "ready",
+        "gpui": "ready",
+        "wgpu": "ready"
+      }
+    },
+    "gt-compare-slider": {
+      "status": "native-required",
+      "family": "form",
+      "gaps": ["DRAG_CAPTURE_REQUIRED"],
+      "promotion": "native-candidate",
+      "backends": {
+        "slint": "ready",
+        "gpui": "ready",
+        "wgpu": "ready"
+      }
+    },
+    "gt-completion-burst": {
+      "status": "blocked",
+      "family": "motion",
+      "gaps": ["PARTICLE_TIMELINE_UNVERIFIED"],
+      "reason": "粒子数量与触发周期尚无可验证的原生时序约定。",
+      "unblock": "验证重复触发、减少动效和卸载取消。",
+      "review": "2027-01-31",
+      "promotion": "gallery-only"
+    },
+    "gt-date-picker": {
+      "status": "native-required",
+      "family": "time",
+      "gaps": ["POPUP_LIFECYCLE_REQUIRED", "DATE_FORMAT_REQUIRED"],
+      "promotion": "native-candidate",
+      "backends": {
+        "slint": "ready",
+        "gpui": "ready",
+        "wgpu": "ready"
+      }
+    },
+    "gt-date-time-picker": {
+      "status": "native-required",
+      "family": "time",
+      "gaps": ["POPUP_LIFECYCLE_REQUIRED", "DATE_FORMAT_REQUIRED"],
+      "promotion": "native-candidate",
+      "backends": {
+        "slint": "ready",
+        "gpui": "ready",
+        "wgpu": "ready"
+      }
+    },
+    "gt-dialog": {
+      "status": "native-required",
+      "family": "popup",
+      "gaps": ["POPUP_LIFECYCLE_REQUIRED"],
+      "promotion": "native-candidate",
+      "backends": {
+        "slint": "ready",
+        "gpui": "ready",
+        "wgpu": "ready"
+      }
+    },
+    "gt-disclosure": {
+      "status": "native-required",
+      "family": "layout",
+      "gaps": ["COLLAPSE_MOTION_REQUIRED"],
+      "promotion": "native-candidate",
+      "backends": {
+        "slint": "ready",
+        "gpui": "ready",
+        "wgpu": "ready"
+      }
+    },
+    "gt-drawer": {
+      "status": "native-required",
+      "family": "popup",
+      "gaps": ["POPUP_LIFECYCLE_REQUIRED"],
+      "promotion": "native-candidate",
+      "backends": {
+        "slint": "ready",
+        "gpui": "ready",
+        "wgpu": "ready"
+      }
+    },
+    "gt-empty-state": {
+      "status": "contract-only",
+      "family": "display",
+      "promotion": "gallery-only"
+    },
+    "gt-expandable-card": {
+      "status": "native-required",
+      "family": "layout",
+      "gaps": ["COLLAPSE_MOTION_REQUIRED"],
+      "promotion": "native-candidate",
+      "backends": {
+        "slint": "ready",
+        "gpui": "ready",
+        "wgpu": "ready"
+      }
+    },
+    "gt-field": {
+      "status": "contract-only",
+      "family": "display",
+      "promotion": "gallery-only"
+    },
+    "gt-file-icon": {
+      "status": "contract-only",
+      "family": "display",
+      "promotion": "gallery-only"
+    },
+    "gt-file-input": {
+      "status": "native-required",
+      "family": "platform",
+      "gaps": ["FILE_SERVICE_REQUIRED"],
+      "promotion": "native-candidate",
+      "backends": {
+        "slint": "ready",
+        "gpui": "ready",
+        "wgpu": "ready"
+      }
+    },
+    "gt-font-picker": {
+      "status": "native-required",
+      "family": "platform",
+      "gaps": ["FONT_SERVICE_REQUIRED", "POPUP_LIFECYCLE_REQUIRED"],
+      "promotion": "native-candidate",
+      "backends": {
+        "slint": "ready",
+        "gpui": "ready",
+        "wgpu": "ready"
+      }
+    },
+    "gt-icon-button": {
+      "status": "constrained-generated",
+      "family": "action",
+      "promotion": "gallery-only"
+    },
+    "gt-input": {
+      "status": "native-required",
+      "family": "form",
+      "gaps": ["IME_REQUIRED", "PLATFORM_FOCUS_REQUIRED"],
+      "promotion": "native-candidate",
+      "backends": {
+        "slint": "ready",
+        "gpui": "ready",
+        "wgpu": "ready"
+      }
+    },
+    "gt-link": {
+      "status": "native-required",
+      "family": "navigation",
+      "gaps": ["HOST_NAVIGATION_REQUIRED"],
+      "promotion": "native-candidate",
+      "backends": {
+        "slint": "ready",
+        "gpui": "ready",
+        "wgpu": "ready"
+      }
+    },
+    "gt-liquid-progress": {
+      "status": "contract-only",
+      "family": "motion",
+      "promotion": "gallery-only"
+    },
+    "gt-magnetic-dock": {
+      "status": "native-required",
+      "family": "motion",
+      "gaps": ["POINTER_TRACKING_REQUIRED"],
+      "promotion": "native-candidate",
+      "backends": {
+        "slint": "ready",
+        "gpui": "ready",
+        "wgpu": "ready"
+      }
+    },
+    "gt-menu": {
+      "status": "native-required",
+      "family": "menu",
+      "gaps": ["KEYBOARD_NAVIGATION_REQUIRED", "POPUP_LIFECYCLE_REQUIRED"],
+      "promotion": "native-candidate",
+      "backends": {
+        "slint": "ready",
+        "gpui": "ready",
+        "wgpu": "ready"
+      }
+    },
+    "gt-menu-divider": {
+      "status": "contract-only",
+      "family": "display",
+      "promotion": "gallery-only"
+    },
+    "gt-menu-item": {
+      "status": "native-required",
+      "family": "menu",
+      "gaps": ["KEYBOARD_NAVIGATION_REQUIRED", "POPUP_LIFECYCLE_REQUIRED"],
+      "promotion": "native-candidate",
+      "backends": {
+        "slint": "ready",
+        "gpui": "ready",
+        "wgpu": "ready"
+      }
+    },
+    "gt-morph-icon": {
+      "status": "native-required",
+      "family": "motion",
+      "gaps": ["MOTION_TIMELINE_REQUIRED"],
+      "promotion": "native-candidate",
+      "backends": {
+        "slint": "ready",
+        "gpui": "ready",
+        "wgpu": "ready"
+      }
+    },
+    "gt-panel-header": {
+      "status": "constrained-generated",
+      "family": "composition",
+      "promotion": "gallery-only"
+    },
+    "gt-popup-surface": {
+      "status": "native-required",
+      "family": "popup",
+      "gaps": ["POPUP_LIFECYCLE_REQUIRED"],
+      "promotion": "native-candidate",
+      "backends": {
+        "slint": "ready",
+        "gpui": "ready",
+        "wgpu": "ready"
+      }
+    },
+    "gt-progress-ring": {
+      "status": "contract-only",
+      "family": "motion",
+      "promotion": "gallery-only"
+    },
+    "gt-radial-menu": {
+      "status": "native-required",
+      "family": "menu",
+      "gaps": ["KEYBOARD_NAVIGATION_REQUIRED", "POPUP_LIFECYCLE_REQUIRED"],
+      "promotion": "native-candidate",
+      "backends": {
+        "slint": "ready",
+        "gpui": "ready",
+        "wgpu": "ready"
+      }
+    },
+    "gt-radio": {
+      "status": "constrained-generated",
+      "family": "selection",
+      "promotion": "gallery-only"
+    },
+    "gt-range": {
+      "status": "native-required",
+      "family": "form",
+      "gaps": ["DRAG_CAPTURE_REQUIRED"],
+      "promotion": "native-candidate",
+      "backends": {
+        "slint": "ready",
+        "gpui": "ready",
+        "wgpu": "ready"
+      }
+    },
+    "gt-reorder-list": {
+      "status": "native-required",
+      "family": "hierarchy",
+      "gaps": ["DRAG_CAPTURE_REQUIRED", "KEYBOARD_NAVIGATION_REQUIRED"],
+      "promotion": "native-candidate",
+      "backends": {
+        "slint": "ready",
+        "gpui": "ready",
+        "wgpu": "ready"
+      }
+    },
+    "gt-scrollbar": {
+      "status": "native-required",
+      "family": "platform",
+      "gaps": ["SCROLL_VIEWPORT_REQUIRED", "DRAG_CAPTURE_REQUIRED"],
+      "promotion": "native-candidate",
+      "backends": {
+        "slint": "ready",
+        "gpui": "ready",
+        "wgpu": "ready"
+      }
+    },
+    "gt-select": {
+      "status": "native-required",
+      "family": "form",
+      "gaps": ["POPUP_LIFECYCLE_REQUIRED", "KEYBOARD_NAVIGATION_REQUIRED"],
+      "promotion": "native-candidate",
+      "backends": {
+        "slint": "ready",
+        "gpui": "ready",
+        "wgpu": "ready"
+      }
+    },
+    "gt-setting-row": {
+      "status": "constrained-generated",
+      "family": "layout",
+      "promotion": "gallery-only"
+    },
+    "gt-shared-layout": {
+      "status": "blocked",
+      "family": "motion",
+      "gaps": ["CROSS_ELEMENT_MEASUREMENT"],
+      "reason": "依赖 DOM 节点的跨帧测量与匹配。",
+      "unblock": "定义原生布局快照、匹配键和取消规则并验证重排。",
+      "review": "2027-01-31",
+      "promotion": "gallery-only"
+    },
+    "gt-skeleton-morph": {
+      "status": "contract-only",
+      "family": "motion",
+      "promotion": "gallery-only"
+    },
+    "gt-slider-field": {
+      "status": "native-required",
+      "family": "form",
+      "gaps": ["DRAG_CAPTURE_REQUIRED"],
+      "promotion": "native-candidate",
+      "backends": {
+        "slint": "ready",
+        "gpui": "ready",
+        "wgpu": "ready"
+      }
+    },
+    "gt-spotlight": {
+      "status": "native-required",
+      "family": "motion",
+      "gaps": ["POINTER_TRACKING_REQUIRED"],
+      "promotion": "native-candidate",
+      "backends": {
+        "slint": "ready",
+        "gpui": "ready",
+        "wgpu": "ready"
+      }
+    },
+    "gt-state-card": {
+      "status": "native-required",
+      "family": "layout",
+      "gaps": ["ACTION_SLOT_REQUIRED"],
+      "promotion": "native-candidate",
+      "backends": {
+        "slint": "ready",
+        "gpui": "ready",
+        "wgpu": "ready"
+      }
+    },
+    "gt-status-beacon": {
+      "status": "native-required",
+      "family": "motion",
+      "gaps": ["MOTION_TIMELINE_REQUIRED"],
+      "promotion": "native-candidate",
+      "backends": {
+        "slint": "ready",
+        "gpui": "ready",
+        "wgpu": "ready"
+      }
+    },
+    "gt-stream-text": {
+      "status": "native-required",
+      "family": "motion",
+      "gaps": ["ASYNC_LAYOUT_REQUIRED"],
+      "promotion": "native-candidate",
+      "backends": {
+        "slint": "ready",
+        "gpui": "ready",
+        "wgpu": "ready"
+      }
+    },
+    "gt-suggest-input": {
+      "status": "native-required",
+      "family": "form",
+      "gaps": ["IME_REQUIRED", "POPUP_LIFECYCLE_REQUIRED"],
+      "promotion": "native-candidate",
+      "backends": {
+        "slint": "ready",
+        "gpui": "ready",
+        "wgpu": "ready"
+      }
+    },
+    "gt-switch": {
+      "status": "constrained-generated",
+      "family": "selection",
+      "promotion": "gallery-only"
+    },
+    "gt-tabs": {
+      "status": "native-required",
+      "family": "navigation",
+      "gaps": ["KEYBOARD_NAVIGATION_REQUIRED"],
+      "promotion": "native-candidate",
+      "backends": {
+        "slint": "ready",
+        "gpui": "ready",
+        "wgpu": "ready"
+      }
+    },
+    "gt-tag-chip": {
+      "status": "contract-only",
+      "family": "display",
+      "promotion": "gallery-only"
+    },
+    "gt-textarea": {
+      "status": "native-required",
+      "family": "form",
+      "gaps": ["IME_REQUIRED", "PLATFORM_FOCUS_REQUIRED"],
+      "promotion": "native-candidate",
+      "backends": {
+        "slint": "ready",
+        "gpui": "ready",
+        "wgpu": "ready"
+      }
+    },
+    "gt-time-picker": {
+      "status": "native-required",
+      "family": "time",
+      "gaps": ["POPUP_LIFECYCLE_REQUIRED", "DATE_FORMAT_REQUIRED"],
+      "promotion": "native-candidate",
+      "backends": {
+        "slint": "ready",
+        "gpui": "ready",
+        "wgpu": "ready"
+      }
+    },
+    "gt-toast-stack": {
+      "status": "native-required",
+      "family": "popup",
+      "gaps": ["TIMER_LIFECYCLE_REQUIRED"],
+      "promotion": "native-candidate",
+      "backends": {
+        "slint": "ready",
+        "gpui": "ready",
+        "wgpu": "ready"
+      }
+    },
+    "gt-toolbar": {
+      "status": "constrained-generated",
+      "family": "composition",
+      "promotion": "gallery-only"
+    },
+    "gt-tooltip": {
+      "status": "native-required",
+      "family": "popup",
+      "gaps": ["POPUP_LIFECYCLE_REQUIRED"],
+      "promotion": "native-candidate",
+      "backends": {
+        "slint": "ready",
+        "gpui": "ready",
+        "wgpu": "ready"
+      }
+    },
+    "gt-transfer-box": {
+      "status": "native-required",
+      "family": "hierarchy",
+      "gaps": ["MULTI_SELECTION_REQUIRED"],
+      "promotion": "native-candidate",
+      "backends": {
+        "slint": "ready",
+        "gpui": "ready",
+        "wgpu": "ready"
+      }
+    },
+    "gt-tree": {
+      "status": "native-required",
+      "family": "hierarchy",
+      "gaps": ["DRAG_CAPTURE_REQUIRED", "KEYBOARD_NAVIGATION_REQUIRED"],
+      "promotion": "native-candidate",
+      "backends": {
+        "slint": "ready",
+        "gpui": "ready",
+        "wgpu": "ready"
+      }
+    },
+    "gt-tree-node-item": {
+      "status": "native-required",
+      "family": "hierarchy",
+      "gaps": ["DRAG_CAPTURE_REQUIRED", "KEYBOARD_NAVIGATION_REQUIRED"],
+      "promotion": "native-candidate",
+      "backends": {
+        "slint": "ready",
+        "gpui": "ready",
+        "wgpu": "ready"
+      }
+    }
+  }
+}

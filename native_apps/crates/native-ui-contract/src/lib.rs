@@ -1,9 +1,14 @@
 use serde::{Deserialize, Serialize};
 pub mod adapter;
 pub mod component_ids;
+pub mod components;
 pub mod fixture_runner;
 pub mod gallery;
+#[path = "generated/capabilities.rs"]
+pub mod generated;
 pub mod menu;
+#[path = "generated/native_required.rs"]
+pub mod native_required;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ComponentDesignFixture {
@@ -62,6 +67,19 @@ mod tests {
             .iter()
             .all(|sample| !sample.token_refs.is_empty()));
         assert_eq!(component_ids::DESIGN_LANGUAGE_VERSION, fixture.version);
+    }
+
+    #[test]
+    fn capability_matrix_exposes_native_required_skeletons() {
+        assert!(generated::supports_generated("button"));
+        assert!(!generated::supports_generated("input"));
+        assert_eq!(
+            generated::status("completion-burst"),
+            Some(generated::Status::Blocked)
+        );
+        let input = native_required::skeleton("input").expect("input skeleton");
+        assert!(input.gaps.contains(&"IME_REQUIRED"));
+        assert!(native_required::skeleton("button").is_none());
     }
 
     #[test]

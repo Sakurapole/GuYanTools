@@ -3,6 +3,47 @@ use std::time::Instant;
 /// Finite, interruptible transition for controlled switch values. Neither the
 /// shared driver nor the model owns a timer: each view requests its next frame.
 #[derive(Default)]
+pub struct ScalarMotion {
+    start: Option<Instant>,
+    from: f32,
+    target: f32,
+}
+
+impl ScalarMotion {
+    pub fn frame(
+        &mut self,
+        now: Instant,
+        target: f32,
+        reduced: bool,
+        ms: u64,
+        curve: [f32; 4],
+    ) -> (f32, bool) {
+        let target = target.clamp(0., 1.);
+        if reduced || ms == 0 {
+            self.target = target;
+            self.from = target;
+            self.start = None;
+            return (target, false);
+        }
+        if self.start.is_none() && (self.target - target).abs() > f32::EPSILON {
+            self.from = self.target;
+            self.target = target;
+            self.start = Some(now);
+        }
+        let Some(start) = self.start else {
+            return (self.target, false);
+        };
+        let elapsed = now.saturating_duration_since(start).as_secs_f32() * 1000. / ms as f32;
+        if elapsed >= 1. {
+            self.start = None;
+            self.from = self.target;
+            return (self.target, false);
+        }
+        (self.from + (self.target - self.from) * ease(elapsed, curve), true)
+    }
+}
+
+#[derive(Default)]
 pub struct SwitchMotion {
     start: Option<Instant>,
     from: f32,
@@ -63,6 +104,19 @@ impl SwitchMotion {
         }
         (position, self.start.is_some())
     }
+}
+
+#[test]
+fn scalar_motion_interpolates_press_state_and_honors_reduced_motion() {
+    use std::time::Duration;
+    let mut tween = ScalarMotion::default();
+    let start = Instant::now();
+    assert_eq!(tween.frame(start, 0., false, 120, [0.2, 0.8, 0.2, 1.]), (0., false));
+    let (_, running) = tween.frame(start + Duration::from_millis(1), 1., false, 120, [0.2, 0.8, 0.2, 1.]);
+    assert!(running);
+    let (middle, running) = tween.frame(start + Duration::from_millis(60), 1., false, 120, [0.2, 0.8, 0.2, 1.]);
+    assert!(middle > 0. && middle < 1. && running);
+    assert_eq!(tween.frame(start + Duration::from_millis(61), 0., true, 120, [0.2, 0.8, 0.2, 1.]), (0., false));
 }
 
 #[test]

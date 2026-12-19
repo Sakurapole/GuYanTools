@@ -1,4 +1,5 @@
 //! Line-delimited story transport for native preview windows. UI threads never block on stdin.
+use crate::generated;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
@@ -9,7 +10,8 @@ use std::{
 pub mod input;
 mod interaction;
 mod motion;
-pub use motion::SwitchMotion;
+pub mod tree;
+pub use motion::{ScalarMotion, SwitchMotion};
 #[cfg(test)]
 mod tests;
 
@@ -57,6 +59,15 @@ impl Default for Gallery {
     }
 }
 
+pub fn reduce(
+    component: &str,
+    props: &mut Value,
+    action: &str,
+    value: Value,
+) -> Vec<(String, Value)> {
+    interaction::apply(component, props, action, value)
+}
+
 impl Gallery {
     pub fn new() -> Self {
         let mut gallery = Self::default();
@@ -100,10 +111,8 @@ impl Gallery {
             || story.component.is_empty()
             || story.revision < self.story.revision
             || (story.implementation == Implementation::Generated
-                && !matches!(
-                    story.component.as_str(),
-                    "switch" | "radio" | "checkbox" | "button" | "icon-button" | "setting-row"
-                ))
+                && !tree::supports(&story.component)
+                && !generated::supports_generated(&story.component))
         {
             return false;
         }
@@ -142,6 +151,14 @@ impl Gallery {
         changed
     }
     pub fn dispatch(&mut self, action: &str, value: Value) {
+        if self.generated() && tree::supports(self.component()) {
+            if action == "child" {
+                if let Some(detail) = tree::click(self.component(), self.props(), &value) {
+                    self.send(json!({"type":"event","name":"gt-click","detail":detail,"props":self.props()}));
+                }
+            }
+            return;
+        }
         if self.generated()
             && self.component() == "radio"
             && self.props()["checked"] == true
@@ -149,10 +166,12 @@ impl Gallery {
         {
             return;
         }
-        for (event, detail) in
-            interaction::apply(&self.story.component, &mut self.story.props, action, value)
-        {
-            self.send(json!({"type":"event", "name":event, "detail":detail,"props":self.props()}));
+        for event in crate::components::reduce(
+            &self.story.component,
+            &mut self.story.props,
+            crate::components::Action::named(action, value),
+        ) {
+            self.send(json!({"type":"event", "name":event.name,"detail":event.detail,"props":self.props()}));
         }
     }
     fn send(&mut self, mut message: Value) {
