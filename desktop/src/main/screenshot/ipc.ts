@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
 import { dialog, ipcMain, nativeImage } from 'electron';
 import { writeClipboardImage } from '@/main/clipboard/clipboard_api';
 import type { ScreenshotCaptureRequest } from '@/contracts/screenshot';
@@ -41,5 +42,7 @@ export function registerScreenshotIpcHandlers() {
 }
 
 export async function startScreenshotCaptureFromHost(request: ScreenshotCaptureRequest) {
-  return pluginHost.startNativeScreenshot(request);
+  const traceId = request.traceId ?? randomUUID();
+  console.info('[screenshot][T0] capture request', { traceId, mode: request.mode });
+  return pluginHost.startNativeScreenshot({ ...request, traceId });
 }

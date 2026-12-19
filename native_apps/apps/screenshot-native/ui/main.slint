@@ -7,6 +7,7 @@ export component ScreenshotOverlay inherits Window {
     in property <image> captured-image;
     in property <bool> has-selection: false;
     in property <bool> editing: false;
+    in property <bool> asset-ready: false;
     in property <length> selection-x: 0px;
     in property <length> selection-y: 0px;
     in property <length> selection-width: 0px;
@@ -250,16 +251,16 @@ export component ScreenshotOverlay inherits Window {
             if root.editing : Rectangle {
                 width: 54px;
                 border-radius: 5px;
-                background: #66ccff;
+                background: root.asset-ready ? #66ccff : #52616d;
                 Text { text: "复制"; color: #1e465a; horizontal-alignment: center; vertical-alignment: center; }
-                TouchArea { clicked => { root.output("clipboard"); } }
+                TouchArea { enabled: root.asset-ready; clicked => { root.output("clipboard"); } }
             }
             if root.editing : Rectangle {
                 width: 54px;
                 border-radius: 5px;
-                background: #66ccff;
+                background: root.asset-ready ? #66ccff : #52616d;
                 Text { text: "保存"; color: #1e465a; horizontal-alignment: center; vertical-alignment: center; }
-                TouchArea { clicked => { root.output("file"); } }
+                TouchArea { enabled: root.asset-ready; clicked => { root.output("file"); } }
             }
             Rectangle {
                 width: 54px;

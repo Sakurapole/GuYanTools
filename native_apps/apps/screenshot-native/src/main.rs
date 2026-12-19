@@ -5,7 +5,7 @@ mod annotation_renderer;
 use annotation_renderer::render_annotations_on_bgra;
 use guyantools_native_screenshot_contract::{
     Annotation, AnnotationHistory, AnnotationTool, CaptureMode, Point, Rect, CHANNEL_CANCEL,
-    CHANNEL_CAPTURE, CHANNEL_OUTPUT, CHANNEL_PREVIEW, CHANNEL_STATE, CHANNEL_TAKE_SESSION,
+    CHANNEL_CAPTURE, CHANNEL_OUTPUT, CHANNEL_STATE, CHANNEL_TAKE_SESSION,
 };
 use guyantools_runtime_sdk::NativeRuntimeClient;
 use serde::Deserialize;
@@ -709,27 +709,34 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let session_for_timer = session.clone();
     let selection_for_timer = selection.clone();
     let asset_for_timer = asset_id.clone();
+    let asset_ready_for_timer = asset_ready.clone();
     let editing_for_timer = editing.clone();
+    let history_for_timer = history.clone();
+    let base_image_for_timer = base_image.clone();
     let background_path_for_timer = background_path.clone();
+    let background_pixels_for_timer = background_pixels.clone();
     let background_ready_for_timer = background_ready.clone();
     let background_loading_for_timer = background_loading.clone();
     let image_tx_for_timer = image_tx.clone();
+    let command_tx_for_timer = command_tx.clone();
     timer.start(
         slint::TimerMode::Repeated,
         Duration::from_millis(16),
         move || {
             if !background_ready_for_timer.get() && !background_loading_for_timer.get() {
                 let path = background_path_for_timer.borrow().clone();
-                if Path::new(&path).is_file() {
-                    background_loading_for_timer.set(true);
-                    let image_tx = image_tx_for_timer.clone();
-                    thread::spawn(move || {
-                        let result = decode_image_file(&path);
-                        let _ = image_tx.send(ImageEvent::Background(result));
-                    });
-                } else if Path::new(&format!("{path}.error")).is_file() {
-                    if let Some(window) = window_weak.upgrade() {
-                        window.set_status("底图准备失败，请退出后重试".into());
+                let dimensions = session_for_timer
+                    .borrow()
+                    .as_ref()
+                    .map(|current| (current.background.width, current.background.height));
+                if let Some((width, height)) = dimensions {
+                    if Path::new(&path).is_file() {
+                        background_loading_for_timer.set(true);
+                        let image_tx = image_tx_for_timer.clone();
+                        thread::spawn(move || {
+                            let result = decode_bgra_file(&path, width, height);
+                            let _ = image_tx.send(ImageEvent::Background(result));
+                        });
                     }
                 }
             }
@@ -742,48 +749,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         background_loading_for_timer.set(false);
                         match result {
                             Ok(image) => {
+                                background_pixels_for_timer.replace(Some(image.clone()));
                                 window.set_background_image(to_slint_image(image));
                                 window.set_background_ready(true);
                                 background_ready_for_timer.set(true);
                                 window.set_status("拖动选择截图区域".into());
+                                let _ = command_tx_for_timer.send(UiCommand::Telemetry {
+                                    stage: "T6-selection-ready".into(),
+                                    details: json!({}),
+                                });
                             }
-                            Err(error) => {
-                                window.set_status(format!("底图加载失败: {error}").into())
-                            }
+                            Err(error) => window.set_status(format!("底图加载失败: {error}").into()),
                         }
                     }
-                    ImageEvent::Captured {
-                        asset_id,
-                        image,
-                        width,
-                        height,
-                        logical_width,
-                        logical_height,
-                    } => {
-                        asset_for_timer.replace(Some(asset_id));
-                        image_scale.set((
-                            width as f64 / logical_width.max(1.0),
-                            height as f64 / logical_height.max(1.0),
-                        ));
-                        match image {
-                            Ok(image) => {
-                                window.set_captured_image(to_slint_image(image));
-                                window.set_editing(true);
-                                editing_for_timer.set(true);
-                                window.set_status(
-                                    format!("截图已捕获 {} × {}，可编辑或输出", width, height)
-                                        .into(),
-                                );
-                            }
-                            Err(error) => {
-                                window.set_status(format!("无法加载截图: {error}").into())
-                            }
-                        }
-                    }
-                    ImageEvent::Previewed(result) => match result {
-                        Ok(image) => window.set_captured_image(to_slint_image(image)),
-                        Err(error) => window.set_status(format!("标注预览失败: {error}").into()),
-                    },
                 }
             }
             while let Ok(event) = event_rx.try_recv() {
@@ -801,47 +779,53 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             &next,
                         );
                         session_for_timer.replace(Some(next));
+                        asset_for_timer.replace(None);
+                        asset_ready_for_timer.set(false);
+                        editing_for_timer.set(false);
+                        *history_for_timer.borrow_mut() = AnnotationHistory::default();
+                        base_image_for_timer.replace(None);
+                        background_pixels_for_timer.replace(None);
+                        background_loading_for_timer.set(false);
+                        window.set_asset_ready(false);
+                        window.set_annotation_count(0);
                     }
                     UiEvent::Captured {
                         asset_id: next_asset,
-                        file_path,
                         width,
                         height,
                         logical_width,
                         logical_height,
                     } => {
-                        window.set_status("正在加载编辑区域...".into());
-                        let image_tx = image_tx_for_timer.clone();
-                        thread::spawn(move || {
-                            let image = decode_image_file(&file_path);
-                            let _ = image_tx.send(ImageEvent::Captured {
-                                asset_id: next_asset,
-                                image,
-                                width,
-                                height,
-                                logical_width,
-                                logical_height,
-                            });
-                        });
+                        asset_for_timer.replace(Some(next_asset));
+                        image_scale.set((
+                            width as f64 / logical_width.max(1.0),
+                            height as f64 / logical_height.max(1.0),
+                        ));
+                        asset_ready_for_timer.set(true);
+                        window.set_asset_ready(true);
+                        window.set_status(
+                            format!("截图已就绪 {} × {}，可编辑或输出", width, height).into(),
+                        );
                     }
                     UiEvent::OutputDone { kind } => {
                         window.set_status(format!("已执行输出: {kind}").into())
                     }
-                    UiEvent::Previewed { file_path } => {
-                        let image_tx = image_tx_for_timer.clone();
-                        thread::spawn(move || {
-                            let image = decode_image_file(&file_path);
-                            let _ = image_tx.send(ImageEvent::Previewed(image));
-                        });
-                    }
                     UiEvent::Completed => {
                         let _ = window.hide();
                     }
-                    UiEvent::Error(error) => window.set_status(error.into()),
+                    UiEvent::Error(error) => {
+                        asset_ready_for_timer.set(false);
+                        window.set_asset_ready(false);
+                        window.set_status(error.into());
+                    }
                 }
             }
         },
     );
+    let _ = command_tx.send(UiCommand::Telemetry {
+        stage: "T5-native-overlay-ready".into(),
+        details: json!({}),
+    });
 
     window.run()?;
     timer.stop();
@@ -939,21 +923,61 @@ fn configure_screenshot_backend() -> Result<(), slint::PlatformError> {
     Ok(())
 }
 
-fn decode_image_file(file_path: &str) -> Result<DecodedImage, String> {
+fn decode_bgra_file(file_path: &str, width: u32, height: u32) -> Result<DecodedImage, String> {
     let bytes = std::fs::read(file_path).map_err(|error| error.to_string())?;
-    let decoded = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png)
-        .map_err(|error| error.to_string())?
-        .to_rgba8();
+    let expected = width as usize * height as usize * 4;
+    if bytes.len() != expected {
+        return Err(format!("raw screenshot size mismatch: expected {expected}, got {}", bytes.len()));
+    }
     Ok(DecodedImage {
-        bytes: decoded.as_raw().to_vec(),
-        width: decoded.width(),
-        height: decoded.height(),
+        bytes: Arc::new(bytes),
+        width,
+        height,
     })
 }
 
+fn crop_decoded_image(source: &DecodedImage, rect: SelectionRect, scale_x: f64, scale_y: f64) -> Option<DecodedImage> {
+    let left = (rect.x * scale_x).floor().max(0.0) as u32;
+    let top = (rect.y * scale_y).floor().max(0.0) as u32;
+    let right = ((rect.x + rect.width) * scale_x).ceil().min(source.width as f64) as u32;
+    let bottom = ((rect.y + rect.height) * scale_y).ceil().min(source.height as f64) as u32;
+    if right <= left || bottom <= top {
+        return None;
+    }
+    let width = right - left;
+    let height = bottom - top;
+    let row_bytes = width as usize * 4;
+    let mut bytes = Vec::with_capacity(row_bytes * height as usize);
+    for row in top..bottom {
+        let start = (row as usize * source.width as usize + left as usize) * 4;
+        bytes.extend_from_slice(&source.bytes[start..start + row_bytes]);
+    }
+    Some(DecodedImage { bytes: Arc::new(bytes), width, height })
+}
+
+fn refresh_annotation_image(
+    window: &ScreenshotOverlay,
+    base_image: &Rc<RefCell<Option<DecodedImage>>>,
+    history: &Rc<RefCell<AnnotationHistory>>,
+) {
+    let Some(base) = base_image.borrow().as_ref().cloned() else { return; };
+    let annotations = history.borrow().annotations().to_vec();
+    if let Ok(bytes) = render_annotations_on_bgra(&base.bytes, base.width, base.height, &annotations) {
+        window.set_captured_image(to_slint_image(DecodedImage {
+            bytes: Arc::new(bytes),
+            width: base.width,
+            height: base.height,
+        }));
+    }
+}
+
 fn to_slint_image(image: DecodedImage) -> slint::Image {
+    let mut rgba = Vec::with_capacity(image.bytes.len());
+    for pixel in image.bytes.chunks_exact(4) {
+        rgba.extend_from_slice(&[pixel[2], pixel[1], pixel[0], 255]);
+    }
     let buffer = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
-        &image.bytes,
+        &rgba,
         image.width,
         image.height,
     );
@@ -1059,30 +1083,186 @@ fn network_loop(command_rx: Receiver<UiCommand>, event_tx: Sender<UiEvent>) {
     };
     let event_tx_for_runtime = event_tx.clone();
     let result = runtime.block_on(async move {
-        let client = NativeRuntimeClient::connect_from_stdin().await.map_err(|error| error.to_string())?;
-        let response = loop {
-            match client.request(CHANNEL_TAKE_SESSION, json!({})).await {
-                Ok(response) => break response,
-                Err(guyantools_runtime_sdk::RuntimeSdkError::RequestRejected { code, .. })
-                    if code == "SCREENSHOT_SESSION_INVALID" =>
-                {
-                    tokio::time::sleep(Duration::from_millis(60)).await;
+        let client = NativeRuntimeClient::connect_from_stdin()
+            .await
+            .map_err(|error| error.to_string())?;
+        let native_started = Instant::now();
+        'runtime: loop {
+            let response = loop {
+                match client.request(CHANNEL_TAKE_SESSION, json!({})).await {
+                    Ok(response) => break response,
+                    Err(guyantools_runtime_sdk::RuntimeSdkError::RequestRejected { code, .. })
+                        if code == "SCREENSHOT_SESSION_INVALID" =>
+                    {
+                        tokio::time::sleep(Duration::from_millis(60)).await;
+                    }
+                    Err(error) => return Err(error.to_string()),
                 }
-                Err(error) => return Err(error.to_string()),
-            }
-        };
-        let bootstrap: Bootstrap = serde_json::from_value(response.payload.unwrap_or(Value::Null)).map_err(|error| error.to_string())?;
-        let _ = client.emit(CHANNEL_STATE, json!({ "sessionId": bootstrap.session_id, "state": "selecting" }), Some(1)).await;
-        event_tx_for_runtime.send(UiEvent::Bootstrap(bootstrap.clone())).map_err(|error| error.to_string())?;
-        let mut current_asset: Option<String> = None;
-        loop {
-            let command = match command_rx.recv() { Ok(command) => command, Err(_) => break };
-            match command {
-                UiCommand::Capture { display_id, region, source_window_id } => { let payload = json!({ "sessionId": bootstrap.session_id, "displayId": display_id, "region": region, "sourceWindowId": source_window_id }); match client.request(CHANNEL_CAPTURE, payload).await { Ok(response) => { let payload = response.payload.unwrap_or(Value::Null); let asset_id = payload.get("assetId").and_then(Value::as_str).map(str::to_owned); let file_path = payload.get("filePath").and_then(Value::as_str).map(str::to_owned); let width = payload.get("width").and_then(Value::as_u64).unwrap_or(0) as u32; let height = payload.get("height").and_then(Value::as_u64).unwrap_or(0) as u32; let logical_width = payload.pointer("/logicalRegion/width").and_then(Value::as_f64).unwrap_or(0.0); let logical_height = payload.pointer("/logicalRegion/height").and_then(Value::as_f64).unwrap_or(0.0); match (asset_id, file_path) { (Some(asset_id), Some(file_path)) if width > 0 && height > 0 => { current_asset = Some(asset_id.clone()); let _ = client.emit(CHANNEL_STATE, json!({ "sessionId": bootstrap.session_id, "state": "editing" }), Some(2)).await; let _ = event_tx_for_runtime.send(UiEvent::Captured { asset_id, file_path, width, height, logical_width, logical_height }); }, _ => { let _ = event_tx_for_runtime.send(UiEvent::Error("截图 asset 无效".into())); } } }, Err(error) => { let _ = event_tx_for_runtime.send(UiEvent::Error(error.to_string())); } } }
-                UiCommand::Output { kind, annotations } => { let Some(asset_id) = current_asset.as_ref() else { let _ = event_tx_for_runtime.send(UiEvent::Error("尚未捕获截图".into())); continue; }; let _ = client.emit(CHANNEL_STATE, json!({ "sessionId": bootstrap.session_id, "state": "outputting" }), Some(3)).await; let response = client.request(CHANNEL_OUTPUT, json!({ "sessionId": bootstrap.session_id, "assetId": asset_id, "kind": kind, "annotations": annotations })).await; let _ = client.emit(CHANNEL_STATE, json!({ "sessionId": bootstrap.session_id, "state": "editing" }), Some(4)).await; let _ = event_tx_for_runtime.send(match response { Ok(_) => UiEvent::OutputDone { kind }, Err(error) => UiEvent::Error(error.to_string()) }); }
-                UiCommand::Preview { annotations } => { let Some(asset_id) = current_asset.as_ref() else { continue; }; match client.request(CHANNEL_PREVIEW, json!({ "sessionId": bootstrap.session_id, "assetId": asset_id, "annotations": annotations })).await { Ok(response) => { if let Some(file_path) = response.payload.as_ref().and_then(|payload| payload.get("filePath")).and_then(Value::as_str) { let _ = event_tx_for_runtime.send(UiEvent::Previewed { file_path: file_path.to_owned() }); } else { let _ = event_tx_for_runtime.send(UiEvent::Error("标注预览文件无效".into())); } }, Err(error) => { let _ = event_tx_for_runtime.send(UiEvent::Error(error.to_string())); } } }
-                UiCommand::Complete { annotations } => { let Some(asset_id) = current_asset.as_ref() else { let _ = event_tx_for_runtime.send(UiEvent::Error("尚未捕获截图".into())); continue; }; if let Err(error) = client.emit("runtime.screenshot.session.completed", json!({ "sessionId": bootstrap.session_id, "assetId": asset_id, "annotations": annotations }), Some(1)).await { let _ = event_tx_for_runtime.send(UiEvent::Error(error.to_string())); continue; } let _ = event_tx_for_runtime.send(UiEvent::Completed); }
-                UiCommand::Cancel => { let _ = client.emit("runtime.screenshot.session.cancelled", json!({ "sessionId": bootstrap.session_id }), Some(2)).await; let _ = client.request(CHANNEL_CANCEL, json!({ "sessionId": bootstrap.session_id })).await; let _ = event_tx_for_runtime.send(UiEvent::Completed); break; }
+            };
+            let bootstrap: Bootstrap = serde_json::from_value(response.payload.unwrap_or(Value::Null))
+                .map_err(|error| error.to_string())?;
+            let trace_id = bootstrap.trace_id.clone();
+            let _ = client
+                .emit(
+                    CHANNEL_STATE,
+                    json!({
+                        "sessionId": bootstrap.session_id,
+                        "traceId": trace_id,
+                        "state": "selecting",
+                        "stage": "T5-native-bootstrap-received",
+                        "elapsedMs": native_started.elapsed().as_millis(),
+                    }),
+                    Some(1),
+                )
+                .await;
+            event_tx_for_runtime
+                .send(UiEvent::Bootstrap(bootstrap.clone()))
+                .map_err(|error| error.to_string())?;
+            let mut current_asset: Option<String> = None;
+
+            loop {
+                let command = match command_rx.recv() {
+                    Ok(command) => command,
+                    Err(_) => break 'runtime,
+                };
+                match command {
+                    UiCommand::Capture { display_id, region, source_window_id } => {
+                        let payload = json!({
+                            "sessionId": bootstrap.session_id,
+                            "displayId": display_id,
+                            "region": region,
+                            "sourceWindowId": source_window_id,
+                        });
+                        match client.request(CHANNEL_CAPTURE, payload).await {
+                            Ok(response) => {
+                                let payload = response.payload.unwrap_or(Value::Null);
+                                let asset_id = payload.get("assetId").and_then(Value::as_str).map(str::to_owned);
+                                let width = payload.get("width").and_then(Value::as_u64).unwrap_or(0) as u32;
+                                let height = payload.get("height").and_then(Value::as_u64).unwrap_or(0) as u32;
+                                let logical_width = payload.pointer("/logicalRegion/width").and_then(Value::as_f64).unwrap_or(0.0);
+                                let logical_height = payload.pointer("/logicalRegion/height").and_then(Value::as_f64).unwrap_or(0.0);
+                                match (asset_id, width, height) {
+                                    (Some(asset_id), width, height) if width > 0 && height > 0 => {
+                                        current_asset = Some(asset_id.clone());
+                                        let _ = client
+                                            .emit(
+                                                CHANNEL_STATE,
+                                                json!({
+                                                    "sessionId": bootstrap.session_id,
+                                                    "traceId": trace_id,
+                                                    "state": "editing",
+                                                    "stage": "T9-asset-ready",
+                                                    "elapsedMs": native_started.elapsed().as_millis(),
+                                                }),
+                                                Some(2),
+                                            )
+                                            .await;
+                                        let _ = event_tx_for_runtime.send(UiEvent::Captured {
+                                            asset_id,
+                                            width,
+                                            height,
+                                            logical_width,
+                                            logical_height,
+                                        });
+                                    }
+                                    _ => {
+                                        let _ = event_tx_for_runtime.send(UiEvent::Error("截图 asset 无效".into()));
+                                    }
+                                }
+                            }
+                            Err(error) => {
+                                let _ = event_tx_for_runtime.send(UiEvent::Error(error.to_string()));
+                            }
+                        }
+                    }
+                    UiCommand::Output { kind, annotations } => {
+                        let Some(asset_id) = current_asset.as_ref() else {
+                            let _ = event_tx_for_runtime.send(UiEvent::Error("尚未捕获截图".into()));
+                            continue;
+                        };
+                        let _ = client
+                            .emit(
+                                CHANNEL_STATE,
+                                json!({ "sessionId": bootstrap.session_id, "traceId": trace_id, "state": "outputting" }),
+                                Some(3),
+                            )
+                            .await;
+                        let response = client
+                            .request(
+                                CHANNEL_OUTPUT,
+                                json!({
+                                    "sessionId": bootstrap.session_id,
+                                    "assetId": asset_id,
+                                    "kind": kind,
+                                    "annotations": annotations,
+                                }),
+                            )
+                            .await;
+                        let _ = client
+                            .emit(
+                                CHANNEL_STATE,
+                                json!({ "sessionId": bootstrap.session_id, "traceId": trace_id, "state": "editing" }),
+                                Some(4),
+                            )
+                            .await;
+                        let _ = event_tx_for_runtime.send(match response {
+                            Ok(_) => UiEvent::OutputDone { kind },
+                            Err(error) => UiEvent::Error(error.to_string()),
+                        });
+                    }
+                    UiCommand::Complete { annotations } => {
+                        let Some(asset_id) = current_asset.as_ref() else {
+                            let _ = event_tx_for_runtime.send(UiEvent::Error("尚未捕获截图".into()));
+                            continue;
+                        };
+                        if let Err(error) = client
+                            .emit(
+                                "runtime.screenshot.session.completed",
+                                json!({
+                                    "sessionId": bootstrap.session_id,
+                                    "assetId": asset_id,
+                                    "annotations": annotations,
+                                }),
+                                Some(1),
+                            )
+                            .await
+                        {
+                            let _ = event_tx_for_runtime.send(UiEvent::Error(error.to_string()));
+                            continue;
+                        }
+                        let _ = event_tx_for_runtime.send(UiEvent::Completed);
+                        break;
+                    }
+                    UiCommand::Telemetry { stage, details } => {
+                        let _ = client
+                            .emit(
+                                CHANNEL_STATE,
+                                json!({
+                                    "sessionId": bootstrap.session_id,
+                                    "traceId": trace_id,
+                                    "stage": stage,
+                                    "elapsedMs": native_started.elapsed().as_millis(),
+                                    "details": details,
+                                }),
+                                Some(10),
+                            )
+                            .await;
+                    }
+                    UiCommand::Cancel => {
+                        let _ = client
+                            .emit(
+                                "runtime.screenshot.session.cancelled",
+                                json!({ "sessionId": bootstrap.session_id }),
+                                Some(2),
+                            )
+                            .await;
+                        let _ = client
+                            .request(CHANNEL_CANCEL, json!({ "sessionId": bootstrap.session_id }))
+                            .await;
+                        let _ = event_tx_for_runtime.send(UiEvent::Completed);
+                        break;
+                    }
+                }
             }
         }
         Ok::<(), String>(())
