@@ -8,7 +8,6 @@ import type {
   PluginShortcutContribution,
   PluginKnowledgeEditorDescriptor,
   PluginWindowContribution,
-  PluginPageOpenMode,
 } from '../../contracts/plugin_host';
 import { getPluginPageRoutePath, isEmbeddedOnlyPluginPage } from '../../contracts/plugin_host';
 
