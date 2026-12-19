@@ -98,6 +98,7 @@ export function emitFoundation(shared, header) {
   const {
     themes: { light, dark },
     fast,
+    press,
     settle,
   } = shared;
   const choose = (a, b) => (a === b ? a : `UiTheme.dark ? ${b} : ${a}`);
@@ -118,6 +119,8 @@ pub struct Shadow{pub x:f32,pub y:f32,pub blur:f32,pub spread:f32,pub color:Colo
   }
 ${['focus', 'thumb'].map((key) => `pub fn ${key}(mode:ThemeMode)->${gpui ? 'BoxShadow' : 'Shadow'}{match mode{ThemeMode::Light=>${shadow(light[key], gpui)},ThemeMode::Dark=>${shadow(dark[key], gpui)}}}`).join('\n')}
 pub const SWITCH_MS:u64=${fast};
+#[allow(dead_code)]
+pub const PRESS_MS:u64=${press};
 pub const SETTLE:[f32;4]=[${settle.map(rustNumber).join(',')}];
 `;
   return {
@@ -132,6 +135,7 @@ export global PortStyle {
     out property <length> thumb-x: ${value('thumb', 'x')};
     out property <length> thumb-y: ${value('thumb', 'y')};
     out property <duration> switch-time: UiTheme.reduced-motion ? 0ms : ${fast}ms;
+    out property <duration> press-time: UiTheme.reduced-motion ? 0ms : ${press}ms;
     out property <easing> settle: cubic-bezier(${settle.join(', ')});
 }
 export component FocusRing inherits Rectangle {

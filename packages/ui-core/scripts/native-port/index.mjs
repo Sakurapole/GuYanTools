@@ -5,13 +5,51 @@ import { parseArgs } from 'node:util';
 import { capture, pilots, root, scan } from './source.mjs';
 import { compilePorts } from './compile.mjs';
 import { header } from './emit.mjs';
+import {
+  artifacts,
+  checkArtifacts,
+  writeArtifacts,
+  summary as boundarySummary,
+} from './boundary.mjs';
 
 const { values: flags } = parseArgs({
-  options: { inventory: { type: 'boolean' }, check: { type: 'boolean' } },
+  options: {
+    inventory: { type: 'boolean' },
+    capabilities: { type: 'boolean' },
+    contracts: { type: 'boolean' },
+    readiness: { type: 'boolean' },
+    promotion: { type: 'boolean' },
+    check: { type: 'boolean' },
+  },
 });
+assert.ok(
+  [flags.inventory, flags.capabilities, flags.contracts, flags.readiness, flags.promotion].filter(
+    Boolean
+  ).length <= 1,
+  'Use only one report mode at a time'
+);
 assert.ok(!(flags.inventory && flags.check), 'Use --inventory or --check separately');
 
 const { inventory, modules } = scan();
+const boundary = artifacts(inventory);
+if (flags.capabilities || flags.contracts || flags.readiness || flags.promotion) {
+  writeArtifacts(boundary);
+  console.log(
+    JSON.stringify(
+      flags.capabilities
+        ? boundarySummary(boundary.report)
+        : {
+            ...boundarySummary(boundary.report),
+            contracts: Object.keys(boundary.report.components).length,
+          },
+      null,
+      2
+    )
+  );
+  process.exit(0);
+}
+if (flags.check) checkArtifacts(boundary);
+else writeArtifacts(boundary);
 if (flags.inventory) {
   console.log(JSON.stringify(inventory, null, 2));
 } else {
@@ -24,6 +62,7 @@ if (flags.inventory) {
       0
     ),
     layoutSamples: samples.filter((row) => row.tree).length,
+    compositionSamples: samples.filter((row) => row.composition).length,
     files: Object.keys(outputs).length,
   };
   const changes = new Map();
@@ -55,6 +94,6 @@ if (flags.inventory) {
     );
   }
   console.log(
-    `${flags.check ? 'Checked' : 'Generated'} ${pilots.join(', ')}: ${summary.samples} web samples (${summary.layoutSamples} layout samples, ${summary.visualStates} interaction observations), ${summary.files} files for Web, Slint, GPUI and wgpu. ${inventory.length} components inventoried.`
+    `${flags.check ? 'Checked' : 'Generated'} ${pilots.join(', ')}: ${summary.samples} web samples (${summary.layoutSamples} layout samples, ${summary.compositionSamples} composition samples, ${summary.visualStates} interaction observations), ${summary.files} files for Web, Slint, GPUI and wgpu. ${inventory.length} components inventoried.`
   );
 }

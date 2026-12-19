@@ -31,10 +31,12 @@ function slint(control) {
             commands: root.indeterminate ? "${commands(paths.mixed)}" : "${commands(paths.checked)}";
             stroke-line-cap: round; stroke-line-join: round;
             stroke: ${color(ink)};
+            animate opacity { duration: UiTheme.reduced-motion ? 0ms : PortStyle.press-time; }
             stroke-width: self.width * ${paths.checked.stroke} / ${paths.checked.view};`
     : `Rectangle {
             border-radius: min(self.width, self.height) / 2;
-            background: ${color(ink)};`;
+            background: ${color(ink)};
+            animate background { duration: UiTheme.reduced-motion ? 0ms : PortStyle.press-time; easing: PortStyle.settle; }`;
   return `export component ${name} inherits Rectangle {
     in property <bool> small;
     in property <bool> checked;
@@ -52,6 +54,8 @@ function slint(control) {
     Rectangle {
         x: (root.width - self.width) / 2; y: (root.height - self.height) / 2;
         width: root.width * root.track-scale; height: root.height * root.track-scale;
+        animate width { duration: UiTheme.reduced-motion ? 0ms : PortStyle.press-time; easing: PortStyle.settle; }
+        animate height { duration: UiTheme.reduced-motion ? 0ms : PortStyle.press-time; easing: PortStyle.settle; }
         border-radius: ${size('radius')} * root.track-scale;
         background: ${rule('fill', color)};${
           offStroke
@@ -74,6 +78,7 @@ function slint(control) {
             y: (parent.height - self.height) / 2;
             width: ${size('diameter')} * root.track-scale;
             height: self.width${hideOff ? '' : ` * ${scale('thumbScaleY')}`};
+            animate height { duration: UiTheme.reduced-motion ? 0ms : PortStyle.press-time; easing: PortStyle.settle; }
         }
         if !root.disabled && (root.focused || tap.keyboard-focus): FocusRing {
             target-width: parent.width; target-height: parent.height; radius: parent.border-radius;
@@ -99,13 +104,16 @@ const state = `pub struct Selection {
     pub reduced_motion: bool,
     pub mode: guyantools_ui_tokens::ThemeMode,
     pub progress: Option<f32>,
+    pub press_progress: Option<f32>,
+    pub hover_progress: Option<f32>,
 }
 impl Selection {
     pub fn from_props(props:&serde_json::Value) -> Self {
         Self { small:props["size"]=="sm", checked:props["checked"]==true, disabled:props["disabled"]==true,
                hovered:props["hovered"]==true,pressed:props["pressed"]==true,
                reduced_motion:props["reducedMotion"]==true,
-               focused:props["focused"]==true,mode:guyantools_ui_tokens::ThemeMode::Light,progress:None }
+               focused:props["focused"]==true,mode:guyantools_ui_tokens::ThemeMode::Light,
+               progress:None,press_progress:None,hover_progress:None }
     }
 }`;
 
@@ -129,7 +137,12 @@ function rust(control, kit) {
     interactionRule(kit, interaction, marked, (p) => format(p[field]));
   const motion = (field) => {
     const value = rule(field, num);
-    return value === '1.0' ? value : `if self.reduced_motion { 1.0 } else { ${value} }`;
+    if (value === '1.0') return value;
+    const progress =
+      field === 'thumbScaleY'
+        ? 'self.press_progress.unwrap_or(if self.pressed {1.0} else {0.0})'
+        : 'self.hover_progress.unwrap_or(if self.hovered {1.0} else {0.0})';
+    return `if self.reduced_motion || self.disabled { 1.0 } else { 1.0 + (${value} - 1.0) * ${progress} }`;
   };
   const points = (path) =>
     '&[' + path.points.map(([x, y]) => `(${num(x)}, ${num(y)})`).join(', ') + ']';

@@ -84,12 +84,13 @@ ${enumeration('Variant', variants)}
 pub struct Action<'a> {
   pub kind: Kind, pub size: Size, pub variant: Variant, pub disabled: bool, pub active: bool,
   pub hovered: bool, pub pressed: bool, pub focused: bool, pub reduced_motion: bool,
+  pub press_progress: Option<f32>, pub hover_progress: Option<f32>,
   pub circle: bool, pub block_width: Option<f32>, pub prefix: &'a str, pub label: &'a str, pub suffix: &'a str,
 }
 impl<'a> Action<'a> {
   pub fn new(kind:Kind) -> Self {
     let variant=match kind {${controls.map((c) => `Kind::${name(c.tag)}=>Variant::${name(c.defaultVariant)},`).join('\n')}};
-    Self{kind,size:Size::Md,variant,disabled:false,active:false,hovered:false,pressed:false,focused:false,reduced_motion:false,circle:false,block_width:None,prefix:"",label:"",suffix:""}
+    Self{kind,size:Size::Md,variant,disabled:false,active:false,hovered:false,pressed:false,focused:false,reduced_motion:false,press_progress:None,hover_progress:None,circle:false,block_width:None,prefix:"",label:"",suffix:""}
   }
   pub fn from_story(id:&str, props:&'a serde_json::Value, available:f32) -> Option<Self> {
     let kind=match id {
@@ -120,7 +121,14 @@ impl<'a> Action<'a> {
     };
     let (allow_suffix,allow_circle,allow_block,opacity)=match self.kind {${policies.join('\n')}};
     let (fill,stroke,ink):(Color,Color,Color)=match self.kind {${paints.join('\n')}};
-    let (offset_y,content_scale,icon_scale) = if self.reduced_motion {(0.0,1.0,1.0)} else {match self.kind {${motions.join('\n')}}};
+    let press_progress=self.press_progress.unwrap_or(if self.pressed {1.0}else{0.0}).clamp(0.0,1.0);
+    let hover_progress=self.hover_progress.unwrap_or(if self.hovered {1.0}else{0.0}).clamp(0.0,1.0);
+    let (target_offset,_,_)=match self.kind {${motions.join('\n')}};
+    let target_content_scale=if self.kind == Kind::GtButton {0.97} else {1.0};
+    let target_icon_scale=if self.kind == Kind::GtIconButton {0.9} else {1.0};
+    let offset_y=if self.reduced_motion || self.disabled {0.0} else {target_offset*hover_progress*(1.0-press_progress)};
+    let content_scale=if self.reduced_motion || self.disabled {1.0} else {1.0+(target_content_scale-1.0)*press_progress};
+    let icon_scale=if self.reduced_motion || self.disabled {1.0} else {1.0+(target_icon_scale-1.0)*press_progress};
     let label=if self.label.trim().is_empty(){""}else{self.label};
     let suffix=if allow_suffix {self.suffix} else {""};
     let has_icon=!self.prefix.is_empty() || !suffix.is_empty();

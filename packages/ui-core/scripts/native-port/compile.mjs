@@ -4,6 +4,8 @@ import { lower } from './selection.mjs';
 import { lowerLayout } from './layout.mjs';
 import { emitLayouts } from './emit-layout.mjs';
 import { lowerAction } from './action.mjs';
+import { lowerComposition } from './composition-lower.mjs';
+import { emitTree } from './emit-tree.mjs';
 import { emit, outputFile, header } from './emit.mjs';
 import { emitActions } from './emit-action.mjs';
 import { foundation, emitFoundation } from './foundation.mjs';
@@ -30,6 +32,14 @@ export function compilePorts(samples) {
   };
   add('foundation', emitFoundation(shared, header));
   add('vectors', emitVectors(header));
+  const composition = Object.keys(profiles)
+    .filter((tag) => profiles[tag].family === 'composition')
+    .map((tag) =>
+      lowerComposition(
+        tag,
+        samples.filter((s) => s.tag === tag)
+      )
+    );
   outputs['packages/ui-core/scripts/native-port/vectors.mjs'] = emitWebVectors(header);
   for (const [family, read, write] of [
     ['selection', lower, emit],
@@ -47,5 +57,9 @@ export function compilePorts(samples) {
     controls.push(...group);
     add(family, write(group, controls));
   }
+  controls.push(...composition);
+  outputs['native_apps/crates/native-ui-contract/src/gallery/tree/templates.rs'] = formatRust(
+    emitTree(composition, controls.find((c) => c.tag === 'gt-button').metrics.sm)
+  );
   return { controls, outputs, foundation: shared };
 }

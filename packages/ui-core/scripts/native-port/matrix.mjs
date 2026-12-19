@@ -6,6 +6,63 @@ export const profiles = {
   'gt-button': { family: 'action', named: true, block: true },
   'gt-icon-button': { family: 'action', circle: true },
   'gt-setting-row': { family: 'layout', control: 'gt-switch', fields: ['label', 'hint', 'value'] },
+  'gt-card': {
+    family: 'composition',
+    axes: {
+      variant: ['default', 'muted', 'elevated'],
+      padding: ['md', 'none', 'sm', 'lg'],
+      radius: ['md', 'none', 'sm', 'lg'],
+      bordered: [true, false],
+    },
+  },
+  'gt-toolbar': {
+    family: 'composition',
+    axes: {
+      density: ['normal', 'compact'],
+      wrap: [false, true],
+      align: ['start', 'center', 'end', 'between'],
+    },
+  },
+  'gt-panel-header': { family: 'composition', axes: {} },
+};
+
+const fixtures = {
+  'gt-card': [
+    { heading: 'Connection status', description: 'Saved locally.', footer: 'Just now' },
+    { heading: '', description: 'Saved locally.', footer: '' },
+    {
+      heading: 'Workspace configuration',
+      description: 'Synchronize recent settings and validate the active connection before saving.',
+      footer: '',
+    },
+  ],
+  'gt-toolbar': [
+    { items: [{ label: 'New' }, { label: 'Refresh' }] },
+    {
+      items: [
+        { label: 'New document', slot: 'leading' },
+        { label: 'Refresh page', slot: 'trailing' },
+        { label: 'Details', slot: 'main', disabled: true },
+      ],
+    },
+    {
+      items: [
+        { label: 'Open', slot: 'main' },
+        { label: 'Save', slot: 'main' },
+        { label: 'More', slot: 'trailing' },
+      ],
+    },
+    { items: [] },
+  ],
+  'gt-panel-header': [
+    { heading: 'Files', subtitle: 'Local workspace', actionLabel: 'Add' },
+    { heading: 'Files', subtitle: '', actionLabel: '' },
+    {
+      heading: 'Synchronize all recent workspace settings automatically',
+      subtitle: 'Sync recent configuration',
+      actionLabel: 'Open',
+    },
+  ],
 };
 export const variants = ['primary', 'secondary', 'ghost', 'danger'];
 export const sizes = ['sm', 'md', 'lg'];
@@ -41,6 +98,15 @@ export function matrix(tag) {
           value: 'Enabled',
         },
       ],
+    });
+  }
+  if (profile.family === 'composition') {
+    return product({
+      tag: [tag],
+      theme: ['light', 'dark'],
+      available: [240, 440],
+      ...profile.axes,
+      content: fixtures[tag],
     });
   }
   const shared = { tag: [tag], theme: ['light', 'dark'], disabled: both };

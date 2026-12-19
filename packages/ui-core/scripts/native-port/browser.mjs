@@ -1,6 +1,7 @@
 import { measureInteractions } from './interaction-browser.mjs';
 import { mountLayout, measureLayout } from './layout-browser.mjs';
 import { iconElement } from './vectors.mjs';
+import { mountComposition, measureComposition } from './composition-browser.mjs';
 
 // Loaded by the isolated browser, not Node. Only compare colors after Chromium normalizes them.
 function palette(colors) {
@@ -40,6 +41,10 @@ function mount(state, profile, tokens) {
   host.dataset.theme = theme;
   for (const [name, value] of Object.entries({ ...tokens.base, ...tokens.themes[theme] })) {
     host.style.setProperty(`--gt-${name}`, value);
+  }
+  if (profile.family === 'composition') {
+    mountComposition(cell, host, state, profile);
+    return { state, host, cell };
   }
   if (profile.family === 'layout') {
     mountLayout(cell, host, state, profile);
@@ -209,6 +214,7 @@ export async function measure(groups, tokens) {
   for (const { tag, profile, cases } of groups) {
     await import(`./${tag}.mjs`);
     if (profile.control) await import(`./${profile.control}.mjs`);
+    for (const dependency of profile.dependencies ?? []) await import(`./${dependency}.mjs`);
     const isAction = profile.family === 'action';
     // A whole batch shares frames. Wait for Stencil's initial render and slotchange before reading geometry.
     for (let start = 0; start < cases.length; start += 96) {
@@ -217,6 +223,13 @@ export async function measure(groups, tokens) {
       for (const { host } of batch) host.shadowRoot.adoptedStyleSheets.push(reset);
       await frame();
       await frame();
+      if (profile.family === 'composition') {
+        for (const { state, host } of batch)
+          samples.push(
+            measureComposition(host, state, profile, palettes[state.theme], typography, px)
+          );
+        continue;
+      }
       if (profile.family === 'layout') {
         for (const { state, host } of batch) {
           samples.push(measureLayout(host, state, profile, palettes[state.theme], typography, px));

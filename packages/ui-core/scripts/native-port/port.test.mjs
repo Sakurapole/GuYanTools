@@ -40,6 +40,53 @@ test('foundations are typed and vector slots only use registered geometry', () =
       assert.ok(outputs[outputFile(kit, 'vectors')].includes(JSON.stringify(id)));
 });
 
+test('generated outputs retain bounded motion transitions and reduced-motion gates', () => {
+  for (const kit of kits) {
+    const foundation = outputs[outputFile(kit, 'foundation')];
+    assert.ok(
+      kit === 'slint' ? foundation.includes('press-time') : foundation.includes('PRESS_MS')
+    );
+    const selection = outputs[outputFile(kit, 'selection')];
+    const action = outputs[outputFile(kit, 'action')];
+    assert.match(selection, /press_progress|animate width/);
+    assert.ok(kit === 'slint' ? action.includes('ActionRow') : action.includes('press_progress'));
+    assert.match(action + selection, /reduced_motion|reduced-motion/);
+  }
+});
+
+test('composition IR preserves TSX structure and compiles one shared tree template', () => {
+  const card = control('gt-card');
+  const toolbar = control('gt-toolbar');
+  const panel = control('gt-panel-header');
+  assert.deepEqual(card.dependencies, []);
+  assert.deepEqual(toolbar.dependencies, ['gt-button']);
+  assert.deepEqual(panel.dependencies, ['gt-button']);
+  assert.equal(card.root.kind, 'group');
+  assert.deepEqual(
+    card.root.children.map((node) => node.part),
+    ['header', 'body', 'footer']
+  );
+  assert.equal(toolbar.root.kind, 'group');
+  assert.ok(toolbar.root.children.some((node) => node.kind === 'buttons'));
+  assert.equal(panel.root.kind, 'group');
+  assert.ok(panel.root.children.some((node) => node.kind === 'buttons'));
+  const tree = 'native_apps/crates/native-ui-contract/src/gallery/tree/templates.rs';
+  assert.match(outputs[tree], /pub fn supports/);
+  assert.match(outputs[tree], /card/);
+  assert.match(outputs[tree], /toolbar/);
+  assert.match(outputs[tree], /panel-header/);
+});
+
+test('composition rules reject a changed source structure instead of guessing', () => {
+  const rows = samples.filter((s) => s.tag === 'gt-toolbar');
+  const copy = structuredClone(rows);
+  copy[0].composition.template.children[0].part = 'wrong-part';
+  assert.throws(
+    () => compilePorts([...samples.filter((s) => s.tag !== 'gt-toolbar'), ...copy]),
+    /inconsistent TSX|part/
+  );
+});
+
 test('Web slots and interaction modes map to reusable rows and path marks', () => {
   const button = control('gt-button'),
     icon = control('gt-icon-button'),
@@ -143,7 +190,10 @@ test('independent in-memory CSS edits reach all three kits, leaving unrelated ou
     if (tag === 'gt-button')
       assert.equal(update.controls.find((c) => c.tag === tag).metrics.sm.weight, 500);
     const diff = Object.keys(outputs).filter((path) => outputs[path] !== update.outputs[path]);
-    assert.deepEqual(diff.sort(), kits.map((k) => outputFile(k, profiles[tag].family)).sort(), tag);
+    const expectedFiles = kits.map((k) => outputFile(k, profiles[tag].family));
+    if (tag === 'gt-button')
+      expectedFiles.push('native_apps/crates/native-ui-contract/src/gallery/tree/templates.rs');
+    assert.deepEqual(diff.sort(), expectedFiles.sort(), tag);
   }
 });
 
@@ -158,6 +208,18 @@ test('a curved checkbox mark reuses the validated slot path pipeline for every k
   const geometry = result.controls.find((c) => c.tag === tag).paths.checked;
   assert.ok(geometry.points.length > 3);
   assert.deepEqual(geometry.points.at(-1), [11.5, 4]);
+
+  test('shared composition template is checked in and current', () => {
+    const file = path.join(
+      root,
+      'native_apps/crates/native-ui-contract/src/gallery/tree/templates.rs'
+    );
+    assert.equal(
+      fs.readFileSync(file, 'utf8').replaceAll('\r\n', '\n'),
+      outputs['native_apps/crates/native-ui-contract/src/gallery/tree/templates.rs']
+    );
+  });
+
   for (const kit of kits) {
     const file = outputFile(kit, 'selection');
     assert.notEqual(result.outputs[file], outputs[file]);
