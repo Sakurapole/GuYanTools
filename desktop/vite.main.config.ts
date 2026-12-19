@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import path from 'path';
 import { defineConfig } from 'vite';
 
@@ -49,5 +50,9 @@ export default defineConfig({
   optimizeDeps: {
     // 排除原生模块
     exclude: ['@guyantools/core']
-  }
+  },
+  test: {
+    environment: 'node',
+    include: ['src/main/**/*.test.ts', 'src/contracts/**/*.test.ts'],
+  },
 });

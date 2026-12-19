@@ -6,7 +6,7 @@
   "types": "./dist/index.d.ts",
   "exports": { ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" } },
   "files": ["dist"],
-  "scripts": { "build": "tsc --emitDeclarationOnly --outDir dist && vite build", "prepack": "pnpm run build" },
+  "scripts": { "build": "tsc --emitDeclarationOnly --outDir dist && vite build", "prepack": "pnpm run build", "test": "vitest run" },
   "dependencies": { "@vitejs/plugin-react": "^4.3.4", "@vitejs/plugin-vue": "^6.0.1", "vite": "^7.0.4" },
   "devDependencies": { "@guyantools/plugin-sdk": "workspace:*", "typescript": "^5.8.3" }
 }

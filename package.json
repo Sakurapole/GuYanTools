@@ -79,7 +79,14 @@
         "mobile:dev:android:skip-frb": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/mobile-dev-android.ps1 -SkipFrb",
         "mobile:frb:gen": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/mobile-dev-android.ps1 -SkipAnalyze -SkipRun",
         "mobile:android:precache": "cd mobile && flutter precache --android",
-        "mobile:android:precache:google": "powershell -NoProfile -ExecutionPolicy Bypass -Command \"$env:FLUTTER_STORAGE_BASE_URL='https://storage.googleapis.com'; Set-Location mobile; flutter precache --android\""
+        "mobile:android:precache:google": "powershell -NoProfile -ExecutionPolicy Bypass -Command \"$env:FLUTTER_STORAGE_BASE_URL='https://storage.googleapis.com'; Set-Location mobile; flutter precache --android\"",
+        "test:desktop:main": "pnpm --dir desktop run test:main",
+        "test:desktop:renderer": "pnpm --dir desktop run test:renderer",
+        "test:desktop": "pnpm --dir desktop run test:unit",
+        "test:packages": "pnpm --dir packages/plugin-sdk run test && pnpm --dir packages/plugin-cli run test && pnpm --dir packages/plugin-vite run test && pnpm --dir packages/ui-core run test:unit && pnpm --dir packages/ui-core run build && pnpm --dir packages/plugin-ui run test && pnpm --dir packages/ui-vue run test",
+        "test:examples:unit": "pnpm exec vitest run examples/knowledge-drawio/src/format/drawio.test.ts examples/knowledge-excalidraw/src/format/excalidraw.test.ts examples/knowledge-text/src/format/text_file.test.ts && pnpm --dir examples/music-player exec vitest run --config vitest.config.ts",
+        "test:node:unit": "node --test packages/ui-storybook/src/stories/catalog.test.mjs packages/ui-storybook/gallery/*.test.mjs multi_platform_core/scripts/event-sink.test.cjs desktop/scripts/ui-migration-inventory.test.mjs scripts/start-desktop-incremental.test.cjs",
+        "test:portable": "pnpm run test:desktop:main && pnpm run test:packages && pnpm run test:examples:unit && pnpm run test:node:unit"
     },
     "config": {
         "commitizen": {

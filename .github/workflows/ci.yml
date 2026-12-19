@@ -58,6 +58,9 @@ jobs:
       - name: Desktop lint
         run: pnpm --dir desktop run lint
 
+      - name: Portable unit tests
+        run: pnpm run test:portable
+
       - name: Desktop typecheck
         run: pnpm --dir desktop run typecheck
 

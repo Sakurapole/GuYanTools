@@ -100,5 +100,6 @@ export default defineConfig({
   },
   test: {
     environment: 'jsdom',
+    include: ['vite.renderer.config.test.ts', 'src/windows/**/*.test.ts'],
   },
 });
