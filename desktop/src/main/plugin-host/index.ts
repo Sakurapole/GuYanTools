@@ -29,6 +29,7 @@ import { PluginRuntimeExtensions } from './runtime_extensions';
 import { PluginApiError } from './plugin_api_error';
 import path from 'path';
 import { isDeepStrictEqual } from 'node:util';
+import { randomUUID } from 'node:crypto';
 import fs from 'fs-extra';
 import { app, BrowserWindow, clipboard, dialog, powerMonitor, webContents } from 'electron';
 import { PlaybackService } from './services/playback_service';
@@ -1072,6 +1073,7 @@ export class PluginHost {
     const record = this.registry.get(pluginId);
     await this.cleanupPluginRuntime(pluginId);
     if (pluginId === NATIVE_SCREENSHOT_PLUGIN_ID) {
+      this.nativeScreenshotPrewarmed = false;
       await this.nativeScreenshotHost.dispose();
       broadcastScreenshotState({ state: 'failed', message: '截图插件运行时异常退出' });
     }
@@ -1273,7 +1275,10 @@ export class PluginHost {
   }
 
   async startNativeScreenshot(request: NativeScreenshotSessionRequest) {
-    const startedAt = Date.now();
+    const startedAt = performance.now();
+    const traceId = request.traceId ?? randomUUID();
+    const normalizedRequest = { ...request, traceId };
+    console.info('[screenshot][T1] startNativeScreenshot', { traceId });
     const record = this.registry.get(NATIVE_SCREENSHOT_PLUGIN_ID);
     if (!record) throw new Error('NATIVE_SCREENSHOT_PLUGIN_UNAVAILABLE');
     if (
@@ -1285,37 +1290,44 @@ export class PluginHost {
     this.permissionManager.validateManifest(record.manifest);
     this.permissionManager.validateCompatibility(record.manifest);
     this.permissionManager.validateApprovedPermissions(record.manifest, record.approvedPermissions);
-    const reusePrewarmedRuntime =
-      this.nativeScreenshotPrewarmed &&
-      Boolean(this.nativeRuntimes.get(NATIVE_SCREENSHOT_PLUGIN_ID));
-    if (!reusePrewarmedRuntime) {
-      // The screenshot plugin has no worker, contributions or background services.
-      // Avoid the generic plugin cleanup/activation path on every capture start.
+
+    if (this.nativeScreenshotPrewarmPromise) {
+      await this.nativeScreenshotPrewarmPromise.catch((): void => undefined);
+    }
+    let reuseRuntime = Boolean(this.nativeRuntimes.get(NATIVE_SCREENSHOT_PLUGIN_ID));
+    if (!reuseRuntime) {
+      this.nativeScreenshotPrewarmed = false;
       await this.nativeRuntimes.stop(NATIVE_SCREENSHOT_PLUGIN_ID, 'screenshot-replaced');
       this.activeNativePlugins.delete(NATIVE_SCREENSHOT_PLUGIN_ID);
       this.nativeLaunches.delete(NATIVE_SCREENSHOT_PLUGIN_ID);
     }
-    this.nativeScreenshotPrewarmed = false;
     await this.nativeScreenshotHost.dispose();
-    const bootstrap = await this.nativeScreenshotHost.start(request);
-    console.info('[screenshot] native host session started', {
+    const bootstrap = await this.nativeScreenshotHost.start(normalizedRequest);
+    console.info('[screenshot][T2-T4] native host session started', {
+      traceId,
       sessionId: bootstrap.sessionId,
-      elapsedMs: Date.now() - startedAt,
+      elapsedMs: Math.round(performance.now() - startedAt),
+      reusedRuntime: reuseRuntime,
     });
     try {
       if (!this.nativePlugins) throw new Error('NATIVE_RUNTIME_UNAVAILABLE');
       this.nativePlugins.assertTrusted(record);
       this.activeNativePlugins.add(NATIVE_SCREENSHOT_PLUGIN_ID);
       await this.ensureNativeRuntime(record);
-      console.info('[screenshot] native runtime ready', {
+      reuseRuntime = true;
+      this.nativeScreenshotPrewarmed = true;
+      console.info('[screenshot][T4] native runtime ready', {
+        traceId,
         sessionId: bootstrap.sessionId,
-        elapsedMs: Date.now() - startedAt,
+        elapsedMs: Math.round(performance.now() - startedAt),
+        reusedRuntime: reuseRuntime,
       });
       broadcastScreenshotState({ sessionId: bootstrap.sessionId, state: 'selecting' });
       return { accepted: true, sessionId: bootstrap.sessionId };
     } catch (error) {
       await this.nativeRuntimes.stop(NATIVE_SCREENSHOT_PLUGIN_ID, 'screenshot-start-failed');
       this.activeNativePlugins.delete(NATIVE_SCREENSHOT_PLUGIN_ID);
+      this.nativeScreenshotPrewarmed = false;
       await this.nativeScreenshotHost.dispose();
       broadcastScreenshotState({
         sessionId: bootstrap.sessionId,
@@ -1327,12 +1339,15 @@ export class PluginHost {
   }
 
   async stopNativeScreenshot(reason = 'screenshot-finished') {
-    await this.nativeRuntimes.stop(NATIVE_SCREENSHOT_PLUGIN_ID, reason);
-    this.activeNativePlugins.delete(NATIVE_SCREENSHOT_PLUGIN_ID);
     await this.nativeScreenshotHost.dispose();
-    void this.prewarmNativeScreenshot().catch((error) => {
-      console.warn('[screenshot] native runtime re-prewarm failed:', error);
-    });
+    if (reason === 'renderer-cancelled') {
+      await this.nativeRuntimes.stop(NATIVE_SCREENSHOT_PLUGIN_ID, reason);
+      this.activeNativePlugins.delete(NATIVE_SCREENSHOT_PLUGIN_ID);
+      this.nativeScreenshotPrewarmed = false;
+      void this.prewarmNativeScreenshot().catch((error) => {
+        console.warn('[screenshot] native runtime re-prewarm failed:', error);
+      });
+    }
   }
 
   private async activateRuntime(installed: InstalledPluginRecord) {
