@@ -35,7 +35,7 @@ let motionMediaQuery: MediaQueryList | null = null;
 const isTaskSwitcherOverlay = computed(() => overlayState.value?.kind === 'task-switcher');
 const particlePhase = computed<TaskSwitcherParticlePhase>(() => {
   if (!isTaskSwitcherOverlay.value) return 'idle';
-  return isClosing.value ? 'leaving' : 'entering';
+  return isClosing.value ? 'leaving' : 'idle';
 });
 const overlayTransitionName = computed(() =>
   getHostOverlayTransitionName(overlayState.value?.kind)

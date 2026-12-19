@@ -737,17 +737,15 @@ onBeforeUnmount(() => {
             :aria-label="`当前模式：${modeLabels[mode]}，切换到${nextModeLabel}`"
             @click="cycleMode"
           >
-            <span class="task-switcher__rail-toolbar-button-visual" aria-hidden="true">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
-                <path
-                  d="M4 7h16M4 12h16M4 17h16"
-                  stroke="currentColor"
-                  stroke-width="1.7"
-                  stroke-linecap="round"
-                />
-                <circle cx="17" cy="17" r="2" fill="currentColor" />
-              </svg>
-            </span>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path
+                d="M4 7h16M4 12h16M4 17h16"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+              />
+              <circle cx="17" cy="17" r="2" fill="currentColor" />
+            </svg>
           </button>
           <button
             class="task-switcher__mode-button task-switcher__rail-entry-button"
@@ -758,19 +756,17 @@ onBeforeUnmount(() => {
             :aria-pressed="showStageManagerEntries"
             @click="showStageManagerEntries = !showStageManagerEntries"
           >
-            <span class="task-switcher__rail-toolbar-button-visual" aria-hidden="true">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
-                <path
-                  d="M4 5.5h16M4 12h16M4 18.5h16"
-                  stroke="currentColor"
-                  stroke-width="1.7"
-                  stroke-linecap="round"
-                />
-                <circle cx="7" cy="5.5" r="1.2" fill="currentColor" />
-                <circle cx="7" cy="12" r="1.2" fill="currentColor" />
-                <circle cx="7" cy="18.5" r="1.2" fill="currentColor" />
-              </svg>
-            </span>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path
+                d="M4 5.5h16M4 12h16M4 18.5h16"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+              />
+              <circle cx="7" cy="5.5" r="1.2" fill="currentColor" />
+              <circle cx="7" cy="12" r="1.2" fill="currentColor" />
+              <circle cx="7" cy="18.5" r="1.2" fill="currentColor" />
+            </svg>
           </button>
         </div>
         <UiScrollbar

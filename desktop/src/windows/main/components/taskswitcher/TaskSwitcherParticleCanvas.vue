@@ -160,7 +160,7 @@ function tick(now: number) {
 async function startPhase(nextPhase: TaskSwitcherParticlePhase) {
   const requestId = ++phaseRequestId;
   stopLoop(false);
-  if (nextPhase === 'idle' || isReducedMotionPreferred()) {
+  if (nextPhase === 'idle' || nextPhase === 'entering' || isReducedMotionPreferred()) {
     activePhase = 'idle';
     contentParticles = [];
     setContentSourcesHidden(false);
@@ -171,8 +171,8 @@ async function startPhase(nextPhase: TaskSwitcherParticlePhase) {
   const interruptedEnter = nextPhase === 'leaving' && activePhase === 'entering';
   activePhase = nextPhase;
   if (nextPhase === 'entering') {
-    // 在异步截图前遮住真实面板，截图副本会单独还原内容。
-    setContentSourcesHidden(true);
+    // 保持真实 DOM 可交互。html2canvas 只克隆文档，onclone 会还原截图副本的
+    // 过渡状态；不再用隐藏属性覆盖真实面板，避免截图期间出现点击死区。
     contentSurface = null;
     contentParticles = [];
   }

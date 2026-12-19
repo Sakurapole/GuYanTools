@@ -5,7 +5,6 @@ import {
   captureTaskSwitcherContent,
   createTaskSwitcherContentParticles,
 } from './task_switcher_content_particles';
-import { TASK_SWITCHER_ENTER_MS } from './task_switcher_transition';
 
 vi.mock('./task_switcher_content_particles', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./task_switcher_content_particles')>()),
@@ -43,43 +42,43 @@ afterEach(() => {
 });
 
 describe('task switcher particle handoff', () => {
-  it('hides the live source before capture and reveals it only after assembly', async () => {
-    const snapshot = Promise.withResolvers<HTMLCanvasElement>();
-    let hiddenAtCapture = false;
-    capture.mockImplementationOnce(() => {
-      hiddenAtCapture = source.hasAttribute(hidden);
-      return snapshot.promise;
-    });
+  it('does not load an entering particle pass or hide the live source', () => {
     const wrapper = enter();
-    expect(hiddenAtCapture).toBe(true);
+    expect(capture).not.toHaveBeenCalled();
     expect(frame).not.toHaveBeenCalled();
-    snapshot.resolve(document.createElement('canvas'));
-    await flushPromises();
-    expect(source.hasAttribute(hidden)).toBe(true);
-    expect(frame).toHaveBeenCalledOnce();
-    frame.mock.calls[0][0](performance.now() + TASK_SWITCHER_ENTER_MS);
     expect(source.hasAttribute(hidden)).toBe(false);
     wrapper.unmount();
   });
 
-  it('reveals the source without an extra effect if the screenshot is unavailable', async () => {
+  it('keeps the source visible when a leave screenshot is unavailable', async () => {
     capture.mockResolvedValueOnce(null);
-    const wrapper = enter();
+    const wrapper = mount(TaskSwitcherParticleCanvas, {
+      props: { phase: 'leaving', mode: 'grid' },
+    });
     await flushPromises();
     expect(frame).not.toHaveBeenCalled();
     expect(source.hasAttribute(hidden)).toBe(false);
     wrapper.unmount();
   });
 
-  it('keeps the source hidden and ignores late snapshots when closed during capture', async () => {
-    const snapshot = Promise.withResolvers<HTMLCanvasElement>();
-    capture.mockReturnValueOnce(snapshot.promise);
-    const wrapper = enter();
-    await wrapper.setProps({ phase: 'leaving' });
-    snapshot.resolve(document.createElement('canvas'));
+  it('retains the particle pass for leaving', async () => {
+    capture.mockResolvedValueOnce(document.createElement('canvas'));
+    const wrapper = mount(TaskSwitcherParticleCanvas, {
+      props: { phase: 'leaving', mode: 'grid' },
+    });
     await flushPromises();
-    expect(createTaskSwitcherContentParticles).not.toHaveBeenCalled();
+    expect(capture).toHaveBeenCalledOnce();
+    expect(createTaskSwitcherContentParticles).toHaveBeenCalledOnce();
+    expect(frame).toHaveBeenCalledOnce();
     expect(source.hasAttribute(hidden)).toBe(true);
+    wrapper.unmount();
+  });
+
+  it('does not create content particles for an idle phase', () => {
+    const wrapper = mount(TaskSwitcherParticleCanvas, { props: { phase: 'idle', mode: 'grid' } });
+    expect(capture).not.toHaveBeenCalled();
+    expect(createTaskSwitcherContentParticles).not.toHaveBeenCalled();
+    expect(source.hasAttribute(hidden)).toBe(false);
     wrapper.unmount();
     expect(source.hasAttribute(hidden)).toBe(false);
   });

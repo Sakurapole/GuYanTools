@@ -444,8 +444,6 @@
 }
 
 .task-switcher__rail-toolbar {
-  position: relative;
-  z-index: 1;
   display: flex;
   flex: 0 0 24px;
   align-items: center;
@@ -458,37 +456,20 @@
 
 .task-switcher__rail-mode-button,
 .task-switcher__rail-entry-button {
-  position: relative;
+  position: static;
   flex: 1 1 0;
   width: auto;
   height: 24px;
   min-width: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-  transform: none;
-  transition: none;
-}
-
-.task-switcher__rail-toolbar-button-visual {
-  position: absolute;
-  inset: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid color-mix(in srgb, var(--ui-border-subtle) 70%, transparent);
+  border-color: color-mix(in srgb, var(--ui-border-subtle) 70%, transparent);
   border-radius: var(--ui-radius-xs);
   background: color-mix(in srgb, var(--ui-surface-panel) 80%, transparent);
-  color: inherit;
   backdrop-filter: blur(10px);
   transform: rotateY(var(--task-rail-tilt)) translateZ(0);
   transform-origin: center top;
   box-shadow:
     0 5px 10px rgba(24, 52, 76, 0.1),
     0 2px 4px rgba(24, 52, 76, 0.07);
-  pointer-events: none;
   transition:
     border-color 140ms ease,
     background-color 140ms ease,
@@ -496,10 +477,10 @@
     box-shadow 180ms ease;
 }
 
-.task-switcher__rail-mode-button:hover .task-switcher__rail-toolbar-button-visual,
-.task-switcher__rail-mode-button:focus-visible .task-switcher__rail-toolbar-button-visual,
-.task-switcher__rail-entry-button:hover .task-switcher__rail-toolbar-button-visual,
-.task-switcher__rail-entry-button:focus-visible .task-switcher__rail-toolbar-button-visual {
+.task-switcher__rail-mode-button:hover,
+.task-switcher__rail-mode-button:focus-visible,
+.task-switcher__rail-entry-button:hover,
+.task-switcher__rail-entry-button:focus-visible {
   transform: rotateY(0deg) translateZ(10px);
   box-shadow:
     0 8px 14px rgba(24, 52, 76, 0.13),
@@ -507,11 +488,8 @@
 }
 
 .task-switcher__rail-entry-button.is-active {
-  color: var(--primary-color);
-}
-
-.task-switcher__rail-entry-button.is-active .task-switcher__rail-toolbar-button-visual {
   border-color: var(--ui-border-accent);
+  color: var(--primary-color);
 }
 
 .task-switcher__rail-list {
@@ -808,7 +786,6 @@
   .task-switcher__rail .task-switcher__card,
   .task-switcher__rail-mode-button,
   .task-switcher__rail-entry-button,
-  .task-switcher__rail-toolbar-button-visual,
   .task-switcher__rail-switch-enter-active,
   .task-switcher__rail-switch-leave-active,
   .host-overlay-vortex-enter-active .task-switcher__backdrop.is-open,
