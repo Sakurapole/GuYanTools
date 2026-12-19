@@ -7,9 +7,9 @@ use napi::bindgen_prelude::{Buffer, Error, Result};
 #[cfg(feature = "napi")]
 use napi_derive::napi;
 #[cfg(feature = "napi")]
-use std::ptr::null_mut;
-#[cfg(feature = "napi")]
 use std::fs;
+#[cfg(feature = "napi")]
+use std::ptr::null_mut;
 #[cfg(feature = "napi")]
 use std::sync::{Mutex, OnceLock};
 
@@ -98,6 +98,49 @@ pub fn clear_screenshot_frame_native() -> Result<()> {
     Ok(())
 }
 
+#[cfg(feature = "napi")]
+fn capture_desktop_frame(
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    scale_factor: f64,
+) -> std::result::Result<String, String> {
+    #[cfg(target_os = "windows")]
+    {
+        let (origin_x, origin_y, width, height, bgra) =
+            capture_display_frame(x, y, width, height, scale_factor)?;
+        let mut slot = LATEST_FRAME
+            .get_or_init(|| Mutex::new(None))
+            .lock()
+            .map_err(|_| "SCREENSHOT_FRAME_LOCK_POISONED".to_string())?;
+        *slot = Some(CapturedDesktopFrame {
+            width,
+            height,
+            origin_x,
+            origin_y,
+            scale_factor: if scale_factor.is_finite() && scale_factor > 0.0 {
+                scale_factor
+            } else {
+                1.0
+            },
+            bgra,
+        });
+        serde_json::to_string(&serde_json::json!({
+            "width": width,
+            "height": height,
+            "originX": origin_x,
+            "originY": origin_y,
+        }))
+        .map_err(|error| format!("截图帧元数据序列化失败: {}", error))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (x, y, width, height, scale_factor);
+        Err("NATIVE_SCREEN_CAPTURE_UNSUPPORTED".to_string())
+    }
+}
+
 #[cfg(all(feature = "napi", target_os = "windows"))]
 #[napi(js_name = "listVisibleWindowsNative")]
 pub fn list_visible_windows_native() -> Result<String> {
@@ -107,8 +150,8 @@ pub fn list_visible_windows_native() -> Result<String> {
         OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
-        GetWindowThreadProcessId, IsWindowVisible,
+        EnumWindows, GetWindowRect, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId,
+        IsWindowVisible,
     };
 
     struct WindowRecord {
@@ -132,7 +175,8 @@ pub fn list_visible_windows_native() -> Result<String> {
             return 1;
         }
         let mut rect = RECT::default();
-        if GetWindowRect(hwnd, &mut rect) == 0 || rect.right <= rect.left || rect.bottom <= rect.top {
+        if GetWindowRect(hwnd, &mut rect) == 0 || rect.right <= rect.left || rect.bottom <= rect.top
+        {
             return 1;
         }
         let mut process_id = 0u32;
@@ -146,13 +190,17 @@ pub fn list_visible_windows_native() -> Result<String> {
             } else {
                 let mut buffer = vec![0u16; 1024];
                 let mut length = buffer.len() as u32;
-                let value = if QueryFullProcessImageNameW(handle, 0, buffer.as_mut_ptr(), &mut length) != 0 {
-                    std::path::PathBuf::from(std::ffi::OsString::from_wide(&buffer[..length as usize]))
+                let value =
+                    if QueryFullProcessImageNameW(handle, 0, buffer.as_mut_ptr(), &mut length) != 0
+                    {
+                        std::path::PathBuf::from(std::ffi::OsString::from_wide(
+                            &buffer[..length as usize],
+                        ))
                         .file_name()
                         .map(|name| name.to_string_lossy().into_owned())
-                } else {
-                    None
-                };
+                    } else {
+                        None
+                    };
                 CloseHandle(handle);
                 value
             }

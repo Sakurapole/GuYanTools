@@ -112,7 +112,7 @@ impl AssetRef {
     pub fn validate(&self) -> Result<(), ContractError> {
         if self.asset_id.is_empty()
             || self.file_path.is_empty()
-            || self.mime_type != "image/png"
+            || !(self.mime_type == "image/png" || self.mime_type == "image/x-guyantools-bgra8")
             || self.byte_size == 0
             || self.byte_size > MAX_ASSET_BYTES
             || self.width == 0

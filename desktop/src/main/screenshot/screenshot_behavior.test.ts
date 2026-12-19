@@ -22,7 +22,8 @@ describe('native screenshot interaction behavior', () => {
     const source = readFileSync(resolve(sourceRoot, 'main/screenshot/native_host.ts'), 'utf8');
     expect(source).toContain('captureScreenshotFrameNative');
     expect(source).toContain('captureScreenshotRegionNative(');
-    expect(source).toContain('background.png');
+    expect(source).toContain('background.bgra');
+    expect(source).toContain('writeScreenshotFrameNative');
     expect(source).toContain('background: session.background');
   });
 
@@ -44,6 +45,16 @@ describe('native screenshot interaction behavior', () => {
     expect(source).toContain('pluginHost.prewarmNativeScreenshot()');
     expect(hostSource).toContain('async prewarmNativeScreenshot()');
     expect(hostSource).toContain('this.nativeScreenshotPrewarmed = true');
+  });
+
+  it('keeps the editor image local and materializes the raw asset asynchronously', () => {
+    const source = readFileSync(
+      resolve(process.cwd(), '../native_apps/apps/screenshot-native/src/main.rs'),
+      'utf8'
+    );
+    expect(source).toContain('crop_decoded_image');
+    expect(source).toContain('T8-local-editor-ready');
+    expect(source).not.toContain('UiCommand::Preview');
   });
 
   it('submits a valid selection immediately instead of waiting for a confirm button', () => {

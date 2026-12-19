@@ -520,7 +520,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             _ => None,
                         },
                         font_size: Some(18.0 * sx as f32),
-                        opacity: Some(if tool == AnnotationTool::Highlight { 0.35 } else { 1.0 }),
+                        opacity: Some(if tool == AnnotationTool::Highlight {
+                            0.35
+                        } else {
+                            1.0
+                        }),
                     };
                     let mut annotations = history.borrow().annotations().to_vec();
                     annotations.push(annotation);
@@ -553,13 +557,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 window.set_asset_ready(false);
                 window.set_status("正在准备编辑区域...".into());
             }
-            let Some(background) = background_pixels.borrow().as_ref() else {
+            let background = background_pixels.borrow().as_ref().cloned();
+            let Some(background) = background else {
                 if let Some(window) = window_weak.upgrade() {
                     window.set_status("底图尚未准备完成，请稍后重试".into());
                 }
                 return;
             };
-            let Some(cropped) = crop_decoded_image(background, rect, scale.get().0, scale.get().1) else {
+            let Some(cropped) = crop_decoded_image(&background, rect, scale.get().0, scale.get().1)
+            else {
                 if let Some(window) = window_weak.upgrade() {
                     window.set_status("无法裁剪编辑区域".into());
                 }
@@ -759,7 +765,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                                     details: json!({}),
                                 });
                             }
-                            Err(error) => window.set_status(format!("底图加载失败: {error}").into()),
+                            Err(error) => {
+                                window.set_status(format!("底图加载失败: {error}").into())
+                            }
                         }
                     }
                 }
@@ -927,7 +935,10 @@ fn decode_bgra_file(file_path: &str, width: u32, height: u32) -> Result<DecodedI
     let bytes = std::fs::read(file_path).map_err(|error| error.to_string())?;
     let expected = width as usize * height as usize * 4;
     if bytes.len() != expected {
-        return Err(format!("raw screenshot size mismatch: expected {expected}, got {}", bytes.len()));
+        return Err(format!(
+            "raw screenshot size mismatch: expected {expected}, got {}",
+            bytes.len()
+        ));
     }
     Ok(DecodedImage {
         bytes: Arc::new(bytes),
@@ -936,11 +947,20 @@ fn decode_bgra_file(file_path: &str, width: u32, height: u32) -> Result<DecodedI
     })
 }
 
-fn crop_decoded_image(source: &DecodedImage, rect: SelectionRect, scale_x: f64, scale_y: f64) -> Option<DecodedImage> {
+fn crop_decoded_image(
+    source: &DecodedImage,
+    rect: SelectionRect,
+    scale_x: f64,
+    scale_y: f64,
+) -> Option<DecodedImage> {
     let left = (rect.x * scale_x).floor().max(0.0) as u32;
     let top = (rect.y * scale_y).floor().max(0.0) as u32;
-    let right = ((rect.x + rect.width) * scale_x).ceil().min(source.width as f64) as u32;
-    let bottom = ((rect.y + rect.height) * scale_y).ceil().min(source.height as f64) as u32;
+    let right = ((rect.x + rect.width) * scale_x)
+        .ceil()
+        .min(source.width as f64) as u32;
+    let bottom = ((rect.y + rect.height) * scale_y)
+        .ceil()
+        .min(source.height as f64) as u32;
     if right <= left || bottom <= top {
         return None;
     }
@@ -952,7 +972,11 @@ fn crop_decoded_image(source: &DecodedImage, rect: SelectionRect, scale_x: f64, 
         let start = (row as usize * source.width as usize + left as usize) * 4;
         bytes.extend_from_slice(&source.bytes[start..start + row_bytes]);
     }
-    Some(DecodedImage { bytes: Arc::new(bytes), width, height })
+    Some(DecodedImage {
+        bytes: Arc::new(bytes),
+        width,
+        height,
+    })
 }
 
 fn refresh_annotation_image(
@@ -960,9 +984,13 @@ fn refresh_annotation_image(
     base_image: &Rc<RefCell<Option<DecodedImage>>>,
     history: &Rc<RefCell<AnnotationHistory>>,
 ) {
-    let Some(base) = base_image.borrow().as_ref().cloned() else { return; };
+    let Some(base) = base_image.borrow().as_ref().cloned() else {
+        return;
+    };
     let annotations = history.borrow().annotations().to_vec();
-    if let Ok(bytes) = render_annotations_on_bgra(&base.bytes, base.width, base.height, &annotations) {
+    if let Ok(bytes) =
+        render_annotations_on_bgra(&base.bytes, base.width, base.height, &annotations)
+    {
         window.set_captured_image(to_slint_image(DecodedImage {
             bytes: Arc::new(bytes),
             width: base.width,
