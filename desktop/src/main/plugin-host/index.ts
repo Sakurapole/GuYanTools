@@ -307,6 +307,7 @@ export class PluginHost {
   });
   private readonly nativeScreenshotHost = new NativeScreenshotHost();
   private nativeScreenshotPrewarmed = false;
+  private nativeScreenshotPrewarmPromise: Promise<void> | null = null;
   private nativeGeneration = 0;
   private readonly manifestResolver = new PluginManifestResolver();
   private readonly permissionManager = new PluginPermissionManager();
@@ -1162,21 +1163,29 @@ export class PluginHost {
     if (pluginId !== NATIVE_SCREENSHOT_PLUGIN_ID) return;
     const input = message.payload as {
       sessionId: string;
+      traceId?: string;
       assetId?: string;
       annotations?: NativeScreenshotOutputInput['annotations'];
       state?: import('@/contracts/native_screenshot').NativeScreenshotSessionState;
+      stage?: string;
+      elapsedMs?: number;
+      details?: Record<string, unknown>;
     };
+    if (input.stage) {
+      console.info('[screenshot][' + input.stage + ']', {
+        traceId: input.traceId,
+        sessionId: input.sessionId,
+        elapsedMs: input.elapsedMs,
+        ...input.details,
+      });
+    }
     if (message.channel === NATIVE_SCREENSHOT_CHANNELS.state && input.state) {
       broadcastScreenshotState({ sessionId: input.sessionId, state: input.state });
       return;
     }
     if (message.channel === 'runtime.screenshot.session.cancelled') {
       await this.nativeScreenshotHost.cancel(input.sessionId);
-      await this.nativeRuntimes.stop(pluginId, 'screenshot-cancelled');
-      this.activeNativePlugins.delete(pluginId);
-      void this.prewarmNativeScreenshot().catch((error) => {
-        console.warn('[screenshot] native runtime re-prewarm failed:', error);
-      });
+      this.nativeScreenshotPrewarmed = Boolean(this.nativeRuntimes.get(pluginId));
       broadcastScreenshotState({
         sessionId: input.sessionId,
         state: 'cancelled',
@@ -1209,11 +1218,7 @@ export class PluginHost {
     } catch (error) {
       console.error('[screenshot] native completion failed', error);
       await this.nativeScreenshotHost.cancel(input.sessionId).catch((): void => undefined);
-      await this.nativeRuntimes.stop(pluginId, 'screenshot-completion-failed');
-      this.activeNativePlugins.delete(pluginId);
-      void this.prewarmNativeScreenshot().catch((prewarmError) => {
-        console.warn('[screenshot] native runtime re-prewarm failed:', prewarmError);
-      });
+      this.nativeScreenshotPrewarmed = Boolean(this.nativeRuntimes.get(pluginId));
       broadcastScreenshotState({
         sessionId: input.sessionId,
         state: 'failed',
@@ -1222,17 +1227,26 @@ export class PluginHost {
       return;
     }
     await this.nativeScreenshotHost.cancel(input.sessionId);
-    await this.nativeRuntimes.stop(pluginId, 'screenshot-completed');
-    this.activeNativePlugins.delete(pluginId);
-    void this.prewarmNativeScreenshot().catch((error) => {
-      console.warn('[screenshot] native runtime re-prewarm failed:', error);
-    });
+    this.nativeScreenshotPrewarmed = Boolean(this.nativeRuntimes.get(pluginId));
   }
 
   async prewarmNativeScreenshot() {
     if (this.nativeScreenshotPrewarmed && this.nativeRuntimes.get(NATIVE_SCREENSHOT_PLUGIN_ID)) {
       return;
     }
+    if (this.nativeScreenshotPrewarmPromise) {
+      return this.nativeScreenshotPrewarmPromise;
+    }
+    const task = this.prewarmNativeScreenshotInternal();
+    this.nativeScreenshotPrewarmPromise = task;
+    try {
+      await task;
+    } finally {
+      if (this.nativeScreenshotPrewarmPromise === task) this.nativeScreenshotPrewarmPromise = null;
+    }
+  }
+
+  private async prewarmNativeScreenshotInternal() {
     const record = this.registry.get(NATIVE_SCREENSHOT_PLUGIN_ID);
     if (!record) throw new Error('NATIVE_SCREENSHOT_PLUGIN_UNAVAILABLE');
     if (
@@ -1253,6 +1267,7 @@ export class PluginHost {
       console.info('[screenshot] native runtime prewarmed');
     } catch (error) {
       this.activeNativePlugins.delete(NATIVE_SCREENSHOT_PLUGIN_ID);
+      this.nativeScreenshotPrewarmed = false;
       throw error;
     }
   }
