@@ -1,15 +1,21 @@
 use serde::{Deserialize, Serialize};
 
 pub const PLUGIN_ID: &str = "guyantools.screenshot-native";
-pub const MAX_ASSET_BYTES: u64 = 64 * 1024 * 1024;
 
-pub const CHANNEL_TAKE_SESSION: &str = "runtime.screenshot.session.take";
+pub const CHANNEL_PREPARE: &str = "runtime.screenshot.window.prepare";
+pub const CHANNEL_OPEN: &str = "runtime.screenshot.session.open";
+pub const CHANNEL_DISMISS: &str = "runtime.screenshot.session.dismiss";
 pub const CHANNEL_CAPTURE: &str = "runtime.screenshot.capture";
-pub const CHANNEL_PREVIEW: &str = "runtime.screenshot.preview";
+pub const CHANNEL_RECORD: &str = "runtime.screenshot.record";
 pub const CHANNEL_OUTPUT: &str = "runtime.screenshot.output";
 pub const CHANNEL_STATE: &str = "runtime.screenshot.session.state";
 pub const CHANNEL_CANCEL: &str = "runtime.screenshot.session.cancel";
 pub const CHANNEL_COMPLETE: &str = "runtime.screenshot.session.complete";
+pub const CHANNEL_PIN: &str = "runtime.screenshot.pin";
+pub const CHANNEL_PIN_EVENT: &str = "runtime.screenshot.pin.event";
+pub const CHANNEL_MATERIALIZE: &str = "runtime.screenshot.materialize";
+pub const CHANNEL_OCR: &str = "runtime.screenshot.ocr";
+pub const CHANNEL_OCR_STATE: &str = "runtime.screenshot.ocr.state";
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Rect {
@@ -66,6 +72,65 @@ pub enum OutputKind {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
+pub enum OcrLanguage {
+    Auto,
+    ZhHans,
+    ZhHant,
+    En,
+    Ja,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum OcrQuality {
+    Fast,
+    Balanced,
+    Accurate,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum OcrProvider {
+    Auto,
+    WindowsMediaOcr,
+    PaddleocrOnnx,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OcrWord {
+    pub text: String,
+    pub confidence: f32,
+    pub rect: Rect,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OcrLine {
+    pub text: String,
+    pub confidence: f32,
+    pub rect: Rect,
+    pub words: Vec<OcrWord>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OcrResult {
+    pub session_id: String,
+    pub asset_id: String,
+    pub crop_revision: u64,
+    pub provider: String,
+    pub backend: String,
+    pub model: String,
+    pub language: String,
+    pub text: String,
+    pub lines: Vec<OcrLine>,
+    pub elapsed_ms: f64,
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum AnnotationTool {
     Rect,
     Ellipse,
@@ -98,23 +163,20 @@ pub struct SessionRequest {
 #[serde(rename_all = "camelCase")]
 pub struct AssetRef {
     pub asset_id: String,
-    pub file_path: String,
-    pub mime_type: String,
-    pub byte_size: u64,
     pub width: u32,
     pub height: u32,
     pub display_id: i64,
     pub logical_region: Rect,
     pub captured_at: String,
+    #[serde(default)]
+    pub crop_revision: Option<u64>,
 }
 
 impl AssetRef {
     pub fn validate(&self) -> Result<(), ContractError> {
         if self.asset_id.is_empty()
-            || self.file_path.is_empty()
-            || !(self.mime_type == "image/png" || self.mime_type == "image/x-guyantools-bgra8")
-            || self.byte_size == 0
-            || self.byte_size > MAX_ASSET_BYTES
+            || self.width > 16_384
+            || self.height > 16_384
             || self.width == 0
             || self.height == 0
             || !self.logical_region.is_valid()
@@ -146,6 +208,14 @@ pub struct AnnotationHistory {
 }
 
 impl AnnotationHistory {
+    pub fn can_undo(&self) -> bool {
+        !self.undo.is_empty()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        !self.redo.is_empty()
+    }
+
     pub fn annotations(&self) -> &[Annotation] {
         &self.current
     }
@@ -304,12 +374,9 @@ mod tests {
     }
 
     #[test]
-    fn rejects_oversized_or_non_png_assets() {
+    fn rejects_oversized_or_empty_crop_references() {
         let mut asset = AssetRef {
             asset_id: "asset-1".into(),
-            file_path: "C:/tmp/asset.png".into(),
-            mime_type: "image/png".into(),
-            byte_size: 1,
             width: 1,
             height: 1,
             display_id: 1,
@@ -320,12 +387,13 @@ mod tests {
                 height: 1.0,
             },
             captured_at: "2026-12-04T00:00:00.000Z".into(),
+            crop_revision: None,
         };
         assert!(asset.validate().is_ok());
-        asset.byte_size = MAX_ASSET_BYTES + 1;
+        asset.width = 16_385;
         assert_eq!(asset.validate(), Err(ContractError::AssetInvalid));
-        asset.byte_size = 1;
-        asset.mime_type = "text/plain".into();
+        asset.width = 1;
+        asset.height = 0;
         assert_eq!(asset.validate(), Err(ContractError::AssetInvalid));
     }
 
@@ -367,6 +435,59 @@ mod tests {
     }
 
     #[test]
+    fn serializes_ocr_result_with_crop_identity_and_line_boxes() {
+        let result = OcrResult {
+            session_id: "session-1".into(),
+            asset_id: "asset-1".into(),
+            crop_revision: 4,
+            provider: "windows-media-ocr".into(),
+            backend: "windows".into(),
+            model: "system-language-resource".into(),
+            language: "Auto".into(),
+            text: "GuYan".into(),
+            lines: vec![OcrLine {
+                text: "GuYan".into(),
+                confidence: 1.0,
+                rect: Rect {
+                    x: 1.0,
+                    y: 2.0,
+                    width: 40.0,
+                    height: 12.0,
+                },
+                words: vec![OcrWord {
+                    text: "GuYan".into(),
+                    confidence: 1.0,
+                    rect: Rect {
+                        x: 1.0,
+                        y: 2.0,
+                        width: 40.0,
+                        height: 12.0,
+                    },
+                }],
+            }],
+            elapsed_ms: 12.0,
+            warnings: vec![],
+        };
+        let json = serde_json::to_value(result).unwrap();
+        assert_eq!(json["sessionId"], "session-1");
+        assert_eq!(json["assetId"], "asset-1");
+        assert_eq!(json["cropRevision"], 4);
+        assert_eq!(json["lines"][0]["words"][0]["text"], "GuYan");
+    }
+
+    #[test]
+    fn serializes_the_additional_paddleocr_provider_without_changing_windows_ocr() {
+        assert_eq!(
+            serde_json::to_value(OcrProvider::PaddleocrOnnx).unwrap(),
+            "paddleocr-onnx"
+        );
+        assert_eq!(
+            serde_json::to_value(OcrProvider::WindowsMediaOcr).unwrap(),
+            "windows-media-ocr"
+        );
+    }
+
+    #[test]
     fn annotation_history_supports_undo_redo_and_reset() {
         let first = Annotation {
             id: "ann-1".into(),
@@ -384,12 +505,15 @@ mod tests {
             ..first.clone()
         };
         let mut history = AnnotationHistory::default();
+        assert!(!history.can_undo() && !history.can_redo());
         history.replace(vec![first.clone()]);
         history.replace(vec![first.clone(), second]);
         assert_eq!(history.annotations().len(), 2);
         assert!(history.undo());
+        assert!(history.can_undo() && history.can_redo());
         assert_eq!(history.annotations(), &[first]);
         assert!(history.redo());
+        assert!(!history.can_redo());
         assert_eq!(history.annotations().len(), 2);
         history.reset();
         assert!(history.annotations().is_empty());

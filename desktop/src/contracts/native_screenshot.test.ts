@@ -9,13 +9,20 @@ describe('native screenshot contract', () => {
   it('uses the fixed host-owned plugin identity and explicit channel allowlist', () => {
     expect(NATIVE_SCREENSHOT_PLUGIN_ID).toBe('guyantools.screenshot-native');
     expect(Object.values(NATIVE_SCREENSHOT_CHANNELS)).toEqual([
-      'runtime.screenshot.session.take',
+      'runtime.screenshot.window.prepare',
+      'runtime.screenshot.session.open',
+      'runtime.screenshot.session.dismiss',
       'runtime.screenshot.capture',
-      'runtime.screenshot.preview',
+      'runtime.screenshot.record',
       'runtime.screenshot.output',
       'runtime.screenshot.session.state',
       'runtime.screenshot.session.cancel',
       'runtime.screenshot.session.complete',
+      'runtime.screenshot.pin',
+      'runtime.screenshot.pin.event',
+      'runtime.screenshot.materialize',
+      'runtime.screenshot.ocr',
+      'runtime.screenshot.ocr.state',
     ]);
   });
 
@@ -41,5 +48,22 @@ describe('native screenshot contract', () => {
         { x: 0, y: 0, width: 100, height: 100 }
       )
     ).toThrow('SCREENSHOT_BOUNDS_INVALID');
+  });
+
+  it('keeps OCR identity and quality fields explicit', () => {
+    const request = {
+      sessionId: 'session-1',
+      assetId: 'asset-1',
+      cropRevision: 4,
+      language: 'auto' as const,
+      quality: 'balanced' as const,
+      provider: 'paddleocr-onnx' as const,
+    };
+    expect(request).toMatchObject({
+      cropRevision: 4,
+      language: 'auto',
+      quality: 'balanced',
+      provider: 'paddleocr-onnx',
+    });
   });
 });

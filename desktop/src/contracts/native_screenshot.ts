@@ -2,13 +2,20 @@ import type { ScreenshotRect } from './screenshot';
 
 export const NATIVE_SCREENSHOT_PLUGIN_ID = 'guyantools.screenshot-native' as const;
 export const NATIVE_SCREENSHOT_CHANNELS = {
-  takeSession: 'runtime.screenshot.session.take',
+  prepare: 'runtime.screenshot.window.prepare',
+  open: 'runtime.screenshot.session.open',
+  dismiss: 'runtime.screenshot.session.dismiss',
   capture: 'runtime.screenshot.capture',
-  preview: 'runtime.screenshot.preview',
+  record: 'runtime.screenshot.record',
   output: 'runtime.screenshot.output',
   state: 'runtime.screenshot.session.state',
   cancel: 'runtime.screenshot.session.cancel',
   complete: 'runtime.screenshot.session.complete',
+  pin: 'runtime.screenshot.pin',
+  pinEvent: 'runtime.screenshot.pin.event',
+  materialize: 'runtime.screenshot.materialize',
+  ocr: 'runtime.screenshot.ocr',
+  ocrState: 'runtime.screenshot.ocr.state',
 } as const;
 
 export type NativeScreenshotCaptureMode = 'region' | 'window' | 'fullscreen';
@@ -22,16 +29,50 @@ export type NativeScreenshotSessionState =
   | 'failed';
 export type NativeScreenshotAnnotationTool =
   'rect' | 'ellipse' | 'arrow' | 'line' | 'text' | 'pen' | 'mosaic' | 'highlight' | 'number';
-export type NativeScreenshotOutputKind = 'clipboard' | 'file' | 'pin' | 'knowledge' | 'ai';
+export type NativeScreenshotOutputKind = 'clipboard' | 'file' | 'pin' | 'knowledge';
+export type NativeScreenshotFileFormat = 'png' | 'jpeg' | 'webp' | 'bmp';
+export type NativeScreenshotOcrLanguage = 'auto' | 'zh-Hans' | 'zh-Hant' | 'en' | 'ja';
+export type NativeScreenshotOcrQuality = 'fast' | 'balanced' | 'accurate';
+export type NativeScreenshotOcrProvider =
+  | 'auto'
+  | 'windows-media-ocr'
+  | 'paddleocr-onnx';
 
-export interface NativeScreenshotBackground {
-  filePath: string;
-  width: number;
-  height: number;
-  displayId: number;
-  logicalBounds: ScreenshotRect;
-  pixelFormat: 'bgra8';
-  byteSize: number;
+export interface NativeScreenshotOcrRequest {
+  sessionId: string;
+  assetId: string;
+  cropRevision: number;
+  language: NativeScreenshotOcrLanguage;
+  quality: NativeScreenshotOcrQuality;
+  provider?: NativeScreenshotOcrProvider;
+  includeAnnotations?: boolean;
+}
+
+export interface NativeScreenshotOcrWord {
+  text: string;
+  confidence: number;
+  rect: ScreenshotRect;
+}
+
+export interface NativeScreenshotOcrLine {
+  text: string;
+  confidence: number;
+  rect: ScreenshotRect;
+  words: NativeScreenshotOcrWord[];
+}
+
+export interface NativeScreenshotOcrResult {
+  sessionId: string;
+  assetId: string;
+  cropRevision: number;
+  provider: string;
+  backend: string;
+  model: string;
+  language: string;
+  text: string;
+  lines: NativeScreenshotOcrLine[];
+  elapsedMs: number;
+  warnings: string[];
 }
 
 export interface NativeScreenshotDisplay {
@@ -60,26 +101,24 @@ export interface NativeScreenshotSessionBootstrap {
   sessionId: string;
   traceId: string;
   request: NativeScreenshotSessionRequest;
-  displays: NativeScreenshotDisplay[];
-  windows: NativeScreenshotWindowTarget[];
-  selectedDisplayId: number;
-  background: NativeScreenshotBackground;
-  sessionDirectory: string;
-  assetRoot: string;
+  display: NativeScreenshotDisplay;
+  saveOptions?: {
+    desktopDirectory: string;
+    allowFolderPicker: boolean;
+    allowFixedDirectories?: boolean;
+  };
+  ocrProvider?: NativeScreenshotOcrProvider;
 }
 
 export interface NativeScreenshotAssetRef {
   assetId: string;
-  filePath: string;
-  mimeType: 'image/png' | 'image/x-guyantools-bgra8';
-  pixelFormat?: 'bgra8';
-  stride?: number;
-  byteSize: number;
   width: number;
   height: number;
   displayId: number;
   logicalRegion: ScreenshotRect;
   capturedAt: string;
+  /** Monotonically increasing crop revision for re-cropping an active session. */
+  cropRevision?: number;
 }
 
 export interface NativeScreenshotAnnotation {
@@ -96,22 +135,28 @@ export interface NativeScreenshotAnnotation {
 export interface NativeScreenshotCaptureInput {
   sessionId: string;
   displayId: number;
-  region: ScreenshotRect;
-  sourceWindowId?: string;
+  /** Physical pixels relative to the frozen display, never virtual desktop coordinates. */
+  pixelRegion: ScreenshotRect;
+  cropRevision?: number;
+}
+
+export interface NativeScreenshotRecordInput {
+  sessionId: string;
+  assetId: string;
 }
 
 export interface NativeScreenshotOutputInput {
   sessionId: string;
   assetId: string;
   kind: NativeScreenshotOutputKind;
+  pinId?: number;
   fileName?: string;
+  /** Absolute path selected in the custom screenshot save window. */
+  filePath?: string;
+  fileFormat?: NativeScreenshotFileFormat;
+  outputWidth?: number;
+  outputHeight?: number;
   annotations?: NativeScreenshotAnnotation[];
-}
-
-export interface NativeScreenshotPreviewInput {
-  sessionId: string;
-  assetId: string;
-  annotations: NativeScreenshotAnnotation[];
 }
 
 export interface NativeScreenshotHostError {

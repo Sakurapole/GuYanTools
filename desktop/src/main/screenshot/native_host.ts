@@ -1,369 +1,516 @@
 import { randomUUID, createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { app, dialog, nativeImage, screen } from 'electron';
+import { app, dialog, type BrowserWindow } from 'electron';
 import { writeClipboardImage } from '@/main/clipboard/clipboard_api';
-import type {
-  NativeScreenshotAnnotation,
-  NativeScreenshotAssetRef,
-  NativeScreenshotCaptureInput,
-  NativeScreenshotDisplay,
-  NativeScreenshotBackground,
-  NativeScreenshotOutputInput,
-  NativeScreenshotPreviewInput,
-  NativeScreenshotSessionBootstrap,
-  NativeScreenshotSessionRequest,
-} from '@/contracts/native_screenshot';
-import type { ScreenshotRecognitionResult, ScreenshotRect } from '@/contracts/screenshot';
-import { dbManager } from '@/core/database';
 import {
-  captureScreenshotFrameNative,
-  captureScreenshotRegionRawNative,
-  clearScreenshotFrameNative,
-  writeScreenshotFrameNative,
-} from './capture';
-import { createPinWindow } from './pin_window';
-import { renderAnnotationsOnBgra } from './native_annotation_renderer';
+  NATIVE_SCREENSHOT_CHANNELS as channels,
+  type NativeScreenshotAnnotation,
+  type NativeScreenshotAssetRef,
+  type NativeScreenshotCaptureInput,
+  type NativeScreenshotDisplay,
+  type NativeScreenshotFileFormat,
+  type NativeScreenshotOutputInput,
+  type NativeScreenshotRecordInput,
+  type NativeScreenshotSessionBootstrap,
+  type NativeScreenshotOcrProvider,
+  type NativeScreenshotSessionRequest,
+} from '@/contracts/native_screenshot';
+import type { ScreenshotRecognitionResult } from '@/contracts/screenshot';
+import type { ScreenRecordingSetup } from '@/contracts/screen_recording';
+import type { NativeRuntimeHandle } from '@/main/native-runtime/manager';
+import { dbManager } from '@/core/database';
+import { getCaptureDisplay } from './capture';
+import { broadcastScreenshotState } from './events';
+import { createRecordingWindow } from './recording_window';
 
-interface NativeScreenshotSession {
+type Runtime = Pick<NativeRuntimeHandle, 'invoke' | 'setVisible' | 'generation'>;
+type StartResult = { accepted: boolean; sessionId: string };
+interface Session {
   id: string;
   traceId: string;
   startedAt: number;
-  request: NativeScreenshotSessionRequest;
-  directory: string;
-  assetRoot: string;
-  displays: NativeScreenshotDisplay[];
-  background: NativeScreenshotBackground;
-  assets: Map<string, NativeScreenshotAssetRef>;
-  bootstrap: NativeScreenshotSessionBootstrap;
-  claimed: boolean;
+  opening?: Promise<StartResult>;
+  runtime?: Runtime;
+  display?: NativeScreenshotDisplay;
+  asset?: NativeScreenshotAssetRef;
+  pixelRegion?: NativeScreenshotCaptureInput['pixelRegion'];
+  openingRecorder?: boolean;
 }
 
-function elapsedMs(startedAt: number) {
-  return Math.round(performance.now() - startedAt);
+interface NativePinHostState {
+  pinId: number;
+  runtime: Runtime;
+  closed: boolean;
 }
 
-function logStage(stage: string, details: Record<string, unknown>) {
-  console.info('[screenshot][' + stage + ']', details);
+function trace(session: Session, stage: string, details: Record<string, unknown> = {}) {
+  console.info('[screenshot][' + stage + ']', {
+    ...details,
+    traceId: session.traceId,
+    sessionId: session.id,
+    elapsedMs: Math.round((performance.now() - session.startedAt) * 10) / 10,
+  });
 }
 
 export class NativeScreenshotHost {
-  private readonly sessions = new Map<string, NativeScreenshotSession>();
+  private current?: Session;
+  private closing?: Promise<void>;
+  private readonly pins = new Map<number, NativePinHostState>();
+  private readonly recorders = new Set<BrowserWindow>();
+  private restoreShortcutRegistered = false;
 
-  async start(request: NativeScreenshotSessionRequest): Promise<NativeScreenshotSessionBootstrap> {
-    const startedAt = performance.now();
-    const traceId = request.traceId ?? randomUUID();
-    const normalizedRequest = { ...request, traceId };
-    logStage('T1', { traceId, message: 'native host session start' });
-    if (normalizedRequest.mode !== 'region') {
-      throw new Error('SCREENSHOT_MODE_UNSUPPORTED: only region capture is enabled');
-    }
-    const displays = getNativeDisplays();
-    if (displays.length === 0) throw new Error('SCREENSHOT_CAPTURE_FAILED: no displays');
-    const cursor = screen.getCursorScreenPoint();
-    const selected = screen.getDisplayNearestPoint(cursor);
-    const selectedDisplayId = selected.id;
-    const sessionId = randomUUID();
-    const directory = path.join(app.getPath('temp'), 'guyantools-screenshot-native', sessionId);
-    const assetRoot = path.join(directory, 'assets');
-    await fs.mkdir(assetRoot, { recursive: true });
-    const captureDisplay =
-      displays.find((display) => display.id === selectedDisplayId) ??
-      displays.find((display) => display.id === selected.id);
-    if (!captureDisplay) throw new Error('SCREENSHOT_CAPTURE_FAILED: selected display unavailable');
+  constructor(private readonly stopBrokenRuntime: (generation: number) => Promise<void>) {}
 
-    const backgroundPath = path.join(assetRoot, 'background.bgra');
-    const background: NativeScreenshotBackground = {
-      filePath: backgroundPath,
-      width: captureDisplay.physicalBounds.width,
-      height: captureDisplay.physicalBounds.height,
-      displayId: captureDisplay.id,
-      logicalBounds: captureDisplay.logicalBounds,
-      pixelFormat: 'bgra8',
-      byteSize: captureDisplay.physicalBounds.width * captureDisplay.physicalBounds.height * 4,
+  async start(
+    request: NativeScreenshotSessionRequest,
+    connect: () => Promise<Runtime>,
+    reusedRuntime: boolean,
+    saveOptions?: NativeScreenshotSessionBootstrap['saveOptions'],
+    ocrProvider?: NativeScreenshotOcrProvider
+  ): Promise<StartResult> {
+    if (request.mode !== 'region') throw new Error('SCREENSHOT_MODE_UNSUPPORTED');
+    if (this.closing) await this.closing;
+    // Double shortcuts must not capture a visible overlay or invalidate its frame.
+    if (this.current) return this.current.opening ?? { accepted: true, sessionId: this.current.id };
+    const session: Session = {
+      id: randomUUID(),
+      traceId: request.traceId ?? randomUUID(),
+      startedAt: performance.now(),
     };
-    const session: NativeScreenshotSession = {
-      id: sessionId,
-      traceId,
-      startedAt,
-      request: normalizedRequest,
-      directory,
-      assetRoot,
-      displays,
-      background,
-      assets: new Map(),
-      bootstrap: undefined as unknown as NativeScreenshotSessionBootstrap,
-      claimed: false,
-    };
-    this.sessions.set(sessionId, session);
-
+    this.current = session;
+    session.opening = this.open(session, request, connect, reusedRuntime, saveOptions, ocrProvider);
     try {
-      await captureScreenshotFrameNative(captureDisplay.logicalBounds, captureDisplay.scaleFactor || 1);
-      const frame = await writeScreenshotFrameNative(backgroundPath);
-      session.background.width = frame.width;
-      session.background.height = frame.height;
-      session.background.byteSize = frame.byteSize;
-      logStage('T3', {
-        traceId,
-        sessionId,
-        elapsedMs: elapsedMs(startedAt),
-        width: frame.width,
-        height: frame.height,
-        byteSize: frame.byteSize,
+      return await session.opening;
+    } finally {
+      session.opening = undefined;
+    }
+  }
+
+  private async open(
+    session: Session,
+    request: NativeScreenshotSessionRequest,
+    connect: () => Promise<Runtime>,
+    reusedRuntime: boolean,
+    saveOptions?: NativeScreenshotSessionBootstrap['saveOptions'],
+    ocrProvider?: NativeScreenshotOcrProvider
+  ) {
+    trace(session, 'T1', { reusedRuntime });
+    try {
+      const display = getCaptureDisplay();
+      trace(session, 'T2-display-ready', {
+        displayId: display.id,
+        width: display.physicalBounds.width,
+        height: display.physicalBounds.height,
       });
+      const runtime = await connect();
+      if (this.current !== session) return { accepted: false, sessionId: session.id };
+      session.runtime = runtime;
+      session.display = display;
+      trace(session, 'T4', { reusedRuntime, generation: runtime.generation });
+      const bootstrap: NativeScreenshotSessionBootstrap = {
+        sessionId: session.id,
+        traceId: session.traceId,
+        request: { mode: request.mode },
+        display,
+        saveOptions,
+        ocrProvider,
+      };
+      // The native plugin captures the display before revealing the selection overlay.
+      const response = (await runtime.invoke(channels.open, bootstrap, 3000)) as {
+        accepted?: boolean;
+      };
+      if (this.current !== session) return { accepted: false, sessionId: session.id };
+      if (!response?.accepted) throw new Error('SCREENSHOT_WINDOW_FAILED');
+      runtime.setVisible(true);
+      broadcastScreenshotState({ sessionId: session.id, state: 'selecting' });
+      return { accepted: true, sessionId: session.id };
     } catch (error) {
-      this.sessions.delete(sessionId);
-      clearScreenshotFrameNative();
-      await fs.rm(directory, { recursive: true, force: true });
+      if (this.current !== session) return { accepted: false, sessionId: session.id };
+      this.disposeSession();
+      if (session.runtime) await this.stopBrokenRuntime(session.runtime.generation);
+      broadcastScreenshotState({
+        sessionId: session.id,
+        state: 'failed',
+        message: error instanceof Error ? error.message : String(error),
+      });
       throw error;
     }
-
-    const bootstrap: NativeScreenshotSessionBootstrap = {
-      sessionId,
-      traceId,
-      request: normalizedRequest,
-      displays,
-      windows: [],
-      selectedDisplayId,
-      background: session.background,
-      sessionDirectory: directory,
-      assetRoot,
-    };
-    session.bootstrap = bootstrap;
-    logStage('T4', {
-      traceId,
-      sessionId,
-      elapsedMs: elapsedMs(startedAt),
-      message: 'native bootstrap ready',
-    });
-    return bootstrap;
   }
 
-  takePendingSession() {
-    const session = [...this.sessions.values()].find((candidate) => !candidate.claimed);
-    if (!session) throw new Error('SCREENSHOT_SESSION_INVALID: no pending session');
-    session.claimed = true;
-    return session.bootstrap;
+  onState(input: {
+    sessionId: string;
+    stage?: string;
+    elapsedMs?: number;
+    state?: string;
+    details?: Record<string, unknown>;
+  }) {
+    const session = this.current;
+    if (!session || input?.sessionId !== session.id) return;
+    if (input.stage)
+      trace(session, input.stage, { ...input.details, nativeElapsedMs: input.elapsedMs });
+    if (input.state === 'editing' || input.state === 'outputting')
+      broadcastScreenshotState({ sessionId: session.id, state: input.state });
   }
 
-  getRequest(sessionId: string) {
-    return this.getSession(sessionId).request;
-  }
-
-  getActiveRequest() {
-    return [...this.sessions.values()][0]?.request;
-  }
-
-  async capture(input: NativeScreenshotCaptureInput) {
+  capture(input: NativeScreenshotCaptureInput): NativeScreenshotAssetRef {
     const session = this.getSession(input.sessionId);
-    const display = session.displays.find((candidate) => candidate.id === input.displayId);
-    if (!display) throw new Error('SCREENSHOT_BOUNDS_INVALID: display is not in session topology');
-    let bounds = display.logicalBounds;
-    if (session.request.mode === 'window') {
-      if (!input.sourceWindowId) {
-        throw new Error('SCREENSHOT_BOUNDS_INVALID: source window is required');
-      }
-      const sourceWindow = session.bootstrap.windows.find((candidate) => candidate.id === input.sourceWindowId);
-      if (!sourceWindow) throw new Error('SCREENSHOT_BOUNDS_INVALID: source window is not in session topology');
-      if (!sourceWindow.boundsExact) throw new Error('SCREENSHOT_BOUNDS_INVALID: source window bounds are approximate');
-      if (sourceWindow.displayId !== undefined && sourceWindow.displayId !== display.id) {
-        throw new Error('SCREENSHOT_BOUNDS_INVALID: source window display does not match');
-      }
-      bounds = sourceWindow.bounds;
+    const display = session.display;
+    if (!display || input.displayId !== display.id || !input.pixelRegion) {
+      throw new Error('SCREENSHOT_BOUNDS_INVALID');
     }
-    const region = clampRect(input.region, bounds);
-    const assetId = randomUUID();
-    const filePath = path.join(session.assetRoot, assetId + '.bgra');
-    const metadata = await captureScreenshotRegionRawNative(region, display.id, filePath);
-    const ref: NativeScreenshotAssetRef = {
-      assetId,
-      filePath,
-      mimeType: 'image/x-guyantools-bgra8',
-      pixelFormat: 'bgra8',
-      stride: metadata.width * 4,
-      byteSize: metadata.byteSize,
-      width: metadata.width,
-      height: metadata.height,
+    const { x, y, width, height } = input.pixelRegion;
+    if (
+      ![x, y, width, height].every(Number.isSafeInteger) ||
+      x < 0 ||
+      y < 0 ||
+      width <= 0 ||
+      height <= 0 ||
+      x + width > display.physicalBounds.width ||
+      y + height > display.physicalBounds.height
+    ) {
+      throw new Error('SCREENSHOT_BOUNDS_INVALID');
+    }
+    // The asset is a bounded view, not another copy. Both processes use identical pixel edges.
+    const logical = display.logicalBounds;
+    const sx = logical.width / display.physicalBounds.width,
+      sy = logical.height / display.physicalBounds.height;
+    const asset: NativeScreenshotAssetRef = {
+      assetId: randomUUID(),
       displayId: display.id,
-      logicalRegion: region,
+      width,
+      height,
+      logicalRegion: {
+        x: logical.x + x * sx,
+        y: logical.y + y * sy,
+        width: width * sx,
+        height: height * sy,
+      },
       capturedAt: new Date().toISOString(),
+      cropRevision: input.cropRevision,
     };
-    session.assets.set(assetId, ref);
-    logStage('T9', {
-      traceId: session.traceId,
-      sessionId: session.id,
-      elapsedMs: elapsedMs(session.startedAt),
-      message: 'raw asset ready',
-      assetId,
-      width: ref.width,
-      height: ref.height,
-      byteSize: ref.byteSize,
+    session.asset = asset;
+    session.pixelRegion = { x, y, width, height };
+    return asset;
+  }
+
+  async record(
+    input: NativeScreenshotRecordInput,
+    options: Pick<ScreenRecordingSetup, 'theme' | 'canSave'>
+  ) {
+    const session = this.getSession(input.sessionId);
+    const asset = this.getAsset(session, input.assetId);
+    const { display, pixelRegion } = session;
+    if (!display || !pixelRegion || session.openingRecorder || this.closing)
+      throw new Error('SCREENSHOT_SESSION_INVALID');
+
+    // Never trust a second rectangle or a display supplied by a recording request.
+    const recorder = createRecordingWindow(display, asset.logicalRegion, {
+      ...options,
+      region: pixelRegion,
+      displayWidth: display.physicalBounds.width,
+      displayHeight: display.physicalBounds.height,
     });
-    return ref;
+    session.openingRecorder = true;
+    const win = recorder.window;
+    this.recorders.add(win);
+    win.once('closed', () => this.recorders.delete(win));
+    try {
+      // Keep the editor available for retry until the isolated toolbar is ready.
+      await recorder.ready;
+      if (this.current !== session || session.asset !== asset || this.closing || win.isDestroyed())
+        throw new Error('SCREENSHOT_SESSION_INVALID');
+      await this.dismiss(session.id);
+      if (win.isDestroyed()) return { accepted: false };
+      recorder.show();
+      return { accepted: true };
+    } catch (error) {
+      if (!win.isDestroyed()) win.destroy();
+      throw error;
+    } finally {
+      session.openingRecorder = false;
+    }
   }
 
   async output(input: NativeScreenshotOutputInput) {
     const session = this.getSession(input.sessionId);
     const asset = this.getAsset(session, input.assetId);
     const startedAt = performance.now();
-    const bytes = await this.renderedPng(asset, input.annotations ?? []);
-    logStage('output', {
-      traceId: session.traceId,
-      sessionId: session.id,
-      elapsedMs: elapsedMs(startedAt),
+    const file = input.kind === 'file' ? validateFileExport(input) : undefined;
+    const outputSize = input.kind === 'file' ? normalizeOutputSize(input, asset) : undefined;
+    const annotations = input.annotations ?? [];
+    if (!Array.isArray(annotations) || annotations.length > 500)
+      throw new Error('SCREENSHOT_BOUNDS_INVALID');
+    for (const annotation of annotations) validateAnnotation(annotation, asset);
+    if (input.kind === 'pin') {
+      if (!session.runtime || !Number.isSafeInteger(input.pinId) || (input.pinId ?? 0) <= 0)
+        throw new Error('SCREENSHOT_PIN_FAILED');
+      const pinId = input.pinId!;
+      this.pins.set(pinId, {
+        pinId,
+        runtime: session.runtime,
+        closed: false,
+      });
+      this.ensurePinRestoreShortcut();
+      trace(session, 'output', {
+        kind: input.kind,
+        pinId,
+        renderMs: Math.round(performance.now() - startedAt),
+      });
+      await this.dismiss(session.id);
+      return { kind: input.kind, pinId, accepted: true };
+    }
+    const bytes = await this.materializeBytes(
+      session,
+      asset,
+      annotations,
+      outputSize,
+      file?.format ?? 'png'
+    );
+    trace(session, 'output', {
       kind: input.kind,
       byteSize: bytes.length,
+      renderMs: Math.round(performance.now() - startedAt),
     });
+
+    // A successful output is terminal for the editor. Close the native layer before
+    // returning to the runtime so the next hotkey always starts a fresh session.
+    let result: {
+      kind: NativeScreenshotOutputInput['kind'];
+      accepted?: boolean;
+      [key: string]: unknown;
+    };
     switch (input.kind) {
-      case 'clipboard': {
-        const image = nativeImage.createFromBuffer(bytes);
-        if (image.isEmpty()) throw new Error('SCREENSHOT_OUTPUT_DENIED: invalid image');
-        await writeClipboardImage(image.toPNG());
-        return { kind: input.kind, accepted: true };
-      }
+      case 'clipboard':
+        await writeClipboardImage(bytes);
+        result = { kind: input.kind, accepted: true };
+        break;
       case 'file': {
-        const result = await dialog.showSaveDialog({
-          defaultPath: input.fileName ?? ('screenshot-' + Date.now() + '.png'),
-          filters: [{ name: 'PNG 图片', extensions: ['png'] }],
-        });
-        if (result.canceled || !result.filePath) return { kind: input.kind, accepted: false };
-        await fs.writeFile(result.filePath, bytes);
-        return { kind: input.kind, accepted: true, filePath: result.filePath };
+        if (!file) throw new Error('SCREENSHOT_OUTPUT_DENIED');
+        const { filePath } = file;
+        if (this.current !== session) return { kind: input.kind, accepted: false };
+        // The custom window has no system overwrite confirmation.
+        try {
+          await fs.writeFile(filePath, bytes, { flag: 'wx' });
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code === 'EEXIST')
+            throw new Error('NATIVE_SCREENSHOT_FILE_EXISTS');
+          throw error;
+        }
+        result = { kind: input.kind, accepted: true, filePath };
+        break;
       }
-      case 'pin':
-        return {
-          kind: input.kind,
-          ...(await createPinWindow({ pngBase64: bytes.toString('base64') })),
-        };
       case 'knowledge':
-        return {
+        result = {
           kind: input.kind,
-          ...(await saveAssetToKnowledge(asset, bytes, input.annotations ?? [])),
+          ...(await saveAssetToKnowledge(asset, bytes, annotations)),
         };
-      case 'ai':
-        return { kind: input.kind, accepted: true, assetId: asset.assetId };
+        break;
+      default:
+        throw new Error('SCREENSHOT_OUTPUT_DENIED');
     }
-  }
 
-  async preview(input: NativeScreenshotPreviewInput) {
-    const session = this.getSession(input.sessionId);
-    const asset = this.getAsset(session, input.assetId);
-    const bytes = await this.renderedPng(asset, input.annotations);
-    const previewPath = path.join(session.assetRoot, asset.assetId + '-' + randomUUID() + '-preview.png');
-    await fs.writeFile(previewPath, bytes);
-    return { assetId: asset.assetId, filePath: previewPath, width: asset.width, height: asset.height };
-  }
-
-  async complete(sessionId: string, assetId: string, annotations: NativeScreenshotAnnotation[]) {
-    const session = this.getSession(sessionId);
-    const asset = this.getAsset(session, assetId);
-    for (const annotation of annotations) validateAnnotation(annotation, asset);
-    return { sessionId, asset, annotations };
+    if (result.accepted !== false) await this.dismiss(session.id);
+    return result;
   }
 
   async materializeResult(
     sessionId: string,
     assetId: string,
-    blocks: ScreenshotRecognitionResult['blocks'] = [],
-    annotations: NativeScreenshotAnnotation[] = [],
-    additionalWarnings: string[] = []
+    annotations: NativeScreenshotAnnotation[]
   ) {
     const session = this.getSession(sessionId);
     const asset = this.getAsset(session, assetId);
-    const result = buildNativeScreenshotResult(asset, blocks, annotations);
-    const rendered = await this.renderedPng(asset, annotations);
+    const rendered = await this.materializeBytes(session, asset, annotations);
+    const result = buildNativeScreenshotResult(asset, [], annotations);
     result.image.pngBase64 = rendered.toString('base64');
     result.image.byteSize = rendered.length;
-    result.annotations = annotations.map((annotation) => ({ ...annotation }));
-    result.warnings.push(...additionalWarnings);
+    result.annotations = annotations.map((a) => ({ ...a }));
     return result;
   }
 
-  private async renderedPng(asset: NativeScreenshotAssetRef, annotations: NativeScreenshotAnnotation[]) {
-    if (annotations.length > 500) throw new Error('SCREENSHOT_BOUNDS_INVALID: too many annotations');
-    const source = await fs.readFile(asset.filePath);
-    let bgra: Buffer;
-    let width = asset.width;
-    let height = asset.height;
-    if (asset.mimeType === 'image/png') {
-      const decoded = nativeImage.createFromBuffer(source);
-      if (decoded.isEmpty()) throw new Error('SCREENSHOT_ASSET_INVALID');
-      const size = decoded.getSize();
-      width = size.width;
-      height = size.height;
-      bgra = decoded.toBitmap();
-    } else {
-      const expected = width * height * 4;
-      if (source.length !== expected) throw new Error('SCREENSHOT_ASSET_INVALID');
-      bgra = Buffer.from(source);
-      for (let offset = 3; offset < bgra.length; offset += 4) bgra[offset] = 255;
+  private async materializeBytes(
+    session: Session,
+    asset: NonNullable<Session['asset']>,
+    annotations: NativeScreenshotAnnotation[],
+    outputSize?: { width: number; height: number },
+    format: NativeScreenshotFileFormat = 'png'
+  ) {
+    if (!session.runtime) throw new Error('SCREENSHOT_RUNTIME_UNAVAILABLE');
+    const response = (await session.runtime.invoke(
+      channels.materialize,
+      {
+        sessionId: session.id,
+        assetId: asset.assetId,
+        annotations,
+        fileFormat: format,
+        ...(outputSize ? { outputWidth: outputSize.width, outputHeight: outputSize.height } : {}),
+      },
+      15_000
+    )) as { imageBase64?: unknown };
+    if (typeof response?.imageBase64 !== 'string' || response.imageBase64.length === 0)
+      throw new Error('SCREENSHOT_OUTPUT_IMAGE_INVALID');
+    const bytes = Buffer.from(response.imageBase64, 'base64');
+    if (bytes.length === 0 || bytes.length > 256 * 1024 * 1024)
+      throw new Error('SCREENSHOT_OUTPUT_IMAGE_INVALID');
+    if (this.current !== session) throw new Error('SCREENSHOT_SESSION_INVALID');
+    return bytes;
+  }
+
+  // Esc / system close report after hiding. Host-initiated cancel and completion wait for hide ACK.
+  finish(sessionId: string, state: 'completed' | 'cancelled' | 'failed', message?: string) {
+    const session = this.current;
+    if (!session || session.id !== sessionId) return;
+    this.disposeSession();
+    session.runtime?.setVisible(false);
+    broadcastScreenshotState({ sessionId, state, message });
+  }
+
+  async dismiss(completedId?: string) {
+    if (this.closing) return this.closing;
+    const session = this.current;
+    if (!session || (completedId !== undefined && session.id !== completedId)) return;
+    this.closing = this.hide(session, completedId !== undefined);
+    try {
+      await this.closing;
+    } finally {
+      this.closing = undefined;
     }
-    for (const annotation of annotations) validateAnnotation(annotation, { ...asset, width, height });
-    const renderedBgra = annotations.length > 0
-      ? renderAnnotationsOnBgra(bgra, width, height, annotations)
-      : bgra;
-    const rendered = nativeImage.createFromBitmap(renderedBgra, { width, height });
-    if (rendered.isEmpty()) throw new Error('SCREENSHOT_ANNOTATION_RENDER_FAILED');
-    return rendered.toPNG();
   }
 
-  async cancel(sessionId: string) {
-    const session = this.sessions.get(sessionId);
-    if (!session) return;
-    this.sessions.delete(sessionId);
-    await fs.rm(session.directory, { recursive: true, force: true });
-    clearScreenshotFrameNative();
+  private async hide(session: Session, completed: boolean) {
+    const runtime = session.runtime;
+    if (runtime) {
+      try {
+        const response = (await runtime.invoke(
+          channels.dismiss,
+          { sessionId: session.id },
+          1500
+        )) as { accepted?: boolean };
+        if (!response?.accepted) throw new Error('SCREENSHOT_DISMISS_FAILED');
+      } catch {
+        if (this.current !== session) return;
+        await this.stopBrokenRuntime(runtime.generation);
+      }
+    }
+    if (completed) this.finish(session.id, 'completed', '截图完成');
+    else this.finish(session.id, 'cancelled', '截图已取消');
   }
 
-  async dispose() {
-    await Promise.all([...this.sessions.keys()].map((sessionId) => this.cancel(sessionId)));
-    clearScreenshotFrameNative();
+  dispose() {
+    this.disposeSession();
+    this.pins.clear();
+    for (const win of this.recorders) {
+      if (!win.isDestroyed()) win.destroy();
+    }
+    this.recorders.clear();
+  }
+
+  private disposeSession() {
+    this.current = undefined;
+  }
+
+  async handlePinEvent(input: { pinId: number; action: string; annotations?: NativeScreenshotAnnotation[] }) {
+    const pin = this.pins.get(input.pinId);
+    if (!pin) throw new Error('PIN_IMAGE_NOT_FOUND');
+    if (input.action === 'close') {
+      pin.closed = true;
+      return { accepted: true };
+    }
+    if (input.action === 'destroy') {
+      this.pins.delete(pin.pinId);
+      return { accepted: true };
+    }
+    if (input.action === 'copy') {
+      await writeClipboardImage(await this.materializePin(pin, 'png'));
+      return { accepted: true };
+    }
+    if (input.action === 'save') {
+      const result = await dialog.showSaveDialog({
+        defaultPath: path.join(app.getPath('desktop'), `screenshot-${Date.now()}.png`),
+        filters: [
+          { name: 'PNG 图片', extensions: ['png'] },
+          { name: 'JPEG 图片', extensions: ['jpg', 'jpeg'] },
+          { name: 'WebP 图片', extensions: ['webp'] },
+          { name: 'BMP 图片', extensions: ['bmp'] },
+        ],
+      });
+      if (result.canceled || !result.filePath) return { accepted: false };
+      const extension = path.extname(result.filePath).toLowerCase();
+      const format: NativeScreenshotFileFormat = extension === '.jpg' || extension === '.jpeg'
+        ? 'jpeg'
+        : extension === '.webp'
+          ? 'webp'
+          : extension === '.bmp'
+            ? 'bmp'
+            : 'png';
+      const bytes = await this.materializePin(pin, format);
+      await fs.writeFile(result.filePath, bytes, { flag: 'wx' });
+      return { accepted: true, filePath: result.filePath };
+    }
+    return { accepted: true };
+  }
+
+  private async materializePin(pin: NativePinHostState, format: NativeScreenshotFileFormat) {
+    const response = (await pin.runtime.invoke(
+      channels.pin,
+      { action: 'materialize', pinId: pin.pinId, format },
+      15_000
+    )) as { imageBase64?: unknown };
+    if (typeof response?.imageBase64 !== 'string' || response.imageBase64.length === 0)
+      throw new Error('SCREENSHOT_PIN_RENDER_FAILED');
+    const bytes = Buffer.from(response.imageBase64, 'base64');
+    if (bytes.length === 0 || bytes.length > 256 * 1024 * 1024)
+      throw new Error('SCREENSHOT_PIN_RENDER_FAILED');
+    return bytes;
+  }
+
+  async restoreLastClosedPin() {
+    const pin = [...this.pins.values()].reverse().find((candidate) => candidate.closed);
+    if (!pin) return { accepted: true, pinId: null };
+    const response = (await pin.runtime.invoke(channels.pin, { action: 'restore', pinId: pin.pinId }, 1500)) as {
+      accepted?: boolean;
+    };
+    if (!response?.accepted) throw new Error('SCREENSHOT_PIN_RESTORE_FAILED');
+    pin.closed = false;
+    return { accepted: true, pinId: pin.pinId };
+  }
+
+  private ensurePinRestoreShortcut() {
+    if (this.restoreShortcutRegistered) return;
+    this.restoreShortcutRegistered = true;
+    void import('../shortcuts/service')
+      .then(({ shortcutService }) => shortcutService.syncFeatureShortcuts('screenshot-pin', [{
+        id: 'restore-last-closed-pin',
+        accelerator: 'CommandOrControl+Shift+Alt+V',
+        action: () => {
+          void this.restoreLastClosedPin().catch((error) => {
+            console.warn('[screenshot] Pin image restore failed:', error);
+          });
+        },
+      }]))
+      .then(([result]) => {
+        if (result?.status !== 'registered') {
+          this.restoreShortcutRegistered = false;
+          console.warn(`[screenshot] Pin restore shortcut unavailable: ${result?.message ?? 'unknown'}`);
+        }
+      })
+      .catch((error) => {
+        this.restoreShortcutRegistered = false;
+        console.warn('[screenshot] Failed to register pin restore shortcut:', error);
+      });
   }
 
   private getSession(sessionId: string) {
-    const session = this.sessions.get(sessionId);
-    if (!session) throw new Error('SCREENSHOT_SESSION_INVALID');
-    return session;
+    if (!this.current || this.current.id !== sessionId)
+      throw new Error('SCREENSHOT_SESSION_INVALID');
+    return this.current;
   }
-
-  private getAsset(session: NativeScreenshotSession, assetId: string) {
-    const asset = session.assets.get(assetId);
-    if (!asset || !isInside(asset.filePath, session.assetRoot)) {
+  private getAsset(session: Session, assetId: string) {
+    if (!session.asset || session.asset.assetId !== assetId)
       throw new Error('SCREENSHOT_ASSET_INVALID');
-    }
-    return asset;
+    return session.asset;
   }
-}
-
-function getNativeDisplays(): NativeScreenshotDisplay[] {
-  return screen.getAllDisplays().map((display) => ({
-    id: display.id,
-    scaleFactor: display.scaleFactor || 1,
-    logicalBounds: display.bounds,
-    physicalBounds: {
-      x: Math.round(display.bounds.x * (display.scaleFactor || 1)),
-      y: Math.round(display.bounds.y * (display.scaleFactor || 1)),
-      width: Math.round(display.bounds.width * (display.scaleFactor || 1)),
-      height: Math.round(display.bounds.height * (display.scaleFactor || 1)),
-    },
-    workArea: display.workArea,
-  }));
-}
-
-function clampRect(rect: ScreenshotRect, bounds: ScreenshotRect): ScreenshotRect {
-  const left = Math.max(rect.x, bounds.x);
-  const top = Math.max(rect.y, bounds.y);
-  const right = Math.min(rect.x + rect.width, bounds.x + bounds.width);
-  const bottom = Math.min(rect.y + rect.height, bounds.y + bounds.height);
-  if (![left, top, right, bottom].every(Number.isFinite) || right <= left || bottom <= top) {
-    throw new Error('SCREENSHOT_BOUNDS_INVALID');
-  }
-  return { x: left, y: top, width: right - left, height: bottom - top };
-}
-
-function isInside(filePath: string, root: string) {
-  const normalizedRoot = path.resolve(root) + path.sep;
-  return path.resolve(filePath).startsWith(normalizedRoot);
 }
 
 function validateAnnotation(
@@ -455,4 +602,47 @@ export function buildNativeScreenshotResult(
     elapsedMs: 0,
     warnings: annotations.length > 0 ? [annotations.length + ' native annotations applied'] : [],
   };
+}
+
+function validateFileExport(input: NativeScreenshotOutputInput): {
+  filePath: string;
+  format: NativeScreenshotFileFormat;
+} {
+  const { filePath } = input;
+  if (typeof filePath !== 'string' || !path.isAbsolute(filePath))
+    throw new Error('SCREENSHOT_OUTPUT_DENIED: custom save path is required');
+  const format = input.fileFormat ?? 'png';
+  const extension = path.extname(filePath).toLowerCase();
+  switch (format) {
+    case 'jpeg':
+      if (extension === '.jpg' || extension === '.jpeg') return { filePath, format };
+      break;
+    case 'png':
+    case 'webp':
+    case 'bmp':
+      if (extension === '.' + format) return { filePath, format };
+  }
+  throw new Error('SCREENSHOT_FORMAT_INVALID');
+}
+
+function normalizeOutputSize(
+  input: NativeScreenshotOutputInput,
+  asset: NativeScreenshotAssetRef
+): { width: number; height: number } | undefined {
+  const width = input.outputWidth;
+  const height = input.outputHeight;
+  if (width === undefined && height === undefined) return undefined;
+  if (
+    !Number.isSafeInteger(width) ||
+    !Number.isSafeInteger(height) ||
+    width <= 0 ||
+    height <= 0 ||
+    width > 16_384 ||
+    height > 16_384 ||
+    width * height > 67_108_864
+  ) {
+    throw new Error('SCREENSHOT_BOUNDS_INVALID: invalid output size');
+  }
+  if (width === asset.width && height === asset.height) return undefined;
+  return { width, height };
 }

@@ -1,0 +1,72 @@
+{
+  "schemaVersion": "1.1",
+  "id": "guyantools.screenshot-native",
+  "name": "guyantools.screenshot-native",
+  "version": "0.1.0",
+  "displayName": "原生截图",
+  "description": "Rust 截图与标注界面",
+  "pluginApiVersion": "1.0.0",
+  "hostVersionRange": ">=1.1.0",
+  "trustLevel": "trusted",
+  "runtime": "native-ui",
+  "entry": {},
+  "permissions": [
+    "ui.native-window",
+    "ui.contribute",
+    "ui.main-window",
+    "commands.execute",
+    "system.clipboard",
+    "system.dialog",
+    "files.write",
+    "storage.self"
+  ],
+  "capabilities": [],
+  "settings": {
+    "ocrProvider": {
+      "type": "select",
+      "title": "OCR 方案",
+      "description": "截图识别优先使用的本地 OCR 方案。失败时仍会回退到另一个可用方案。",
+      "default": "auto",
+      "options": [
+        { "label": "自动（Windows OCR 优先）", "value": "auto" },
+        { "label": "Windows OCR", "value": "windows-media-ocr" },
+        { "label": "PaddleOCR ONNX", "value": "paddleocr-onnx" }
+      ]
+    }
+  },
+  "contributes": {
+    "commands": [
+      {
+        "id": "guyantools.screenshot-native.capture",
+        "title": "区域截图",
+        "visibility": "main-window"
+      }
+    ],
+    "extensions": [
+      {
+        "id": "capture",
+        "location": "main.floating",
+        "title": "截图",
+        "icon": "scan-line",
+        "commandId": "guyantools.screenshot-native.capture"
+      }
+    ]
+  },
+  "nativeUi": {
+    "backend": "slint",
+    "protocolVersion": 1,
+    "tokensVersion": "1.0.0",
+    "entry": {
+      "win32": "bin/screenshot-native.exe"
+    },
+    "windows": [
+      {
+        "id": "capture-overlay",
+        "role": "overlay",
+        "alwaysOnTop": true,
+        "frameless": true,
+        "transparent": true
+      }
+    ]
+  }
+}
