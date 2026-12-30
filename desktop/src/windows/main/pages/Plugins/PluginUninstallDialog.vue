@@ -17,7 +17,7 @@ const keep = ref(true);
     z-index="var(--ui-z-secure-modal)"
     @close="emit('cancel')"
   >
-    <template #header>卸载插件</template>
+    <template #header><div class="plugin-uninstall__header">卸载插件</div></template>
     <div class="plugin-uninstall">
       <strong>确定卸载 {{ name }} 吗？</strong>
       <UiCheckbox v-model="keep">保留设置和私有数据，供重装后使用</UiCheckbox>
@@ -39,9 +39,16 @@ const keep = ref(true);
 .plugin-uninstall {
   display: grid;
   gap: 14px;
+  padding: 18px 20px 20px;
   overflow-wrap: anywhere;
   color: var(--ui-text-primary);
   font-size: var(--ui-font-size-sm);
+}
+.plugin-uninstall__header {
+  padding: 14px 20px;
+  color: var(--ui-text-primary);
+  font-size: var(--ui-font-size-lg);
+  font-weight: 700;
 }
 .plugin-uninstall [role='alert'] {
   padding: 10px 12px;
@@ -56,5 +63,6 @@ const keep = ref(true);
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+  padding: 12px 20px 14px;
 }
 </style>

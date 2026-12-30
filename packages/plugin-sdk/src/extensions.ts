@@ -1,8 +1,16 @@
 import { validateMenuContributions, type PluginCommandContext } from './context.js';
+import {
+  isMainWindowIcon,
+  mainWindowTree,
+  validateMainWindowPosition,
+  type MainWindowContent,
+  type PluginMainWindowPosition,
+} from './main_window.js';
 
 export const PLUGIN_EXTENSION_LOCATIONS = Object.freeze([
   'toolbar',
   'statusbar',
+  'main.floating',
   'sidebar.left',
   'sidebar.right',
   'tray',
@@ -15,23 +23,31 @@ export const PLUGIN_EXTENSION_LOCATIONS = Object.freeze([
 ] as const);
 export type PluginExtensionLocation = (typeof PLUGIN_EXTENSION_LOCATIONS)[number];
 
-export interface PluginExtensionContribution {
+interface MainWindowPresentation {
+  /** A Lucide icon name for a compact action, or an interactive Remote UI tree. */
+  icon?: string;
+  content?: MainWindowContent;
+}
+
+export interface PluginExtensionContribution extends MainWindowPresentation {
   id: string;
   location: PluginExtensionLocation;
   title: string;
   commandId: string;
   when?: string;
   order?: number;
+  position?: PluginMainWindowPosition;
 }
 
 /** Host-rendered action. IPC callers never choose the bound command. */
-export interface PluginExtensionItem {
+export interface PluginExtensionItem extends MainWindowPresentation {
   pluginId: string;
   pluginName: string;
   id: string;
   location: PluginExtensionLocation;
   title: string;
   order: number;
+  position?: PluginMainWindowPosition;
 }
 
 /** Only condition metadata. The host supplies source and workspace. */
@@ -47,6 +63,8 @@ export function isPluginExtensionLocation(value: unknown): value is PluginExtens
 }
 
 export function pluginExtensionPermissions(location: PluginExtensionLocation) {
+  if (location === 'main.floating')
+    return ['ui.contribute', 'commands.execute', 'ui.main-window'] as const;
   return location === 'notification'
     ? (['ui.contribute', 'commands.execute', 'system.notifications'] as const)
     : (['ui.contribute', 'commands.execute'] as const);
@@ -71,7 +89,9 @@ export function validateExtensionContributions(
       typeof entry !== 'object' ||
       Array.isArray(entry) ||
       Object.keys(entry).some(
-        (key) => !['id', 'title', 'location', 'commandId', 'when', 'order'].includes(key)
+        (key) =>
+          !['id', 'title', 'location', 'commandId', 'when', 'order'].includes(key) &&
+          !(entry.location === 'main.floating' && ['icon', 'content', 'position'].includes(key))
       ) ||
       !isPluginExtensionLocation(entry.location) ||
       typeof entry.id !== 'string' ||
@@ -82,6 +102,15 @@ export function validateExtensionContributions(
       throw invalid();
     // Use the very same identifier, command reference and when grammar as the menu host.
     try {
+      if (entry.location === 'main.floating') {
+        if (
+          entry.icon !== undefined &&
+          (!isMainWindowIcon(entry.icon) || entry.content !== undefined)
+        )
+          throw invalid();
+        if (entry.content !== undefined) mainWindowTree(entry.content);
+        if (entry.position !== undefined) validateMainWindowPosition(entry.position);
+      }
       validateMenuContributions([{ ...entry, target: 'app' }], commandIds);
     } catch {
       throw invalid();

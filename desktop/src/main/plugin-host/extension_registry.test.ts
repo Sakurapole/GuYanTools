@@ -49,14 +49,87 @@ describe('PluginExtensionRegistry', () => {
   it('resolves every surface with host-owned, qualified actions and no command or payload in the listing', async () => {
     const { registry, invoke, a, b } = setup();
     b.enabled = false;
+    a.approvedPermissions.push('ui.main-window');
+    a.manifest.permissions.push('ui.main-window');
     for (const location of PLUGIN_EXTENSION_LOCATIONS) {
       a.manifest.contributes.extensions[0].location = location;
       expect(registry.list(location)).toEqual([
         { pluginId: 'a', pluginName: 'a', id: 'go', title: 'Go', location, order: 0 },
       ]);
       await registry.execute('a', 'go', location);
-      expect(invoke).toHaveBeenLastCalledWith('a', 'a.run', 'menu');
+      expect(invoke).toHaveBeenLastCalledWith(
+        'a',
+        'a.run',
+        location === 'main.floating' ? 'main-window' : 'menu'
+      );
     }
+  });
+  it('checks the grant, current visibility and ownership before each floating action', async () => {
+    const a = plugin();
+    const invoke = vi.fn();
+    let visible = true;
+    const registry = new PluginExtensionRegistry({
+      listPlugins: () => [a],
+      getWorkspaceKey: () => '',
+      invoke,
+      showMainWindowItem: () => visible,
+    });
+    const entry = a.manifest.contributes.extensions[0];
+    entry.location = 'main.floating';
+    entry.icon = 'scan-line';
+    entry.position = { mode: 'absolute', x: 420, y: 96 };
+    a.manifest.permissions.push('ui.main-window');
+    a.manifest.contributes.commands[0].visibility = 'main-window';
+    const list = () => registry.list('main.floating');
+    const run = () => registry.execute('a', entry.id, 'main.floating');
+    expect(list()).toEqual([]);
+    await expect(run()).rejects.toThrow('UNAVAILABLE');
+    a.approvedPermissions.push('ui.main-window');
+    expect(list()).toMatchObject([
+      { pluginId: 'a', id: 'go', icon: 'scan-line', position: { mode: 'absolute', x: 420, y: 96 } },
+    ]);
+    await run();
+    expect(invoke).toHaveBeenCalledWith('a', 'a.run', 'main-window');
+    visible = false;
+    expect(list()).toEqual([]);
+    await expect(run()).rejects.toThrow('UNAVAILABLE');
+    visible = true;
+    a.approvedPermissions.pop();
+    await expect(run()).rejects.toThrow('UNAVAILABLE');
+    expect(invoke).toHaveBeenCalledOnce();
+  });
+
+  it('sends only declared events and rejects stale or unsafe UI responses', async () => {
+    const { registry, a, invoke } = setup();
+    a.manifest.permissions.push('ui.main-window');
+    a.approvedPermissions.push('ui.main-window');
+    const root = { id: 1, tag: 'button', text: '0', events: { click: 7 } };
+    Object.assign(a.manifest.contributes.extensions[0], {
+      location: 'main.floating',
+      content: { root },
+    });
+    a.manifest.contributes.commands[0].resultType = 'object';
+    const event = { nodeId: 1, name: 'click' as const, bindingId: 7 };
+    const run = (input = event) => registry.execute('a', 'go', 'main.floating', {}, input);
+    await expect(run({ ...event, bindingId: 8 })).rejects.toThrow('inactive binding');
+    await expect(run({ ...event, nodeId: 2 })).rejects.toThrow('inactive binding');
+    await expect(run(Object.assign({ commandId: 'a.other' }, event))).rejects.toThrow(
+      'EVENT_INVALID'
+    );
+    expect(invoke).not.toHaveBeenCalled();
+    const reply = { root: { ...root, text: '1' } };
+    invoke.mockResolvedValueOnce(reply);
+    await expect(run()).resolves.toEqual(reply);
+    expect(invoke).toHaveBeenCalledWith('a', 'a.run', 'main-window', { extensionId: 'go', event });
+    invoke.mockResolvedValueOnce({ root: { ...root, tag: 'script' } });
+    await expect(run()).rejects.toThrow();
+    invoke.mockResolvedValueOnce({ root: { ...root, events: { click: 10 } } });
+    await expect(run()).rejects.toThrow('inactive binding');
+    invoke.mockImplementationOnce(() => {
+      a.enabled = false;
+      return reply;
+    });
+    await expect(run()).rejects.toThrow('UNAVAILABLE');
   });
   it('orders collisions deterministically and removes disabled, updated or uninstalled entries immediately', async () => {
     const { registry, a, b, records } = setup();

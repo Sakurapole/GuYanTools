@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { notifyError, notifyWarning } from '../../composables/useInAppNotification';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import type { RemoteHostApi } from '@guyantools/plugin-sdk';
 import { useRouter } from 'vue-router';
@@ -108,7 +109,6 @@ const previewHost = ref<HTMLElement | null>(null);
 const previewSurface = ref<HTMLElement | null>(null);
 const sourceScrollbar = ref<InstanceType<typeof UiScrollbar> | null>(null);
 const busy = ref(false);
-const errorMessage = ref('');
 const copied = ref(false);
 const permissionDialogVisible = ref(false);
 let copiedTimer: ReturnType<typeof setTimeout> | undefined;
@@ -167,16 +167,17 @@ async function mountPreview() {
     previewSurface.value.shadowRoot ?? previewSurface.value.attachShadow({ mode: 'open' });
   const session = remoteWidgetSession(root, remotePageTransport(), (state, reason) => {
     if (state === 'ready') {
-      errorMessage.value = '';
       return;
     }
     isMounted.value = false;
-    errorMessage.value =
+    notifyError(
       reason === 'upgrade'
         ? '当前插件使用旧版运行时，请升级到共享运行时版本。'
         : reason === 'unavailable'
           ? '当前插件尚未获准在共享运行时执行。'
-          : '插件共享页面加载失败，请重试。';
+          : '插件共享页面加载失败，请重试。',
+      reason === 'upgrade' ? '运行时版本不兼容' : '插件共享页面加载失败'
+    );
   });
   remoteSession = session;
   isMounted.value = true;
@@ -200,11 +201,10 @@ function scheduleBounds() {
 
 async function preparePreview() {
   if (!window.pluginHostApi) {
-    errorMessage.value = '插件宿主 API 不可用。请从桌面应用的插件平台打开此页面。';
+    notifyError('插件宿主 API 不可用。请从桌面应用的插件平台打开此页面。', '插件宿主不可用');
     return;
   }
   busy.value = true;
-  errorMessage.value = '';
   try {
     plugin.value = await window.pluginHostApi.prepareDevelopmentDemo();
     if (pendingPermissions.value.length > 0) {
@@ -213,7 +213,7 @@ async function preparePreview() {
     }
     await enableAndMount();
   } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : String(error);
+    notifyError(error, '插件演示操作失败');
   } finally {
     busy.value = false;
   }
@@ -222,7 +222,6 @@ async function preparePreview() {
 async function enableAndMount() {
   if (!plugin.value || !window.pluginHostApi) return;
   busy.value = true;
-  errorMessage.value = '';
   try {
     const current = plugin.value;
     plugin.value = current.enabled
@@ -234,7 +233,7 @@ async function enableAndMount() {
     );
     await mountPreview();
   } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : String(error);
+    notifyError(error, '插件演示操作失败');
   } finally {
     busy.value = false;
   }
@@ -251,7 +250,7 @@ async function confirmPermissions(permissions: PluginPermission[]) {
     );
     await enableAndMount();
   } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : String(error);
+    notifyError(error, '插件演示操作失败');
   } finally {
     busy.value = false;
   }
@@ -259,7 +258,7 @@ async function confirmPermissions(permissions: PluginPermission[]) {
 
 function cancelPermissions() {
   permissionDialogVisible.value = false;
-  errorMessage.value = '你取消了权限确认。预览未启用；可点击“运行真实插件”重新开始。';
+  notifyWarning('你取消了权限确认。预览未启用；可点击“运行真实插件”重新开始。', '权限确认已取消');
 }
 
 async function copySource() {
@@ -271,7 +270,7 @@ async function copySource() {
       copied.value = false;
     }, 1500);
   } catch {
-    errorMessage.value = '复制失败，请检查剪贴板权限。';
+    notifyError('复制失败，请检查剪贴板权限。', '复制失败');
   }
 }
 
@@ -370,21 +369,6 @@ onBeforeUnmount(() => {
         </UiButton>
       </div>
     </header>
-
-    <div v-if="errorMessage" class="plugin-demo__error" role="alert">
-      <svg
-        class="plugin-demo__error-icon"
-        width="16"
-        height="16"
-        viewBox="0 0 24 24"
-        fill="none"
-        aria-hidden="true"
-      >
-        <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.9" />
-        <path d="M12 8v5M12 16.2h.01" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
-      </svg>
-      <span>{{ errorMessage }}</span>
-    </div>
 
     <main class="plugin-demo__columns">
       <section class="plugin-demo__panel plugin-demo__files" aria-label="示例项目文件列表">

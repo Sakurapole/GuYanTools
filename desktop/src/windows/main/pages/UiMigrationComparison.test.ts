@@ -25,7 +25,7 @@ describe('UI migration comparison page', () => {
       resolve(desktopRoot, 'src/windows/main/routes/router.ts'),
       'utf8'
     );
-    const viteSource = readFileSync(resolve(desktopRoot, 'vite.renderer.config.ts'), 'utf8');
+    const viteSource = readFileSync(resolve(desktopRoot, 'vite.renderer.config.mts'), 'utf8');
 
     expect(existsSync(pagePath)).toBe(true);
     expect(routerSource).toContain("path: '/devtools/ui-migration'");
@@ -180,12 +180,19 @@ describe('UI migration comparison page', () => {
     })
       .filter((entry) => entry.isDirectory() && entry.name.startsWith('gt-'))
       .map((entry) => entry.name.slice(3));
+    const registry = JSON.parse(
+      readFileSync(resolve(desktopRoot, 'src/windows/main/components/ui/migration-status.json'), 'utf8')
+    ) as Record<string, { kind: string; tag?: string }>;
+    const migrated = Object.values(registry)
+      .filter((entry) => entry.kind === 'stencil')
+      .map((entry) => entry.tag!.slice(3));
+    for (const id of migrated) expect(coreTags).toContain(id);
     expect(
       componentCatalog
         .filter((entry) => entry.status === 'migrated')
         .map((entry) => entry.id)
         .sort()
-    ).toEqual(coreTags.sort());
+    ).toEqual(migrated.sort());
     for (const entry of componentCatalog.filter((entry) => entry.status === 'migrated')) {
       const samples = branches.get(entry.id) ?? [];
       expect(samples, entry.id).toHaveLength(2);
@@ -213,9 +220,8 @@ describe('UI migration comparison page', () => {
     );
 
     expect(appConfigSource).toContain("| 'ui-migration'");
-    expect(appConfigSource).toMatch(
-      /APP_BOTTOM_BAR_DEFAULT_VISIBLE_TAB_IDS:[\s\S]*?'ui-migration'/
-    );
+    const tabs = readFileSync(resolve(desktopRoot, 'src/windows/main/stores/bar_store.ts'), 'utf8');
+    expect(tabs).toMatch(/APP_INTERNAL_FUNCTIONS\.filter\([\s\S]*?!item\.devOnly \|\| import\.meta\.env\.DEV/);
     expect(appConfigSource).toMatch(
       /id: 'ui-migration',[\s\S]*?route: '\/devtools\/ui-migration',[\s\S]*?devOnly: true/
     );

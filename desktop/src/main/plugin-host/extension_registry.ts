@@ -1,6 +1,11 @@
 import {
   isCommandAllowed,
   isPluginExtensionLocation,
+  mainWindowTree,
+  validateMainWindowEvent,
+  type MainWindowEvent,
+  type MainWindowCommandInput,
+  type MainWindowContent,
   matchesPluginWhen,
   pluginExtensionPermissions,
   type PluginCommandContext,
@@ -29,17 +34,25 @@ interface ExtensionPlugin {
   };
 }
 
-type Source = 'menu' | 'widget';
+type Source = 'menu' | 'widget' | 'main-window';
 export interface PluginExtensionRegistryOptions {
   listPlugins: () => readonly ExtensionPlugin[];
   getWorkspaceKey: () => string;
-  invoke: (pluginId: string, commandId: string, source: Source) => unknown;
+  showMainWindowItem?: (pluginId: string, itemId: string) => boolean;
+  invoke: (
+    pluginId: string,
+    commandId: string,
+    source: Source,
+    payload?: MainWindowCommandInput
+  ) => unknown;
 }
 
 interface Binding {
   item: PluginExtensionItem;
   commandId: string;
   source: Source;
+  returnsContent: boolean;
+  owner: ExtensionPlugin;
 }
 
 function check(valid: unknown): asserts valid {
@@ -113,7 +126,14 @@ export class PluginExtensionRegistry {
       const commands = new Map(
         contributes.commands?.map((command) => [command.id, command] as const)
       );
-      const add = (id: string, title: string, commandId: string, source: Source, order = 0) => {
+      const add = (
+        id: string,
+        title: string,
+        commandId: string,
+        source: Source,
+        order = 0,
+        presentation?: Pick<PluginExtensionContribution, 'icon' | 'content' | 'position'>
+      ) => {
         const command = commands.get(commandId);
         if (
           !command ||
@@ -123,7 +143,19 @@ export class PluginExtensionRegistry {
         )
           return;
         bindings.push({
-          item: { pluginId, pluginName, id, title, location, order },
+          item: {
+            pluginId,
+            pluginName,
+            id,
+            title,
+            location,
+            order,
+            ...(presentation?.icon ? { icon: presentation.icon } : {}),
+            ...(presentation?.content ? { content: presentation.content } : {}),
+            ...(presentation?.position ? { position: presentation.position } : {}),
+          },
+          owner: record,
+          returnsContent: command.resultType === 'object',
           commandId,
           source,
         });
@@ -131,14 +163,25 @@ export class PluginExtensionRegistry {
       for (const extension of contributes.extensions ?? []) {
         if (extension.location !== location || !matchesPluginWhen(extension.when, context))
           continue;
-        add(extension.id, extension.title, extension.commandId, 'menu', extension.order);
+        if (location === 'main.floating') {
+          if (this.options.showMainWindowItem?.(pluginId, extension.id) === false) continue;
+          add(
+            extension.id,
+            extension.title,
+            extension.commandId,
+            'main-window',
+            extension.order,
+            extension
+          );
+        } else add(extension.id, extension.title, extension.commandId, 'menu', extension.order);
       }
       // Reserved widget targets are explicit buttons only. Never auto-run data commands.
       const target =
         location === 'sidebar.left' ? 'sidebar' : location === 'settings' ? 'settings' : undefined;
       if (!target) continue;
       for (const widget of contributes.widgets ?? []) {
-        if ((widget.render && widget.render !== 'declarative') || widget.target !== target) continue;
+        if ((widget.render && widget.render !== 'declarative') || widget.target !== target)
+          continue;
         const prefix = 'widget:' + encodeURIComponent(widget.id);
         if (widget.actionId)
           add(prefix, widget.actionLabel || widget.title, widget.actionId, 'widget');
@@ -170,14 +213,34 @@ export class PluginExtensionRegistry {
     pluginId: string,
     id: string,
     location: PluginExtensionLocation,
-    context: PluginExtensionContext = {}
-  ): Promise<void> {
-    const matches = this.resolve(location, context).filter(
-      ({ item }) => item.pluginId === pluginId && item.id === id
-    );
+    context: PluginExtensionContext = {},
+    event?: MainWindowEvent
+  ): Promise<MainWindowContent | void> {
+    const resolve = () =>
+      this.resolve(location, context).filter(
+        ({ item }) => item.pluginId === pluginId && item.id === id
+      );
+    const matches = resolve();
     if (matches.length !== 1)
       throw new PluginApiError('PERMISSION_DENIED', 'PLUGIN_EXTENSION_UNAVAILABLE');
-    const { commandId, source } = matches[0];
-    await this.options.invoke(pluginId, commandId, source);
+    const { commandId, source, item, owner, returnsContent } = matches[0];
+    if (!item.content) {
+      check(event === undefined);
+      await this.options.invoke(pluginId, commandId, source);
+      return;
+    }
+
+    const tree = mainWindowTree(item.content);
+    validateMainWindowEvent(event, tree);
+    const result = await this.options.invoke(pluginId, commandId, source, {
+      extensionId: id,
+      event,
+    });
+    if (!returnsContent) return;
+    // A response can arrive after revocation, replacement, or hiding the control.
+    const current = resolve();
+    if (current.length !== 1 || current[0].owner !== owner || current[0].commandId !== commandId)
+      throw new PluginApiError('PERMISSION_DENIED', 'PLUGIN_EXTENSION_UNAVAILABLE');
+    return { root: mainWindowTree(result as MainWindowContent, tree).root };
   }
 }

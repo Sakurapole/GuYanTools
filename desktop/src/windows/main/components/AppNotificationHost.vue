@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, onBeforeUnmount, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import type { NotificationImageSource } from '@/contracts/notification';
 import UiIconButton from './ui/UiIconButton.vue';
@@ -19,6 +19,8 @@ const props = withDefaults(
 
 const notificationStore = useInAppNotificationStore();
 const router = useRouter();
+const copiedIds = ref(new Set<string>());
+const copyTimers = new Map<string, number>();
 
 const hostStyle = computed(() => ({
   '--in-app-notification-top': props.popup ? '32px' : '48px',
@@ -55,6 +57,49 @@ function activate(item: InAppNotificationItem) {
   void router.push(item.clickRoute);
   notificationStore.dismiss(item.id);
 }
+
+function clearCopyState(id: string) {
+  const timer = copyTimers.get(id);
+  if (timer !== undefined) {
+    window.clearTimeout(timer);
+    copyTimers.delete(id);
+  }
+  if (copiedIds.value.has(id)) {
+    const next = new Set(copiedIds.value);
+    next.delete(id);
+    copiedIds.value = next;
+  }
+}
+
+async function copyMessage(item: InAppNotificationItem) {
+  if (!item.copyText) return;
+  try {
+    await window.shellApi.writeClipboardText(item.copyText);
+    const next = new Set(copiedIds.value);
+    next.add(item.id);
+    copiedIds.value = next;
+    const previousTimer = copyTimers.get(item.id);
+    if (previousTimer !== undefined) window.clearTimeout(previousTimer);
+    copyTimers.set(
+      item.id,
+      window.setTimeout(() => {
+        clearCopyState(item.id);
+      }, 1400)
+    );
+  } catch (error) {
+    console.error('[InAppNotification] Failed to copy notification text:', error);
+  }
+}
+
+function dismiss(item: InAppNotificationItem) {
+  clearCopyState(item.id);
+  notificationStore.dismiss(item.id);
+}
+
+onBeforeUnmount(() => {
+  for (const timer of copyTimers.values()) window.clearTimeout(timer);
+  copyTimers.clear();
+});
 </script>
 
 <template>
@@ -75,7 +120,10 @@ function activate(item: InAppNotificationItem) {
           `in-app-notification--${item.tone}`,
           `in-app-notification--${item.type}`,
           `in-app-notification--${item.size}`,
-          { 'in-app-notification--clickable': item.clickRoute },
+          {
+            'in-app-notification--clickable': item.clickRoute,
+            'in-app-notification--copyable': item.copyText,
+          },
         ]"
         role="status"
         @mouseenter="notificationStore.pause(item.id)"
@@ -96,12 +144,30 @@ function activate(item: InAppNotificationItem) {
           alt=""
         />
         <UiIconButton
+          v-if="item.copyText"
+          class="in-app-notification__copy"
+          size="sm"
+          variant="ghost"
+          :title="copiedIds.has(item.id) ? '已复制' : '复制错误信息'"
+          :aria-label="copiedIds.has(item.id) ? '已复制错误信息' : '复制错误信息'"
+          @click.stop="copyMessage(item)"
+        >
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false">
+            <path
+              d="M5.5 2.5h6a1 1 0 0 1 1 1v6M3.5 5.5h6a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-6a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1Z"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.25"
+            />
+          </svg>
+        </UiIconButton>
+        <UiIconButton
           class="in-app-notification__close"
           size="sm"
           variant="ghost"
           title="关闭"
           aria-label="关闭通知"
-          @click.stop="notificationStore.dismiss(item.id)"
+          @click.stop="dismiss(item)"
         >
           <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false">
             <path
@@ -146,7 +212,8 @@ function activate(item: InAppNotificationItem) {
   background: var(--ui-surface-glass-strong, rgba(255, 255, 255, 0.94));
   color: var(--ui-text-primary);
   box-shadow: -10px 12px 28px rgba(9, 38, 64, 0.14);
-  backdrop-filter: blur(16px);
+  backdrop-filter: var(--ui-acrylic-filter);
+  -webkit-backdrop-filter: var(--ui-acrylic-filter);
   pointer-events: auto;
 }
 
@@ -156,6 +223,18 @@ function activate(item: InAppNotificationItem) {
 
 .in-app-notification--image {
   grid-template-columns: minmax(0, 1fr) 72px 28px;
+}
+
+.in-app-notification--copyable {
+  grid-template-columns: 28px minmax(0, 1fr) 28px 28px;
+}
+
+.in-app-notification--image.in-app-notification--copyable {
+  grid-template-columns: minmax(0, 1fr) 72px 28px 28px;
+}
+
+.in-app-notification--richText.in-app-notification--copyable {
+  grid-template-columns: 28px minmax(0, 1fr) 52px 28px 28px;
 }
 
 .in-app-notification--sm {
@@ -201,6 +280,7 @@ function activate(item: InAppNotificationItem) {
   color: var(--ui-text-muted);
   font-size: 0.82rem;
   line-height: 1.45;
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
@@ -223,6 +303,7 @@ function activate(item: InAppNotificationItem) {
   height: 66px;
 }
 
+:is(gt-icon-button).in-app-notification__copy,
 :is(gt-icon-button).in-app-notification__close {
   display: flex;
   align-items: center;

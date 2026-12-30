@@ -129,8 +129,9 @@ async function run(item: PluginExtensionItem) {
 </script>
 
 <template>
+  <slot v-if="location === 'main.floating'" :items="actions" />
   <div
-    v-if="actions.length"
+    v-else-if="actions.length"
     class="plugin-extensions"
     :data-location="location"
     role="group"
@@ -295,6 +296,7 @@ button[aria-disabled='true'] {
   flex-direction: column;
   align-items: stretch;
   background: var(--ui-menu-bg, Canvas);
+  backdrop-filter: var(--ui-acrylic-filter, none);
   color: var(--ui-text-primary, CanvasText);
   border-radius: 8px;
   box-shadow: 0 1px 8px #0002;

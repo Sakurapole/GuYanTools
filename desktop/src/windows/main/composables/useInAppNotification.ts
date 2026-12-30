@@ -40,9 +40,13 @@ export function notifyInAppPayload(input: InAppNotificationInput) {
 export function notifyError(
   error: unknown,
   title = '操作失败',
-  options?: { duration?: number; dedupeKey?: string }
+  options?: { duration?: number; dedupeKey?: string; copyText?: string; clickRoute?: string }
 ) {
-  return notifyInApp('error', title, getErrorMessage(error), options);
+  const message = getErrorMessage(error);
+  return notifyInApp('error', title, message, {
+    ...options,
+    copyText: options?.copyText ?? message,
+  });
 }
 
 export function notifyWarning(

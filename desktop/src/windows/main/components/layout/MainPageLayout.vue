@@ -61,7 +61,11 @@ defineExpose({
 <template>
   <div class="main-page-shell" :class="shellClasses" :style="style">
     <div class="main-page-shell__layout" :class="layoutClass">
-      <aside v-if="!sidebarHidden" class="main-page-shell__sidebar" :class="sidebarClasses">
+      <aside
+        v-if="!sidebarHidden"
+        class="main-page-shell__sidebar ui-acrylic-surface"
+        :class="sidebarClasses"
+      >
         <slot name="sidebar" />
       </aside>
 
@@ -118,7 +122,7 @@ defineExpose({
   flex-direction: column;
   overflow: hidden;
   border-right: 1px solid var(--ui-border-subtle);
-  background: var(--ui-surface-panel);
+  background: var(--ui-acrylic-inset);
   transition:
     width 0.28s cubic-bezier(0.4, 0, 0.2, 1),
     min-width 0.28s cubic-bezier(0.4, 0, 0.2, 1),
@@ -160,5 +164,13 @@ defineExpose({
   gap: 0;
   overflow: hidden;
   padding: 0;
+}
+
+.surface-acrylic {
+  .main-page-shell,
+  .main-page-shell__main,
+  .main-page-shell__stage {
+    background: transparent;
+  }
 }
 </style>

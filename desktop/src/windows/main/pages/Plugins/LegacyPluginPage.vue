@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { onActivated, onBeforeUnmount, onDeactivated, onMounted, ref } from 'vue';
 import type { PluginHostApi } from '@/contracts/plugin_host';
-import PluginSurfaceNotice from './PluginSurfaceNotice.vue';
-import { surfaceError, type SurfaceIssue } from './plugin_surface';
+import { notifyPluginSurfaceError, surfaceError, type SurfaceIssue } from './plugin_surface';
 
 const props = defineProps<{
   pluginId: string;
@@ -43,7 +42,10 @@ async function sync() {
       else schedule();
     }
   } catch (error) {
-    if (active) issue.value = surfaceError(error);
+    if (active) {
+      issue.value = surfaceError(error);
+      notifyPluginSurfaceError(issue.value, props.pluginId, error);
+    }
     release();
   } finally {
     mounting = false;
@@ -89,9 +91,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="host" class="legacy-plugin-page">
-    <PluginSurfaceNotice v-if="issue" :issue="issue" :plugin-id="pluginId" />
-  </div>
+  <div ref="host" class="legacy-plugin-page" />
 </template>
 
 <style scoped>

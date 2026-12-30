@@ -18,6 +18,7 @@ export interface InAppNotificationInput {
   imageUrl?: string;
   imageSource?: NotificationImageSource;
   icon?: string;
+  copyText?: string;
   clickRoute?: string;
   duration?: number;
   dedupeKey?: string;
@@ -33,6 +34,7 @@ export interface InAppNotificationItem {
   imageUrl: string;
   imageSource?: NotificationImageSource;
   icon: string;
+  copyText: string;
   clickRoute: string;
   duration: number;
   dedupeKey: string;
@@ -107,6 +109,7 @@ export const useInAppNotificationStore = defineStore('in-app-notification', () =
       imageUrl: input.imageUrl?.trim() || '',
       imageSource: input.imageSource,
       icon: input.icon?.trim() || '',
+      copyText: input.copyText?.trim() || '',
       clickRoute: input.clickRoute?.trim() || '',
       duration: input.duration ?? DEFAULT_DURATION_MS,
       dedupeKey,
