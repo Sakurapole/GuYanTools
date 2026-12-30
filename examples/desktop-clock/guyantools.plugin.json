@@ -1,0 +1,50 @@
+{
+  "schemaVersion": "1.1",
+  "id": "guyantools.desktop-clock",
+  "name": "desktop-clock",
+  "displayName": "桌面时钟",
+  "version": "0.1.0",
+  "description": "显示本机日期和时间，按分钟更新。",
+  "pluginApiVersion": "1.0.0",
+  "uiApiVersion": "1.0.0",
+  "hostVersionRange": ">=1.2.0",
+  "trustLevel": "sandboxed",
+  "runtime": "worker",
+  "workerRuntime": "pooled",
+  "executionApiVersion": 1,
+  "activationEvents": [
+    "onCommand:guyantools.desktop-clock.read"
+  ],
+  "entry": {
+    "worker": "dist/worker.js"
+  },
+  "permissions": [
+    "ui.contribute",
+    "commands.execute"
+  ],
+  "capabilities": [],
+  "contributes": {
+    "desktopWidgets": [
+      {
+        "id": "clock",
+        "title": "时钟",
+        "description": "显示本机日期和时间，按分钟更新。",
+        "render": "card",
+        "size": {
+          "colSpan": 4,
+          "rowSpan": 2
+        },
+        "card": {},
+        "dataCommandId": "guyantools.desktop-clock.read"
+      }
+    ],
+    "commands": [
+      {
+        "id": "guyantools.desktop-clock.read",
+        "title": "刷新时钟",
+        "visibility": "widget",
+        "resultType": "object"
+      }
+    ]
+  }
+}

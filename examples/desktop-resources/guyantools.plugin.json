@@ -1,0 +1,45 @@
+{
+  "schemaVersion": "1.1",
+  "id": "org.example.desktop-resources",
+  "name": "desktop-resources",
+  "displayName": "桌面资源监视",
+  "version": "0.1.0",
+  "description": "在桌面显示 CPU 和内存使用率的近期变化。",
+  "pluginApiVersion": "1.0.0",
+  "uiApiVersion": "1.0.0",
+  "hostVersionRange": ">=1.2.0",
+  "trustLevel": "sandboxed",
+  "runtime": "worker",
+  "workerRuntime": "pooled",
+  "executionApiVersion": 1,
+  "activationEvents": [
+    "onWidgetVisible:usage"
+  ],
+  "entry": {
+    "worker": "dist/worker.js"
+  },
+  "permissions": [
+    "ui.contribute",
+    "system.metrics.read"
+  ],
+  "capabilities": [],
+  "contributes": {
+    "desktopWidgets": [
+      {
+        "id": "usage",
+        "title": "系统用量",
+        "description": "查看最近 24 次 CPU 和内存采样。隐藏时暂停读取。",
+        "render": "remote",
+        "entry": "dist/worker.js",
+        "size": {
+          "colSpan": 4,
+          "rowSpan": 2
+        },
+        "minSize": {
+          "colSpan": 3,
+          "rowSpan": 2
+        }
+      }
+    ]
+  }
+}

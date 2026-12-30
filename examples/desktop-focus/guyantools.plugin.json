@@ -1,0 +1,73 @@
+{
+  "schemaVersion": "1.1",
+  "id": "org.example.desktop-focus",
+  "name": "desktop-focus",
+  "displayName": "桌面专注",
+  "version": "0.1.0",
+  "description": "无需网络的专注计数与目标进度。",
+  "pluginApiVersion": "1.0.0",
+  "uiApiVersion": "1.0.0",
+  "hostVersionRange": ">=1.2.0",
+  "trustLevel": "sandboxed",
+  "runtime": "worker",
+  "workerRuntime": "pooled",
+  "executionApiVersion": 1,
+  "activationEvents": [
+    "onWidgetVisible:focus",
+    "onCommand:org.example.desktop-focus.summary",
+    "onCommand:org.example.desktop-focus.finish"
+  ],
+  "entry": {
+    "worker": "dist/worker.js"
+  },
+  "permissions": [
+    "ui.contribute",
+    "commands.execute",
+    "storage.self"
+  ],
+  "capabilities": [],
+  "contributes": {
+    "desktopWidgets": [
+      {
+        "id": "focus",
+        "title": "今日专注",
+        "description": "每完成一次专注就点一下，按本地日期记录。",
+        "render": "remote",
+        "entry": "dist/worker.js",
+        "size": {
+          "colSpan": 4,
+          "rowSpan": 2
+        },
+        "minSize": {
+          "colSpan": 3,
+          "rowSpan": 2
+        }
+      },
+      {
+        "id": "summary",
+        "title": "目标进度",
+        "description": "以 8 次专注为每日目标。",
+        "render": "declarative",
+        "dataCommandId": "org.example.desktop-focus.summary",
+        "actionId": "org.example.desktop-focus.finish",
+        "actionLabel": "完成一次",
+        "size": {
+          "colSpan": 4,
+          "rowSpan": 2
+        }
+      }
+    ],
+    "commands": [
+      {
+        "id": "org.example.desktop-focus.summary",
+        "title": "读取专注进度",
+        "visibility": "widget"
+      },
+      {
+        "id": "org.example.desktop-focus.finish",
+        "title": "记录一次专注",
+        "visibility": "widget"
+      }
+    ]
+  }
+}

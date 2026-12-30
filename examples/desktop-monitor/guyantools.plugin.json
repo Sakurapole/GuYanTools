@@ -1,0 +1,51 @@
+{
+  "schemaVersion": "1.1",
+  "id": "guyantools.desktop-monitor",
+  "name": "desktop-monitor",
+  "displayName": "系统资源监视",
+  "version": "0.1.0",
+  "description": "显示整机 CPU 和内存用量，隐藏或折叠时暂停采样。",
+  "pluginApiVersion": "1.0.0",
+  "uiApiVersion": "1.0.0",
+  "hostVersionRange": ">=1.2.0",
+  "trustLevel": "sandboxed",
+  "runtime": "worker",
+  "workerRuntime": "pooled",
+  "executionApiVersion": 1,
+  "activationEvents": [
+    "onCommand:guyantools.desktop-monitor.read"
+  ],
+  "entry": {
+    "worker": "dist/worker.js"
+  },
+  "permissions": [
+    "ui.contribute",
+    "commands.execute",
+    "system.metrics.read"
+  ],
+  "capabilities": [],
+  "contributes": {
+    "desktopWidgets": [
+      {
+        "id": "usage",
+        "title": "系统资源",
+        "description": "显示整机 CPU 和内存用量，隐藏或折叠时暂停采样。",
+        "render": "card",
+        "size": {
+          "colSpan": 4,
+          "rowSpan": 2
+        },
+        "card": {},
+        "dataCommandId": "guyantools.desktop-monitor.read"
+      }
+    ],
+    "commands": [
+      {
+        "id": "guyantools.desktop-monitor.read",
+        "title": "刷新系统资源",
+        "visibility": "widget",
+        "resultType": "object"
+      }
+    ]
+  }
+}

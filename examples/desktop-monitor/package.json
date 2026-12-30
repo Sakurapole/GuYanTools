@@ -1,0 +1,12 @@
+{
+  "name": "guyantools-desktop-monitor",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node ../../packages/plugin-cli/dist/index.js build",
+    "validate": "node ../../packages/plugin-cli/dist/index.js validate",
+    "test": "node ../../packages/plugin-cli/dist/index.js test",
+    "pack": "node ../../packages/plugin-cli/dist/index.js pack"
+  }
+}

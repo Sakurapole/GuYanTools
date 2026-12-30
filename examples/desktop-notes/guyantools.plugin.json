@@ -1,0 +1,52 @@
+{
+  "schemaVersion": "1.1",
+  "id": "guyantools.desktop-notes",
+  "name": "desktop-notes",
+  "displayName": "桌面便签",
+  "version": "0.1.0",
+  "description": "每张便签单独保存，双击正文可编辑。",
+  "pluginApiVersion": "1.0.0",
+  "uiApiVersion": "1.0.0",
+  "hostVersionRange": ">=1.2.0",
+  "trustLevel": "sandboxed",
+  "runtime": "worker",
+  "workerRuntime": "pooled",
+  "executionApiVersion": 1,
+  "activationEvents": [
+    "onCommand:guyantools.desktop-notes.read"
+  ],
+  "entry": {
+    "worker": "dist/worker.js"
+  },
+  "permissions": [
+    "ui.contribute",
+    "commands.execute"
+  ],
+  "capabilities": [],
+  "contributes": {
+    "desktopWidgets": [
+      {
+        "id": "note",
+        "title": "便签",
+        "description": "每张便签单独保存，双击正文可编辑。",
+        "render": "card",
+        "size": {
+          "colSpan": 4,
+          "rowSpan": 3
+        },
+        "card": {
+          "textLabel": "便签内容"
+        },
+        "dataCommandId": "guyantools.desktop-notes.read"
+      }
+    ],
+    "commands": [
+      {
+        "id": "guyantools.desktop-notes.read",
+        "title": "刷新便签",
+        "visibility": "widget",
+        "resultType": "object"
+      }
+    ]
+  }
+}
