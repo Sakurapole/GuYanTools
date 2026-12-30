@@ -1,0 +1,309 @@
+@import '../folia/components/visualizer/backgrounds/common/GeometricBackground.css';
+
+/* Scoped utility sheet covering only the classes referenced by vendored Folia visualizers. */
+.folia-visualizer-root {
+  --folia-font-cjk-sans:
+    'Noto Sans CJK SC', 'Source Han Sans SC', 'PingFang SC', 'Hiragino Sans GB',
+    'Microsoft YaHei', 'Noto Sans JP', 'Source Han Sans JP';
+  --folia-font-cjk-serif:
+    'Noto Serif CJK SC', 'Source Han Serif SC', 'Songti SC', 'STSong', 'SimSun',
+    'Noto Serif JP', 'Source Han Serif JP';
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  box-sizing: border-box;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+.folia-visualizer-root *,
+.folia-visualizer-root *::before,
+.folia-visualizer-root *::after {
+  box-sizing: border-box;
+}
+
+.folia-visualizer-root.font-sans {
+  font-family:
+    ui-sans-serif, system-ui, var(--folia-font-cjk-sans), sans-serif, 'Apple Color Emoji',
+    'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
+}
+
+.folia-visualizer-root.font-serif {
+  font-family: ui-serif, Georgia, Cambria, 'Times New Roman', Times, var(--folia-font-cjk-serif), serif;
+}
+
+.folia-visualizer-root.font-mono {
+  font-family:
+    ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New',
+    'Noto Sans Mono CJK SC', monospace;
+}
+
+/* Positioning and stacking */
+.folia-visualizer-root .relative {
+  position: relative;
+}
+.folia-visualizer-root .absolute {
+  position: absolute;
+}
+.folia-visualizer-root .inset-0 {
+  inset: 0;
+}
+.folia-visualizer-root .inset-y-0 {
+  top: 0;
+  bottom: 0;
+}
+.folia-visualizer-root .-inset-x-10 {
+  left: -2.5rem;
+  right: -2.5rem;
+}
+.folia-visualizer-root .-inset-y-6 {
+  top: -1.5rem;
+  bottom: -1.5rem;
+}
+.folia-visualizer-root .left-0 {
+  left: 0;
+}
+.folia-visualizer-root .right-0 {
+  right: 0;
+}
+.folia-visualizer-root .z-0 {
+  z-index: 0;
+}
+.folia-visualizer-root .z-10 {
+  z-index: 10;
+}
+.folia-visualizer-root .z-20 {
+  z-index: 20;
+}
+.folia-visualizer-root .-z-10 {
+  z-index: -10;
+}
+
+/* Display and flex layout */
+.folia-visualizer-root .block {
+  display: block;
+}
+.folia-visualizer-root .inline-block {
+  display: inline-block;
+}
+.folia-visualizer-root .flex {
+  display: flex;
+}
+.folia-visualizer-root .flex-col {
+  flex-direction: column;
+}
+.folia-visualizer-root .flex-row {
+  flex-direction: row;
+}
+.folia-visualizer-root .flex-row-reverse {
+  flex-direction: row-reverse;
+}
+.folia-visualizer-root .items-center {
+  align-items: center;
+}
+.folia-visualizer-root .items-start {
+  align-items: flex-start;
+}
+.folia-visualizer-root .items-end {
+  align-items: flex-end;
+}
+.folia-visualizer-root .justify-center {
+  justify-content: center;
+}
+.folia-visualizer-root .justify-start {
+  justify-content: flex-start;
+}
+.folia-visualizer-root .justify-end {
+  justify-content: flex-end;
+}
+.folia-visualizer-root .shrink-0 {
+  flex-shrink: 0;
+}
+.folia-visualizer-root .gap-3 {
+  gap: 0.75rem;
+}
+.folia-visualizer-root .space-y-2 > :not([hidden]) ~ :not([hidden]) {
+  margin-top: 0.5rem;
+}
+
+/* Sizing and spacing */
+.folia-visualizer-root .w-full {
+  width: 100%;
+}
+.folia-visualizer-root .h-full {
+  height: 100%;
+}
+.folia-visualizer-root .w-10 {
+  width: 2.5rem;
+}
+.folia-visualizer-root .h-10 {
+  height: 2.5rem;
+}
+.folia-visualizer-root .max-w-4xl {
+  max-width: 56rem;
+}
+.folia-visualizer-root .max-w-\[78\%\] {
+  max-width: 78%;
+}
+.folia-visualizer-root .mx-auto {
+  margin-left: auto;
+  margin-right: auto;
+}
+.folia-visualizer-root .px-4 {
+  padding-left: 1rem;
+  padding-right: 1rem;
+}
+.folia-visualizer-root .px-10 {
+  padding-left: 2.5rem;
+  padding-right: 2.5rem;
+}
+.folia-visualizer-root .pt-12 {
+  padding-top: 3rem;
+}
+.folia-visualizer-root .pb-36 {
+  padding-bottom: 9rem;
+}
+
+/* Overflow, interactivity, and appearance */
+.folia-visualizer-root .overflow-hidden {
+  overflow: hidden;
+}
+.folia-visualizer-root .overflow-visible {
+  overflow: visible;
+}
+.folia-visualizer-root .pointer-events-none {
+  pointer-events: none;
+}
+.folia-visualizer-root .pointer-events-auto {
+  pointer-events: auto;
+}
+.folia-visualizer-root .cursor-pointer {
+  cursor: pointer;
+}
+.folia-visualizer-root .select-none {
+  user-select: none;
+  -webkit-user-select: none;
+}
+.folia-visualizer-root .object-cover {
+  object-fit: cover;
+}
+.folia-visualizer-root .rounded-full {
+  border-radius: 9999px;
+}
+.folia-visualizer-root .rounded-2xl {
+  border-radius: 1rem;
+}
+.folia-visualizer-root .rounded-3xl {
+  border-radius: 1.5rem;
+}
+.folia-visualizer-root .rounded-br-md {
+  border-bottom-right-radius: 0.375rem;
+}
+.folia-visualizer-root .rounded-bl-md {
+  border-bottom-left-radius: 0.375rem;
+}
+.folia-visualizer-root .rounded-\[inherit\] {
+  border-radius: inherit;
+}
+.folia-visualizer-root .border {
+  border-width: 1px;
+  border-style: solid;
+}
+.folia-visualizer-root .shadow-lg {
+  box-shadow:
+    0 10px 15px -3px rgba(0, 0, 0, 0.1),
+    0 4px 6px -4px rgba(0, 0, 0, 0.1);
+}
+.folia-visualizer-root .blur-2xl {
+  filter: blur(40px);
+}
+
+/* Typography */
+.folia-visualizer-root .font-medium {
+  font-weight: 500;
+}
+.folia-visualizer-root .tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+.folia-visualizer-root .text-center {
+  text-align: center;
+}
+.folia-visualizer-root .text-\[11px\] {
+  font-size: 11px;
+}
+.folia-visualizer-root .whitespace-pre {
+  white-space: pre;
+}
+.folia-visualizer-root .whitespace-pre-wrap {
+  white-space: pre-wrap;
+}
+
+/* Transitions */
+.folia-visualizer-root .transition-all {
+  transition-property: all;
+  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  transition-duration: 150ms;
+}
+.folia-visualizer-root .transition-colors {
+  transition-property: color, background-color, border-color, text-decoration-color, fill, stroke;
+  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  transition-duration: 150ms;
+}
+.folia-visualizer-root .transition-opacity {
+  transition-property: opacity;
+  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  transition-duration: 150ms;
+}
+.folia-visualizer-root .transition-\[color\,background-color\,border-color\,opacity\] {
+  transition-property: color, background-color, border-color, opacity;
+  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  transition-duration: 150ms;
+}
+.folia-visualizer-root .transition-\[min-height\,box-shadow\,background-color\] {
+  transition-property: min-height, box-shadow, background-color;
+  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  transition-duration: 150ms;
+}
+.folia-visualizer-root .duration-200 {
+  transition-duration: 200ms;
+}
+.folia-visualizer-root .duration-300 {
+  transition-duration: 300ms;
+}
+.folia-visualizer-root .duration-700 {
+  transition-duration: 700ms;
+}
+.folia-visualizer-root .duration-1000 {
+  transition-duration: 1000ms;
+}
+.folia-visualizer-root .ease-out {
+  transition-timing-function: cubic-bezier(0, 0, 0.2, 1);
+}
+
+/* Responsive breakpoints matching Tailwind sm (640px) and lg (1024px) */
+@media (min-width: 640px) {
+  .folia-visualizer-root .sm\:max-w-\[68\%\] {
+    max-width: 68%;
+  }
+  .folia-visualizer-root .sm\:px-8 {
+    padding-left: 2rem;
+    padding-right: 2rem;
+  }
+  .folia-visualizer-root .sm\:pt-16 {
+    padding-top: 4rem;
+  }
+  .folia-visualizer-root .sm\:pb-40 {
+    padding-bottom: 10rem;
+  }
+}
+
+@media (min-width: 1024px) {
+  .folia-visualizer-root .lg\:px-14 {
+    padding-left: 3.5rem;
+    padding-right: 3.5rem;
+  }
+  .folia-visualizer-root .lg\:pt-20 {
+    padding-top: 5rem;
+  }
+}
