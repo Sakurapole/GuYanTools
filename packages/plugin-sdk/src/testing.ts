@@ -9,6 +9,7 @@ import type {
   PluginRuntimeContext,
   PluginThemeDescriptor,
   PluginStorageOperation,
+  PluginSystemResourceUsage,
 } from './contracts.js';
 import {
   type PluginEventName,
@@ -17,6 +18,11 @@ import {
   isPluginEventName,
 } from './events.js';
 import { createPluginApi } from './runtime.js';
+import {
+  isDesktopRequest,
+  managesDesktopInstances,
+  type PluginDesktopRequest,
+} from './desktop_instances.js';
 
 export interface PluginMockCall {
   operation: string;
@@ -24,6 +30,7 @@ export interface PluginMockCall {
   outcome: 'ok' | 'denied' | 'unsupported' | 'failed';
 }
 export interface PluginMockOptions {
+  desktop?: (request: PluginDesktopRequest) => unknown | Promise<unknown>;
   pluginId?: string;
   pageId?: string;
   widget?: PluginRuntimeContext['widget'];
@@ -33,6 +40,7 @@ export interface PluginMockOptions {
   locale?: string;
   storage?: Record<string, unknown>;
   onCall?: (call: PluginMockCall) => void;
+  resourceUsage?: () => PluginSystemResourceUsage | Promise<PluginSystemResourceUsage>;
 }
 const grants: Record<string, string> = {
   'remote-ui': 'ui.contribute',
@@ -46,6 +54,9 @@ const grants: Record<string, string> = {
   secrets: 'secrets.self',
   jobs: 'jobs.manage',
   'ui:get-pages': 'ui.contribute',
+  'system:write-clipboard-text': 'system.clipboard',
+  'system:get-resource-usage': 'system.metrics.read',
+  'desktop:instances': 'ui.contribute',
   'files:read': 'files.read',
   'files:write': 'files.write',
   'settings:get': 'data.settings.read',
@@ -142,6 +153,15 @@ export function createPluginMock(options: PluginMockOptions = {}) {
           } satisfies PluginRuntimeContext;
         case 'i18n:locale':
           return locale;
+        case 'desktop:instances': {
+          const request = args[0];
+          if (!isDesktopRequest(request)) throw new Error('DESKTOP_INPUT_INVALID');
+          if (managesDesktopInstances(request) && !allowed.has('desktop.instances.manage'))
+            throw new Error('PLUGIN_PERMISSION_DENIED');
+          if (options.desktop) return options.desktop(request);
+          if (request.op === 'list') return [];
+          throw new Error('DESKTOP_INSTANCE_UNAVAILABLE');
+        }
         case 'widgets:refresh':
           return;
         case 'workspace:get-current':
@@ -150,9 +170,15 @@ export function createPluginMock(options: PluginMockOptions = {}) {
           return { mode: theme, tokensVersion: '1.0.0' };
         case 'ui:get-pages':
           return [];
+        case 'system:get-resource-usage':
+          return options.resourceUsage
+            ? { ...(await options.resourceUsage()) }
+            : { sampledAt: Date.now(), cpuPercent: null, memoryPercent: null };
         case 'worker:ready':
         case 'logger:info':
         case 'logger:error':
+        case 'system:write-clipboard-text':
+        case 'system:show-in-app-notification':
           return;
         case 'events:subscribe':
         case 'events:unsubscribe': {

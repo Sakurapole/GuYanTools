@@ -1,4 +1,5 @@
 import { resolveWorkerRuntimeKind } from './worker_runtime_kind';
+import { capturePluginConsole } from './runtime_logs';
 import {
   ExecutionRegistry,
   logicalStart,
@@ -8,6 +9,7 @@ import {
   type ExecutionEndpoint,
 } from './execution/registry';
 import { prepareWorker } from './execution/admission';
+import { requireRestrictedChannel } from './execution/worker_consent';
 import { BrokerSlot, type WorkerConnection, type RouteWorker } from './pool/broker';
 import { RuntimePool } from './pool/runtime_pool';
 import type { PoolLease, PoolFailure } from './pool/types';
@@ -18,6 +20,7 @@ import { BrowserWindow, WebContentsView, webContents } from 'electron';
 import type { HostOverlayAction, HostOverlayState } from '@/contracts/host_overlay';
 import type {
   InstalledPluginRecord,
+  PluginDevToolsPoint,
   PluginKnowledgeEditorViewInput,
   PluginRuntimeContext,
   PluginViewportBounds,
@@ -131,6 +134,12 @@ export class PluginRuntimeRouter {
     if (!target || target.isDestroyed() || !this.getRuntimeContext(id)) return;
     target.send(channel, value);
   }
+  broadcastNativeCoreEvent(pluginId: string, channel: string, value: unknown, sequence?: number) {
+    const worker = this.getRemoteWorker(pluginId);
+    if (worker && !worker.isDestroyed()) {
+      worker.send('plugin-runtime:native-core:event', { channel, payload: value, sequence });
+    }
+  }
   private active(pluginId: string, version: string) {
     const demand = this.demand.get(pluginId),
       record = this.policy?.record(pluginId);
@@ -146,7 +155,7 @@ export class PluginRuntimeRouter {
   private getPool() {
     if (this.pool) return this.pool;
     const pool: RuntimePool = new RuntimePool({
-      createSlot: async (id, _, signal) => {
+      createSlot: async (id, domain, signal) => {
         const slot = new BrokerSlot(
           id,
           this.preloadPath,
@@ -156,7 +165,8 @@ export class PluginRuntimeRouter {
             const binding = pluginId ? this.pooled.get(pluginId) : undefined;
             if (pluginId && binding?.endpoint.id === key)
               void pool.workerFailed(pluginId, binding.lease.generation);
-          }
+          },
+          domain.startsWith('L2:')
         );
         return slot.open(signal);
       },
@@ -200,7 +210,7 @@ export class PluginRuntimeRouter {
     });
     return {
       ...snapshot,
-      slots: snapshot.slots.map((slot) => ({ ...slot, isolation: 'L1' as const })),
+      slots: snapshot.slots.map((slot) => ({ ...slot, isolation: slot.isolation ?? 'L1' as const })),
     };
   }
   resetQuarantine(pluginId: string) {
@@ -305,13 +315,17 @@ export class PluginRuntimeRouter {
     const pluginId = record.manifest.id;
     if (signal?.aborted || !this.active(pluginId, version) || this.pooled.has(pluginId))
       throw stale();
+    const restricted = record.installSource.workerConsent?.mode === 'restricted';
+    if (!!(lease.slot as BrokerSlot).restricted !== restricted) throw stale();
     const context: PluginRuntimeContext = {
       pluginId,
       pageId: '__worker__',
       trustLevel: record.manifest.trustLevel,
       runtime: record.manifest.runtime,
       permissions: record.approvedPermissions.filter((p) =>
-        record.manifest.permissions.includes(p)
+        record.manifest.permissions.includes(p) &&
+        (!restricted ||
+          ['ui.contribute', 'storage.self', 'settings.self', 'commands.execute', 'system.metrics.read', 'desktop.instances.manage'].includes(p))
       ),
     };
     const registry = this.executions!;
@@ -330,15 +344,18 @@ export class PluginRuntimeRouter {
         async (sender, channel, args) => {
           if (this.endpoints.get(id) !== sender) throw stale();
           registry.validate(identity);
+          if (restricted) requireRestrictedChannel(channel, args);
           const result = await this.workerDispatch!(sender, channel, args);
           registry.validate(identity);
           return result;
         },
         (reason) => {
+          this.hostServices.logs.append(pluginId, 'worker', 'error', reason);
           if (this.pendingWorkerReady.has(id))
             this.rejectWorkerStartup(id, new PluginApiError('TOOL_FAILED', reason));
           else void this.pool?.workerFailed(pluginId, lease.generation);
-        }
+        },
+        this.hostServices.logs.sink(pluginId, 'worker')
       );
       binding = { lease, endpoint, version };
       this.pooled.set(pluginId, binding);
@@ -400,7 +417,7 @@ export class PluginRuntimeRouter {
         if (free < Math.min(total * 0.05, 512 * 1024)) this.policy?.memoryPressure();
       }
       void this.cleanupIdleMountedViews().catch((error) => {
-        this.hostServices.observability.error('Plugin idle cleanup failed', error);
+        console.error('Plugin idle cleanup failed', error);
       });
     }, 15_000);
     this.idleCheckTimer.unref?.();
@@ -575,10 +592,17 @@ export class PluginRuntimeRouter {
     pluginView.webContents.once('destroyed', dispose);
     try {
       if (knowledgeEditor) {
+        const editorContribution = record.manifest.contributes.knowledgeEditors?.find(
+          (item) => item.id === knowledgeEditor.editorId
+        );
+        const editorFormat = editorContribution?.formats.find(
+          (item) => item.id === knowledgeEditor.formatId
+        );
         const session = await createKnowledgeEditorSession({
           pluginId: record.manifest.id,
           editorId: knowledgeEditor.editorId,
           formatId: knowledgeEditor.formatId,
+          format: editorFormat,
           pageId: knowledgeEditor.pageId,
           assetId: knowledgeEditor.assetId,
           readOnly: !record.manifest.contributes.knowledgeEditors
@@ -591,16 +615,7 @@ export class PluginRuntimeRouter {
         knowledgeEditorSessions.bind(runtimeId, session.context, session.handlers);
       }
 
-      pluginView.webContents.on('console-message', ({ message, lineNumber: line, sourceId }) => {
-        this.hostServices.observability.info(
-          record.manifest.id,
-          `Plugin console ${record.manifest.id}: ${message}`,
-          {
-            line,
-            sourceId,
-          }
-        );
-      });
+      capturePluginConsole(pluginView.webContents, this.hostServices.logs.sink(record.manifest.id, 'page'));
 
       const entryPath = record.resolvedEntryPaths.ui;
       if (!entryPath) {
@@ -633,7 +648,7 @@ export class PluginRuntimeRouter {
     signal?: AbortSignal,
     priority: 'foreground' | 'background' = 'foreground'
   ) {
-    if (!['worker', 'hybrid', 'native-hybrid'].includes(record.manifest.runtime)) return;
+    if (!['worker', 'hybrid'].includes(record.manifest.runtime)) return;
     const entryPath = record.resolvedEntryPaths.worker;
     if (!entryPath) throw new Error(`Plugin ${record.manifest.id} does not declare a worker entry`);
     await this.stopWorker(record.manifest.id);
@@ -654,6 +669,7 @@ export class PluginRuntimeRouter {
       getPluginResourceRoot(record, 'worker'),
       this.devSessions.get(record.manifest.id)
     );
+    capturePluginConsole(view.webContents, this.hostServices.logs.sink(record.manifest.id, 'worker'));
     const context: PluginRuntimeContext = {
       pluginId: record.manifest.id,
       pageId: '__worker__',
@@ -832,6 +848,7 @@ export class PluginRuntimeRouter {
           record.manifest.id === 'guyantools.knowledge-drawio' && input.pageId === 'viewer',
       }
     );
+    capturePluginConsole(pluginView.webContents, this.hostServices.logs.sink(record.manifest.id, 'page'));
     const context: PluginRuntimeContext = {
       pluginId: record.manifest.id,
       pageId: input.pageId,
@@ -995,7 +1012,7 @@ export class PluginRuntimeRouter {
       } catch (error) {
         if (previous) {
           this.devSessions.connect(previous);
-          await this.startWorker(record).catch(() => undefined);
+          await this.startWorker(record).catch((): void => undefined);
         } else {
           this.devSessions.disconnect(session.pluginId);
         }
@@ -1332,6 +1349,17 @@ export class PluginRuntimeRouter {
     }
   }
 
+  isTaskManager(mainWindow: BrowserWindow, senderId: number) {
+    const overlay = this.hostOverlayByWindowId.get(mainWindow.id);
+    return (
+      !!overlay?.attached &&
+      overlay.ready &&
+      overlay.state?.kind === 'task-manager' &&
+      !overlay.view.webContents.isDestroyed() &&
+      overlay.view.webContents.id === senderId
+    );
+  }
+
   async hostOverlayReady(mainWindow: BrowserWindow, senderId: number) {
     const mounted = this.hostOverlayByWindowId.get(mainWindow.id);
     if (!mounted || mounted.view.webContents.id !== senderId) {
@@ -1393,20 +1421,33 @@ export class PluginRuntimeRouter {
     mounted.lastActivityAt = Date.now();
   }
 
-  openMountedDevTools(mainWindow: BrowserWindow, pluginId: string, pageId: string) {
+  openPageDevTools(
+    mainWindow: BrowserWindow,
+    pluginId: string,
+    pageId: string,
+    point?: PluginDevToolsPoint
+  ) {
     const mounted = this.mountedByWindowId.get(mainWindow.id);
     if (
-      !mounted ||
-      mounted.pluginId !== pluginId ||
-      mounted.pageId !== pageId ||
-      mounted.view.webContents.isDestroyed()
-    )
-      throw new PluginApiError('TOOL_UNAVAILABLE', 'PLUGIN_PAGE_NOT_MOUNTED');
-    mounted.view.webContents.openDevTools({ mode: 'detach' });
+      mounted?.pluginId === pluginId &&
+      mounted.pageId === pageId &&
+      !mounted.view.webContents.isDestroyed()
+    ) {
+      mounted.view.webContents.openDevTools({ mode: 'detach' });
+      return;
+    }
+
+    const contents = mainWindow.webContents;
+    contents.openDevTools({ mode: 'detach' });
+    if (point) {
+      const zoom = contents.getZoomFactor();
+      contents.inspectElement(Math.round(point.x * zoom), Math.round(point.y * zoom));
+    }
   }
 
-  async unmountUiPage(mainWindow: BrowserWindow, pluginId?: string) {
-    const mounted = this.mountedByWindowId.get(mainWindow.id);
+  async unmountUiPage(window: BrowserWindow | number, pluginId?: string) {
+    const windowId = typeof window === 'number' ? window : window.id;
+    const mounted = this.mountedByWindowId.get(windowId);
     if (!mounted) {
       return;
     }
@@ -1415,11 +1456,11 @@ export class PluginRuntimeRouter {
       return;
     }
 
-    this.mountedByWindowId.delete(mainWindow.id);
+    this.mountedByWindowId.delete(windowId);
     this.disposeRuntime(mounted.view.webContents.id);
     if (mounted.view.webContents.isDestroyed()) return;
     // A WebContentsView may outlive its BrowserWindow during shutdown.
-    if (!mainWindow.isDestroyed()) mainWindow.contentView.removeChildView(mounted.view);
+    if (!mounted.mainWindow.isDestroyed()) mounted.mainWindow.contentView.removeChildView(mounted.view);
     knowledgeEditorSessions.revoke(mounted.view.webContents.id);
     mounted.view.webContents.close();
   }

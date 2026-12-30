@@ -31,6 +31,8 @@ interface WidgetCommands {
   /** Runs only on explicit user interaction. */
   actionId?: string;
   actionLabel?: string;
+  /** 24 × 24 SVG path for a centered icon button with its label below. */
+  actionIconPath?: string;
 }
 
 export type PluginWidgetContribution = WidgetBase &
@@ -44,6 +46,7 @@ export type PluginWidgetContribution = WidgetBase &
     | (WidgetCommands & {
         target?: 'home';
         render: 'custom';
+        actionIconPath?: never;
         /** Package-relative HTML document for the sandboxed view. */
         entry: string;
         remoteUiVersion?: never;
@@ -204,11 +207,15 @@ export function validateWorkerProtocol(manifest: WorkerManifest) {
 
 export const POOLED_BUNDLE_INDEX = 'dist/worker.bundle.json';
 
-export function pooledWidgetMap(widgets: PluginWidgetContribution[] = []) {
+type DesktopContribution = import('./desktop_widgets.js').PluginDesktopWidgetContribution;
+
+export function pooledWidgetMap(
+  widgets: readonly (PluginWidgetContribution | DesktopContribution)[] = []
+) {
   return Object.fromEntries(
     widgets
       .filter((widget) => widget.render === 'remote')
-      .map((widget) => [widget.id, widget.entry])
+      .map((widget) => [widget.id, widget.entry!])
   );
 }
 
@@ -216,14 +223,25 @@ export function pooledWidgetMap(widgets: PluginWidgetContribution[] = []) {
 export async function verifyPooledBundleIndex(
   input: unknown,
   widgets: PluginWidgetContribution[] | undefined,
-  sha256: (entry: string) => Promise<string>
+  sha256: (entry: string) => Promise<string>,
+  desktopWidgets?: readonly DesktopContribution[]
 ) {
   const index = input as Record<string, unknown>;
   const record = (value: unknown): value is Record<string, unknown> =>
     !!value && typeof value === 'object' && !Array.isArray(value);
   const expected = pooledWidgetMap(widgets);
   const modules = index?.widgets;
+  const desktop = pooledWidgetMap(desktopWidgets);
+  // Older indexes had only the home map. They can use the worker itself for desktop UI.
+  const desktopModules = index?.desktopWidgets;
+  const desktopMatches =
+    desktopModules === undefined
+      ? Object.values(desktop).every((entry) => entry === POOLED_WORKER_ENTRY)
+      : record(desktopModules) &&
+        Object.keys(desktopModules).length === Object.keys(desktop).length &&
+        Object.entries(desktop).every(([id, entry]) => desktopModules[id] === entry);
   if (
+    !desktopMatches ||
     !record(index) ||
     index.executionApiVersion !== 1 ||
     !record(modules) ||
@@ -304,12 +322,31 @@ export function validateWidgetContributions(
       if (widget.target !== 'home') invalid('target');
       if (widget.remoteUiVersion !== 1) invalid('remoteUiVersion');
       if (!isRemoteWidgetEntry(widget.entry)) invalid('entry');
-      for (const field of ['dataCommandId', 'actionId', 'actionLabel', 'actions'] as const)
+      for (const field of [
+        'dataCommandId',
+        'actionId',
+        'actionLabel',
+        'actionIconPath',
+        'actions',
+      ] as const)
         if (widget[field] !== undefined) invalid(field);
     } else if (widget.render === 'custom') {
       if ((widget.target ?? 'home') !== 'home' || !isPluginWidgetEntry(widget.entry))
         invalid('entry');
+      if (widget.actionIconPath !== undefined) invalid('actionIconPath');
     } else if (widget.entry !== undefined) invalid('entry');
+    if (
+      widget.actionIconPath !== undefined &&
+      ((widget.target ?? 'home') !== 'home' ||
+        typeof widget.actionIconPath !== 'string' ||
+        !/^[Mm][A-Za-z0-9\s.,+-]{1,511}$/.test(widget.actionIconPath) ||
+        !widget.actionId ||
+        widget.actions !== undefined ||
+        widget.dataCommandId !== undefined ||
+        widget.pageId !== undefined ||
+        widget.windowId !== undefined)
+    )
+      invalid('actionIconPath');
     if (
       widget.windowId !== undefined &&
       (typeof widget.windowId !== 'string' ||

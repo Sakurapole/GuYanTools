@@ -48,6 +48,29 @@ describe('home widget manifest', () => {
     check({ ...custom, entry: './card.html' }, ['ui.contribute']);
   });
 
+  it('accepts a path for a single declarative home widget action', () => {
+    const widget = { ...base, actionId: 'demo.open', actionIconPath: 'M12 2v10' };
+    check(widget);
+    for (const change of [
+      { actionId: undefined },
+      { actionIconPath: '<path />' },
+      { actions: [action] },
+      { dataCommandId: 'demo.refresh' },
+      { pageId: 'main' },
+      { windowId: 'main' },
+      { target: 'sidebar' },
+      { render: 'custom', entry: 'dist/cards/index.html' },
+      {
+        render: 'remote',
+        target: 'home',
+        remoteUiVersion: 1,
+        entry: 'dist/cards/main.js',
+        actionId: undefined,
+      },
+    ])
+      expect(() => check({ ...widget, ...change })).toThrow('actionIconPath');
+  });
+
   it('rejects incompatible render modes, invalid page references and unsafe entries', () => {
     for (const bad of [
       { ...base, render: 'unknown' },

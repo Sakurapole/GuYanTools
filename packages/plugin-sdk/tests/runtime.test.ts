@@ -159,6 +159,45 @@ describe('plugin runtime SDK', () => {
     ]);
   });
 
+  it('maps FTP facade methods to scoped runtime channels', async () => {
+    const calls: Array<[string, ...unknown[]]> = [];
+    const api = createPluginApi((channel, ...args) => {
+      calls.push([channel, ...args]);
+      return Promise.resolve([]);
+    });
+
+    await api.ftp.listProfiles();
+    await api.ftp.listSessions();
+    await api.ftp.connect('profile-1');
+    await api.ftp.disconnect('session-1');
+    await api.ftp.listRemoteDirectory('session-1', '/home');
+    await api.ftp.transfer({
+      sessionId: 'session-1',
+      direction: 'download',
+      remotePath: '/home/file.txt',
+      localGrantId: 'grant-1',
+      localPath: 'file.txt',
+    });
+
+    expect(calls).toEqual([
+      ['plugin-runtime:ftp:profiles:list'],
+      ['plugin-runtime:ftp:sessions:list'],
+      ['plugin-runtime:ftp:sessions:connect', 'profile-1'],
+      ['plugin-runtime:ftp:sessions:disconnect', 'session-1'],
+      ['plugin-runtime:ftp:directories:list', 'session-1', '/home'],
+      [
+        'plugin-runtime:ftp:transfer',
+        {
+          sessionId: 'session-1',
+          direction: 'download',
+          remotePath: '/home/file.txt',
+          localGrantId: 'grant-1',
+          localPath: 'file.txt',
+        },
+      ],
+    ]);
+  });
+
   it('registers a local command handler and answers host invocations', async () => {
     const calls: Array<[string, ...unknown[]]> = [];
     const listeners = new Map<string, (payload: unknown) => void>();

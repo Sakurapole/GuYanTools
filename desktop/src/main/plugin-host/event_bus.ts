@@ -91,6 +91,17 @@ function project(name: PluginEventName, source: unknown) {
     if (isDomainIdentifier(key)) data.key = key;
     if (kind === 'global' || kind === 'workspace' || kind === 'widget') data.scope = kind;
     if (isDomainIdentifier(instanceId)) data.instanceId = instanceId;
+  } else if (name === 'desktop.instance') {
+    const kind = field(source, 'kind');
+    const widgetId = field(source, 'widgetId');
+    const instanceId = field(source, 'instanceId');
+    if (
+      isDomainIdentifier(widgetId) &&
+      isDomainIdentifier(instanceId) &&
+      (kind === 'created' || kind === 'updated' || kind === 'removed')
+    ) {
+      Object.assign(data, { widgetId, instanceId, kind });
+    }
   } else if (name.startsWith('widget.')) {
     for (const key of ['widgetId', 'instanceId']) {
       const id = field(source, key);
@@ -104,6 +115,23 @@ function project(name: PluginEventName, source: unknown) {
   } else if (name.startsWith('downloads.')) {
     const downloadId = field(source, 'downloadId');
     if (isDomainIdentifier(downloadId)) data.downloadId = downloadId;
+  } else if (name === 'ssh.session.changed') {
+    const sessionId = field(source, 'sessionId');
+    const status = field(source, 'status');
+    if (isDomainIdentifier(sessionId)) data.sessionId = sessionId;
+    if (typeof status === 'string' && status.length <= 32) data.status = status;
+  } else if (name === 'ssh.output') {
+    const sessionId = field(source, 'sessionId');
+    const bytes = field(source, 'bytes');
+    const bufferGeneration = field(source, 'bufferGeneration');
+    if (isDomainIdentifier(sessionId)) data.sessionId = sessionId;
+    if (typeof bytes === 'number' && Number.isSafeInteger(bytes) && bytes >= 0) data.bytes = bytes;
+    if (
+      typeof bufferGeneration === 'number' &&
+      Number.isSafeInteger(bufferGeneration) &&
+      bufferGeneration >= 0
+    )
+      data.bufferGeneration = bufferGeneration;
   } else if (name.startsWith('files.')) {
     const count = field(source, 'count');
     if (typeof count === 'number' && Number.isSafeInteger(count) && count >= 0) data.count = count;

@@ -24,6 +24,7 @@ describe('plugin event catalogue', () => {
         'widget.visible',
         'widget.hidden',
         'widget.resized',
+        'desktop.instance',
       ],
       'network.fetch': ['network.changed'],
       'downloads.manage': ['downloads.completed', 'downloads.failed'],
@@ -32,13 +33,18 @@ describe('plugin event catalogue', () => {
         'ssh.disconnected',
         'ftp.uploaded',
         'ftp.downloaded',
+      ],
+      'knowledge.read': [
         'knowledge.created',
         'knowledge.updated',
         'knowledge.deleted',
+      ],
+      'todo.read': [
         'todo.created',
         'todo.completed',
         'todo.due',
       ],
+      'ssh.sessions.read': ['ssh.session.changed', 'ssh.output'],
       'system.clipboard': ['clipboard.sent'],
       'files.read': ['files.selected', 'files.imported', 'files.changed'],
     };

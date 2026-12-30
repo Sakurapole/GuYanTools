@@ -1,4 +1,4 @@
-import { webContents } from 'electron';
+import { webContents, type BrowserWindow } from 'electron';
 import { UtilityWorkerHost } from './utility_worker_host';
 import { PluginCommandRouter } from './command_router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -27,6 +27,12 @@ const session = {
 describe('plugin runtime URL routing', () => {
   it('opens only the requested mounted plugin view', () => {
     const openDevTools = vi.fn();
+    const openHostDevTools = vi.fn();
+    const inspectElement = vi.fn();
+    const mainWindow = {
+      id: 1,
+      webContents: { openDevTools: openHostDevTools, inspectElement, getZoomFactor: () => 1.25 },
+    } as unknown as BrowserWindow;
     const router = Object.assign(Object.create(PluginRuntimeRouter.prototype), {
       mountedByWindowId: new Map([
         [
@@ -39,15 +45,17 @@ describe('plugin runtime URL routing', () => {
         ],
       ]),
     }) as PluginRuntimeRouter;
-    expect(() => router.openMountedDevTools({ id: 1 } as any, 'other.plugin', 'main')).toThrow(
-      'PLUGIN_PAGE_NOT_MOUNTED'
-    );
-    expect(() => router.openMountedDevTools({ id: 1 } as any, 'example.plugin', 'other')).toThrow(
-      'PLUGIN_PAGE_NOT_MOUNTED'
-    );
+    router.openPageDevTools(mainWindow, 'other.plugin', 'main', { x: 60, y: 80 });
+    router.openPageDevTools(mainWindow, 'example.plugin', 'other');
     expect(openDevTools).not.toHaveBeenCalled();
-    router.openMountedDevTools({ id: 1 } as any, 'example.plugin', 'main');
+    expect(openHostDevTools).toHaveBeenCalledTimes(2);
+    expect(openHostDevTools).toHaveBeenCalledWith({ mode: 'detach' });
+    expect(inspectElement).toHaveBeenCalledExactlyOnceWith(75, 100);
+
+    router.openPageDevTools(mainWindow, 'example.plugin', 'main', { x: 60, y: 80 });
     expect(openDevTools).toHaveBeenCalledWith({ mode: 'detach' });
+    expect(openHostDevTools).toHaveBeenCalledTimes(2);
+    expect(inspectElement).toHaveBeenCalledTimes(1);
   });
   it('uses dev URLs only for an active session', () => {
     expect(resolvePluginRuntimeUrl(record, session, 'ui')).toBe(session.uiUrl);
@@ -90,7 +98,7 @@ describe('plugin runtime URL routing', () => {
       readOnly: false, currentVersion: 1, capabilities: ['open', 'save'],
     };
     const handlers = {
-      readWorkingAsset: vi.fn(), saveWorkingAsset: vi.fn(), saveDerivedContent: vi.fn(),
+      getAssetMetadata: vi.fn(), readWorkingAsset: vi.fn(), saveWorkingAsset: vi.fn(), saveDerivedContent: vi.fn(),
       exportFile: vi.fn(), setDirty: vi.fn(), setReady: vi.fn(),
     };
     knowledgeEditorSessions.bind(firstView.webContents.id, context, handlers);
@@ -151,6 +159,7 @@ describe('plugin runtime URL routing', () => {
         panelStyle: {},
         appearance: {
           theme: 'light',
+          surfaceMode: 'normal',
           fontFamily: 'system-default',
           codeFontFamily: 'system-default',
           baseFontSize: 16,
@@ -165,7 +174,10 @@ describe('plugin runtime URL routing', () => {
       hostOverlayByWindowId,
     }) as PluginRuntimeRouter;
 
+    expect(router.isTaskManager(mainWindow, 999)).toBe(false);
+    expect(router.isTaskManager(mainWindow, view.webContents.id)).toBe(true);
     router.finishHostOverlay(mainWindow, view.webContents.id);
+    expect(router.isTaskManager(mainWindow, view.webContents.id)).toBe(false);
 
     expect(contentView.removeChildView).toHaveBeenCalledWith(view);
     expect(view.setVisible).toHaveBeenCalledWith(false);
@@ -225,7 +237,7 @@ describe('plugin runtime URL routing', () => {
       pageId: 'editor', formatId: 'format', fileName: 'a', mimeType: 'application/json',
       readOnly: false, currentVersion: 1, capabilities: ['open', 'save'],
     }, {
-      readWorkingAsset: vi.fn(), saveWorkingAsset: vi.fn(), saveDerivedContent: vi.fn(),
+      getAssetMetadata: vi.fn(), readWorkingAsset: vi.fn(), saveWorkingAsset: vi.fn(), saveDerivedContent: vi.fn(),
       exportFile: vi.fn(), setDirty: vi.fn(), setReady: vi.fn(),
     });
     void knowledgeEditorSessions.setDirty(703, true);
@@ -265,7 +277,7 @@ describe('plugin runtime URL routing', () => {
         pageId: 'editor', formatId: 'format', fileName: 'a', mimeType: 'application/json',
         readOnly: true, currentVersion: 1, capabilities: ['open'],
       }, {
-        readWorkingAsset: vi.fn(), saveWorkingAsset: vi.fn(), saveDerivedContent: vi.fn(),
+        getAssetMetadata: vi.fn(), readWorkingAsset: vi.fn(), saveWorkingAsset: vi.fn(), saveDerivedContent: vi.fn(),
         exportFile: vi.fn(), setDirty: vi.fn(), setReady: vi.fn(),
       });
     }

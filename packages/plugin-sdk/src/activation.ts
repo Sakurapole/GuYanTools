@@ -74,6 +74,14 @@ export function validateActivationPolicy(input: unknown): asserts input is Plugi
     if (contributes !== undefined || id !== undefined) {
       const key = collections[kind as keyof typeof collections];
       const entries = (contributes as Record<string, unknown> | undefined)?.[key];
+      if (kind === 'onWidgetVisible') {
+        const desktop = (contributes as Record<string, unknown> | undefined)?.desktopWidgets;
+        if (
+          Array.isArray(desktop) &&
+          desktop.some((entry) => entry?.render === 'remote' && entry.id === target)
+        )
+          continue;
+      }
       if (!Array.isArray(entries) || !entries.some((entry) => entry?.id === target)) invalid(field);
     }
   }

@@ -1,4 +1,3 @@
-import { validateAiToolContributions } from './ai_tools.js';
 import { validateExtensionContributions, type PluginExtensionContribution } from './extensions.js';
 import { validateQuickLaunchContributions } from './quick_launch.js';
 import {
@@ -10,6 +9,7 @@ import { validateMenuContributions, type PluginMenuContribution } from './contex
 import { validateEventContributions, type PluginEventContribution } from './events.js';
 import { validateWidgetContributions, type PluginWidgetContribution } from './widgets.js';
 import { validatePluginWindowContributions, type PluginWindowContribution } from './windows.js';
+import { validateTrayContributions, type PluginTrayContribution } from './tray.js';
 
 export function validateCommandBindings(
   pluginId: string,
@@ -18,11 +18,11 @@ export function validateCommandBindings(
     commands?: unknown;
     pages?: { id: string }[];
     quickLaunch?: unknown;
-    aiTools?: unknown;
     extensions?: PluginExtensionContribution[];
     widgets?: PluginWidgetContribution[];
     windows?: PluginWindowContribution[];
     menus?: PluginMenuContribution[];
+    tray?: PluginTrayContribution;
     events?: PluginEventContribution[];
     backgroundTasks?: { id: string }[];
     shortcuts?: { commandId: string }[];
@@ -37,7 +37,6 @@ export function validateCommandBindings(
     new Set(input.pages?.map((page) => page.id)),
     permissions
   );
-  validateAiToolContributions(input.aiTools, input.commands, permissions);
   validateExtensionContributions(input.extensions, ids, permissions);
   validateWidgetContributions(
     input.widgets,
@@ -47,6 +46,7 @@ export function validateCommandBindings(
     new Set(input.windows?.map((window) => window.id))
   );
   validateMenuContributions(input.menus, ids);
+  validateTrayContributions(input.tray, commands, permissions);
   validateEventContributions(input.events, ids, permissions);
   const check = (id: string | undefined, source: PluginCommandSource) => {
     if (id === undefined) return;
@@ -61,7 +61,14 @@ export function validateCommandBindings(
     for (const action of widget.actions ?? []) check(action.commandId, 'widget');
     check(widget.dataCommandId, 'widget');
   }
-  for (const extension of input.extensions ?? []) check(extension.commandId, 'menu');
+  for (const extension of input.extensions ?? []) {
+    check(extension.commandId, extension.location === 'main.floating' ? 'main-window' : 'menu');
+    if (
+      extension.location === 'main.floating' &&
+      commands.get(extension.commandId)?.arguments?.some((arg) => arg.required)
+    )
+      throw new Error('PLUGIN_CONTRIBUTION_INVALID: main window actions cannot require arguments');
+  }
   for (const menu of input.menus ?? [])
     check(menu.commandId, menu.target === 'context' ? 'context' : 'menu');
   for (const trigger of input.events ?? []) check(trigger.commandId, 'event');

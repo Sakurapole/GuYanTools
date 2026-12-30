@@ -1,7 +1,8 @@
 import { createPlaybackApi } from './media_playback.js';
+import { createMusicSourceApi } from './music_source.js';
 import { createPluginEvents } from './event_client.js';
 import { createCommandTransport } from './command_transport.js';
-import type { PluginRuntimeApi, PluginThemeDescriptor } from './contracts';
+import type { KnowledgeEditorHostApi, PluginRuntimeApi, PluginThemeDescriptor } from './contracts';
 
 export type PluginRuntimeInvoke = (channel: string, ...args: unknown[]) => Promise<unknown>;
 export type PluginRuntimeSubscribe = (
@@ -46,7 +47,51 @@ export function createPluginApi(
       );
   });
   const events = createPluginEvents(invoke, subscribe);
+  const desktop = <T>(request: import('./desktop_instances.js').PluginDesktopRequest) =>
+    call<T>('plugin-runtime:desktop:instances', request);
   return {
+    desktop: {
+      list: () => desktop({ op: 'list' }),
+      get: (instanceId) => desktop({ op: 'get', instanceId }),
+      publish: (instanceId, view) => desktop({ op: 'publish', instanceId, view }),
+      refresh: (instanceId) => desktop({ op: 'refresh', instanceId }),
+      onChanged: (listener) => events.on('desktop.instance', (e) => listener(e.data)),
+      pin: (widgetId) => desktop({ op: 'pin', widgetId }),
+      unpin: (instanceId) => desktop({ op: 'unpin', instanceId }),
+      update: (instanceId, patch) => desktop({ op: 'update', instanceId, patch }),
+      setBounds: (instanceId, bounds) => desktop({ op: 'update', instanceId, patch: { bounds } }),
+      setAppearance: (instanceId, appearance) =>
+        desktop({ op: 'update', instanceId, patch: { appearance } }),
+      setVisible: (instanceId, visible) =>
+        desktop({ op: 'update', instanceId, patch: { visible } }),
+    },
+    ssh: {
+      listProfiles: () => call('plugin-runtime:ssh:profiles:list'),
+      listSessions: () => call('plugin-runtime:ssh:sessions:list'),
+      connect: (input) => call('plugin-runtime:ssh:sessions:connect', input),
+      disconnect: (sessionId) => call('plugin-runtime:ssh:sessions:disconnect', sessionId),
+      getBufferSnapshot: (sessionId) => call('plugin-runtime:ssh:sessions:buffer', sessionId),
+      write: (sessionId, data) => call('plugin-runtime:ssh:sessions:write', sessionId, data),
+      resize: (sessionId, rows, cols) =>
+        call('plugin-runtime:ssh:sessions:resize', sessionId, rows, cols),
+    },
+    browser: {
+      requestShare: (input) => call('plugin-runtime:browser:request-share', input),
+      onHandoff: (listener) =>
+        subscribe?.('plugin-runtime:browser:handoff', (record) =>
+          listener(record as import('./browser.js').BrowserHandoffRecord)
+        ) ?? (() => {}),
+      transitionHandoff: (id, status, result) =>
+        call('plugin-runtime:browser:handoff-transition', id, status, result),
+      getHandoff: (id) => call('plugin-runtime:browser:handoff-get', id),
+    },
+    nativeCore: {
+      invoke: (method, payload) => call('plugin-runtime:native-core:invoke', method, payload),
+      onEvent: (listener) =>
+        subscribe?.('plugin-runtime:native-core:event', (event) =>
+          listener(event as { channel: string; payload?: unknown; sequence?: number })
+        ) ?? (() => {}),
+    },
     events,
     remoteUI: {
       onMessage: (listener) =>
@@ -71,12 +116,15 @@ export function createPluginApi(
     },
     widgets: {
       refresh: (widgetId, instanceId) =>
-        call('plugin-runtime:widgets:refresh', widgetId, instanceId),
+        instanceId === undefined
+          ? call('plugin-runtime:widgets:refresh', widgetId)
+          : call('plugin-runtime:widgets:refresh', widgetId, instanceId),
     },
     getContext: () => call('plugin-runtime:get-context'),
     lifecycle: { ready: () => call('plugin-runtime:worker:ready') },
     knowledgeEditor: {
       getDocumentContext: () => call('plugin-runtime:knowledge-editor:get-context'),
+      getAssetMetadata: () => call('plugin-runtime:knowledge-editor:get-asset-metadata'),
       readWorkingAsset: () => call('plugin-runtime:knowledge-editor:read-working-asset'),
       saveWorkingAsset: (input) =>
         call('plugin-runtime:knowledge-editor:save-working-asset', input),
@@ -103,6 +151,64 @@ export function createPluginApi(
             return;
           }
         }) ?? (() => undefined),
+      getSessionState: () => call('plugin-runtime:knowledge-editor:get-state'),
+      requestClose: () => call('plugin-runtime:knowledge-editor:request-close'),
+      forceClose: () => call('plugin-runtime:knowledge-editor:force-close'),
+      forSession: (editorSessionToken) => {
+        const scoped = <T>(operation: string, ...args: unknown[]) =>
+          call<T>(
+            'plugin-runtime:knowledge-editor:scoped:' + operation,
+            editorSessionToken,
+            ...args
+          );
+        return {
+          getDocumentContext: () => scoped('get-context'),
+          getAssetMetadata: () => scoped('get-asset-metadata'),
+          readWorkingAsset: () => scoped('read-working-asset'),
+          saveWorkingAsset: (input: Parameters<KnowledgeEditorHostApi['saveWorkingAsset']>[0]) =>
+            scoped('save-working-asset', input),
+          saveDerivedContent: (
+            input: Parameters<KnowledgeEditorHostApi['saveDerivedContent']>[0]
+          ) => scoped('save-derived-content', input),
+          exportFile: (input: Parameters<KnowledgeEditorHostApi['exportFile']>[0]) =>
+            scoped('export-file', input),
+          setDirty: (dirty: boolean) => scoped('set-dirty', dirty),
+          setReady: (input: Parameters<KnowledgeEditorHostApi['setReady']>[0]) =>
+            scoped('set-ready', input),
+          onLibraryImport: (listener: (libraryUrl: string) => void) =>
+            subscribe?.('plugin-runtime:knowledge-editor:library-import', (payload) => {
+              const value = payload as { libraryUrl?: unknown; editorSessionToken?: unknown };
+              if (
+                value?.editorSessionToken === editorSessionToken &&
+                typeof value.libraryUrl === 'string'
+              )
+                listener(value.libraryUrl);
+            }) ?? (() => undefined),
+          getSessionState: () => scoped('get-state'),
+          requestClose: () => scoped('request-close'),
+          forceClose: () => scoped('force-close'),
+        };
+      },
+    },
+    knowledge: {
+      listLibraries: () => call('plugin-runtime:knowledge:list-libraries'),
+      listSpaces: (libraryHandle) => call('plugin-runtime:knowledge:list-spaces', libraryHandle),
+      listNodes: (input) => call('plugin-runtime:knowledge:list-nodes', input),
+      search: (input) => call('plugin-runtime:knowledge:search', input),
+      readPage: (handle) => call('plugin-runtime:knowledge:read-page', handle),
+      createPage: (input) => call('plugin-runtime:knowledge:create-page', input),
+      updatePage: (handle, input) => call('plugin-runtime:knowledge:update-page', handle, input),
+      deletePage: (handle) => call('plugin-runtime:knowledge:delete-page', handle),
+      deleteNode: (handle) => call('plugin-runtime:knowledge:delete-node', handle),
+    },
+    todo: {
+      listLists: () => call('plugin-runtime:todo:list-lists'),
+      search: (input) => call('plugin-runtime:todo:search', input),
+      read: (handle) => call('plugin-runtime:todo:read', handle),
+      create: (input) => call('plugin-runtime:todo:create', input),
+      update: (handle, input) => call('plugin-runtime:todo:update', handle, input),
+      complete: (handle) => call('plugin-runtime:todo:complete', handle),
+      delete: (handle) => call('plugin-runtime:todo:delete', handle),
     },
     models: {
       listPython: () => call('plugin-runtime:models:list-python'),
@@ -142,7 +248,11 @@ export function createPluginApi(
       batch: (operations) => call('plugin-runtime:storage:batch', operations),
       set: (key, value) => call('plugin-runtime:storage:set', key, value),
     },
-    navigation: { openRoute: (route) => call('plugin-runtime:navigation:open-route', route) },
+    navigation: {
+      openRoute: (route) => call('plugin-runtime:navigation:open-route', route),
+      openPage: (pageId, pageTarget) =>
+        call('plugin-runtime:navigation:open-page', pageId, pageTarget),
+    },
     commands: {
       execute: (commandId, payload) => call('plugin-runtime:commands:execute', commandId, payload),
       register: async (commandId, handler) => {
@@ -160,8 +270,12 @@ export function createPluginApi(
     },
     system: {
       getCapabilities: () => call('plugin-runtime:system:get-capabilities'),
+      getResourceUsage: () => call('plugin-runtime:system:get-resource-usage'),
       requestClipboardText: () => call('plugin-runtime:system:request-clipboard-text'),
+      writeClipboardText: (text) => call('plugin-runtime:system:write-clipboard-text', text),
       showNotification: (payload) => call('plugin-runtime:system:show-notification', payload),
+      showInAppNotification: (payload) =>
+        call('plugin-runtime:system:show-in-app-notification', payload),
       openExternal: (url) => call('plugin-runtime:system:open-external', url),
     },
     logger: {
@@ -170,6 +284,8 @@ export function createPluginApi(
     },
     network: { fetch: (input) => call('plugin-runtime:network:fetch', input) },
     process: {
+      ensureService: (id) => call('plugin-runtime:process:ensure-service', id),
+      stopService: (id) => call('plugin-runtime:process:stop-service', id),
       getStatus: (executableId) => call('plugin-runtime:process:status', executableId),
       pickExecutable: (executableId) =>
         call('plugin-runtime:process:pick-executable', executableId),
@@ -233,6 +349,9 @@ export function createPluginApi(
       writeTags: (grantId, targetPath, tags) =>
         call('plugin-runtime:media:write-tags', grantId, targetPath, tags),
     },
+    music: {
+      sources: createMusicSourceApi(invoke, subscribe),
+    },
     android: {
       devices: {
         list: () => call('plugin-runtime:android:devices:list'),
@@ -259,6 +378,15 @@ export function createPluginApi(
         reboot: (deviceSerial, target) =>
           call('plugin-runtime:android:fastboot:reboot', deviceSerial, target),
       },
+    },
+    ftp: {
+      listProfiles: () => call('plugin-runtime:ftp:profiles:list'),
+      listSessions: () => call('plugin-runtime:ftp:sessions:list'),
+      connect: (profileId) => call('plugin-runtime:ftp:sessions:connect', profileId),
+      disconnect: (sessionId) => call('plugin-runtime:ftp:sessions:disconnect', sessionId),
+      listRemoteDirectory: (sessionId, remotePath) =>
+        call('plugin-runtime:ftp:directories:list', sessionId, remotePath),
+      transfer: (input) => call('plugin-runtime:ftp:transfer', input),
     },
     secrets: {
       get: (key) => call('plugin-runtime:secrets:get', key),

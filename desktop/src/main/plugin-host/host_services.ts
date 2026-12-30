@@ -1,4 +1,6 @@
-import { BrowserWindow, dialog, shell } from 'electron';
+import { app, BrowserWindow, dialog, shell, webContents } from 'electron';
+import { randomUUID } from 'node:crypto';
+import { readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { dbManager } from '../../core/database';
 import type { FileGrant } from '@/contracts/plugin_media';
@@ -6,13 +8,16 @@ import type { PluginCapabilitySummary } from '@/contracts/plugin_host';
 import type { NotificationPayload } from '@/contracts/notification';
 import { showNotification } from '../windows';
 import { NetworkService } from './services/network_service';
+import { createResourceSampler } from './services/resource_sampler';
+import { LoopbackServices } from './services/loopback_service';
 import { FileGrantService } from './services/file_grant_service';
 import { PluginProcessService, type PluginProcessRecord } from './services/process_service';
 import { DownloadsService } from './services/downloads_service';
 import { MediaService } from './services/media_service';
 import { SecretService } from './services/secret_service';
-import { redactPluginLogMeta } from './security_guards';
+import { PluginRuntimeLogs } from './runtime_logs';
 import { AndroidHostService } from './android_service';
+import { FtpHostService } from './services/ftp_service';
 import { PluginQuotaService } from './quota';
 import { PluginCommandRouter } from './command_router';
 import { CapabilityRouter } from './capability_router';
@@ -20,10 +25,48 @@ import { PluginApiError } from './plugin_api_error';
 import { WorkspaceService, type WorkspaceDatabase } from './services/workspace_service';
 import { StorageService, type PluginStateDatabase } from './services/plugin_state';
 import { PluginSettingsService } from './services/plugin_state_settings';
+import { PluginSshService } from './services/ssh_service';
+import { KnowledgeHostService } from './knowledge_service';
+import { TodoHostService } from './todo_service';
 
 // JsDatabase exposes the native domain methods through an index signature.
 const getPluginDatabase = () =>
   dbManager.getDatabase() as unknown as WorkspaceDatabase & PluginStateDatabase;
+
+const fileTypes: Record<string, string[]> = {
+  'image/*': ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'svg', 'avif', 'ico', 'tif', 'tiff'],
+  'audio/*': ['mp3', 'wav', 'flac', 'ogg', 'aac', 'm4a', 'opus'],
+  'video/*': ['mp4', 'mkv', 'mov', 'avi', 'webm'],
+  'image/png': ['png'],
+  'image/jpeg': ['jpg', 'jpeg'],
+  'image/webp': ['webp'],
+  'text/plain': ['txt'],
+  'text/csv': ['csv'],
+  'application/json': ['json'],
+  'application/pdf': ['pdf'],
+};
+
+function remoteFileFilters(accept: string) {
+  const extensions = new Set(
+    accept
+      .toLowerCase()
+      .split(',')
+      .flatMap((entry) => {
+        const type = entry.trim();
+        return /^\.[a-z0-9][a-z0-9_-]{0,15}$/.test(type)
+          ? [type.slice(1)]
+          : Object.hasOwn(fileTypes, type)
+            ? fileTypes[type]
+            : [];
+      })
+  );
+  return extensions.size
+    ? [
+        { name: '可选文件', extensions: [...extensions] },
+        { name: '所有文件', extensions: ['*'] },
+      ]
+    : undefined;
+}
 
 export class DataService {
   getCapabilities(grants?: readonly string[]): PluginCapabilitySummary['data'] {
@@ -99,23 +142,69 @@ export class CommandService {
 
 class UiService {
   getCapabilities(): PluginCapabilitySummary['ui'] {
-    return ['pages', 'widgets', 'menus', 'shortcuts'];
+    return ['pages', 'widgets', 'menus', 'tray', 'shortcuts'];
   }
 }
 
 class SystemService {
+  readonly getResourceUsage = createResourceSampler();
+  private lastLocalPluginDirectory?: string;
+  private localPluginDirectoryWrite = Promise.resolve();
+  private mainWindow: BrowserWindow | null = null;
+
+  setMainWindow(mainWindow: BrowserWindow) {
+    this.mainWindow = mainWindow;
+  }
+
   async pickLocalPluginPath(): Promise<string | null> {
+    const stateFile = path.join(app.getPath('userData'), 'last-local-plugin-directory.json');
+    const remembered =
+      this.lastLocalPluginDirectory ??
+      (await readFile(stateFile, 'utf8')
+        .then((text): unknown => JSON.parse(text))
+        .catch((): undefined => undefined));
+    const defaultPath =
+      typeof remembered === 'string' &&
+      path.isAbsolute(remembered) &&
+      (await stat(remembered).catch((): undefined => undefined))?.isDirectory()
+        ? remembered
+        : undefined;
     const result = await dialog.showOpenDialog({
       title: '选择插件目录或清单文件',
       properties: ['openFile', 'openDirectory'],
       filters: [{ name: 'Plugin manifest', extensions: ['json'] }],
+      ...(defaultPath ? { defaultPath } : {}),
     });
 
-    if (result.canceled || result.filePaths.length === 0) {
-      return null;
-    }
+    const selected = result.canceled ? undefined : result.filePaths[0];
+    if (!selected) return null;
 
-    return result.filePaths[0];
+    const selectedEntry = await stat(selected).catch((): undefined => undefined);
+    if (selectedEntry) {
+      const directory = selectedEntry.isDirectory() ? selected : path.dirname(selected);
+      this.lastLocalPluginDirectory = directory;
+      this.localPluginDirectoryWrite = this.localPluginDirectoryWrite.then(async () => {
+        const temporary = `${stateFile}.${randomUUID()}.tmp`;
+        try {
+          await writeFile(temporary, JSON.stringify(directory), { flag: 'wx', mode: 0o600 });
+          await rename(temporary, stateFile);
+        } catch (error) {
+          await unlink(temporary).catch((): undefined => undefined);
+          console.warn('[plugin-host] Failed to remember the local plugin directory:', error);
+        }
+      });
+      await this.localPluginDirectoryWrite;
+    }
+    return selected;
+  }
+
+  async pickPluginZip(): Promise<string | null> {
+    const result = await dialog.showOpenDialog({
+      title: '选择 ZIP 插件包',
+      properties: ['openFile'],
+      filters: [{ name: 'ZIP 插件包', extensions: ['zip'] }],
+    });
+    return result.canceled ? null : (result.filePaths[0] ?? null);
   }
 
   async openExternal(url: string) {
@@ -130,18 +219,27 @@ class SystemService {
     await showNotification(payload);
   }
 
+  showInAppNotification(payload: NotificationPayload): void {
+    if (!this.mainWindow || this.mainWindow.isDestroyed()) return;
+    this.mainWindow.webContents.send('plugin-host:in-app-notification', payload);
+  }
+
   getCapabilities(): PluginCapabilitySummary['system'] {
-    return ['dialog.open', 'external.open', 'notifications', 'clipboard', 'shortcuts'];
+    return ['dialog.open', 'external.open', 'notifications', 'clipboard', 'shortcuts', 'metrics.read'];
   }
 }
 
 class ObservabilityService {
+  constructor(private readonly logs: PluginRuntimeLogs) {}
+
   info(pluginId: string, message: string, meta?: unknown) {
-    console.log('[plugin-info]', pluginId, message, redactPluginLogMeta(meta ?? ''));
+    const entry = this.logs.append(pluginId, 'logger', 'info', message, meta);
+    if (entry) console.log('[plugin-info]', pluginId, entry.message, entry.meta ?? '');
   }
 
   error(pluginId: string, message: string, meta?: unknown) {
-    console.error('[plugin-error]', pluginId, message, redactPluginLogMeta(meta ?? ''));
+    const entry = this.logs.append(pluginId, 'logger', 'error', message, meta);
+    if (entry) console.error('[plugin-error]', pluginId, entry.message, entry.meta ?? '');
   }
 
   getCapabilities(): PluginCapabilitySummary['observability'] {
@@ -161,29 +259,51 @@ export class HostServiceRegistry {
   readonly capabilities = new CapabilityRouter();
   readonly ui = new UiService();
   readonly system = new SystemService();
-  readonly observability = new ObservabilityService();
+  readonly logs: PluginRuntimeLogs;
+  readonly observability: ObservabilityService;
   readonly files = new FileGrantService();
   readonly secrets: SecretService;
   readonly network: NetworkService;
   readonly process: PluginProcessService;
+  readonly loopback = new LoopbackServices();
   readonly downloads: DownloadsService;
   readonly media: MediaService;
   readonly android: AndroidHostService;
+  readonly ssh = new PluginSshService();
+  readonly ftp: FtpHostService;
+  readonly knowledge = new KnowledgeHostService();
+  readonly todo = new TodoHostService();
   private readonly pluginDataRoot: string;
 
   constructor(
     pluginDataRoot = path.join(process.cwd(), 'guyantools-plugin-data'),
-    resolveProcessRecord?: (pluginId: string) => PluginProcessRecord | undefined
+    resolveProcessRecord?: (pluginId: string) => PluginProcessRecord | undefined,
+    networkWhitelist: () => readonly string[] = () => [],
+    networkIpWhitelist: () => readonly string[] = () => [],
+    hasUnrestrictedNetworkAccess?: (pluginId: string) => boolean,
+    isSyntheticTunAllowed?: (pluginId: string) => boolean
   ) {
     this.pluginDataRoot = pluginDataRoot;
+    this.logs = new PluginRuntimeLogs(path.join(pluginDataRoot, '_runtime-logs'));
+    this.observability = new ObservabilityService(this.logs);
     this.storage = new StorageService(getPluginDatabase, this.quota.getLimits().storageBytes);
     this.commands = new CommandService(this.commandRouter);
     this.android = new AndroidHostService();
+    this.ftp = new FtpHostService(undefined, this.files);
     this.secrets = new SecretService(() => dbManager.getDatabase() as any);
     this.network = new NetworkService(
       (pluginId, key) => this.secrets.get(pluginId, key),
       undefined,
-      this.quota
+      this.quota,
+      undefined,
+      {
+        allowSyntheticTun: process.platform === 'win32',
+        networkWhitelist,
+        networkIpWhitelist,
+        hasUnrestrictedNetworkAccess,
+        isSyntheticTunAllowed,
+        isLoopbackServiceAllowed: (pluginId, origin) => this.loopback.ownsOrigin(pluginId, origin),
+      }
     );
     this.process = new PluginProcessService(
       this.files,
@@ -197,7 +317,9 @@ export class HostServiceRegistry {
           filters: [{ name: 'Windows 可执行文件', extensions: ['exe'] }],
         });
         return result.canceled ? null : (result.filePaths[0] ?? null);
-      }
+      },
+      (pluginId, level, message) => this.logs.append(pluginId, 'process', level, message),
+      this.loopback
     );
     this.downloads = new DownloadsService(this.network, this.files);
     this.media = new MediaService(this.files, undefined, undefined, (pluginId, key) =>
@@ -240,6 +362,7 @@ export class HostServiceRegistry {
 
   async revokePluginDataGrant(pluginId: string, grantId: string) {
     const grant = this.files.revoke(pluginId, grantId);
+    if (this.files.isSelectedFileGrant(grantId)) return grant;
     const db = dbManager.getDatabase() as any;
     if (typeof db.revokeFileGrant === 'function') await db.revokeFileGrant(pluginId, grantId);
     return grant;
@@ -276,7 +399,30 @@ export class HostServiceRegistry {
     return grant;
   }
 
+  async pickRemoteFiles(
+    pluginId: string,
+    hostId: number,
+    options: { accept: string; multiple: boolean },
+    authorize: () => Promise<unknown>
+  ) {
+    const contents = webContents.fromId(hostId);
+    const owner = contents && BrowserWindow.fromWebContents(contents);
+    if (!owner || owner.isDestroyed())
+      throw new PluginApiError('PERMISSION_DENIED', 'REMOTE_FILE_HOST');
+    const result = await dialog.showOpenDialog(owner, {
+      title: '为插件选择文件',
+      properties: options.multiple ? ['openFile', 'multiSelections'] : ['openFile'],
+      filters: remoteFileFilters(options.accept),
+    });
+    return this.files.grantSelectedFiles(
+      pluginId,
+      result.canceled ? [] : result.filePaths,
+      authorize
+    );
+  }
+
   bindMainWindow(mainWindow: BrowserWindow) {
+    this.system.setMainWindow(mainWindow);
     this.navigation.setMainWindow(mainWindow);
   }
 
@@ -313,6 +459,43 @@ export class HostServiceRegistry {
       ],
       secrets: ['secrets.get', 'secrets.set', 'secrets.delete'],
       android: this.android.getCapabilities(),
+      ssh: [
+        'ssh.profiles.list',
+        'ssh.sessions.list',
+        'ssh.sessions.connect',
+        'ssh.sessions.disconnect',
+        'ssh.sessions.buffer',
+        'ssh.sessions.write',
+        'ssh.sessions.resize',
+      ],
+      knowledge: [
+        'knowledge.listLibraries',
+        'knowledge.listSpaces',
+        'knowledge.listNodes',
+        'knowledge.search',
+        'knowledge.readPage',
+        'knowledge.createPage',
+        'knowledge.updatePage',
+        'knowledge.deletePage',
+        'knowledge.deleteNode',
+      ],
+      todo: [
+        'todo.listLists',
+        'todo.search',
+        'todo.read',
+        'todo.create',
+        'todo.update',
+        'todo.complete',
+        'todo.delete',
+      ],
+      ftp: [
+        'ftp.profiles.list',
+        'ftp.sessions.list',
+        'ftp.sessions.connect',
+        'ftp.sessions.disconnect',
+        'ftp.directories.list',
+        'ftp.transfers.create',
+      ],
     };
   }
 }

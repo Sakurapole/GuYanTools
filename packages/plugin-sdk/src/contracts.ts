@@ -2,7 +2,7 @@ import type { PluginEventEnvelope, PluginEventName } from './events.js';
 import type { PluginSettingScope } from './settings.js';
 
 export type PluginTrustLevel = 'sandboxed' | 'trusted';
-export type PluginRuntimeKind = 'ui' | 'worker' | 'hybrid' | 'host' | 'native-ui' | 'native-hybrid';
+export type PluginRuntimeKind = 'ui' | 'worker' | 'hybrid' | 'host' | 'native-ui';
 export type PluginPermission = string;
 
 export interface PluginThemeDescriptor {
@@ -12,10 +12,12 @@ export interface PluginThemeDescriptor {
 export interface PluginDevSession {
   pluginId: string;
   rootPath: string;
-  uiUrl: string;
+  uiUrl?: string;
   workerUrl?: string;
+  /** Relative executable path for native-ui development sessions. */
+  nativeEntry?: string;
   host: '127.0.0.1';
-  port: number;
+  port?: number;
   sessionToken: string;
   processId?: number;
   startedAt: string;
@@ -46,8 +48,19 @@ export interface KnowledgeEditorAsset {
   version: number;
 }
 
+export interface KnowledgeEditorAssetMetadata {
+  assetHandle: string;
+  fileName: string;
+  mimeType: string;
+  extension: string;
+  sizeBytes: number;
+  hash: string;
+  version: number;
+}
+
 export interface KnowledgeEditorHostApi {
   getDocumentContext: () => Promise<KnowledgeEditorDocumentContext>;
+  getAssetMetadata: () => Promise<KnowledgeEditorAssetMetadata>;
   readWorkingAsset: () => Promise<KnowledgeEditorAsset>;
   saveWorkingAsset: (input: {
     bytesBase64: string;
@@ -59,6 +72,7 @@ export interface KnowledgeEditorHostApi {
     contentText: string;
     contentMarkdown?: string;
     pluginSchemaVersion?: string;
+    expectedVersion?: number;
   }) => Promise<void>;
   exportFile: (input: {
     bytesBase64: string;
@@ -68,6 +82,129 @@ export interface KnowledgeEditorHostApi {
   setDirty: (dirty: boolean) => Promise<void>;
   setReady: (input: { canEdit: boolean; canSave: boolean }) => Promise<void>;
   onLibraryImport: (listener: (libraryUrl: string) => void) => () => void;
+  getSessionState: () => Promise<import('./knowledge_editor.js').KnowledgeEditorSessionState>;
+  requestClose: () => Promise<import('./knowledge_editor.js').KnowledgeEditorCloseResult>;
+  forceClose: () => Promise<void>;
+  forSession: (
+    editorSessionToken: string
+  ) => import('./knowledge_editor.js').KnowledgeEditorSessionApi;
+}
+
+export interface PluginKnowledgeLibrary {
+  handle: string;
+  name: string;
+  description: string;
+  isDefault: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+export interface PluginKnowledgeSpace {
+  handle: string;
+  libraryHandle: string;
+  name: string;
+  description: string;
+  icon: string;
+  color: string;
+  sortOrder: number;
+}
+export interface PluginKnowledgeNode {
+  handle: string;
+  parentHandle?: string;
+  title: string;
+  nodeType: string;
+  sortOrder: number;
+  isArchived: boolean;
+  isFavorite: boolean;
+  updatedAt: string;
+}
+export interface PluginKnowledgeSearchInput {
+  query: string;
+  libraryHandle?: string;
+  spaceHandle?: string;
+  limit?: number;
+}
+export interface PluginKnowledgeSearchResult {
+  handle: string;
+  sourceType: string;
+  title: string;
+  snippet: string;
+  score: number;
+  updatedAt: string;
+}
+export interface PluginKnowledgePage {
+  handle: string;
+  title: string;
+  pageType: string;
+  contentMarkdown: string;
+  contentText: string;
+  propertiesJson?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+export interface PluginKnowledgeCreatePageInput {
+  libraryHandle: string;
+  spaceHandle?: string;
+  parentHandle?: string;
+  title: string;
+  pageType?: 'markdown' | 'block' | 'canvas' | 'external_document';
+  contentMarkdown?: string;
+  contentText?: string;
+  propertiesJson?: string;
+}
+export interface PluginKnowledgeUpdatePageInput {
+  title?: string;
+  contentMarkdown?: string;
+  contentText?: string;
+  propertiesJson?: string;
+}
+export interface PluginTodoList {
+  handle: string;
+  name: string;
+  icon: string;
+  themeColor: string;
+  incompleteCount: number;
+}
+export interface PluginTodoSearchInput {
+  query: string;
+}
+export interface PluginTodoSearchResult {
+  handle: string;
+  title: string;
+  note: string;
+  isCompleted: boolean;
+  dueDate?: string;
+  updatedAt: string;
+}
+export interface PluginTodoItem {
+  handle: string;
+  listHandle: string;
+  title: string;
+  note: string;
+  isCompleted: boolean;
+  isImportant: boolean;
+  isMyDay: boolean;
+  dueDate?: string;
+  repeatRule?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+export interface PluginTodoCreateInput {
+  listHandle: string;
+  title: string;
+  note?: string;
+  isImportant?: boolean;
+  isMyDay?: boolean;
+  dueDate?: string;
+  repeatRule?: string;
+}
+export interface PluginTodoUpdateInput {
+  title?: string;
+  note?: string;
+  isImportant?: boolean;
+  isMyDay?: boolean;
+  myDayDate?: string;
+  dueDate?: string;
+  repeatRule?: string;
 }
 export type { PluginCommandExecution } from './command_transport.js';
 export type PluginCommandHandler = (
@@ -292,7 +429,21 @@ export interface AndroidSessionEvent {
 export type PluginStorageOperation =
   { type: 'set'; key: string; value: unknown } | { type: 'delete'; key: string };
 
+/** Aggregate system utilization. Percentages are whole numbers from 0 to 100. */
+export interface PluginSystemResourceUsage {
+  /** Unix time in milliseconds. Host reads within one second share a sample. */
+  readonly sampledAt: number;
+  /** Null until two valid CPU readings exist or after more than five seconds idle. */
+  readonly cpuPercent: number | null;
+  /** Null if physical memory usage is unavailable. */
+  readonly memoryPercent: number | null;
+}
+
 export interface PluginRuntimeApi {
+  desktop: import('./desktop_instances.js').PluginDesktopApi;
+  ssh: import('./ssh.js').PluginSshApi;
+  browser: import('./browser.js').BrowserPluginApi;
+  nativeCore: import('./native_core.js').NativeCoreApi;
   process: import('./processes.js').PluginProcessApi;
   remoteUI: import('./remote_ui.js').RemoteWorkerApi;
   events: {
@@ -320,6 +471,33 @@ export interface PluginRuntimeApi {
   getContext: () => Promise<PluginRuntimeContext>;
   lifecycle: { ready: () => Promise<void> };
   knowledgeEditor?: KnowledgeEditorHostApi;
+  knowledge: {
+    listLibraries: () => Promise<PluginKnowledgeLibrary[]>;
+    listSpaces: (libraryHandle: string) => Promise<PluginKnowledgeSpace[]>;
+    listNodes: (input?: {
+      libraryHandle?: string;
+      spaceHandle?: string;
+      parentHandle?: string;
+    }) => Promise<PluginKnowledgeNode[]>;
+    search: (input: PluginKnowledgeSearchInput) => Promise<PluginKnowledgeSearchResult[]>;
+    readPage: (handle: string) => Promise<PluginKnowledgePage>;
+    createPage: (input: PluginKnowledgeCreatePageInput) => Promise<PluginKnowledgePage>;
+    updatePage: (
+      handle: string,
+      input: PluginKnowledgeUpdatePageInput
+    ) => Promise<PluginKnowledgePage>;
+    deletePage: (handle: string) => Promise<void>;
+    deleteNode: (handle: string) => Promise<void>;
+  };
+  todo: {
+    listLists: () => Promise<PluginTodoList[]>;
+    search: (input: PluginTodoSearchInput) => Promise<PluginTodoSearchResult[]>;
+    read: (handle: string) => Promise<PluginTodoItem>;
+    create: (input: PluginTodoCreateInput) => Promise<PluginTodoItem>;
+    update: (handle: string, input: PluginTodoUpdateInput) => Promise<PluginTodoItem>;
+    complete: (handle: string) => Promise<PluginTodoItem>;
+    delete: (handle: string) => Promise<void>;
+  };
   models: {
     listPython: () => Promise<ModelPythonEnvironment[]>;
     installMiniforge: () => Promise<ModelPythonEnvironment[]>;
@@ -361,7 +539,11 @@ export interface PluginRuntimeApi {
     get: (key: string) => Promise<unknown>;
     set: (key: string, value: unknown) => Promise<void>;
   };
-  navigation: { openRoute: (route: string) => Promise<void> };
+  navigation: {
+    openRoute: (route: string) => Promise<void>;
+    /** Opens one of this plugin's pages in the main window with an optional page target. */
+    openPage: (pageId: string, pageTarget?: string) => Promise<void>;
+  };
   commands: {
     execute: (
       commandId: string,
@@ -376,14 +558,19 @@ export interface PluginRuntimeApi {
   };
   system: {
     getCapabilities: () => Promise<string[]>;
+    /** Requires system.metrics.read. Stop polling when no visible views remain. */
+    getResourceUsage: () => Promise<PluginSystemResourceUsage>;
     requestClipboardText: () => Promise<string | null>;
+    writeClipboardText: (text: string) => Promise<void>;
     showNotification: (payload: NotificationPayload) => Promise<void>;
+    showInAppNotification: (payload: NotificationPayload) => Promise<void>;
     openExternal: (url: string) => Promise<void>;
   };
   logger: {
     info: (message: string, meta?: unknown) => Promise<void>;
     error: (message: string, meta?: unknown) => Promise<void>;
   };
+  /** Requires network.fetch. The optional network.unrestricted grant expands allowed destinations. */
   network: { fetch: (input: NetworkRequest) => Promise<NetworkResponse> };
   files: {
     watch: (grantId: string) => Promise<void>;
@@ -456,6 +643,9 @@ export interface PluginRuntimeApi {
     ) => Promise<PreviewGrant>;
     writeTags: (grantId: string, targetPath: string, tags: MediaTags) => Promise<string>;
   };
+  music: {
+    sources: import('./music_source.js').MusicSourceRegistryApi;
+  };
   android: {
     devices: {
       list: () => Promise<AndroidDevice[]>;
@@ -485,6 +675,19 @@ export interface PluginRuntimeApi {
       getVars: (deviceSerial: string, names: string[]) => Promise<Record<string, string>>;
       reboot: (deviceSerial: string, target?: 'system' | 'bootloader') => Promise<void>;
     };
+  };
+  ftp: {
+    listProfiles: () => Promise<import('./ftp.js').PluginFtpProfile[]>;
+    listSessions: () => Promise<import('./ftp.js').PluginFtpSession[]>;
+    connect: (profileId: string) => Promise<import('./ftp.js').PluginFtpSession>;
+    disconnect: (sessionId: string) => Promise<void>;
+    listRemoteDirectory: (
+      sessionId: string,
+      remotePath: string
+    ) => Promise<import('./ftp.js').PluginFtpDirectoryEntry[]>;
+    transfer: (
+      input: import('./ftp.js').PluginFtpTransferInput
+    ) => Promise<import('./ftp.js').PluginFtpTransferTask>;
   };
   secrets: {
     get: (key: string) => Promise<string | null>;

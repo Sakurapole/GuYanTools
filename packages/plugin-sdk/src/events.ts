@@ -7,6 +7,7 @@ export const PLUGIN_EVENT_PERMISSIONS = Object.freeze({
   'widget.visible': 'ui.contribute',
   'widget.hidden': 'ui.contribute',
   'widget.resized': 'ui.contribute',
+  'desktop.instance': 'ui.contribute',
   'plugin.stateChanged': 'storage.self',
   'app.started': null,
   'app.exiting': null,
@@ -18,14 +19,16 @@ export const PLUGIN_EVENT_PERMISSIONS = Object.freeze({
   'downloads.failed': 'downloads.manage',
   'ssh.connected': 'data.project.read',
   'ssh.disconnected': 'data.project.read',
+  'ssh.session.changed': 'ssh.sessions.read',
+  'ssh.output': 'ssh.sessions.read',
   'ftp.uploaded': 'data.project.read',
   'ftp.downloaded': 'data.project.read',
-  'knowledge.created': 'data.project.read',
-  'knowledge.updated': 'data.project.read',
-  'knowledge.deleted': 'data.project.read',
-  'todo.created': 'data.project.read',
-  'todo.completed': 'data.project.read',
-  'todo.due': 'data.project.read',
+  'knowledge.created': 'knowledge.read',
+  'knowledge.updated': 'knowledge.read',
+  'knowledge.deleted': 'knowledge.read',
+  'todo.created': 'todo.read',
+  'todo.completed': 'todo.read',
+  'todo.due': 'todo.read',
   'clipboard.sent': 'system.clipboard',
   'files.selected': 'files.read',
   'files.imported': 'files.read',
@@ -52,9 +55,12 @@ interface EventData {
   'widget.deleted': WidgetData;
   'widget.visible': WidgetData;
   'widget.hidden': WidgetData;
+  'desktop.instance': import('./desktop_instances.js').PluginDesktopChange;
   'widget.resized': WidgetData;
   'downloads.completed': { downloadId?: string };
   'downloads.failed': { downloadId?: string };
+  'ssh.session.changed': { sessionId?: string; status?: string };
+  'ssh.output': { sessionId?: string; bytes?: number; bufferGeneration?: number };
   'files.selected': FileData;
   'files.imported': FileData;
   'files.changed': FileData;

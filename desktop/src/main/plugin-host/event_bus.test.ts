@@ -204,6 +204,8 @@ describe('PluginEventBus', () => {
     const names = [
       'ssh.connected',
       'ssh.disconnected',
+      'ssh.session.changed',
+      'ssh.output',
       'ftp.uploaded',
       'ftp.downloaded',
       'knowledge.created',
@@ -225,11 +227,24 @@ describe('PluginEventBus', () => {
         mode: 'secret',
         online: 'secret',
         id: 'secret',
+        sessionId: 'ssh-1',
+        status: 'connected',
+        bytes: 3,
+        bufferGeneration: 2,
       });
     }
     await bus.flush();
     expect(send).toHaveBeenCalledTimes(names.length);
     expect(JSON.stringify(send.mock.calls)).not.toContain('secret');
+    expect(send.mock.calls.map(([, event]) => event.data)).toContainEqual({
+      sessionId: 'ssh-1',
+      status: 'connected',
+    });
+    expect(send.mock.calls.map(([, event]) => event.data)).toContainEqual({
+      sessionId: 'ssh-1',
+      bytes: 3,
+      bufferGeneration: 2,
+    });
   });
 
   it('fails closed without a workspace and keeps global notifications available', async () => {

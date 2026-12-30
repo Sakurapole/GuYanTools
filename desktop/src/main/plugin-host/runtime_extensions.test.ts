@@ -18,6 +18,7 @@ async function fixture() {
     permissions: [
       'files.read',
       'system.clipboard',
+      'system.metrics.read',
       'settings.self',
       'network.fetch',
       'ui.contribute',
@@ -37,8 +38,14 @@ async function fixture() {
   const send = vi.fn(),
     confirmClipboard = vi.fn(async () => true),
     readClipboard = vi.fn(async () => 'example'),
+    writeClipboard = vi.fn(),
+    runtimeActive = vi.fn(() => true),
+    desktop = vi.fn(async () => 'owned'),
+    refreshDesktop = vi.fn(async (): Promise<void> => {}),
     refresh = vi.fn();
+  const getResourceUsage = vi.fn(() => ({ sampledAt: 1000, cpuPercent: null, memoryPercent: 32 }));
   const services = {
+    system: { getResourceUsage },
     files,
     workspace: {
       getCurrentWorkspace: async () => ({ workspaceKey: 'w1' }),
@@ -51,10 +58,13 @@ async function fixture() {
     send,
     record: () => record,
     locale: () => 'zh',
-    runtimeActive: () => true,
+    runtimeActive,
     confirmClipboard,
     readClipboard,
+    writeClipboard,
     refresh,
+    desktop,
+    refreshDesktop,
     settingChanged: vi.fn(),
     workspaceChanged: vi.fn(),
     onPublished: vi.fn(),
@@ -64,10 +74,16 @@ async function fixture() {
   return {
     files,
     record,
+    context,
+    getResourceUsage,
     send,
     confirmClipboard,
     readClipboard,
+    writeClipboard,
+    runtimeActive,
     refresh,
+    desktop,
+    refreshDesktop,
     ext,
     call: (channel: string, ...args: unknown[]) =>
       ext.dispatch(7, context, 'plugin-runtime:' + channel, args),
@@ -75,6 +91,85 @@ async function fixture() {
 }
 
 describe('runtime extension ownership and cleanup', () => {
+  it('binds desktop calls to the current runtime and requires a separate grant for layout writes', async () => {
+    const { ext, record, call, context, runtimeActive, desktop, refreshDesktop, refresh } =
+      await fixture();
+    try {
+      const channel = 'desktop:instances';
+      await expect(call(channel, { op: 'list' })).resolves.toBe('owned');
+      expect(desktop).toHaveBeenCalledWith('demo', { op: 'list' });
+      await expect(call(channel, { op: 'list', pluginId: 'other' })).rejects.toThrow(
+        'DESKTOP_INPUT_INVALID'
+      );
+      await expect(
+        call(channel, { op: 'publish', instanceId: 'card-a', view: { url: 'x' } })
+      ).rejects.toThrow('DESKTOP_INPUT_INVALID');
+      const pin = { op: 'pin', widgetId: 'card' };
+      await expect(call(channel, pin)).rejects.toThrow('desktop.instances.manage');
+      context.permissions.push('desktop.instances.manage');
+      await expect(call(channel, pin)).rejects.toThrow('desktop.instances.manage');
+      record.approvedPermissions.push('desktop.instances.manage');
+      await expect(call(channel, pin)).resolves.toBe('owned');
+      record.manifest.contributes.desktopWidgets = [{ id: 'card', title: 'Card', render: 'card' }];
+      await call('widgets:refresh', 'card', 'card-a');
+      expect(refreshDesktop).toHaveBeenCalledWith('demo', 'card', 'card-a');
+      await call('widgets:refresh', 'w');
+      expect(refresh).toHaveBeenCalledOnce();
+      runtimeActive.mockReturnValue(false);
+      await expect(call(channel, pin)).rejects.toThrow('DESKTOP_INSTANCE_UNAVAILABLE');
+      expect(desktop).toHaveBeenCalledTimes(2);
+    } finally {
+      await ext.dispose();
+    }
+  });
+
+  it('checks each metrics read against runtime, manifest and live grants before sampling', async () => {
+    const { ext, context, call, record, runtimeActive, getResourceUsage } = await fixture();
+    const channel = 'system:get-resource-usage';
+    try {
+      await expect(call(channel)).resolves.toEqual({
+        sampledAt: 1000,
+        cpuPercent: null,
+        memoryPercent: 32,
+      });
+      await expect(call(channel, { pid: 1 })).rejects.toThrow('SYSTEM_METRICS_INVALID_INPUT');
+      runtimeActive.mockReturnValue(false);
+      await expect(call(channel)).rejects.toThrow('expired');
+      runtimeActive.mockReturnValue(true);
+      record.manifest.permissions = ['ui.contribute'];
+      await expect(call(channel)).rejects.toThrow('system.metrics.read');
+      record.manifest.permissions = [...context.permissions];
+      context.permissions = ['ui.contribute'];
+      await expect(call(channel)).rejects.toThrow('system.metrics.read');
+      context.permissions = [...record.manifest.permissions];
+      record.approvedPermissions = [];
+      await expect(call(channel)).rejects.toThrow('system.metrics.read');
+      record.enabled = false;
+      await expect(call(channel)).rejects.toThrow('PLUGIN_INACTIVE');
+      expect(getResourceUsage).toHaveBeenCalledTimes(1);
+    } finally {
+      await ext.dispose();
+    }
+  });
+  it('writes plain clipboard text only for a live plugin with the declared grant', async () => {
+    const { ext, call, record, writeClipboard, runtimeActive } = await fixture();
+    const link = 'https://example.com/file?name=a%2Bb';
+    try {
+      await call('system:write-clipboard-text', link);
+      await expect(call('system:write-clipboard-text', { text: link })).rejects.toThrow(
+        'PLUGIN_CLIPBOARD_TEXT_INVALID'
+      );
+      runtimeActive.mockReturnValue(false);
+      await expect(call('system:write-clipboard-text', link)).rejects.toThrow('expired');
+      runtimeActive.mockReturnValue(true);
+      record.approvedPermissions = [];
+      await expect(call('system:write-clipboard-text', link)).rejects.toThrow('system.clipboard');
+      expect(writeClipboard).toHaveBeenCalledExactlyOnceWith(link);
+    } finally {
+      await ext.dispose();
+    }
+  });
+
   it('does not send clipboard text if approval expires during the asynchronous read', async () => {
     const { ext, call, record, readClipboard, send } = await fixture();
     try {
