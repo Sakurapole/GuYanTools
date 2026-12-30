@@ -4,6 +4,11 @@ const { pathToFileURL } = require('node:url');
 
 const root = path.resolve(__dirname, '..');
 
+// Keep cross-compiled programs away from the resources used by a running x64 app.
+const windowsArch = process.env.CARGO_BUILD_TARGET === 'aarch64-pc-windows-msvc' ? 'arm64' : 'x64';
+const nativeResources =
+  windowsArch === 'arm64' ? 'desktop/.vite/package/win32-arm64' : 'desktop/resources';
+
 const builtinApps = {
   'desktop-widgets': {
     files: ['guyantools.plugin.json', 'windows.manifest'],
@@ -57,7 +62,7 @@ async function stageBuiltinNative(name) {
   if (process.platform !== 'win32') return;
   const { files, entry } = builtinApps[name];
   const source = path.join(root, 'native_apps', 'apps', name);
-  const target = path.join(root, 'desktop', 'resources', name);
+  const target = path.join(root, nativeResources, name);
   const cli = path.join(root, 'packages/plugin-cli/dist/index.js');
   const { buildNativePlugin } = await import(pathToFileURL(cli).href);
   // Cargo reports the current artifact. The optional local developer copy may
@@ -66,6 +71,11 @@ async function stageBuiltinNative(name) {
     pluginId: 'guyantools.' + name,
     release: true,
     development: true,
+    ...(windowsArch === 'arm64' && {
+      // Keep MSVC linker inputs below MAX_PATH and share Slint dependencies.
+      targetDir: path.join(root, 'native_apps', 'target'),
+      outputRoot: target,
+    }),
   });
   if (manifest.nativeUi.entry.win32 !== entry || !(await fs.stat(binary)).size)
     throw new Error('BUILTIN_NATIVE_ENTRY_INVALID: ' + name);
@@ -88,4 +98,4 @@ async function stageBuiltinNative(name) {
   }
 }
 
-module.exports = { builtinApps, stageBuiltinNative, stageExecutable };
+module.exports = { builtinApps, stageBuiltinNative, stageExecutable, nativeResources, windowsArch };

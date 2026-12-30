@@ -118,8 +118,9 @@ multi_platform_core/temp_napi/
 *.node
 *.pdb
 *.dll
-# The Windows screenshot app embeds this versioned third-party OCR runtime at compile time.
+# The Windows screenshot app embeds the matching third-party OCR runtime at compile time.
 !/native_apps/apps/screenshot-native/models/ocr/runtime/onnxruntime.dll
+!/native_apps/apps/screenshot-native/models/ocr/runtime/arm64/onnxruntime.dll
 *.dylib
 *.so
 *.a

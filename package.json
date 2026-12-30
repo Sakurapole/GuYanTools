@@ -79,6 +79,7 @@
         "desktop:package": "pnpm --dir desktop package",
         "desktop:make": "pnpm --dir desktop make",
         "desktop:dist:win": "pnpm --dir desktop run dist:win",
+        "desktop:dist:win:arm64": "pnpm --dir desktop run dist:win:arm64",
         "desktop:publish": "pnpm --dir desktop run publish:github",
         "verify:plugin-platform": "pnpm --dir desktop run test:plugin-platform && pnpm --dir desktop run verify:plugin-platform",
         "test:android-tools": "pnpm --dir desktop run test:android-tools",

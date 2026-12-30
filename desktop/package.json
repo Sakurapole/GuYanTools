@@ -24,6 +24,7 @@
     "build:renderer": "node scripts/build-electron-vite.mjs renderer",
     "build:app": "node ../scripts/desktop-build.cjs app",
     "dist:win": "node ../scripts/desktop-build.cjs dist && electron-builder --config electron-builder.config.cjs --win nsis --publish never",
+    "dist:win:arm64": "node scripts/dist-win-arm64.cjs",
     "publish": "pnpm run publish:github",
     "publish:github": "node ../scripts/desktop-build.cjs dist && electron-builder --config electron-builder.config.cjs --win nsis --publish always",
     "lint": "eslint --cache --cache-strategy content --cache-location .cache/eslint --ext .ts,.tsx,.js,.vue .",

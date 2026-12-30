@@ -1,13 +1,18 @@
 const path = require('node:path');
 const { afterPack } = require('./scripts/electron-builder-hooks.cjs');
 const { bundles } = require('../scripts/desktop-build.cjs');
-const { builtinApps } = require('../scripts/stage-builtin-native.cjs');
+const {
+  builtinApps,
+  nativeResources,
+  windowsArch,
+} = require('../scripts/stage-builtin-native.cjs');
+const nativeRoot = path.resolve(__dirname, '..', nativeResources);
 
 module.exports = {
   appId: 'com.sakurapole.guyantools',
   productName: 'GuYanTools',
   directories: {
-    output: 'out',
+    output: windowsArch === 'arm64' ? 'out/v${version}/arm64' : 'out',
   },
   files: [
     ...bundles.map((target) => ({
@@ -22,7 +27,14 @@ module.exports = {
     {
       from: path.resolve(__dirname, '../multi_platform_core'),
       to: 'node_modules/@guyantools/core',
-      filter: ['index.js', 'index.d.ts', 'package.json', 'multi-platform-core.*.node'],
+      filter: [
+        'index.js',
+        'index.d.ts',
+        'package.json',
+        process.platform === 'win32'
+          ? `multi-platform-core.win32-${windowsArch}-msvc.node`
+          : 'multi-platform-core.*.node',
+      ],
     },
   ],
   extraResources: [
@@ -81,19 +93,19 @@ module.exports = {
   win: {
     extraResources: [
       ...Object.entries(builtinApps).map(([name, { files, entry }]) => ({
-        from: path.resolve(__dirname, 'resources', name),
+        from: path.join(nativeRoot, name),
         to: name,
         filter: [...files, entry],
       })),
       {
-        from: path.resolve(__dirname, 'resources/guyantools-terminal-broker.exe'),
+        from: path.join(nativeRoot, 'guyantools-terminal-broker.exe'),
         to: 'guyantools-terminal-broker.exe',
       },
     ],
     target: [
       {
         target: 'nsis',
-        arch: ['x64'],
+        arch: [windowsArch],
       },
     ],
     artifactName: 'GuYanTools-${version}-setup-${arch}.${ext}',

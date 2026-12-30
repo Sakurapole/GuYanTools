@@ -1,6 +1,6 @@
 const path = require('node:path');
 const { runBuildTasks } = require('./start-desktop-incremental.cjs');
-const { builtinApps } = require('./stage-builtin-native.cjs');
+const { builtinApps, nativeResources, windowsArch } = require('./stage-builtin-native.cjs');
 
 const desktop = path.resolve(__dirname, '../desktop');
 const ui = ['plugin-ui', 'ui-vue'];
@@ -51,12 +51,13 @@ function builtinNativeTask(id) {
   const { files, entry } = builtinApps[id];
   const script = 'scripts/stage-builtin-' + id + '.cjs';
   const source = 'native_apps/apps/' + id;
-  const destination = 'desktop/resources/' + id;
+  const destination = nativeResources + '/' + id;
   const screenshot = id === 'screenshot-native';
   const inputs = ['src', 'ui', 'build.rs', 'Cargo.toml', 'Cargo.lock', ...files];
   if (screenshot) inputs.push('models');
   return {
     id,
+    context: windowsArch,
     deps: ['plugin-cli', 'ui-core'],
     inputPaths: [
       ...inputs.map((file) => source + '/' + file),

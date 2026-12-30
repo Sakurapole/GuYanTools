@@ -37,6 +37,12 @@
       "path": "runtime/onnxruntime.dll",
       "bytes": 12418080,
       "sha256": "579b636403983254346a5c1d80bd28f1519cd1e284cd204f8d4ff41f8d711559"
+    },
+    {
+      "id": "onnxruntime-win-arm64",
+      "path": "runtime/arm64/onnxruntime.dll",
+      "bytes": 12679728,
+      "sha256": "79281671a386ed1baab9dbdbb09fe55f99577011472e9526cf9d0b468bb6bcc7"
     }
   ]
 }

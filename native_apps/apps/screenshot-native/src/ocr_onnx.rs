@@ -15,6 +15,9 @@ const DET_MODEL: &[u8] = include_bytes!("../models/ocr/det/inference.onnx");
 const DET_CONFIG: &str = include_str!("../models/ocr/det/inference.yml");
 const REC_MODEL: &[u8] = include_bytes!("../models/ocr/rec/inference.onnx");
 const REC_CONFIG: &str = include_str!("../models/ocr/rec/inference.yml");
+#[cfg(target_arch = "aarch64")]
+const ORT_DLL: &[u8] = include_bytes!("../models/ocr/runtime/arm64/onnxruntime.dll");
+#[cfg(not(target_arch = "aarch64"))]
 const ORT_DLL: &[u8] = include_bytes!("../models/ocr/runtime/onnxruntime.dll");
 
 const DET_LIMIT_SIDE: usize = 960;
@@ -222,6 +225,9 @@ fn ensure_runtime_dll() -> Result<&'static Path, String> {
             let dir = std::env::temp_dir()
                 .join("guyantools-ocr")
                 .join("onnxruntime-1.22.0");
+            // An emulated x64 instance can still have its own copy loaded.
+            #[cfg(target_arch = "aarch64")]
+            let dir = dir.join("arm64");
             std::fs::create_dir_all(&dir)
                 .map_err(|error| format!("SCREENSHOT_OCR_RUNTIME_LOAD_FAILED: {error}"))?;
             let path = dir.join("onnxruntime.dll");

@@ -366,7 +366,17 @@ test('app builds each package and target exactly once after its dependencies', a
   }
 });
 
+function windowsBinary(machine) {
+  const bytes = Buffer.alloc(70);
+  bytes.write('MZ');
+  bytes.writeUInt32LE(64, 0x3c);
+  bytes.write('PE', 64);
+  bytes.writeUInt16LE(machine, 68);
+  return bytes;
+}
+
 test('release packaging isolates desktop bundles and checks every native resource', async (t) => {
+  const { Arch } = require('electron-builder');
   const builder = require('../desktop/electron-builder.config.cjs');
   const { bundles } = require('./desktop-build.cjs');
   const staged = builder.files.filter((file) => typeof file === 'object');
@@ -387,8 +397,9 @@ test('release packaging isolates desktop bundles and checks every native resourc
     assert.equal(path.dirname(fs.realpathSync(appOutDir)), fs.realpathSync(os.tmpdir()));
     fs.rmSync(appOutDir, { recursive: true });
   });
-  const check = () => builder.afterPack({ appOutDir, electronPlatformName: 'win32' });
-  const write = (file, contents = file.endsWith('.json') ? '{}' : 'fixture') => {
+  const check = (arch = Arch.x64) =>
+    builder.afterPack({ appOutDir, electronPlatformName: 'win32', arch });
+  const write = (file, contents = /\.(exe|node)$/.test(file) ? windowsBinary(0x8664) : '{}') => {
     const dest = path.join(appOutDir, 'resources', file);
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     fs.writeFileSync(dest, contents);
@@ -416,8 +427,10 @@ test('release packaging isolates desktop bundles and checks every native resourc
   write('screenshot-native/THIRD_PARTY_NOTICES.md');
   await assert.rejects(check, /screenshot-native\.exe/);
   write('screenshot-native/bin/screenshot-native.exe');
+  fs.writeFileSync(path.join(appOutDir, 'GuYanTools.exe'), windowsBinary(0x8664));
   assert.doesNotMatch(JSON.stringify(builder), /native-plugins/);
   await check();
+  await assert.rejects(() => check(Arch.arm64), /Expected a Windows arm64 binary/);
   write(
     'arbitrary/third-party/guyantools.plugin.json',
     JSON.stringify({ contributes: { desktopWidgets: [{ id: 'example', render: 'card' }] } })
@@ -426,6 +439,91 @@ test('release packaging isolates desktop bundles and checks every native resourc
   write('arbitrary/third-party/guyantools.plugin.json');
   write('desktop-plugins/legacy.zip');
   await assert.rejects(check, /Unexpected bundled plugin directory/);
+});
+
+test('Windows ARM64 packaging isolates native outputs from the x64 build', (t) => {
+  if (process.platform !== 'win32') return t.skip('Windows packaging');
+  const { execFileSync } = require('node:child_process');
+  const result = execFileSync(
+    process.execPath,
+    [
+      '-e',
+      `const builder = require('./desktop/electron-builder.config.cjs');
+       const { tasks } = require('./scripts/desktop-build.cjs').buildPlan('dist');
+       console.log(JSON.stringify({
+         arch: builder.win.target[0].arch,
+         filter: builder.files.find(f => f.to === 'node_modules/@guyantools/core').filter,
+         inputs: builder.win.extraResources.map(r => r.from),
+         outputs: tasks.filter(t => t.context === 'arm64').flatMap(t => t.outputDirs),
+         output: builder.directories.output,
+       }));`,
+    ],
+    {
+      cwd: path.resolve(__dirname, '..'),
+      env: { ...process.env, CARGO_BUILD_TARGET: 'aarch64-pc-windows-msvc' },
+      encoding: 'utf8',
+    }
+  );
+  const { arch, filter, inputs, outputs, output } = JSON.parse(result);
+  assert.deepEqual(arch, ['arm64']);
+  assert.deepEqual(
+    filter.filter((name) => name.endsWith('.node')),
+    ['multi-platform-core.win32-arm64-msvc.node']
+  );
+  assert.equal(output, 'out/v${version}/arm64');
+  assert.equal(outputs.length, 2);
+  for (const dir of outputs) {
+    assert.ok(dir.startsWith('desktop/.vite/package/win32-arm64/'));
+    assert.ok(inputs.includes(path.resolve(__dirname, '..', dir)));
+  }
+  assert.ok(inputs.every((input) => input.includes(path.join('.vite', 'package', 'win32-arm64'))));
+});
+
+test('ARM64 packaging validates the actual architecture of each executable and runtime', async (t) => {
+  const { Arch } = require('electron-builder');
+  const { afterPack, arm64RuntimeFiles } = require('../desktop/scripts/electron-builder-hooks.cjs');
+  const { builtinApps } = require('./stage-builtin-native.cjs');
+  const { root: appOutDir } = createWorkspace();
+  t.after(() => fs.rmSync(appOutDir, { recursive: true }));
+  const check = () => afterPack({ appOutDir, electronPlatformName: 'win32', arch: Arch.arm64 });
+  const write = (name, content) => {
+    const file = path.join(appOutDir, name);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, content);
+  };
+  const binaries = [
+    'GuYanTools.exe',
+    'resources/guyantools-terminal-broker.exe',
+    'resources/app.asar.unpacked/node_modules/@guyantools/core/multi-platform-core.win32-arm64-msvc.node',
+    ...arm64RuntimeFiles,
+  ];
+  for (const [name, { files, entry }] of Object.entries(builtinApps)) {
+    for (const file of files) write(`resources/${name}/${file}`, '{}');
+    binaries.push(`resources/${name}/${entry}`);
+  }
+  for (const file of binaries) write(file, windowsBinary(0xaa64));
+  await check();
+  for (const file of binaries) {
+    write(file, windowsBinary(0x8664));
+    await assert.rejects(check, /Expected a Windows arm64 binary/);
+    write(file, windowsBinary(0xaa64));
+  }
+});
+
+test('Windows OCR runtimes match the pinned release and their target architectures', () => {
+  const { createHash } = require('node:crypto');
+  const root = path.resolve(__dirname, '../native_apps/apps/screenshot-native/models/ocr');
+  const { models } = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
+  for (const [arch, machine] of [
+    ['arm64', 0xaa64],
+    ['x64', 0x8664],
+  ]) {
+    const runtime = models.find((model) => model.id === 'onnxruntime-win-' + arch);
+    const bytes = fs.readFileSync(path.join(root, runtime.path));
+    assert.equal(bytes.length, runtime.bytes);
+    assert.equal(createHash('sha256').update(bytes).digest('hex'), runtime.sha256);
+    assert.equal(bytes.readUInt16LE(bytes.readUInt32LE(0x3c) + 4), machine);
+  }
 });
 
 test('resolveLaunchPlan enables on-demand network inspection on default launch and strips build-only flags', () => {
