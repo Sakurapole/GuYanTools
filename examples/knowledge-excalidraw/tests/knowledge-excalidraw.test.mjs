@@ -40,3 +40,13 @@ test('rejects broken JSON, then keeps document and element extensions through ed
   const {document:doc}=await mock.api.storage.get('drawing');
   assert.equal(doc.custom,'keep');assert.deepEqual(doc.elements[0].meta,{a:1});
 });
+
+test('uses the scoped Knowledge asset adapter when a session is mounted',async t=>{
+ const knowledge={fileName:'drawing.excalidraw',mimeType:'application/vnd.excalidraw+json',content:'{"elements":[]}',version:1};
+ const {editor:p,knowledgeCalls}=await start(t,{},knowledge);
+ await p.wait(()=>p.find('json').tag==='textarea');
+ p.click('add-rectangle');
+ p.click('save');
+ await p.wait(()=>knowledgeCalls.some(([name])=>name==='saveWorkingAsset'));
+ assert.ok(knowledgeCalls.some(([name])=>name==='saveDerivedContent'));
+});

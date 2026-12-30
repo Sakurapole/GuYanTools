@@ -1,9 +1,12 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { isSupportedTextFileName, getFileExtension } from '../format/text_file';
 import type { Editor } from './page';
+import { useWidget } from '@guyantools/plugin-sdk/vue';
 
 const {store} = defineProps<{store: Editor}>();
+const widget = useWidget();
+const ready = ref(true);
 const saved = store.saved;
 const fileName = ref(saved.value?.data.fileName ?? 'knowledge.md');
 const content = ref(saved.value?.data.content ?? '');
@@ -19,6 +22,22 @@ async function save() {
   try { await store.save(snapshot()); }
   catch { error.value = '保存失败，请检查私有存储权限后重试'; }
 }
+onMounted(async()=>{
+  await store.bindKnowledgeEditor(widget.knowledgeEditor);
+  const next=saved.value;
+  if(next){
+    fileName.value=next.data.fileName;
+    content.value=next.data.content;
+    wrap.value=next.settings.wrap;
+  }
+  ready.value=true;
+});
+watch(ready, (value) => {
+  if (value) void store.setDirty(dirty.value);
+});
+watch(dirty, (value) => {
+  if (ready.value) void store.setDirty(value);
+});
 </script>
 <template>
 <main>

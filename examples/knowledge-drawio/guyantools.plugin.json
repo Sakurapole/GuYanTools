@@ -13,10 +13,25 @@
   "workerRuntime": "pooled",
   "executionApiVersion": 1,
   "entry": { "worker": "dist/worker.js" },
-  "permissions": ["ui.contribute", "storage.self"],
+  "permissions": ["ui.contribute", "storage.self", "files.read", "files.write"],
   "capabilities": [],
   "contributes": {
     "pages": [{ "id": "editor", "title": "Drawio 图表编辑器", "routePath": "/plugins/runtime/guyantools.knowledge-drawio/editor" }],
+    "knowledgeEditors": [{
+      "id": "drawio",
+      "title": "Drawio 图表编辑器",
+      "description": "编辑 Knowledge 中的 Drawio XML 图表。",
+      "pageId": "editor",
+      "workerRequired": true,
+      "formats": [{
+        "id": "drawio",
+        "displayName": "Drawio XML",
+        "extensions": [".drawio"],
+        "mimeTypes": ["application/vnd.jgraph.mxfile"],
+        "capabilities": ["open", "preview", "import", "export"]
+      }],
+      "capabilities": ["open", "edit", "save", "export", "derive"]
+    }],
     "widgets": [{
       "id": "drawio-summary",
       "target": "home",

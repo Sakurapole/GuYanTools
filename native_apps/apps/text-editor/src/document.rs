@@ -1,3 +1,4 @@
+use crate::document_core::DocumentCore;
 use std::{collections::VecDeque, ops::Range, path::PathBuf};
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -22,6 +23,7 @@ pub struct Document {
     undo: VecDeque<Change>,
     redo: Vec<Change>,
     pub eol: &'static str,
+    pub core: DocumentCore,
 }
 
 // GPUI/IME reports UTF-16 offsets. Never cut through a surrogate pair.
@@ -39,6 +41,7 @@ pub fn byte_at(text: &str, offset: usize) -> usize {
 impl Document {
     pub fn new(name: String, path: Option<PathBuf>, text: String) -> Self {
         let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
+        let core = DocumentCore::new(&text);
         let mut doc = Self {
             name,
             path,
@@ -53,6 +56,7 @@ impl Document {
             undo: VecDeque::new(),
             redo: vec![],
             eol,
+            core,
         };
         doc.reindex();
         doc
@@ -73,6 +77,9 @@ impl Document {
         self.name = name;
         self.path = Some(path);
         self.saved = snapshot;
+        if self.saved == self.text {
+            self.core.mark_saved();
+        }
     }
     pub fn lines(&self) -> usize {
         self.starts.len()
@@ -201,7 +208,13 @@ impl Document {
                 }
             }
             self.redo.clear();
-            self.text.replace_range(range, text);
+            self.core
+                .apply_edit(range.clone(), text)
+                .expect("document edit must use UTF-8 boundaries");
+            self.text = self
+                .core
+                .text()
+                .expect("document core must remain valid UTF-8");
             self.reindex();
         }
         self.jump(end, false);
@@ -218,16 +231,26 @@ impl Document {
             let Some(c) = self.redo.pop() else {
                 return;
             };
-            self.text
-                .replace_range(c.start..c.start + c.removed.len(), &c.inserted);
+            self.core
+                .apply_edit(c.start..c.start + c.removed.len(), &c.inserted)
+                .expect("redo edit must use UTF-8 boundaries");
+            self.text = self
+                .core
+                .text()
+                .expect("document core must remain valid UTF-8");
             self.jump(c.start + c.inserted.len(), false);
             self.undo.push_back(c);
         } else {
             let Some(c) = self.undo.pop_back() else {
                 return;
             };
-            self.text
-                .replace_range(c.start..c.start + c.inserted.len(), &c.removed);
+            self.core
+                .apply_edit(c.start..c.start + c.inserted.len(), &c.removed)
+                .expect("undo edit must use UTF-8 boundaries");
+            self.text = self
+                .core
+                .text()
+                .expect("document core must remain valid UTF-8");
             (self.anchor, self.cursor) = c.before;
             self.redo.push(c);
         }

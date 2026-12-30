@@ -11,7 +11,6 @@ import UiPersonalizationConfig from '@/windows/main/components/ui/UiPersonalizat
 import UiScrollbar from '@/windows/main/components/ui/UiScrollbar.vue';
 import UiSelect from '@/windows/main/components/ui/UiSelect.vue';
 import UiSliderField from '@/windows/main/components/ui/UiSliderField.vue';
-import UiTextarea from '@/windows/main/components/ui/UiTextarea.vue';
 import KnowledgeBlockEditor from './components/KnowledgeBlockEditor.vue';
 import KnowledgeTldrawCanvas from './components/KnowledgeTldrawCanvas.vue';
 import KnowledgePluginEditorDialog from './components/KnowledgePluginEditorDialog.vue';
@@ -27,7 +26,11 @@ import {
   setKnowledgeTabZoom,
   type KnowledgeTab,
 } from './knowledge_tabs';
-import { knowledgeMenuSelection, textMenuSelection, useContextMenu } from '@/windows/main/composables/useContextMenu';
+import {
+  knowledgeMenuSelection,
+  textMenuSelection,
+  useContextMenu,
+} from '@/windows/main/composables/useContextMenu';
 import { getKnowledgeMenuPosition } from './knowledge_menu_position';
 import { getKnowledgeImagePreviewSize } from './knowledge_image_preview';
 import { createKnowledgeSpaceMenuItems } from './knowledge_space_menu';
@@ -47,10 +50,7 @@ import {
 } from '@/contracts/background';
 import { useKnowledgeStore } from '@/windows/main/stores/knowledge_store';
 import { useAppConfigStore } from '@/windows/main/stores/app_config_store';
-import { useAiChatStore } from '@/windows/main/stores/ai_chat_store';
-import { useAiConfigStore } from '@/windows/main/stores/ai_config_store';
 import { useTodoStore } from '@/windows/main/stores/todo_store';
-import type { AiCitation } from '@/contracts/ai';
 import type { PluginKnowledgeEditorDescriptor } from '@/contracts/plugin_host';
 import type {
   KnowledgeAsset,
@@ -79,7 +79,6 @@ type KnowledgeConversionMode =
   | 'block-to-canvas'
   | 'canvas-to-markdown';
 type KnowledgePersonalizationRegion = 'page' | 'left' | 'editor' | 'right';
-type KnowledgeAiScope = 'page' | 'selection' | 'space' | 'library';
 
 type KnowledgeAreaBackground = {
   type: 'color' | 'image' | 'video';
@@ -158,8 +157,6 @@ type KnowledgeDocumentExcerptProperties = {
 
 const store = useKnowledgeStore();
 const appConfigStore = useAppConfigStore();
-const aiChatStore = useAiChatStore();
-const aiConfigStore = useAiConfigStore();
 const route = useRoute();
 const router = useRouter();
 const todoStore = useTodoStore();
@@ -192,10 +189,6 @@ function updateKnowledgeImageViewport() {
   if (!stage) return;
   knowledgeImageViewport.value = { width: stage.clientWidth, height: stage.clientHeight };
 }
-const knowledgeAiScope = ref<KnowledgeAiScope>('page');
-const knowledgeAiQuestion = ref('');
-const knowledgeAiConversationId = ref('');
-const knowledgeAiError = ref('');
 const markdownEditorRef = ref<KnowledgeMarkdownEditorExpose | null>(null);
 const selectedTagColor = ref('#4A90D9');
 const conversionMode = ref<KnowledgeConversionMode | null>(null);
@@ -241,6 +234,13 @@ let activeResize: { side: 'left' | 'right'; startX: number; startWidth: number }
 const handledKnowledgeOpenRequestIds = new Set<string>();
 let disposeKnowledgeEditorDirtyListener: (() => void) | undefined;
 let disposeKnowledgeEditorContributionsListener: (() => void) | undefined;
+type EmbeddedEditorHandle = {
+  requestClose: (force?: boolean) => Promise<
+    | { ok: true }
+    | { ok: false; reason: 'dirty' | 'loading' | 'conflict' }
+  >;
+};
+const embeddedEditorRefs = new Map<string, EmbeddedEditorHandle>();
 
 const inspectorTabs = [
   { id: 'outline', icon: 'iconify:lucide:list-tree', label: '目录' },
@@ -250,7 +250,6 @@ const inspectorTabs = [
   { id: 'todo', icon: 'iconify:lucide:check-square', label: 'Todo' },
   { id: 'graph', icon: 'iconify:lucide:network', label: '关系图' },
   { id: 'orphans', icon: 'iconify:lucide:unlink', label: '孤立页' },
-  { id: 'ai', icon: 'iconify:lucide:bot', label: 'AI' },
 ];
 const searchFilters: Array<{ value: KnowledgeSearchSourceType | 'all'; label: string }> = [
   { value: 'all', label: '全部' },
@@ -262,12 +261,6 @@ const searchFilters: Array<{ value: KnowledgeSearchSourceType | 'all'; label: st
 const searchScopes = [
   { value: 'library' as const, label: '全库' },
   { value: 'space' as const, label: '当前空间' },
-];
-const knowledgeAiScopeOptions = [
-  { value: 'page', label: '当前节点' },
-  { value: 'selection', label: '选中文本' },
-  { value: 'space', label: '当前空间' },
-  { value: 'library', label: '当前知识库' },
 ];
 const libraryOptions = computed(() =>
   store.libraries.map((library) => ({
@@ -372,26 +365,6 @@ const selectedQuickNote = computed(() => {
   if (store.selectedNode?.nodeType !== 'quick_note') return null;
   return store.quickNotes.find((note) => note.quickNote.id === store.selectedNode?.id) ?? null;
 });
-const knowledgeAiMessages = computed(() =>
-  knowledgeAiConversationId.value
-    ? (aiChatStore.messagesByConversation[knowledgeAiConversationId.value] ?? [])
-    : []
-);
-const knowledgeAiLatestAssistantMessage = computed(() =>
-  [...knowledgeAiMessages.value]
-    .reverse()
-    .find((message) => message.role === 'assistant' && message.content.trim())
-);
-const knowledgeAiScopeLabel = computed(
-  () =>
-    knowledgeAiScopeOptions.find((option) => option.value === knowledgeAiScope.value)?.label ??
-    '当前知识库'
-);
-const knowledgeAiCanAsk = computed(() =>
-  Boolean(
-    knowledgeAiQuestion.value.trim() && aiConfigStore.defaultProvider && aiConfigStore.defaultModel
-  )
-);
 const selectedPageProperties = computed<KnowledgeDocumentExcerptProperties | null>(() => {
   if (!store.selectedPage?.page.propertiesJson) return null;
   try {
@@ -564,7 +537,35 @@ async function handleKnowledgeOpenRequestFromRoute() {
       await store.initialize();
     }
     await store.selectNode(nodeId);
+    const pluginId = routeQueryString('pluginId');
+    const editorId = routeQueryString('editorId');
+    const formatId = routeQueryString('formatId');
+    const assetId = routeQueryString('assetId');
+    if (pluginId && editorId && formatId && assetId && store.selectedAsset?.id === assetId) {
+      const summary = await window.pluginHostApi?.listContributions();
+      const editor = summary?.knowledgeEditors?.find(
+        (item) =>
+          item.pluginId === pluginId &&
+          item.editorId === editorId &&
+          item.pageId === item.contribution.pageId &&
+          item.contribution.formats.some((format) => format.id === formatId)
+      );
+      if (editor) await openKnowledgeEditor(editor);
+    }
+    const nextQuery = { ...route.query };
+    for (const key of [
+      'nodeId',
+      'assetId',
+      'pluginId',
+      'editorId',
+      'formatId',
+      'openKnowledgeRequestId',
+    ]) {
+      delete nextQuery[key];
+    }
+    await router.replace({ path: '/knowledge', query: nextQuery });
   } catch (error) {
+    handledKnowledgeOpenRequestIds.delete(requestId);
     notifyError(error, '打开知识库结果失败');
   }
 }
@@ -597,9 +598,6 @@ onMounted(() => {
       if (tab) markKnowledgeTabDirty(tab.id, dirty);
     }
   );
-  aiChatStore.ensureStreamSubscription();
-  void aiConfigStore.refresh();
-  void aiChatStore.refreshConversations();
   window.addEventListener('focus', refreshQuickNotesOnFocus);
   window.addEventListener('beforeunload', handleBeforeUnload);
   window.addEventListener('keydown', handleKnowledgePersonalizationKeydown);
@@ -660,6 +658,7 @@ watch(
 );
 
 onBeforeUnmount(() => {
+  embeddedEditorRefs.clear();
   knowledgeImageResizeObserver?.disconnect();
   knowledgeImageResizeObserver = null;
   window.removeEventListener('resize', updateKnowledgeImageViewport);
@@ -755,7 +754,8 @@ watch(
   [() => store.markdownDirty, () => store.blockDirty, () => store.canvasDirty],
   ([markdownDirty, blockDirty, canvasDirty]) => {
     const nodeId = activeKnowledgeTabId.value;
-    if (!nodeId || knowledgeTabs.value.some((tab) => tab.id === nodeId && tab.embeddedEditor)) return;
+    if (!nodeId || knowledgeTabs.value.some((tab) => tab.id === nodeId && tab.embeddedEditor))
+      return;
     markKnowledgeTabDirty(nodeId, markdownDirty || blockDirty || canvasDirty);
   }
 );
@@ -1265,20 +1265,27 @@ function openKnowledgePersonalizationMenu(
   region: KnowledgePersonalizationRegion
 ) {
   const node = region === 'editor' && store.selectedNode;
-  const target = node ? knowledgeMenuSelection(node, store, event.currentTarget as HTMLElement) : undefined;
-  openContextMenu(event.clientX, event.clientY, [
-    {
-      id: 'knowledge-personalization-page',
-      label: '设置知识库背景',
-      action: () => openKnowledgePersonalizationPanel('page'),
-    },
-    {
-      id: `knowledge-personalization-${region}`,
-      label: '设置个性化',
-      divided: true,
-      action: () => openKnowledgePersonalizationPanel(region),
-    },
-  ], region === 'editor' ? textMenuSelection(event, target) : undefined);
+  const target = node
+    ? knowledgeMenuSelection(node, store, event.currentTarget as HTMLElement)
+    : undefined;
+  openContextMenu(
+    event.clientX,
+    event.clientY,
+    [
+      {
+        id: 'knowledge-personalization-page',
+        label: '设置知识库背景',
+        action: () => openKnowledgePersonalizationPanel('page'),
+      },
+      {
+        id: `knowledge-personalization-${region}`,
+        label: '设置个性化',
+        divided: true,
+        action: () => openKnowledgePersonalizationPanel(region),
+      },
+    ],
+    region === 'editor' ? textMenuSelection(event, target) : undefined
+  );
 }
 
 function openKnowledgeCreateMenu(event: MouseEvent) {
@@ -1907,176 +1914,6 @@ async function openExcerptSource() {
   await store.selectNode(sourceDocumentId);
 }
 
-async function askKnowledgeAi() {
-  const question = knowledgeAiQuestion.value.trim();
-  if (!question) return;
-
-  knowledgeAiError.value = '';
-  const selectedText = knowledgeAiScope.value === 'selection' ? readCurrentDocumentSelection() : '';
-  if (knowledgeAiScope.value === 'selection' && !selectedText) {
-    notifyWarning('请先在当前页面或文档预览中选择文字', '没有选中文本');
-    return;
-  }
-
-  try {
-    const conversation = await ensureKnowledgeAiConversation();
-    const provider = aiConfigStore.defaultProvider;
-    const model = aiConfigStore.defaultModel;
-    if (!provider || !model) {
-      throw new Error('请先在 AI 设置中配置可用的 Provider 和模型');
-    }
-
-    const content = [question, selectedText ? `\n选中文本：\n${selectedText.slice(0, 6000)}` : '']
-      .filter(Boolean)
-      .join('\n');
-    await aiChatStore.sendMessage({
-      conversationId: conversation.id,
-      content,
-      providerId: provider.id,
-      modelId: model.id,
-      maxHistoryMessages: 6,
-      grounding: buildKnowledgeAiGrounding(),
-      reasoning: { enabled: false },
-    });
-    knowledgeAiQuestion.value = '';
-  } catch (error) {
-    knowledgeAiError.value = error instanceof Error ? error.message : String(error);
-    notifyError(error, '知识库 AI 问答失败');
-  }
-}
-
-function setKnowledgeAiScope(value: string | number) {
-  const normalized = String(value);
-  knowledgeAiScope.value =
-    normalized === 'selection' || normalized === 'space' || normalized === 'library'
-      ? normalized
-      : 'page';
-}
-
-async function ensureKnowledgeAiConversation() {
-  await aiConfigStore.refresh();
-  if (!aiChatStore.conversations.length) {
-    await aiChatStore.refreshConversations();
-  }
-  const existing = aiChatStore.conversations.find(
-    (conversation) => conversation.id === knowledgeAiConversationId.value
-  );
-  if (existing) {
-    await aiChatStore.setActiveConversation(existing.id);
-    return existing;
-  }
-
-  const provider = aiConfigStore.defaultProvider;
-  const model = aiConfigStore.defaultModel;
-  if (!provider || !model) {
-    throw new Error('请先在 AI 设置中配置可用的 Provider 和模型');
-  }
-
-  const conversation = await aiChatStore.createConversation({
-    assistantId: aiConfigStore.defaultAssistant?.id || 'default-assistant',
-    providerId: provider.id,
-    modelId: model.id,
-    title: `知识库问答 - ${store.activeLibrary?.name || '默认知识库'}`,
-    systemPrompt: [
-      '你是顾言工具的知识库问答助手。',
-      '回答必须基于提供的知识库引用；如果没有足够来源，直接说明没有找到可验证来源。',
-      '优先给出简洁结论，再列出依据。',
-    ].join('\n'),
-  });
-  knowledgeAiConversationId.value = conversation.id;
-  return conversation;
-}
-
-function buildKnowledgeAiGrounding() {
-  const node = store.selectedNode;
-  const isNodeScope = knowledgeAiScope.value === 'page' || knowledgeAiScope.value === 'selection';
-  return {
-    webSearchMode: 'off' as const,
-    knowledgeSearchMode: 'force' as const,
-    libraryId: store.activeLibraryId || undefined,
-    spaceId:
-      knowledgeAiScope.value === 'library'
-        ? undefined
-        : node?.spaceId || store.activeSpaceId || undefined,
-    nodeId: isNodeScope ? node?.id : undefined,
-    assetId: isNodeScope && store.selectedAsset ? store.selectedAsset.id : undefined,
-    sourceType: isNodeScope ? selectedKnowledgeAiSourceType() : undefined,
-  };
-}
-
-function selectedKnowledgeAiSourceType(): KnowledgeSearchSourceType | undefined {
-  if (!store.selectedNode) return undefined;
-  if (store.selectedNode.nodeType === 'quick_note') return 'quick_note';
-  if (store.selectedNode.nodeType === 'document') return 'document';
-  if (store.selectedAsset) return 'asset';
-  return 'page';
-}
-
-async function openKnowledgeAiCitation(citation: AiCitation) {
-  const metadata = citation.metadata ?? {};
-  const nodeId = typeof metadata.nodeId === 'string' ? metadata.nodeId : citation.sourceId;
-  const assetId = typeof metadata.assetId === 'string' ? metadata.assetId : undefined;
-  if (nodeId) {
-    await store.selectNode(nodeId);
-  }
-  if (assetId) {
-    await store.selectAsset(assetId);
-    activeInspectorTab.value = 'attachments';
-  }
-}
-
-async function continueKnowledgeAiInWorkspace() {
-  if (knowledgeAiConversationId.value) {
-    await aiChatStore.setActiveConversation(knowledgeAiConversationId.value);
-  }
-  await router.push('/ai');
-}
-
-async function copyKnowledgeAiAnswer() {
-  const answer = knowledgeAiLatestAssistantMessage.value?.content.trim();
-  if (!answer) return;
-  await navigator.clipboard.writeText(answer);
-  notifySuccess('答案已复制', '知识库 AI');
-}
-
-async function saveKnowledgeAiAnswerAsPage() {
-  const answer = knowledgeAiLatestAssistantMessage.value?.content.trim();
-  if (!answer) return;
-  const title = await showTextPrompt({
-    title: '保存 AI 答案',
-    label: '页面标题',
-    initialValue: `AI 答案 - ${store.selectedNode?.title || store.activeLibrary?.name || '知识库'}`,
-    confirmText: '保存',
-  });
-  if (!title) return;
-  const page = await store.createDocumentExcerptPage({
-    title,
-    contentMarkdown: [
-      `> 来源：知识库 AI 问答`,
-      `> 范围：${knowledgeAiScopeLabel.value}`,
-      knowledgeAiLatestAssistantMessage.value?.citations?.length
-        ? `> 引用：${knowledgeAiLatestAssistantMessage.value.citations.map((citation) => citation.title).join('、')}`
-        : '',
-      '',
-      answer,
-    ]
-      .filter(Boolean)
-      .join('\n'),
-    contentText: answer,
-    propertiesJson: JSON.stringify({
-      sourceType: 'ai_knowledge_answer',
-      sourceConversationId: knowledgeAiConversationId.value,
-      sourceMessageId: knowledgeAiLatestAssistantMessage.value?.id,
-      scope: knowledgeAiScope.value,
-      savedAt: new Date().toISOString(),
-    }),
-    spaceId: store.activeSpaceId || undefined,
-  });
-  if (page) {
-    notifySuccess('AI 答案已保存为知识页', '知识库 AI');
-  }
-}
-
 function refreshQuickNotesOnFocus() {
   store.refreshQuickNotes();
 }
@@ -2108,18 +1945,31 @@ async function activateKnowledgeTab(tab: KnowledgeTab) {
 async function closeKnowledgeTabById(tabId: string) {
   const tab = knowledgeTabs.value.find((item) => item.id === tabId);
   if (!tab) return;
-  const editorDirty = tab.editorMountId
-    ? (await window.pluginHostApi?.getKnowledgeEditorDirty(tab.editorMountId).catch(() => true)) ?? true
-    : false;
+  const embeddedEditor = embeddedEditorRefs.get(tabId);
+  const closeState = embeddedEditor ? await embeddedEditor.requestClose() : { ok: true as const };
+  const editorDirty = closeState.ok ? false : closeState.reason === 'dirty';
   const selectedDraftDirty = store.selectedNodeId === tab.nodeId && hasUnsavedDraft();
-  if (tab.dirty || editorDirty || selectedDraftDirty) {
+  if (!closeState.ok || tab.dirty || editorDirty || selectedDraftDirty) {
+    const statusMessage =
+      !closeState.ok && closeState.reason === 'loading'
+        ? '编辑器仍在加载，请稍后再关闭。'
+        : !closeState.ok && closeState.reason === 'conflict'
+          ? '编辑器状态异常，关闭后会保留原件和当前工作副本。'
+          : '该编辑器有未保存更改，关闭后可以从原件重新打开。';
     const confirmed = await showConfirm({
       title: '关闭未保存页面',
-      message: `「${tab.title}」有未保存更改，确定关闭吗？普通页面会先尝试保存。`,
+      message: `「${tab.title}」${statusMessage}`,
       confirmText: '关闭',
       danger: true,
     });
     if (!confirmed) return;
+    if (embeddedEditor && !closeState.ok) {
+      const forced = await embeddedEditor.requestClose(true);
+      if (!forced.ok) {
+        notifyWarning('编辑器仍在忙碌，稍后再试。', '无法关闭编辑器');
+        return;
+      }
+    }
     if (selectedDraftDirty) {
       await saveDirtyDrafts();
       if (hasUnsavedDraft()) return;
@@ -2154,6 +2004,14 @@ function setKnowledgeEditorMountId(tabId: string, mountId: string) {
   knowledgeTabs.value = knowledgeTabs.value.map((tab) =>
     tab.id === tabId ? { ...tab, editorMountId: mountId } : tab
   );
+}
+
+function setEmbeddedEditorRef(tabId: string, value: unknown) {
+  if (value && typeof value === 'object' && 'requestClose' in value) {
+    embeddedEditorRefs.set(tabId, value as EmbeddedEditorHandle);
+  } else {
+    embeddedEditorRefs.delete(tabId);
+  }
 }
 
 function embeddedEditorKey(tab: KnowledgeTab) {
@@ -2882,7 +2740,7 @@ function formatFileSize(value?: number) {
 
     <div class="knowledge-shell">
       <aside
-        class="knowledge-sidebar"
+        class="knowledge-sidebar ui-acrylic-surface"
         :style="knowledgePersonalizationSidebarStyle"
         aria-label="知识库目录"
         @contextmenu.prevent="openKnowledgePersonalizationMenu($event, 'left')"
@@ -3439,7 +3297,12 @@ function formatFileSize(value?: number) {
             <div v-if="store.selectedPage" class="knowledge-editor__conversion">
               <PluginExtensionHost
                 location="knowledge.toolbar"
-                :context="{ resource: { origin: 'knowledge', kind: store.selectedPage.page.pageType === 'markdown' ? 'markdown' : 'document' } }"
+                :context="{
+                  resource: {
+                    origin: 'knowledge',
+                    kind: store.selectedPage.page.pageType === 'markdown' ? 'markdown' : 'document',
+                  },
+                }"
               />
               <UiButton
                 v-if="store.selectedPage.page.pageType === 'markdown'"
@@ -3549,7 +3412,9 @@ function formatFileSize(value?: number) {
                 (value) => {
                   const tabId = activeKnowledgeTabId;
                   if (tabId) {
-                    knowledgeTabs = setKnowledgeTabZoom(knowledgeTabs, tabId, { canvasZoom: value });
+                    knowledgeTabs = setKnowledgeTabZoom(knowledgeTabs, tabId, {
+                      canvasZoom: value,
+                    });
                   }
                 }
               "
@@ -3574,7 +3439,9 @@ function formatFileSize(value?: number) {
             </div>
             <PluginExtensionHost
               location="file.preview"
-              :context="{ resource: { origin: 'knowledge', kind: 'document', extension: previewExtension } }"
+              :context="{
+                resource: { origin: 'knowledge', kind: 'document', extension: previewExtension },
+              }"
             />
             <dl class="knowledge-document-view__meta">
               <div>
@@ -3918,7 +3785,12 @@ function formatFileSize(value?: number) {
             <UiButton type="button" variant="secondary" size="sm" @click="createRootCanvasPage">
               新建画布页面
             </UiButton>
-            <UiButton type="button" variant="secondary" size="sm" @click="draftEditorDialogOpen = true">
+            <UiButton
+              type="button"
+              variant="secondary"
+              size="sm"
+              @click="draftEditorDialogOpen = true"
+            >
               新建或继续插件草稿
             </UiButton>
           </div>
@@ -3939,11 +3811,13 @@ function formatFileSize(value?: number) {
             :format-id="tab.embeddedEditor!.formatId"
             :knowledge-page-id="tab.nodeId"
             :asset-id="tab.embeddedEditor!.assetId"
+            :ref="(value) => setEmbeddedEditorRef(tab.id, value)"
             :class="{
               'knowledge-plugin-view-layer__item--active': activeKnowledgeTabId === tab.id,
               'knowledge-plugin-view-layer__item--inactive': activeKnowledgeTabId !== tab.id,
             }"
             @ready="setKnowledgeEditorMountId(tab.id, $event)"
+            @dirty="markKnowledgeTabDirty(tab.id, $event)"
             @error="handleEmbeddedEditorError"
             @preview="returnToKnowledgePreview(tab)"
           />
@@ -3951,7 +3825,7 @@ function formatFileSize(value?: number) {
       </main>
 
       <aside
-        class="knowledge-inspector"
+        class="knowledge-inspector ui-acrylic-surface"
         :style="knowledgePersonalizationInspectorStyle"
         aria-label="知识库 Inspector"
         @contextmenu.prevent="openKnowledgePersonalizationMenu($event, 'right')"
@@ -4274,107 +4148,6 @@ function formatFileSize(value?: number) {
                 >当前空间没有孤立页面</span
               >
             </div>
-            <div v-if="activeInspectorTab === 'ai'" class="knowledge-ai-panel">
-              <div class="knowledge-ai-panel__controls">
-                <UiSelect
-                  :model-value="knowledgeAiScope"
-                  :options="knowledgeAiScopeOptions"
-                  size="sm"
-                  placeholder="选择范围"
-                  @update:model-value="setKnowledgeAiScope"
-                />
-                <UiButton
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  :disabled="!knowledgeAiConversationId"
-                  @click="continueKnowledgeAiInWorkspace"
-                >
-                  继续到 AI
-                </UiButton>
-              </div>
-              <p class="knowledge-ai-panel__scope">
-                {{ knowledgeAiScopeLabel }} ·
-                {{ store.selectedNode?.title || store.activeLibrary?.name || '未选择节点' }}
-              </p>
-              <UiTextarea
-                v-model="knowledgeAiQuestion"
-                class="knowledge-ai-panel__input"
-                :rows="4"
-                resize="none"
-                placeholder="基于当前知识来源提问"
-                :disabled="aiChatStore.sending"
-                @keydown.enter.ctrl.prevent="askKnowledgeAi"
-              />
-              <div class="knowledge-ai-panel__actions">
-                <UiButton
-                  type="button"
-                  variant="primary"
-                  size="sm"
-                  :disabled="!knowledgeAiCanAsk || aiChatStore.sending"
-                  @click="askKnowledgeAi"
-                >
-                  <template #prefix>
-                    <IconRenderer icon="iconify:lucide:send" :size="14" />
-                  </template>
-                  提问
-                </UiButton>
-                <UiButton
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  :disabled="!knowledgeAiLatestAssistantMessage"
-                  @click="copyKnowledgeAiAnswer"
-                >
-                  复制答案
-                </UiButton>
-                <UiButton
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  :disabled="!knowledgeAiLatestAssistantMessage || store.saving"
-                  @click="saveKnowledgeAiAnswerAsPage"
-                >
-                  保存为页面
-                </UiButton>
-              </div>
-              <p v-if="knowledgeAiError || aiChatStore.error" class="knowledge-ai-panel__error">
-                {{ knowledgeAiError || aiChatStore.error }}
-              </p>
-              <div v-if="knowledgeAiMessages.length" class="knowledge-ai-panel__messages">
-                <article
-                  v-for="message in knowledgeAiMessages.slice(-6)"
-                  :key="message.id"
-                  class="knowledge-ai-panel__message"
-                  :class="`knowledge-ai-panel__message--${message.role}`"
-                >
-                  <strong>{{ message.role === 'assistant' ? 'AI' : '我' }}</strong>
-                  <p>
-                    {{ message.content || (message.status === 'streaming' ? '生成中...' : '') }}
-                  </p>
-                  <div v-if="message.citations?.length" class="knowledge-ai-panel__citations">
-                    <UiButton
-                      v-for="citation in message.citations"
-                      :key="citation.id"
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      class="knowledge-ai-panel__citation"
-                      :title="citation.snippet"
-                      @click="openKnowledgeAiCitation(citation)"
-                    >
-                      <template #prefix>
-                        <IconRenderer icon="iconify:lucide:quote" :size="13" />
-                      </template>
-                      {{ citation.title }}
-                    </UiButton>
-                  </div>
-                </article>
-              </div>
-              <p v-else class="knowledge-inspector__muted">
-                选择范围后提问；强制知识检索没有来源时会停止生成。
-              </p>
-            </div>
           </UiScrollbar>
         </template>
         <UiButton
@@ -4438,7 +4211,7 @@ function formatFileSize(value?: number) {
         aria-label="知识库外观方案"
         @mousedown.self="knowledgeBlockStylePanelOpen = false"
       >
-        <section class="knowledge-block-style-panel">
+        <section class="knowledge-block-style-panel ui-acrylic-surface">
           <header class="knowledge-block-style-panel__header">
             <div>
               <h2>知识库外观方案</h2>
@@ -4848,7 +4621,6 @@ function formatFileSize(value?: number) {
   overflow: hidden;
   border: 1px solid var(--ui-border-subtle);
   border-radius: 10px;
-  background: var(--ui-surface-panel);
   box-shadow: var(--ui-shadow-xl, 0 18px 48px rgb(15 23 42 / 24%));
 }
 
@@ -5015,7 +4787,8 @@ function formatFileSize(value?: number) {
   position: relative;
   border-right: 1px solid var(--ui-border-subtle);
   background: var(--knowledge-panel-tint);
-  backdrop-filter: saturate(1.05);
+  backdrop-filter: var(--ui-acrylic-filter);
+  -webkit-backdrop-filter: var(--ui-acrylic-filter);
   transition:
     background-color 0.18s ease,
     opacity 0.18s ease;
@@ -5509,7 +5282,6 @@ function formatFileSize(value?: number) {
 .knowledge-page--custom-background .knowledge-search-result,
 .knowledge-page--custom-background .knowledge-relation-panel article,
 .knowledge-page--custom-background .knowledge-relation-panel__item,
-.knowledge-page--custom-background .knowledge-ai-panel__message,
 .knowledge-page--custom-background .knowledge-document-view__meta div,
 .knowledge-page--custom-background .knowledge-document-view__slide,
 .knowledge-page--custom-background .knowledge-document-view__sheet,
@@ -5967,7 +5739,8 @@ function formatFileSize(value?: number) {
 
 .knowledge-page--custom-background .knowledge-editor__header,
 .knowledge-page--custom-background :deep(.knowledge-markdown-editor__toolbar) {
-  backdrop-filter: none;
+  backdrop-filter: var(--ui-acrylic-filter);
+  -webkit-backdrop-filter: var(--ui-acrylic-filter);
 }
 
 .knowledge-page--custom-background :deep(.knowledge-markdown-editor__segmented),
@@ -6604,103 +6377,6 @@ function formatFileSize(value?: number) {
   color: var(--ui-text-muted);
   font-size: var(--ui-font-size-xs);
   line-height: 1.6;
-}
-
-.knowledge-ai-panel {
-  display: grid;
-  gap: 10px;
-  margin-top: 18px;
-  padding-top: 16px;
-  border-top: 1px solid var(--ui-border-subtle);
-}
-
-.knowledge-ai-panel__controls,
-.knowledge-ai-panel__actions,
-.knowledge-ai-panel__citations {
-  display: flex;
-  min-width: 0;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-
-.knowledge-ai-panel__controls {
-  justify-content: space-between;
-}
-
-.knowledge-ai-panel__scope,
-.knowledge-ai-panel__error {
-  margin: 0;
-  font-size: var(--ui-font-size-xs);
-  line-height: 1.5;
-}
-
-.knowledge-ai-panel__scope {
-  color: var(--ui-text-muted);
-}
-
-.knowledge-ai-panel__error {
-  padding: 8px 10px;
-  border: 1px solid color-mix(in srgb, var(--ui-danger-color, #d95f5f) 36%, transparent);
-  border-radius: 8px;
-  color: var(--ui-danger-color, #d95f5f);
-  background: color-mix(in srgb, var(--ui-danger-color, #d95f5f) 10%, transparent);
-}
-
-.knowledge-ai-panel__input {
-  min-height: 94px;
-}
-
-.knowledge-ai-panel__input::part(control) {
-  min-height: 94px;
-}
-
-.knowledge-ai-panel__messages {
-  display: grid;
-  gap: 10px;
-  min-width: 0;
-}
-
-.knowledge-ai-panel__message {
-  display: grid;
-  gap: 6px;
-  min-width: 0;
-  padding: 10px;
-  border: 1px solid var(--ui-border-subtle);
-  border-radius: 8px;
-  background: var(--ui-surface-panel);
-
-  strong {
-    color: var(--ui-text-muted);
-    font-size: var(--ui-font-size-xs);
-  }
-
-  p {
-    display: -webkit-box;
-    margin: 0;
-    overflow: hidden;
-    color: var(--ui-text-primary);
-    font-size: var(--ui-font-size-sm);
-    line-height: 1.6;
-    overflow-wrap: anywhere;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 10;
-  }
-}
-
-.knowledge-ai-panel__message--assistant {
-  background: color-mix(in srgb, var(--ui-primary-color) 5%, var(--ui-surface-panel));
-}
-
-.knowledge-ai-panel__citation {
-  max-width: 100%;
-}
-
-:is(.knowledge-ai-panel__citation, .knowledge-ai-panel__citation gt-button)::part(label) {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .knowledge-attachment-inspector {

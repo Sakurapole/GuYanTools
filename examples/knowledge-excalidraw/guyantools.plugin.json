@@ -13,10 +13,25 @@
   "workerRuntime": "pooled",
   "executionApiVersion": 1,
   "entry": { "worker": "dist/worker.js" },
-  "permissions": ["ui.contribute", "storage.self"],
+  "permissions": ["ui.contribute", "storage.self", "files.read", "files.write"],
   "capabilities": [],
   "contributes": {
     "pages": [{ "id": "editor", "title": "Excalidraw 画布编辑器", "routePath": "/plugins/runtime/guyantools.knowledge-excalidraw/editor" }],
+    "knowledgeEditors": [{
+      "id": "excalidraw",
+      "title": "Excalidraw 画布编辑器",
+      "description": "编辑 Knowledge 中的 Excalidraw JSON 文档。",
+      "pageId": "editor",
+      "workerRequired": true,
+      "formats": [{
+        "id": "excalidraw",
+        "displayName": "Excalidraw JSON",
+        "extensions": [".excalidraw", ".excalidraw.json"],
+        "mimeTypes": ["application/vnd.excalidraw+json"],
+        "capabilities": ["open", "preview", "import", "export"]
+      }],
+      "capabilities": ["open", "edit", "save", "export", "derive"]
+    }],
     "widgets": [{
       "id": "excalidraw-summary",
       "target": "home",

@@ -33,3 +33,13 @@ test('edits UTF-8 text, retries a denied save, syncs the mounted card and reload
   assert.match(next.editor.text(),/开启自动换行/);
   assert.ok(next.card.text().includes(content));
 });
+
+test('uses the scoped Knowledge asset adapter when a session is mounted',async t=>{
+ const knowledge={fileName:'note.txt',mimeType:'text/plain',content:'来自 Knowledge',version:1};
+ const {editor:p,knowledgeCalls}=await start(t,{},knowledge);
+ await p.wait(()=>p.find('content').tag==='textarea');
+ p.input('content','已保存到工作资产');
+ p.click('save');
+ await p.wait(()=>knowledgeCalls.some(([name])=>name==='saveWorkingAsset'));
+ assert.ok(knowledgeCalls.some(([name])=>name==='saveDerivedContent'));
+});

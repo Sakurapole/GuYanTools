@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import {computed,ref} from 'vue';
+import {computed,onMounted,ref,watch} from 'vue';
 import {parseDrawio,addCell,editCell,removeCell} from '../format/drawio';
 import type {Editor} from './page';
+import {useWidget} from '@guyantools/plugin-sdk/vue';
 const {store}=defineProps<{store:Editor}>();
+const widget = useWidget();
+const ready = ref(true);
 const saved=store.saved;
 const blank='<mxfile><diagram name="图表"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/></root></mxGraphModel></diagram></mxfile>';
 const source=ref(saved.value?.data.source ?? blank);
@@ -63,6 +66,21 @@ function numberValue(event:Event,field:typeof dimensions[number]){
   const min=field==='x'||field==='y'?-10000:1;
   return Number.isFinite(el.valueAsNumber)?Math.max(min,Math.min(10000,el.valueAsNumber)):min;
 }
+onMounted(async()=>{
+  await store.bindKnowledgeEditor(widget.knowledgeEditor);
+  const next=saved.value;
+  if(next){
+    source.value=next.data.source;
+    selectedId.value=next.settings.selectedId;
+  }
+  ready.value=true;
+});
+watch(ready, (value) => {
+  if (value) void store.setDirty(dirty.value);
+});
+watch(dirty, (value) => {
+  if (ready.value) void store.setDirty(value);
+});
 </script>
 <template>
 <main>

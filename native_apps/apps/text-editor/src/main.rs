@@ -1,5 +1,6 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 mod document;
+pub mod document_core;
 mod editor;
 mod files;
 mod ui;

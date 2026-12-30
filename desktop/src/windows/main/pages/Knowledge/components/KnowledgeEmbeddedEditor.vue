@@ -1,14 +1,17 @@
 <script setup lang="ts">
 import { onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue';
 import type { PluginKnowledgeEditorViewInput, PluginViewportBounds } from '@/contracts/plugin_host';
+import type { RemoteHostApi } from '@guyantools/plugin-sdk';
 import UiButton from '../../../components/ui/UiButton.vue';
 import PluginSurfaceNotice from '../../Plugins/PluginSurfaceNotice.vue';
 import { usePluginSurface, surfaceError, type SurfaceIssue } from '../../Plugins/plugin_surface';
 import { exportKnowledgeOriginal, prepareLegacyEditor } from '../knowledge_editor_migration';
+import { remoteWidgetSession, type ConnectionState } from '../../../widgets/home/remote_widget_session';
 
 const props = defineProps<Omit<PluginKnowledgeEditorViewInput, 'bounds'> & { active: boolean }>();
 const emit = defineEmits<{
   ready: [mountId: string];
+  dirty: [dirty: boolean];
   error: [message: string];
   preview: [];
 }>();
@@ -18,14 +21,116 @@ const issue = ref<SurfaceIssue>();
 const exporting = ref(false);
 const controller = new AbortController();
 const mountId = ref('');
+const remoteSessionId = ref('');
+const editorSessionToken = ref('');
+const dirtyState = ref(false);
 let resizeObserver: ResizeObserver;
 let activated = true;
 let mounting = false;
 let lastBounds: PluginViewportBounds | undefined;
+let remoteRoot: ShadowRoot | undefined;
+let remoteSession: ReturnType<typeof remoteWidgetSession> | undefined;
+let removeDirtyListener: (() => void) | undefined;
 
 function blocked() {
-  return controller.signal.aborted || mode.value !== 'legacy' || !!issue.value;
+  return (
+    controller.signal.aborted ||
+    (mode.value !== 'legacy' && mode.value !== 'remote') ||
+    !!issue.value
+  );
 }
+
+function createRemoteHost(): RemoteHostApi {
+  const api = window.pluginHostApi;
+  return {
+    mountRemoteWidget: async ({ pluginId, width, height }) => {
+      editorSessionToken.value ||= await api.issueKnowledgeEditorSessionToken();
+      return api.mountRemotePage({
+          pluginId,
+          pageId: props.pageId,
+          width,
+          height,
+          knowledgeEditor: {
+            editorSessionToken: editorSessionToken.value,
+            knowledgePageId: props.knowledgePageId,
+            assetId: props.assetId,
+            editorId: props.editorId,
+            formatId: props.formatId,
+          },
+        });
+    },
+    sendRemoteWidget: api.sendRemoteWidget,
+    readRemoteWidgetAsset: api.readRemoteWidgetAsset,
+    onRemoteWidgetFrame: api.onRemoteWidgetFrame,
+  };
+}
+
+function disposeRemote() {
+  remoteSession?.dispose();
+  remoteSession = undefined;
+  remoteSessionId.value = '';
+  editorSessionToken.value = '';
+}
+
+function handleRemoteStatus(
+  status: 'ready' | 'error',
+  reason?: 'upgrade' | 'unavailable' | 'disabled'
+) {
+  if (status === 'ready') return;
+  issue.value = reason === 'upgrade' ? 'upgrade' : reason === 'unavailable' ? 'unavailable' : 'failed';
+  emit('error', '编辑器不可用，请检查插件状态或导出导入时的原件。');
+}
+
+function handleRemoteConnection(state: ConnectionState) {
+  if (state === 'detached') return;
+}
+
+type CloseResult = { ok: true } | { ok: false; reason: 'dirty' | 'loading' | 'conflict' };
+
+async function requestClose(force = false): Promise<CloseResult> {
+  if (mounting) return { ok: false, reason: 'loading' };
+  if (remoteSessionId.value) {
+    const state = await window.pluginHostApi
+      .getKnowledgeEditorSessionState(remoteSessionId.value)
+      .catch(() => 'conflict');
+    if (state === 'closed') {
+      disposeRemote();
+      return { ok: true };
+    }
+    if (state !== 'clean' && state !== 'closed' && !force) {
+      return { ok: false, reason: state === 'saving' ? 'loading' : state === 'conflict' ? 'conflict' : 'dirty' };
+    }
+    if (force) await window.pluginHostApi.forceCloseKnowledgeEditor(remoteSessionId.value).catch(() => undefined);
+    else {
+      const result = await window.pluginHostApi
+        .requestKnowledgeEditorClose(remoteSessionId.value)
+        .catch(() => ({ allowed: false, state: 'conflict' }));
+      if (!result.allowed) {
+        return { ok: false, reason: result.state === 'saving' ? 'loading' : result.state === 'conflict' ? 'conflict' : 'dirty' };
+      }
+    }
+  }
+  if (issue.value && !force) return { ok: false, reason: 'conflict' };
+  if (dirtyState.value && !force) return { ok: false, reason: 'dirty' };
+
+  if (mountId.value) {
+    const dirty = await window.pluginHostApi
+      .getKnowledgeEditorDirty(mountId.value)
+      .catch(() => true);
+    if (dirty && !force) return { ok: false, reason: 'dirty' };
+    await window.pluginHostApi.unmountKnowledgeEditor(mountId.value).catch(() => undefined);
+    mountId.value = '';
+  }
+  disposeRemote();
+  return { ok: true };
+}
+
+function setDirty(dirty: boolean) {
+  dirtyState.value = dirty;
+  emit('dirty', dirty);
+}
+
+defineExpose({ requestClose });
 
 async function syncView() {
   const el = hostRef.value;
@@ -48,6 +153,44 @@ async function syncView() {
   if (!lastBounds || (mounting && !mountId.value)) return;
   const api = window.pluginHostApi;
   try {
+    if (mode.value === 'remote') {
+      if (mountId.value) {
+        await window.pluginHostApi.updateKnowledgeEditorView(mountId.value, lastBounds, visible);
+        return;
+      }
+      if (remoteSession) {
+        remoteSession.state(visible, visible && activated && props.active && !document.hidden);
+        if (lastBounds) {
+          remoteSession.resize({
+            width: lastBounds.width,
+            height: lastBounds.height,
+            colSpan: 12,
+            rowSpan: 12,
+          });
+        }
+        return;
+      }
+      if (!visible || mounting) return;
+      mounting = true;
+      remoteRoot ??= hostRef.value.attachShadow({ mode: 'open' });
+      remoteSession = remoteWidgetSession(remoteRoot, createRemoteHost(), handleRemoteStatus, handleRemoteConnection);
+      remoteSessionId.value =
+        (await remoteSession.mount({
+          pluginId: props.pluginId,
+          widgetId: `page:${props.pageId}`,
+          instanceId: `knowledge:${props.knowledgePageId}`,
+          width: lastBounds.width,
+          height: lastBounds.height,
+          colSpan: 12,
+          rowSpan: 12,
+        })) ?? '';
+      if (blocked() || !activated || !props.active || document.hidden) {
+        disposeRemote();
+        return;
+      }
+      if (remoteSessionId.value) emit('ready', remoteSessionId.value);
+      return;
+    }
     if (mountId.value) {
       await api.updateKnowledgeEditorView(mountId.value, lastBounds, visible);
       return;
@@ -99,6 +242,14 @@ async function exportOriginal() {
 }
 
 onMounted(() => {
+  remoteRoot = hostRef.value!.attachShadow({ mode: 'open' });
+  remoteRoot.addEventListener('input', () => setDirty(true), true);
+  const onDirty = window.pluginHostApi?.onKnowledgeEditorDirty;
+  removeDirtyListener = onDirty
+    ? onDirty((id, dirty) => {
+        if (id === mountId.value || id === remoteSessionId.value) setDirty(dirty);
+      })
+    : undefined;
   resizeObserver = new ResizeObserver(syncView);
   resizeObserver.observe(hostRef.value!);
   document.addEventListener('visibilitychange', syncView);
@@ -114,6 +265,8 @@ onActivated(() => {
 });
 onBeforeUnmount(() => {
   controller.abort();
+  removeDirtyListener?.();
+  disposeRemote();
   resizeObserver.disconnect();
   document.removeEventListener('visibilitychange', syncView);
   if (mountId.value)
@@ -125,7 +278,7 @@ onBeforeUnmount(() => {
   <div ref="hostRef" class="knowledge-embedded-editor" :aria-hidden="!props.active">
     <div v-if="mode === 'checking'" role="status">正在检查编辑器…</div>
     <PluginSurfaceNotice
-      v-else-if="issue || mode !== 'legacy'"
+      v-else-if="issue || (mode !== 'legacy' && mode !== 'remote')"
       :issue="issue || (mode === 'remote' || mode === 'legacy' ? 'editor' : mode)"
       :plugin-id="pluginId"
     >

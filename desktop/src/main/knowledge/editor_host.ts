@@ -6,7 +6,11 @@ import path from 'node:path';
 import { dbManager, JsDatabase } from '../../core/database';
 import { appConfigManager } from '../app-config/manager';
 import type { KnowledgePageDetail } from '@/contracts/knowledge';
+import type { PluginKnowledgeEditorFormatContribution } from '@/contracts/plugin_host';
+import type { KnowledgeEditorAssetMetadata } from '@guyantools/plugin-sdk';
 import type { KnowledgeEditorSessionContext, KnowledgeEditorSessionHandlers } from '../plugin-host/knowledge_editor_sessions';
+import { knowledgeAssetSaveCoordinator } from '../plugin-host/knowledge_asset_save_coordinator';
+import { PluginApiError } from '../plugin-host/plugin_api_error';
 
 type KnowledgeDb = JsDatabase & {
   getKnowledgePage: (pageId: string) => Promise<KnowledgePageDetail>;
@@ -32,7 +36,18 @@ async function reconcileVersionDirectory(directory: string) {
   }
 }
 
-export async function createKnowledgeEditorSession(input: { pluginId: string; editorId: string; formatId: string; pageId: string; assetId: string; readOnly?: boolean; capabilities?: string[] }): Promise<{ context: KnowledgeEditorSessionContext; handlers: KnowledgeEditorSessionHandlers }> {
+export function matchesKnowledgeEditorFormat(
+  format: Pick<PluginKnowledgeEditorFormatContribution, 'extensions' | 'mimeTypes'>,
+  asset: { extension: string; mimeType: string }
+) {
+  const extension = asset.extension.startsWith('.') ? asset.extension.toLowerCase() : '.' + asset.extension.toLowerCase();
+  return (
+    format.extensions.some((item) => item.toLowerCase() === extension) ||
+    format.mimeTypes?.some((item) => item.toLowerCase() === asset.mimeType.toLowerCase()) === true
+  );
+}
+
+export async function createKnowledgeEditorSession(input: { pluginId: string; editorId: string; formatId: string; pageId: string; assetId: string; format?: Pick<PluginKnowledgeEditorFormatContribution, 'extensions' | 'mimeTypes'>; readOnly?: boolean; capabilities?: string[] }): Promise<{ context: KnowledgeEditorSessionContext; handlers: KnowledgeEditorSessionHandlers }> {
   const page = await db().getKnowledgePage(input.pageId);
   if (page.page.pageType !== 'external_document' || page.page.sourceAssetId !== input.assetId) throw new Error('KNOWLEDGE_EDITOR_PAGE_ASSET_MISMATCH');
   const properties = page.page.propertiesJson ? JSON.parse(page.page.propertiesJson) as Record<string, unknown> : {};
@@ -40,6 +55,8 @@ export async function createKnowledgeEditorSession(input: { pluginId: string; ed
   if (properties.editorId && properties.editorId !== input.editorId) throw new Error('KNOWLEDGE_EDITOR_ID_MISMATCH');
   if (properties.formatId && properties.formatId !== input.formatId) throw new Error('KNOWLEDGE_EDITOR_FORMAT_MISMATCH');
   const asset = await db().getKnowledgeAsset(input.assetId);
+  if (input.format && !matchesKnowledgeEditorFormat(input.format, asset))
+    throw new Error('KNOWLEDGE_EDITOR_FORMAT_MISMATCH');
   await reconcileVersionDirectory(path.join(path.dirname(asset.storagePath), '.versions'));
   let current: { id: string; version: number; hash: string; storagePath: string; sizeBytes: number };
   try { current = await db().getLatestKnowledgeAssetVersion(asset.id); } catch {
@@ -49,10 +66,30 @@ export async function createKnowledgeEditorSession(input: { pluginId: string; ed
   let currentVersion = current.version;
   const context: KnowledgeEditorSessionContext = { pageHandle: input.pageId, assetHandle: asset.id, pluginId: input.pluginId, editorId: input.editorId, pageId: input.pageId, formatId: input.formatId, fileName: asset.originalName, mimeType: asset.mimeType, readOnly: input.readOnly === true, currentVersion, capabilities: input.capabilities };
   const handlers: KnowledgeEditorSessionHandlers = {
-    readWorkingAsset: async () => { const latest = await db().getLatestKnowledgeAssetVersion(asset.id); currentVersion = latest.version; return { bytesBase64: base64FromBytes(await fs.readFile(latest.storagePath)), fileName: asset.originalName, mimeType: asset.mimeType, version: currentVersion }; },
-    saveWorkingAsset: async (payload) => {
+    getAssetMetadata: async (): Promise<KnowledgeEditorAssetMetadata> => {
       const latest = await db().getLatestKnowledgeAssetVersion(asset.id);
-      if (latest.version !== payload.expectedVersion) throw new Error('KNOWLEDGE_EDITOR_VERSION_CONFLICT');
+      currentVersion = latest.version;
+      context.currentVersion = currentVersion;
+      return {
+        assetHandle: asset.id,
+        fileName: asset.originalName,
+        mimeType: asset.mimeType,
+        extension: asset.extension,
+        sizeBytes: latest.sizeBytes,
+        hash: latest.hash,
+        version: latest.version,
+      };
+    },
+    readWorkingAsset: async () => { const latest = await db().getLatestKnowledgeAssetVersion(asset.id); currentVersion = latest.version; return { bytesBase64: base64FromBytes(await fs.readFile(latest.storagePath)), fileName: asset.originalName, mimeType: asset.mimeType, version: currentVersion }; },
+    saveWorkingAsset: async (payload) => knowledgeAssetSaveCoordinator.run(asset.id, async () => {
+      const latest = await db().getLatestKnowledgeAssetVersion(asset.id);
+      if (latest.version !== payload.expectedVersion)
+        throw new PluginApiError('VERSION_CONFLICT', 'KNOWLEDGE_EDITOR_VERSION_CONFLICT', {
+          assetHandle: asset.id,
+          expectedVersion: payload.expectedVersion,
+          actualVersion: latest.version,
+          actualHash: latest.hash,
+        });
       const bytes = bytesFromBase64(payload.bytesBase64);
       if (!bytes.length) throw new Error('KNOWLEDGE_EDITOR_EMPTY_ASSET');
       if (bytes.length > await maxBytes()) throw new Error('KNOWLEDGE_EDITOR_ASSET_TOO_LARGE');
@@ -76,8 +113,40 @@ export async function createKnowledgeEditorSession(input: { pluginId: string; ed
         if (next.storagePath === finalPath) emitKnowledgeEvent('knowledge.updated', input.pageId);
         return { assetHandle: asset.id, version: next.version, hash };
       } catch (error) { await fs.rm(tempPath, { force: true }).catch((): void => undefined); await fs.rm(finalPath, { force: true }).catch((): void => undefined); throw error; }
-    },
-    saveDerivedContent: async (derived) => { const nextProperties = { ...properties, schema: 'guyantools.external-editor-page', version: 1, pluginId: input.pluginId, editorId: input.editorId, formatId: input.formatId, originalAssetId: asset.id, workingAssetId: asset.id, currentVersion, derivedText: derived.contentText, derivedMarkdown: derived.contentMarkdown, pluginSchemaVersion: derived.pluginSchemaVersion, updatedAt: new Date().toISOString() }; await db().updateKnowledgePage(input.pageId, { contentText: derived.contentText, contentMarkdown: derived.contentMarkdown ?? '', propertiesJson: JSON.stringify(nextProperties) }); emitKnowledgeEvent('knowledge.updated', input.pageId); },
+    }),
+    saveDerivedContent: async (derived) => knowledgeAssetSaveCoordinator.run(asset.id, async () => {
+      const latest = await db().getLatestKnowledgeAssetVersion(asset.id);
+      if (derived.expectedVersion !== undefined && latest.version !== derived.expectedVersion)
+        throw new PluginApiError('VERSION_CONFLICT', 'KNOWLEDGE_EDITOR_VERSION_CONFLICT', {
+          assetHandle: asset.id,
+          expectedVersion: derived.expectedVersion,
+          actualVersion: latest.version,
+          actualHash: latest.hash,
+        });
+      const nextProperties = {
+        ...properties,
+        schema: 'guyantools.external-editor-page',
+        version: 1,
+        pluginId: input.pluginId,
+        editorId: input.editorId,
+        formatId: input.formatId,
+        originalAssetId: asset.id,
+        workingAssetId: asset.id,
+        currentVersion: latest.version,
+        derivedText: derived.contentText,
+        derivedMarkdown: derived.contentMarkdown,
+        pluginSchemaVersion: derived.pluginSchemaVersion,
+        updatedAt: new Date().toISOString(),
+      };
+      await db().updateKnowledgePage(input.pageId, {
+        contentText: derived.contentText,
+        contentMarkdown: derived.contentMarkdown ?? '',
+        propertiesJson: JSON.stringify(nextProperties),
+      });
+      currentVersion = latest.version;
+      context.currentVersion = currentVersion;
+      emitKnowledgeEvent('knowledge.updated', input.pageId);
+    }),
     exportFile: async (payload) => { const result = await dialog.showSaveDialog({ defaultPath: payload.fileName, filters: [{ name: payload.mimeType, extensions: [path.extname(payload.fileName).replace('.', '') || 'bin'] }] }); if (result.canceled || !result.filePath) return ''; await fs.writeFile(result.filePath, bytesFromBase64(payload.bytesBase64)); return path.basename(result.filePath); },
     setDirty: async () => undefined,
     setReady: async () => undefined,

@@ -15,19 +15,36 @@ export async function checkBundle(id) {
   assert.equal(manifest.workerRuntime, 'pooled');
   assert.equal(manifest.executionApiVersion, 1);
   assert.deepEqual(manifest.entry, {worker:'dist/worker.js'});
-  assert.deepEqual(Object.keys(manifest.contributes).sort(), ['pages','widgets']);
+ assert.deepEqual(Object.keys(manifest.contributes).sort(), ['knowledgeEditors','pages','widgets']);
+ assert.deepEqual(manifest.contributes.knowledgeEditors.map(editor=>editor.id), ['excalidraw']);
   assert.deepEqual([page.id, widget.pageId, widget.id, widget.render, widget.remoteUiVersion], ['editor','editor',id,'remote',1]);
   assert.deepEqual(bundle.widgets, {[id]:widget.entry});
   assert.equal(bundle.workerSha256,createHash('sha256').update(worker).digest('hex'));
   assert.deepEqual((await readdir('dist')).sort(),['guyantools.plugin.json','worker.bundle.json','worker.js']);
-  const forbidden = new RegExp([['window','pluginAPI'].join('.'), ['knowledge','Editor'].join(''), ['<','iframe'].join(''), ['worker','html'].join('.')].join('|'), 'i');
+   const forbidden = new RegExp([['window','pluginAPI'].join('.'), ['<','iframe'].join(''), ['worker','html'].join('.')].join('|'), 'i');
   assert.doesNotMatch(worker.toString(), forbidden);
 }
 const flatten = node => node ? [node,...(node.children ?? []).flatMap(flatten)] : [];
 
-export async function start(t, storage = {}) {
+const b64 = text => Buffer.from(text, 'utf8').toString('base64');
+
+export async function start(t, storage = {}, knowledge) {
   const {activate} = await import('data:text/javascript;base64,'+ worker.toString('base64'));
   const mock = createPluginMock({pluginId:manifest.id, permissions:manifest.permissions, storage});
+  const knowledgeCalls = [];
+  if (knowledge) {
+    mock.api.knowledgeEditor.forSession = () => ({
+      getDocumentContext: async () => ({ pageHandle: 'page', assetHandle: 'asset', formatId: 'excalidraw', fileName: knowledge.fileName, mimeType: knowledge.mimeType, readOnly: false, currentVersion: knowledge.version ?? 1 }),
+      getAssetMetadata: async () => ({ assetHandle: 'asset', fileName: knowledge.fileName, mimeType: knowledge.mimeType, extension: '.excalidraw', sizeBytes: Buffer.byteLength(knowledge.content), hash: 'hash', version: knowledge.version ?? 1 }),
+      readWorkingAsset: async () => ({ bytesBase64: b64(knowledge.content), fileName: knowledge.fileName, mimeType: knowledge.mimeType, version: knowledge.version ?? 1 }),
+      saveWorkingAsset: async input => { knowledgeCalls.push(['saveWorkingAsset', input]); knowledge.content = Buffer.from(input.bytesBase64, 'base64').toString('utf8'); knowledge.version = (knowledge.version ?? 1) + 1; return { assetHandle: 'asset', version: knowledge.version, hash: 'next' }; },
+      saveDerivedContent: async input => { knowledgeCalls.push(['saveDerivedContent', input]); },
+      exportFile: async input => { knowledgeCalls.push(['exportFile', input]); return input.fileName; },
+      setDirty: async dirty => { knowledgeCalls.push(['setDirty', dirty]); },
+      setReady: async input => { knowledgeCalls.push(['setReady', input]); },
+      onLibraryImport: () => () => {},
+    });
+  }
   const controller = new AbortController();
   t.after(()=>{controller.abort();mock.dispose()});
   await activate(mock.api,{...await mock.api.getContext(),runtime:manifest.runtime},controller.signal);
@@ -35,7 +52,7 @@ export async function start(t, storage = {}) {
 
   async function mount(sessionId, widgetId) {
     const isPage = widgetId.startsWith('page:');
-    mock.dispatchRemote({type:'mount',version:1,pluginId:manifest.id, sessionId, instanceId:sessionId, widgetId, width:isPage?860:270,height:isPage?600:160,colSpan:3,rowSpan:2,visible:true,interactive:true,theme:'light',locale:'zh'});
+    mock.dispatchRemote({type:'mount',version:1,pluginId:manifest.id, sessionId, instanceId:sessionId, widgetId, width:isPage?860:270,height:isPage?600:160,colSpan:3,rowSpan:2,visible:true,interactive:true,theme:'light',locale:'zh', ...(knowledge && isPage ? { knowledgeEditor: { editorSessionToken: 'token-1', knowledgePageId: 'page', assetId: 'asset', editorId: 'excalidraw', formatId: 'excalidraw' } } : {})});
     // The SDK applies and validates every snapshot and patch and acknowledges its revision.
     const tree = () => mock.remoteTree(sessionId);
     const nodes = () => flatten(tree()?.root);
@@ -59,7 +76,7 @@ export async function start(t, storage = {}) {
   }
   const card = await mount('card',widget.id);
   const editor = await mount('page','page:'+page.id);
-  return {card,editor,mock,async reopen(){
+  return {card,editor,mock,knowledgeCalls,async reopen(){
     mock.dispatchRemote({type:'dispose',sessionId:'page'});
     mock.dispatchRemote({type:'dispose',sessionId:'card'});
     controller.abort();

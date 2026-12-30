@@ -13,10 +13,34 @@
   "workerRuntime": "pooled",
   "executionApiVersion": 1,
   "entry": { "worker": "dist/worker.js" },
-  "permissions": ["ui.contribute", "storage.self"],
+  "permissions": ["ui.contribute", "storage.self", "files.read", "files.write"],
   "capabilities": [],
   "contributes": {
     "pages": [{ "id": "editor", "title": "文本草稿编辑器", "routePath": "/plugins/runtime/guyantools.knowledge-text/editor" }],
+    "knowledgeEditors": [{
+      "id": "text",
+      "title": "文本编辑器",
+      "description": "编辑 Knowledge 中的纯文本和 Markdown 文档。",
+      "pageId": "editor",
+      "workerRequired": true,
+      "formats": [
+        {
+          "id": "text",
+          "displayName": "纯文本",
+          "extensions": [".txt", ".log", ".csv", ".json", ".xml"],
+          "mimeTypes": ["text/plain", "application/json", "application/xml"],
+          "capabilities": ["open", "preview", "import", "export"]
+        },
+        {
+          "id": "markdown",
+          "displayName": "Markdown",
+          "extensions": [".md", ".markdown"],
+          "mimeTypes": ["text/markdown"],
+          "capabilities": ["open", "preview", "import", "export"]
+        }
+      ],
+      "capabilities": ["open", "edit", "save", "derive"]
+    }],
     "widgets": [{
       "id": "text-summary",
       "target": "home",

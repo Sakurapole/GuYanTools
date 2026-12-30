@@ -50,3 +50,13 @@ test('rejects invalid XML and preserves foreign attributes while editing pasted 
  assert.match(p.value('xml'),/custom="keep"/);
  p.click('save');await card.wait(()=>card.text().includes("user's label"));
 });
+
+test('uses the scoped Knowledge asset adapter when a session is mounted',async t=>{
+ const knowledge={fileName:'diagram.drawio',mimeType:'application/vnd.jgraph.mxfile',content:'<mxfile><diagram name="图表"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/></root></mxGraphModel></diagram></mxfile>',version:1};
+ const {editor:p,knowledgeCalls}=await start(t,{},knowledge);
+ await p.wait(()=>p.find('xml').tag==='textarea');
+ p.click('add-node');
+ p.click('save');
+ await p.wait(()=>knowledgeCalls.some(([name])=>name==='saveWorkingAsset'));
+ assert.ok(knowledgeCalls.some(([name])=>name==='saveDerivedContent'));
+});
