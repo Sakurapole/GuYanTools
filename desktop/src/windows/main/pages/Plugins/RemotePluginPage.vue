@@ -1,18 +1,33 @@
 <script setup lang="ts">
 import { onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue';
 import type { RemoteHostApi } from '@guyantools/plugin-sdk';
+import type { MotionHost } from '../../widgets/home/motion/binding';
 import { useContextMenu } from '../../composables/useContextMenu';
 import {
   remoteWidgetSession,
   type ConnectionState,
 } from '../../widgets/home/remote_widget_session';
 import { useConfirmDialog } from '../../composables/useConfirmDialog';
-import UiButton from '../../components/ui/UiButton.vue';
-import PluginSurfaceNotice from './PluginSurfaceNotice.vue';
-import { surfaceError, type SurfaceIssue, type PageHostApi } from './plugin_surface';
+import {
+  notifyPluginSurfaceError,
+  surfaceError,
+  type SurfaceIssue,
+  type PageHostApi,
+} from './plugin_surface';
 
-const props = defineProps<{ pluginId: string; pageId: string }>();
-const emit = defineEmits<{ edited: [] }>();
+const props = defineProps<{
+  pluginId: string;
+  pageId: string;
+  pageTarget?: string;
+  knowledgeEditor?: {
+    editorSessionToken: string;
+    knowledgePageId: string;
+    assetId: string;
+    editorId: string;
+    formatId: string;
+  };
+}>();
+const emit = defineEmits<{ edited: []; dirty: [value: boolean] }>();
 const host = ref<HTMLElement>();
 const status = ref<'loading' | 'ready' | 'error'>('loading');
 const { visible: confirming } = useConfirmDialog();
@@ -35,20 +50,44 @@ let active = true;
 let intersecting = typeof IntersectionObserver === 'undefined';
 let overlay = false;
 let focused = true;
+let mountError: unknown;
+let surfaceErrorNotified = false;
 
-function transport(): RemoteHostApi {
+function setStatus(
+  nextStatus: 'loading' | 'ready' | 'error',
+  reason?: 'upgrade' | 'unavailable' | 'disabled'
+) {
+  status.value = nextStatus;
+  if (nextStatus !== 'error' || surfaceErrorNotified) return;
+  if (reason === 'upgrade') issue = 'upgrade';
+  else if (reason === 'unavailable' || reason === 'disabled') issue = 'unavailable';
+  notifyPluginSurfaceError(issue, props.pluginId, mountError);
+  surfaceErrorNotified = true;
+}
+
+function transport(): RemoteHostApi & MotionHost {
   const api: PageHostApi = window.pluginHostApi;
   return {
     async mountRemoteWidget({ pluginId, widgetId, width, height }) {
       try {
         if (!api.mountRemotePage) throw new Error('RUNTIME_INCOMPATIBLE');
-        return await api.mountRemotePage({ pluginId, pageId: widgetId, width, height });
+        return await api.mountRemotePage({
+          pluginId,
+          pageId: props.pageId || widgetId,
+          width,
+          height,
+          ...(props.pageTarget ? { pageTarget: props.pageTarget } : {}),
+          ...(props.knowledgeEditor ? { knowledgeEditor: props.knowledgeEditor } : {}),
+        });
       } catch (error) {
+        mountError = error;
         issue = surfaceError(error);
         throw error;
       }
     },
     sendRemoteWidget: api.sendRemoteWidget,
+    motionProject: api.motionProject,
+    motionDirty: (dirty) => emit('dirty', dirty),
     readRemoteWidgetAsset: api.readRemoteWidgetAsset,
     onRemoteWidgetFrame: api.onRemoteWidgetFrame,
   };
@@ -73,8 +112,8 @@ function sync() {
     session = remoteWidgetSession(
       el.shadowRoot!,
       transport(),
-      (state) => {
-        status.value = state;
+      (state, reason) => {
+        setStatus(state, reason);
       },
       (state) => {
         connection.value = state;
@@ -91,14 +130,6 @@ function sync() {
   if (visible) session?.resize(size);
 }
 
-function retry() {
-  session?.dispose();
-  session = undefined;
-  issue = 'failed';
-  connection.value = 'connected';
-  status.value = 'loading';
-  sync();
-}
 function focusWindow() {
   focused = true;
   sync();
@@ -108,8 +139,10 @@ function blurWindow() {
   sync();
 }
 function trackEdit(event: Event) {
-  const field = event.target;
+  const field = event.composedPath()[0];
   if (host.value?.inert) return;
+  // Media projects report dirty state and a durable save from the trusted surface.
+  if (host.value?.shadowRoot?.querySelector('gt-motion-canvas')) return;
   if (
     field instanceof HTMLTextAreaElement ||
     (field instanceof HTMLInputElement &&
@@ -179,11 +212,7 @@ onBeforeUnmount(() => {
     >
       {{ notices[connection] }}
     </div>
-    <PluginSurfaceNotice v-if="status === 'error'" :issue="issue" :plugin-id="pluginId">
-      <template #actions>
-        <UiButton v-if="issue === 'failed'" size="sm" @click="retry">重试</UiButton>
-      </template>
-    </PluginSurfaceNotice>
+    <div v-if="status === 'error'" class="remote-plugin-page__surface-failed" role="status" />
   </div>
 </template>
 

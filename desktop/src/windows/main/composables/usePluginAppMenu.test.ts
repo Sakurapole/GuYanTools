@@ -9,6 +9,7 @@ import { usePluginAppMenu } from './usePluginAppMenu';
 const summary: PluginContributionsSummary = {
   pages: [],
   widgets: [],
+  desktopWidgets: [],
   commands: [],
   shortcuts: [],
   backgroundTasks: [],

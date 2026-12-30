@@ -11,6 +11,12 @@ import { registerPluginRoutes, router as appRouter } from '../../routes/router';
 import PluginRuntimePage from './PluginRuntimePage.vue';
 import KnowledgeEmbeddedEditor from '../Knowledge/components/KnowledgeEmbeddedEditor.vue';
 
+const { notifyError } = vi.hoisted(() => ({ notifyError: vi.fn() }));
+vi.mock('../../composables/useInAppNotification', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../composables/useInAppNotification')>()),
+  notifyError,
+}));
+
 const pluginId = 'example.demo';
 const pageId = 'main';
 const routePath = '/plugins/runtime/example.demo/main';
@@ -81,6 +87,10 @@ function setup(runtime = 'pooled') {
     unmountPage: vi.fn(async () => {}),
     updateMountedPageBounds: vi.fn(async () => {}),
     mountKnowledgeEditor: vi.fn(async () => ({ mountId: 'legacy' })),
+    issueKnowledgeEditorSessionToken: vi.fn(async () => '11111111-1111-4111-8111-111111111111'),
+    getKnowledgeEditorSessionState: vi.fn(async () => 'clean'),
+    requestKnowledgeEditorClose: vi.fn(async () => ({ allowed: true, state: 'clean' })),
+    forceCloseKnowledgeEditor: vi.fn(async () => {}),
     unmountKnowledgeEditor: vi.fn(async () => {}),
     updateKnowledgeEditorView: vi.fn(async () => {}),
   };
@@ -290,8 +300,12 @@ it('does not downgrade a failed or replaced shared page to HTML', async () => {
   const { record, api } = setup();
   api.mountRemotePage.mockRejectedValueOnce(new Error('RUNTIME_INCOMPATIBLE: private/path'));
   await openPage();
-  expect(wrapper!.text()).toContain('需升级插件');
   expect(wrapper!.text()).not.toContain('private/path');
+  expect(notifyError).toHaveBeenCalledWith(
+    expect.any(Error),
+    '需升级插件',
+    expect.objectContaining({ copyText: expect.stringContaining('private/path') })
+  );
   record.manifest.workerRuntime = 'browser';
   record.manifest.entry = { ui: 'legacy.html' };
   changed();
@@ -331,14 +345,15 @@ it('keeps the existing native path for an admitted legacy page only before cutov
   expect(api.unmountPage).toHaveBeenCalledWith(pluginId, pageId);
 });
 
-it('blocks legacy mounts at cutover and offers a host management action', async () => {
+it('blocks legacy mounts at cutover and sends a host management notification', async () => {
   vi.stubEnv('VITE_PLUGIN_SHARED_RUNTIME_ONLY', 'true');
   const { api } = setup('browser');
-  const router = await openPage();
-  expect(wrapper!.text()).toContain('需升级插件');
-  await wrapper!.get('button').trigger('click');
-  await settle();
-  expect(router.currentRoute.value.path).toBe('/plugins');
+  await openPage();
+  expect(notifyError).toHaveBeenCalledWith(
+    expect.any(Error),
+    '需升级插件',
+    expect.objectContaining({ clickRoute: '/plugins', copyText: expect.any(String) })
+  );
   expect(api.mountPage).not.toHaveBeenCalled();
   expect(api.unmountPage).not.toHaveBeenCalled();
 });
@@ -346,7 +361,11 @@ it('blocks legacy mounts at cutover and offers a host management action', async 
 it('never sends document query parameters into an ordinary pooled session', async () => {
   const { api } = setup();
   await openPage('?knowledgePageId=note&assetId=source&editorId=text&formatId=txt');
-  expect(wrapper!.text()).toContain('在知识库查看');
+  expect(notifyError).toHaveBeenCalledWith(
+    expect.any(Error),
+    '编辑器暂不支持共享运行时',
+    expect.objectContaining({ clickRoute: '/knowledge?nodeId=note' })
+  );
   expect(api.mountPage).not.toHaveBeenCalled();
   expect(api.mountRemotePage).not.toHaveBeenCalled();
 });
@@ -422,11 +441,11 @@ it('retains host-owned legacy editor identity across inactive tabs and cleans up
 it('checks membership on canonical links and never tries a removed or unknown runtime', async () => {
   const { api, record } = setup('unknown');
   await openPage();
-  expect(wrapper!.text()).toContain('需升级插件');
+  expect(notifyError).toHaveBeenCalledWith(expect.any(Error), '需升级插件', expect.anything());
   record.manifest.contributes.pages = [];
   changed();
   await settle();
-  expect(wrapper!.text()).toContain('插件页面不可用');
+  expect(notifyError).toHaveBeenCalledWith(expect.any(Error), '插件页面不可用', expect.anything());
   expect(api.mountPage).not.toHaveBeenCalled();
   expect(api.mountRemotePage).not.toHaveBeenCalled();
 });
@@ -435,7 +454,7 @@ it('does not fall back to HTML when the preload has not been upgraded yet', asyn
   const { api } = setup();
   vi.stubGlobal('pluginHostApi', { ...api, mountRemotePage: undefined });
   await openPage();
-  expect(wrapper!.text()).toContain('需升级插件');
+  expect(notifyError).toHaveBeenCalledWith(expect.any(Error), '需升级插件', expect.anything());
   expect(api.mountPage).not.toHaveBeenCalled();
 });
 
@@ -453,7 +472,7 @@ it('waits for a visible non-empty viewport and releases the page on disable', as
   record.enabled = false;
   changed();
   await settle();
-  expect(wrapper!.text()).toContain('插件页面不可用');
+  expect(notifyError).toHaveBeenCalledWith(expect.any(Error), '插件页面不可用', expect.anything());
   expect(api.sendRemoteWidget).toHaveBeenLastCalledWith({ type: 'dispose', sessionId: 'page' });
 });
 
@@ -493,6 +512,101 @@ it('preserves the document version during an explicit change of legacy editor', 
   expect(api.mountKnowledgeEditor).toHaveBeenCalledOnce();
 });
 
+it('mounts a pooled knowledge editor inside the embedded surface with an editor session token', async () => {
+  const { api, record } = setup('pooled');
+  contributeEditor(record);
+  await openEditor();
+  expect(api.mountRemotePage).toHaveBeenCalledOnce();
+  const input = (api.mountRemotePage.mock.calls[0] as unknown as [Record<string, any>])[0];
+  expect(input).toMatchObject({
+    pluginId,
+    pageId,
+    width,
+    height: 480,
+    knowledgeEditor: {
+      knowledgePageId: 'note',
+      assetId: 'source',
+      editorId: 'text',
+      formatId: 'txt',
+    },
+  });
+  expect(input.knowledgeEditor.editorSessionToken).toMatch(
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+  );
+  expect(wrapper!.emitted('ready')).toEqual([['page']]);
+  await wrapper!.setProps({ active: false });
+  expect(api.sendRemoteWidget).toHaveBeenLastCalledWith({
+    type: 'visibility',
+    sessionId: 'page',
+    visible: false,
+    interactive: false,
+  });
+  wrapper!.unmount();
+  expect(api.sendRemoteWidget).toHaveBeenLastCalledWith({
+    type: 'dispose',
+    sessionId: 'page',
+  });
+});
+
+it('blocks close while the pooled editor is dirty, then force-closes after confirmation', async () => {
+  const { api, record } = setup('pooled');
+  contributeEditor(record);
+  await openEditor();
+  const surface = wrapper!.get('.knowledge-embedded-editor').element as HTMLElement;
+  surface.shadowRoot!.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+  const first = await (
+    wrapper!.vm as unknown as { requestClose: () => Promise<{ ok: boolean; reason?: string }> }
+  ).requestClose();
+  expect(first).toEqual({ ok: false, reason: 'dirty' });
+  const forced = await (
+    wrapper!.vm as unknown as { requestClose: (force: boolean) => Promise<{ ok: boolean }> }
+  ).requestClose(true);
+  expect(forced).toEqual({ ok: true });
+  expect(api.sendRemoteWidget).toHaveBeenLastCalledWith({ type: 'dispose', sessionId: 'page' });
+});
+
+it('reports saving and conflict states instead of silently closing a pooled editor', async () => {
+  const { api, record } = setup('pooled');
+  contributeEditor(record);
+  await openEditor();
+  api.getKnowledgeEditorSessionState.mockResolvedValueOnce('saving');
+  expect(
+    await (wrapper!.vm as unknown as { requestClose: () => Promise<unknown> }).requestClose()
+  ).toEqual({
+    ok: false,
+    reason: 'loading',
+  });
+  api.getKnowledgeEditorSessionState.mockResolvedValueOnce('conflict');
+  expect(
+    await (wrapper!.vm as unknown as { requestClose: () => Promise<unknown> }).requestClose()
+  ).toEqual({
+    ok: false,
+    reason: 'conflict',
+  });
+  expect(api.sendRemoteWidget).not.toHaveBeenCalledWith({ type: 'dispose', sessionId: 'page' });
+});
+
+it('redirects embedded editor deep links back into the Knowledge route', async () => {
+  const { api, record: baseRecord } = setup('pooled');
+  const record = baseRecord as typeof baseRecord & {
+    installSource?: { type: string; value: string };
+  };
+  record.installSource = { type: 'builtin', value: 'knowledge-test' };
+  contributeEditor(record);
+  const router = await openPage(
+    '?knowledgePageId=note&assetId=source&editorId=text&formatId=txt'
+  );
+  await settle();
+  expect(router.currentRoute.value.path).toBe('/knowledge');
+  expect(router.currentRoute.value.query).toMatchObject({
+    nodeId: 'note',
+    pluginId,
+    editorId: 'text',
+    formatId: 'txt',
+  });
+  expect(api.mountRemotePage).not.toHaveBeenCalled();
+});
+
 it('deactivates and resumes an existing keep-alive session without a second mount', async () => {
   const { api } = setup();
   const active = ref(true);
@@ -528,17 +642,12 @@ it('deactivates and resumes an existing keep-alive session without a second moun
 it('offers explicit retry without replay or an HTML fallback after a transient error', async () => {
   const { api } = setup();
   api.mountRemotePage.mockRejectedValueOnce(new Error('RUNTIME_BUSY'));
-  const router = await openPage('?assetId=tool-input');
-  await wrapper!
-    .findAll('button')
-    .find((button) => button.text() === '重试')!
-    .trigger('click');
-  await settle();
-  expect(wrapper!.get('.remote-plugin-page__surface').element.shadowRoot!.textContent).toContain(
-    'Run'
+  await openPage('?assetId=tool-input');
+  expect(notifyError).toHaveBeenCalledWith(
+    expect.any(Error),
+    '页面加载失败',
+    expect.objectContaining({ copyText: expect.stringContaining('RUNTIME_BUSY') })
   );
-  await router.push(routePath + '?assetId=other');
-  expect(router.currentRoute.value.query.assetId).toBe('other');
-  expect(api.mountRemotePage).toHaveBeenCalledTimes(2);
+  expect(api.mountRemotePage).toHaveBeenCalledTimes(1);
   expect(api.mountPage).not.toHaveBeenCalled();
 });

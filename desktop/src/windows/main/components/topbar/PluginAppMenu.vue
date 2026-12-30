@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { usePluginAppMenu } from '../../composables/usePluginAppMenu';
-import UiButton from '../ui/UiButton.vue';
+import UiIconButton from '../ui/UiIconButton.vue';
 import UiMenu from '../ui/UiMenu.vue';
 import UiMenuItem from '../ui/UiMenuItem.vue';
 
@@ -12,7 +12,7 @@ const props = withDefaults(
     hideTrigger?: boolean;
     overlayPosition?: { x: number; y: number };
   }>(),
-  { hostOverlay: false, overlayOpen: false, hideTrigger: false, overlayPosition: () => ({ x: 0, y: 0 }) }
+  { hostOverlay: false, overlayOpen: false, hideTrigger: false }
 );
 const emit = defineEmits<{ openHostOverlay: []; closeHostOverlay: [] }>();
 const trigger = ref<HTMLElement | null>(null);
@@ -61,12 +61,6 @@ watch(() => props.overlayOpen, (open) => {
   else menu.close();
 }, { immediate: true });
 
-watch(
-  () => props.overlayPosition,
-  (next) => { (position.value = next); },
-  { deep: true, immediate: true }
-);
-
 onMounted(() => {
   window.addEventListener('resize', handleViewportChange);
   window.addEventListener('scroll', handleViewportChange, true);
@@ -80,16 +74,29 @@ onBeforeUnmount(() => {
 
 <template>
   <span ref="trigger" class="plugin-app-menu">
-    <UiButton
+    <UiIconButton
       v-if="!hideTrigger"
       class="plugin-app-menu__trigger"
       variant="ghost"
-      size="sm"
-      type="button"
+      size="lg"
+      shape="square"
+      title="插件"
+      aria-label="插件"
+      :active="menu.visible.value || overlayOpen"
       :aria-expanded="menu.visible.value || overlayOpen"
       aria-haspopup="menu"
       @click="toggle"
-    >插件</UiButton>
+    >
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path
+          d="M12 7V5a2 2 0 1 1 4 0v2h4a1 1 0 0 1 1 1v4h-2a2 2 0 1 0 0 4h2v4a1 1 0 0 1-1 1h-4v-2a2 2 0 1 0-4 0v2H8a1 1 0 0 1-1-1v-4H5a2 2 0 1 1 0-4h2V8a1 1 0 0 1 1-1z"
+          stroke="currentColor"
+          stroke-width="1.6"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+      </svg>
+    </UiIconButton>
   </span>
   <Teleport v-if="!hostOverlay || overlayOpen" to="body">
     <UiMenu
@@ -112,12 +119,7 @@ onBeforeUnmount(() => {
 <style lang="scss" scoped>
 .plugin-app-menu {
   display: inline-flex;
-  align-items: center;
+  align-items: stretch;
   -webkit-app-region: no-drag;
-}
-
-.plugin-app-menu__trigger {
-  min-height: 28px;
-  color: var(--ui-text-primary);
 }
 </style>

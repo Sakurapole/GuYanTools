@@ -1,10 +1,16 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { nativeWindowActions } from './native_window_actions';
-import type { NativeRuntimeHandleSummary, NativeWindowAction } from '@/contracts/native_runtime';
+import { nativeWindowActions, runWindowAction, type PanelAction } from './native_window_actions';
+import { isBuiltinDesktop } from '@/contracts/desktop_widgets';
+import { isBuiltinNativeFeature } from '@/contracts/builtin_native';
+import type { NativeRuntimeHandleSummary } from '@/contracts/native_runtime';
 import { useRouter } from 'vue-router';
 import { registerPluginRoutes } from '../../routes/router';
-import { getPluginStartupPage, supportsStandaloneWindow } from '@/contracts/plugin_host';
+import {
+  getPluginStartupPage,
+  supportsRuntimeStartup,
+  supportsStandaloneWindow,
+} from '@/contracts/plugin_host';
 import { useGlobalStore } from '../../stores/global_store';
 import { topbarHeight } from '../../constants/layout';
 import type {
@@ -15,6 +21,7 @@ import type {
   PluginInstallProgress,
   PluginPageDescriptor,
   PluginDevSession,
+  LocalPluginUpdateInfo,
 } from '@/contracts/plugin_host';
 import type { JobRecord } from '@/contracts/plugin_media';
 import UiButton from '../../components/ui/UiButton.vue';
@@ -51,10 +58,10 @@ import { serializeApprovedPermissions } from './plugin_install_serialization';
 const PluginWorkflowEditor = defineAsyncComponent(() => import('./PluginWorkflowEditor.vue'));
 const PluginPlayground = defineAsyncComponent(() => import('./PluginPlayground.vue'));
 type PluginTab = 'installed' | 'marketplace' | 'workflows' | 'playground';
-type InstallMethod = 'npm' | 'local' | 'git';
+type InstallMethod = 'npm' | 'local' | 'zip' | 'git';
 type PluginViewMode = 'cards' | 'list';
 type PluginStatusFilter = 'all' | 'enabled' | 'updatable' | 'disabled';
-type PluginCategory = 'all' | 'devops' | 'productivity' | 'ai' | 'network';
+type PluginCategory = 'all' | 'devops' | 'productivity' | 'network';
 type MarketplaceSort = 'catalog' | 'version' | 'name';
 type PluginDetailTab = 'overview' | 'permissions' | 'changelog' | 'settings';
 
@@ -90,11 +97,13 @@ const detailDrawerVisible = ref(false);
 const detailTab = ref<PluginDetailTab>('overview');
 const plugins = ref<InstalledPluginRecord[]>([]);
 const pages = ref<PluginPageDescriptor[]>([]);
+const localUpdates = ref<LocalPluginUpdateInfo[]>([]);
 const marketplaces = ref<MarketplaceCacheRecord[]>([]);
 const jobsByPlugin = ref<Record<string, JobRecord[]>>({});
 const packageName = ref('');
 const localPath = ref('');
 const localDevPath = ref('');
+const zipPath = ref('');
 const gitUrl = ref('');
 const gitRef = ref('');
 const gitRefType = ref<'branch' | 'tag' | 'commit'>('tag');
@@ -131,7 +140,7 @@ async function readOverviews() {
     result.status === 'fulfilled' ? [result.value] : []
   );
   if (results.some((result) => result.status === 'rejected'))
-    errorMessage.value = '部分市场目录不可用，请检查来源后重试。';
+    notifyError('部分市场目录不可用，请检查来源后重试。', '插件市场不可用');
 }
 function listingFor(plugin?: InstalledPluginRecord | null) {
   return overviews.value
@@ -140,9 +149,26 @@ function listingFor(plugin?: InstalledPluginRecord | null) {
 }
 const isBusy = ref(false);
 const isMarketplaceRefreshing = ref(false);
-const errorMessage = ref('');
-const pendingMarketplacePlugin = ref<MarketplacePluginSummary | null>(null);
+const pendingMarketplacePlugin = ref<
+  | (MarketplacePluginSummary & {
+      approvedPermissions?: InstalledPluginRecord['approvedPermissions'];
+    })
+  | null
+>(null);
 const pendingPermissionPlugin = ref<InstalledPluginRecord | null>(null);
+const permissionDialogPlugin = computed(
+  () => pendingMarketplacePlugin.value ?? pendingPermissionPlugin.value
+);
+const permissionDialogMode = computed<'install' | 'approve'>(() =>
+  pendingMarketplacePlugin.value ? 'install' : 'approve'
+);
+const permissionDialogRemote = computed(
+  () =>
+    Boolean(pendingMarketplacePlugin.value) ||
+    pendingPermissionPlugin.value?.installSource.type === 'npm' ||
+    pendingPermissionPlugin.value?.installSource.type === 'git' ||
+    pendingPermissionPlugin.value?.installSource.type === 'marketplace'
+);
 const _pendingLocalInstall = ref<{
   type: 'package' | 'local' | 'git';
   value: string;
@@ -164,7 +190,7 @@ const installProgressPercent = computed(() =>
 const installProgressLabel = computed(() =>
   installProgress.value ? installPhaseLabels[installProgress.value.phase] : ''
 );
-const marketplacePlugins = computed<MarketplacePluginSummary[]>(() => {
+const marketplacePlugins = computed<MarketplaceRelease[]>(() => {
   const query = marketplaceQuery.value.trim().toLowerCase();
   return (marketOverview.value?.listings ?? [])
     .map(
@@ -191,7 +217,9 @@ const sortedMarketplacePlugins = computed(() => {
 });
 const availableUpdates = computed(() =>
   plugins.value.filter(
-    (plugin) => plugin.installSource.type === 'marketplace' && listingFor(plugin)?.updateAvailable
+    (plugin) =>
+      (plugin.installSource.type === 'marketplace' && listingFor(plugin)?.updateAvailable) ||
+      localUpdateFor(plugin.manifest.id)?.changed === true
   )
 );
 const availableUpdateIds = computed(
@@ -207,9 +235,15 @@ const filteredPlugins = computed(() => {
           : plugin.enabled === (statusFilter.value === 'enabled'))) &&
       (categoryFilter.value === 'all' || getPluginCategory(plugin) === categoryFilter.value) &&
       (!query ||
-        [plugin.manifest.id, plugin.manifest.displayName, plugin.manifest.description ?? ''].some(
-          (value) => value.toLowerCase().includes(query)
-        ))
+        [
+          plugin.manifest.id,
+          plugin.manifest.displayName,
+          plugin.manifest.description ?? '',
+          ...(plugin.manifest.contributes?.desktopWidgets ?? []).flatMap((w) => [
+            '桌面组件',
+            w.title,
+          ]),
+        ].some((value) => value.toLowerCase().includes(query)))
   );
 });
 const paginatedPlugins = computed(() =>
@@ -218,13 +252,27 @@ const paginatedPlugins = computed(() =>
     installedPage.value * installedPageSize.value
   )
 );
-const marketplaceGridPlugins = computed(() => sortedMarketplacePlugins.value.slice(1));
 const paginatedMarketplacePlugins = computed(() =>
-  marketplaceGridPlugins.value.slice(
-    (marketplacePage.value - 1) * marketplacePageSize.value,
+  sortedMarketplacePlugins.value.slice(
+    marketplacePage.value === 1 ? 1 : (marketplacePage.value - 1) * marketplacePageSize.value,
     marketplacePage.value * marketplacePageSize.value
   )
 );
+function marketAction(plugin: MarketplaceRelease) {
+  if (plugin.compatibility === 'incompatible') return '查看兼容性';
+  const current = plugins.value.find((record) => record.manifest.id === plugin.id);
+  if (!current) return '查看详情';
+  if (
+    plugin.packageUrl &&
+    ['local', 'zip'].includes(current.installSource.type) &&
+    current.manifest.runtime === plugin.runtime &&
+    current.manifest.trustLevel === plugin.trustLevel
+  )
+    return '切换到市场版';
+  if (current.installSource.marketplaceId === marketOverview.value?.marketplaceId)
+    return listingFor(current)?.updateAvailable ? '查看更新' : '已安装 · 版本';
+  return '查看来源';
+}
 const mainTabs = computed(() => [
   { key: 'installed', label: `已安装插件 ${plugins.value.length}` },
   { key: 'marketplace', label: `插件市场 ${marketplacePlugins.value.length}` },
@@ -235,11 +283,11 @@ const categoryTabs = [
   { key: 'all', label: '全部' },
   { key: 'devops', label: '开发运维' },
   { key: 'productivity', label: '效率工具' },
-  { key: 'ai', label: 'AI 增强' },
   { key: 'network', label: '网络数据' },
 ];
 const installMethodTabs = [
   { key: 'local', label: '本地' },
+  { key: 'zip', label: 'ZIP' },
   { key: 'npm', label: 'NPM' },
   { key: 'git', label: 'Git' },
 ];
@@ -247,7 +295,7 @@ const detailTabs = computed(() => [
   { key: 'overview', label: '详情说明' },
   {
     key: 'permissions',
-    label: `沙盒权限 (${selectedPlugin.value?.manifest.permissions.length ?? 0})`,
+    label: `插件权限 (${selectedPlugin.value?.manifest.permissions.length ?? 0})`,
   },
   { key: 'changelog', label: '更新日志' },
   { key: 'settings', label: '插件设置' },
@@ -268,6 +316,8 @@ function installSourceLabel(plugin: InstalledPluginRecord): string {
   switch (plugin.installSource.type) {
     case 'local':
       return '本地安装';
+    case 'zip':
+      return 'ZIP 安装';
     case 'npm':
       return 'NPM 安装';
     case 'git':
@@ -275,7 +325,7 @@ function installSourceLabel(plugin: InstalledPluginRecord): string {
     case 'marketplace':
       return '市场安装';
     case 'builtin':
-      return '内置插件';
+      return isBuiltinNativeFeature(plugin) ? '内置功能' : '内置插件';
   }
 }
 
@@ -355,14 +405,17 @@ watch(filteredPlugins, () => {
     Math.max(1, Math.ceil(filteredPlugins.value.length / installedPageSize.value))
   );
 });
-watch(marketplaceGridPlugins, () => {
+watch(sortedMarketplacePlugins, () => {
   marketplacePage.value = Math.min(
     marketplacePage.value,
-    Math.max(1, Math.ceil(marketplaceGridPlugins.value.length / marketplacePageSize.value))
+    Math.max(1, Math.ceil(sortedMarketplacePlugins.value.length / marketplacePageSize.value))
   );
 });
 const selectedPlugin = computed(
   () => plugins.value.find((plugin) => plugin.manifest.id === selectedPluginId.value) ?? null
+);
+const selectedDesktopTitles = computed(() =>
+  selectedPlugin.value?.manifest.contributes?.desktopWidgets?.map((widget) => widget.title).join('、')
 );
 const selectedPluginPageOpenModes = computed(() =>
   (selectedPlugin.value?.manifest.contributes.pages ?? []).map((page) => ({
@@ -386,7 +439,6 @@ function comparePluginVersions(left: string, right: string): number {
 
 function getPluginCategory(plugin: InstalledPluginRecord): Exclude<PluginCategory, 'all'> {
   const permissions = plugin.manifest.permissions;
-  if (permissions.some((permission) => permission.startsWith('models.'))) return 'ai';
   if (permissions.some((permission) => /^(network|downloads|media)\./.test(permission)))
     return 'network';
   if (permissions.some((permission) => /^(system|tools|files)\./.test(permission))) return 'devops';
@@ -394,7 +446,7 @@ function getPluginCategory(plugin: InstalledPluginRecord): Exclude<PluginCategor
 }
 
 function categoryLabel(category: Exclude<PluginCategory, 'all'>): string {
-  return { devops: '开发运维', productivity: '效率工具', ai: 'AI 增强', network: '网络数据' }[
+  return { devops: '开发运维', productivity: '效率工具', network: '网络数据' }[
     category
   ];
 }
@@ -406,7 +458,21 @@ function pagesForPlugin(pluginId: string): PluginPageDescriptor[] {
 }
 
 function availableVersion(pluginId: string): string | undefined {
-  return listingFor(plugins.value.find((item) => item.manifest.id === pluginId))?.recommended;
+  return (
+    localUpdateFor(pluginId)?.availableVersion ??
+    listingFor(plugins.value.find((item) => item.manifest.id === pluginId))?.recommended
+  );
+}
+
+function localUpdateFor(pluginId: string): LocalPluginUpdateInfo | undefined {
+  return localUpdates.value.find((item) => item.pluginId === pluginId);
+}
+
+function updateLabel(pluginId: string): string {
+  const local = localUpdateFor(pluginId);
+  if (local?.changed && local.availableVersion === local.currentVersion) return '目录已变化';
+  const version = availableVersion(pluginId);
+  return version ? '可更新 v' + version : '可更新';
 }
 
 async function openPluginDirectory() {
@@ -422,6 +488,8 @@ async function openPluginDirectory() {
 const installPhaseLabels: Record<PluginInstallPhase, string> = {
   'resolving-marketplace': '正在解析市场条目',
   cloning: '正在下载插件仓库',
+  downloading: '正在下载市场安装包',
+  extracting: '正在解压插件 ZIP',
   validating: '正在校验插件清单与入口文件',
   activating: '正在激活插件版本',
   registering: '正在登记插件信息',
@@ -432,18 +500,27 @@ const installPhaseLabels: Record<PluginInstallPhase, string> = {
 const nativeRuntimes = ref<NativeRuntimeHandleSummary[]>([]);
 let removeNativeListener: (() => void) | undefined;
 
-async function controlNativeWindow(pluginId: string, action: NativeWindowAction) {
-  if (!window.pluginHostApi) return;
-  await runMutation(() => window.pluginHostApi!.controlNativeWindow(pluginId, action));
+async function controlNativeWindow(plugin: InstalledPluginRecord, action: PanelAction) {
+  const api = window.pluginHostApi;
+  if (!api || isBusy.value) return;
+  isBusy.value = true;
+  try {
+    await runWindowAction(api, plugin, action);
+  } catch (error) {
+    notifyError(error, '窗口操作失败');
+  } finally {
+    isBusy.value = false;
+  }
 }
 
 async function refresh() {
   if (!window.pluginHostApi) {
-    errorMessage.value = '插件服务不可用，请重启应用后重试';
+    notifyError('插件服务不可用，请重启应用后重试', '插件服务不可用');
     return;
   }
 
   plugins.value = await window.pluginHostApi.listPlugins();
+  localUpdates.value = await window.pluginHostApi.checkLocalPluginUpdates();
   nativeRuntimes.value = await window.pluginHostApi.listNativeRuntimes();
   const registeredPages = await window.pluginHostApi.listPages();
   pages.value = plugins.value.flatMap((plugin) =>
@@ -491,7 +568,16 @@ async function pickLocalPluginPath(target: 'install' | 'dev') {
     if (target === 'install') localPath.value = selected;
     else localDevPath.value = selected;
   } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : '打开文件选择器失败';
+    notifyError(error, '打开文件选择器失败');
+  }
+}
+
+async function pickPluginZip() {
+  if (isBusy.value || !window.pluginHostApi) return;
+  try {
+    const selected = await window.pluginHostApi.pickPluginZip();
+    if (selected) zipPath.value = selected;
+  } catch (error) {
     notifyError(error, '打开文件选择器失败');
   }
 }
@@ -504,14 +590,14 @@ async function reconnectLocalDevSession(plugin: InstalledPluginRecord) {
 }
 
 async function runMutation(task: () => Promise<void>) {
-  errorMessage.value = '';
   isBusy.value = true;
   try {
     await task();
     await refresh();
   } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : '插件操作失败';
-    notifyError(error, '插件操作失败');
+    if (error instanceof Error && error.message.endsWith('已取消插件安装')) {
+      installProgress.value = null;
+    } else notifyError(error, '插件操作失败');
   } finally {
     isBusy.value = false;
   }
@@ -536,6 +622,18 @@ function openPluginPage(page: PluginPageDescriptor) {
     barStore
   );
   void router.push(page.routePath);
+}
+
+function openEditorPage(pageId: string) {
+  const plugin = selectedPlugin.value;
+  if (!plugin?.enabled || plugin.status !== 'enabled') return;
+  const page = pagesForPlugin(plugin.manifest.id).find((item) => item.pageId === pageId);
+  if (!page) {
+    notifyError(new Error('请检查插件版本和权限后重试。'), '编辑器不可用');
+    return;
+  }
+  closePluginDetails();
+  openPluginPage(page);
 }
 
 function openInstallDrawer(method: InstallMethod = 'local') {
@@ -564,6 +662,7 @@ async function handleInstallPackage() {
   await runMutation(async () => {
     const record = await window.pluginHostApi!.installPluginFromPackage(value, []);
     packageName.value = '';
+    pendingMarketplacePlugin.value = null;
     pendingPermissionPlugin.value = record;
     installDrawerVisible.value = false;
   });
@@ -575,6 +674,19 @@ async function handleRegisterLocal() {
   await runMutation(async () => {
     const record = await window.pluginHostApi!.registerLocalPlugin(value, []);
     localPath.value = '';
+    pendingMarketplacePlugin.value = null;
+    pendingPermissionPlugin.value = record;
+    installDrawerVisible.value = false;
+  });
+}
+
+async function handleInstallZip() {
+  const value = zipPath.value.trim();
+  if (!value || !window.pluginHostApi) return;
+  await runInstall(async () => {
+    const record = await window.pluginHostApi!.installFromZip(value);
+    zipPath.value = '';
+    pendingMarketplacePlugin.value = null;
     pendingPermissionPlugin.value = record;
     installDrawerVisible.value = false;
   });
@@ -591,12 +703,14 @@ async function handleInstallGit() {
     });
     gitUrl.value = '';
     gitRef.value = '';
+    pendingMarketplacePlugin.value = null;
     pendingPermissionPlugin.value = record;
     installDrawerVisible.value = false;
   });
 }
 
 function requestApprovePermissions(plugin: InstalledPluginRecord) {
+  pendingMarketplacePlugin.value = null;
   pendingPermissionPlugin.value = plugin;
 }
 
@@ -639,31 +753,43 @@ async function confirmApprovePermissions(
   });
 }
 
-async function handleRefreshMarketplace() {
-  if (
-    !marketplaceId.value.trim() ||
-    !marketplaceUrl.value.trim() ||
-    !marketplaceRef.value.trim() ||
-    !window.pluginHostApi
-  )
+function cancelPermissionDialog() {
+  installSelection.value = null;
+  pendingMarketplacePlugin.value = null;
+  pendingPermissionPlugin.value = null;
+}
+
+async function confirmPermissionDialog(
+  approvedPermissions: import('@/contracts/plugin_host').PluginPermission[]
+) {
+  if (pendingMarketplacePlugin.value) {
+    pendingPermissionPlugin.value = null;
+    await confirmMarketplaceInstall(approvedPermissions);
     return;
-  errorMessage.value = '';
+  }
+  pendingMarketplacePlugin.value = null;
+  await confirmApprovePermissions(approvedPermissions);
+}
+
+async function handleRefreshMarketplace() {
+  if (!window.pluginHostApi) return;
   isMarketplaceRefreshing.value = true;
   try {
-    const source = {
-      id: marketplaceId.value.trim(),
-      url: marketplaceUrl.value.trim(),
-      ref: marketplaceRef.value.trim(),
-    };
-    const existing = marketOverview.value;
-    if (existing && existing.source === source.url && existing.ref === source.ref)
-      await window.pluginHostApi.checkMarketplaceUpdates(source.id);
-    else await window.pluginHostApi.refreshMarketplace(source);
+    if (marketplaceId.value.trim() && marketplaceUrl.value.trim() && marketplaceRef.value.trim()) {
+      const source = {
+        id: marketplaceId.value.trim(),
+        url: marketplaceUrl.value.trim(),
+        ref: marketplaceRef.value.trim(),
+      };
+      const existing = marketOverview.value;
+      if (existing && existing.source === source.url && existing.ref === source.ref)
+        await window.pluginHostApi.checkMarketplaceUpdates(source.id);
+      else await window.pluginHostApi.refreshMarketplace(source);
+    }
     await refresh();
     if (marketOverview.value?.fromCache)
-      errorMessage.value = '同步失败，正在显示上次成功获取的目录。';
+      notifyError('同步失败，正在显示上次成功获取的目录。', '插件市场同步失败');
   } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : '市场仓库拉取失败';
     notifyError(error, '市场仓库拉取失败');
   } finally {
     isMarketplaceRefreshing.value = false;
@@ -673,13 +799,17 @@ async function handleRefreshMarketplace() {
 function openMarketDetails(pluginId: string, sourceId = marketplaceId.value.trim()) {
   const market = overviews.value.find((item) => item.marketplaceId === sourceId);
   if (!market?.listings.some((item) => item.pluginId === pluginId)) {
-    errorMessage.value = '该插件的市场目录不可用，请先检查更新。';
+    notifyError('该插件的市场目录不可用，请先检查更新。', '插件市场不可用');
     return;
   }
   closePluginDetails();
   marketSelection.value = { marketplaceId: sourceId, pluginId };
 }
-function requestMarketplaceInstall(plugin: MarketplaceRelease, confirmDowngrade: boolean) {
+function requestMarketplaceInstall(
+  plugin: MarketplaceRelease,
+  confirmDowngrade: boolean,
+  switchFrom?: MarketplaceInstallRequest['switchFrom']
+) {
   if (!selectedMarket.value) return;
   installSelection.value = {
     marketplaceId: selectedMarket.value.marketplaceId,
@@ -688,9 +818,21 @@ function requestMarketplaceInstall(plugin: MarketplaceRelease, confirmDowngrade:
     resolvedCommit: plugin.resolvedCommit,
     catalogSha256: selectedMarket.value.catalogSha256,
     confirmDowngrade,
+    switchFrom,
   };
+  pendingPermissionPlugin.value = null;
+  const previous = plugins.value.find(
+    (item) =>
+      item.manifest.id === plugin.id &&
+      item.installSource.type === 'marketplace' &&
+      item.installSource.marketplaceId === selectedMarket.value?.marketplaceId &&
+      item.installSource.url === plugin.repository
+  );
   marketSelection.value = null;
-  pendingMarketplacePlugin.value = plugin;
+  pendingMarketplacePlugin.value = {
+    ...plugin,
+    approvedPermissions: previous?.approvedPermissions,
+  };
 }
 
 async function confirmMarketplaceInstall(
@@ -701,12 +843,20 @@ async function confirmMarketplaceInstall(
   if (!plugin || !selection || !window.pluginHostApi) return;
   pendingMarketplacePlugin.value = null;
   installSelection.value = null;
+  let installed = false;
   await runInstall(async () => {
     await window.pluginHostApi!.installMarketplaceRelease({
       ...selection,
+      switchFrom: selection.switchFrom ? { ...selection.switchFrom } : undefined,
       approvedPermissions: serializeApprovedPermissions(approvedPermissions),
     });
+    installed = true;
   }, plugin.id);
+  const current = plugins.value.find((item) => item.manifest.id === plugin.id);
+  if (installed && current?.installSource.marketplaceId === selection.marketplaceId) {
+    activeTab.value = 'installed';
+    openPluginDetails(current);
+  }
 }
 
 async function updatePlugin(plugin: InstalledPluginRecord) {
@@ -728,6 +878,7 @@ async function rollbackPlugin(plugin: InstalledPluginRecord) {
 }
 
 function uninstallPlugin(plugin: InstalledPluginRecord) {
+  if (isBuiltinNativeFeature(plugin)) return;
   pendingUninstall.value = plugin;
   closePluginDetails();
 }
@@ -746,7 +897,7 @@ async function openNativeWindow(pluginId: string) {
 }
 
 async function togglePlugin(plugin: InstalledPluginRecord) {
-  if (!window.pluginHostApi) return;
+  if (!window.pluginHostApi || (plugin.enabled && isBuiltinNativeFeature(plugin))) return;
   await runMutation(async () => {
     if (plugin.enabled) await window.pluginHostApi!.disablePlugin(plugin.manifest.id);
     else await window.pluginHostApi!.enablePlugin(plugin.manifest.id);
@@ -754,17 +905,28 @@ async function togglePlugin(plugin: InstalledPluginRecord) {
 }
 
 watch(activeTab, (tab) => {
-  if (tab === 'marketplace' && !marketplaceStatus.value && !isMarketplaceRefreshing.value)
-    void handleRefreshMarketplace();
+  if (tab !== 'marketplace' || isMarketplaceRefreshing.value) return;
+  const cached = marketplaceStatus.value;
+  if (cached?.fromCache) {
+    marketplaceUrl.value = cached.url;
+    marketplaceRef.value = cached.ref;
+  }
+  if (!cached || cached.fromCache) void handleRefreshMarketplace();
 });
 
 onMounted(() => {
   globalStore.setTopbarColor('');
   removeNativeListener = window.pluginHostApi?.onNativeRuntimesChanged((summaries) => {
     nativeRuntimes.value = summaries;
+    if (devSessions.value.some((session) => session.nativeEntry)) {
+      void window.pluginHostApi?.listDevSessions().then((sessions) => {
+        devSessions.value = sessions;
+      });
+    }
   });
   removeInstallProgressListener = window.pluginHostApi?.onInstallProgress((progress) => {
     installProgress.value = progress;
+    if (progress.phase === 'failed' && progress.error) notifyError(progress.error, '插件安装失败');
   });
   void refresh();
   void window.pluginHostApi
@@ -817,6 +979,16 @@ onBeforeUnmount(() => {
         <div v-else class="plugin-search-spacer" aria-hidden="true" />
         <div class="plugins-commandbar__actions">
           <div class="plugins-commandbar__utilities" role="group" aria-label="开发与目录快捷入口">
+            <UiTooltip content="插件运行日志" placement="bottom">
+              <UiIconButton
+                variant="ghost"
+                size="sm"
+                aria-label="插件运行日志"
+                @click="router.push('/plugins/logs')"
+              >
+                <PluginActionIcon name="terminal" />
+              </UiIconButton>
+            </UiTooltip>
             <UiTooltip content="插件开发文档" placement="bottom">
               <UiIconButton
                 variant="ghost"
@@ -865,13 +1037,6 @@ onBeforeUnmount(() => {
       </div>
     </header>
 
-    <div
-      v-if="errorMessage"
-      class="plugins-banner plugins-error ui-status-banner ui-status-banner--danger"
-      role="alert"
-    >
-      {{ errorMessage }}
-    </div>
     <section
       v-if="installProgress"
       class="plugins-banner install-progress"
@@ -890,9 +1055,6 @@ onBeforeUnmount(() => {
       >
         <div class="install-progress__bar-fill" :style="{ width: `${installProgressPercent}%` }" />
       </div>
-      <p v-if="installProgress.error" class="install-progress__error">
-        {{ installProgress.error }}
-      </p>
     </section>
 
     <section v-if="activeTab === 'installed'" class="plugins-filterbar" aria-label="插件筛选">
@@ -917,7 +1079,6 @@ onBeforeUnmount(() => {
                           all: 'grid',
                           devops: 'terminal',
                           productivity: 'check',
-                          ai: 'sparkles',
                           network: 'network',
                         } as const
                       )[category.key as PluginCategory]
@@ -1082,6 +1243,11 @@ onBeforeUnmount(() => {
                 <div class="installed-card__title-row">
                   <h2 :title="plugin.manifest.displayName">{{ plugin.manifest.displayName }}</h2>
                   <span class="plugin-version-pill">v{{ plugin.manifest.version }}</span>
+                  <span
+                    v-if="plugin.manifest.contributes?.desktopWidgets?.length"
+                    class="plugin-version-pill"
+                    >桌面组件</span
+                  >
                 </div>
                 <div class="installed-card__meta-row">
                   <small :title="plugin.manifest.id">{{ plugin.manifest.id }}</small>
@@ -1093,6 +1259,7 @@ onBeforeUnmount(() => {
                 </div>
               </div>
               <UiSwitch
+                v-if="!isBuiltinNativeFeature(plugin) || !plugin.enabled"
                 :model-value="plugin.enabled"
                 :disabled="isBusy"
                 :aria-label="`${plugin.manifest.displayName}${plugin.enabled ? '停用' : '启用'}`"
@@ -1117,7 +1284,7 @@ onBeforeUnmount(() => {
                 variant="secondary"
                 size="sm"
                 :disabled="isBusy"
-                @click="controlNativeWindow(plugin.manifest.id, item.action)"
+                @click="controlNativeWindow(plugin, item.action)"
                 >{{ item.label }}</UiButton
               >
               <UiButton
@@ -1133,8 +1300,10 @@ onBeforeUnmount(() => {
             </div>
             <div class="installed-card__footer">
               <div class="installed-card__signals">
-                <span v-if="availableUpdateIds.has(plugin.manifest.id)" class="plugin-update-badge"
-                  >可更新 v{{ availableVersion(plugin.manifest.id) }}</span
+                <span
+                  v-if="availableUpdateIds.has(plugin.manifest.id)"
+                  class="plugin-update-badge"
+                  >{{ updateLabel(plugin.manifest.id) }}</span
                 >
                 <span v-else class="plugin-state-badge" :class="pluginStatusClass(plugin.status)">{{
                   pluginStatusLabel(plugin.status)
@@ -1147,9 +1316,23 @@ onBeforeUnmount(() => {
                   >{{ signatureBadgeText(plugin) }}</span
                 >
                 <span v-if="devSessionFor(plugin.manifest.id)" class="plugin-dev-badge"
-                  >开发 · {{ devSessionFor(plugin.manifest.id)?.port }}</span
+                  >开发 ·
+                  {{
+                    devSessionFor(plugin.manifest.id)?.nativeEntry
+                      ? 'Rust'
+                      : devSessionFor(plugin.manifest.id)?.port
+                  }}</span
                 >
               </div>
+              <UiButton
+                v-if="availableUpdateIds.has(plugin.manifest.id)"
+                class="installed-card__detail-btn"
+                variant="primary"
+                size="sm"
+                :disabled="isBusy"
+                @click="updatePlugin(plugin)"
+                ><template #prefix><PluginActionIcon name="refresh" /></template>更新</UiButton
+              >
               <UiButton
                 class="installed-card__detail-btn"
                 variant="ghost"
@@ -1183,6 +1366,7 @@ onBeforeUnmount(() => {
               >
                 <td>
                   <UiSwitch
+                    v-if="!isBuiltinNativeFeature(plugin) || !plugin.enabled"
                     :model-value="plugin.enabled"
                     :disabled="isBusy"
                     :aria-label="`${plugin.manifest.displayName}${plugin.enabled ? '停用' : '启用'}`"
@@ -1215,7 +1399,7 @@ onBeforeUnmount(() => {
                           variant="secondary"
                           size="sm"
                           :disabled="isBusy"
-                          @click="controlNativeWindow(plugin.manifest.id, item.action)"
+                          @click="controlNativeWindow(plugin, item.action)"
                           >{{ item.label }}</UiButton
                         >
                         <UiButton
@@ -1236,9 +1420,14 @@ onBeforeUnmount(() => {
                   <div class="installed-table__version">
                     <span class="plugin-version-pill">v{{ plugin.manifest.version }}</span>
                     <span
+                      v-if="plugin.manifest.contributes?.desktopWidgets?.length"
+                      class="plugin-version-pill"
+                      >桌面组件</span
+                    >
+                    <span
                       v-if="availableUpdateIds.has(plugin.manifest.id)"
                       class="plugin-update-badge"
-                      >↑ v{{ availableVersion(plugin.manifest.id) }}</span
+                      >↑ {{ updateLabel(plugin.manifest.id) }}</span
                     >
                   </div>
                 </td>
@@ -1365,10 +1554,15 @@ onBeforeUnmount(() => {
           aria-label="市场插件列表"
         >
           <div class="marketplace-content">
-            <article v-if="sortedMarketplacePlugins[0]" class="marketplace-feature">
+            <article
+              v-if="marketplacePage === 1 && sortedMarketplacePlugins[0]"
+              class="marketplace-feature"
+            >
               <div class="marketplace-feature__content">
                 <div class="marketplace-feature__badges">
-                  <span class="marketplace-feature__eyebrow">精选目录插件</span>
+                  <span class="marketplace-feature__eyebrow">{{
+                    marketplaceQuery.trim() ? '搜索结果' : '市场插件'
+                  }}</span>
                   <span class="version-badge">v{{ sortedMarketplacePlugins[0].version }}</span>
                 </div>
                 <h3>{{ sortedMarketplacePlugins[0].name }}</h3>
@@ -1391,7 +1585,7 @@ onBeforeUnmount(() => {
                   size="sm"
                   :disabled="isBusy"
                   @click="openMarketDetails(sortedMarketplacePlugins[0].id)"
-                  >详情与版本</UiButton
+                  >{{ marketAction(sortedMarketplacePlugins[0]) }}</UiButton
                 >
                 <small
                   >{{ sortedMarketplacePlugins[0].refType }} ·
@@ -1431,7 +1625,7 @@ onBeforeUnmount(() => {
                     size="sm"
                     :disabled="isBusy"
                     @click="openMarketDetails(plugin.id)"
-                    >查看详情</UiButton
+                    >{{ marketAction(plugin) }}</UiButton
                   >
                 </div>
               </article>
@@ -1439,10 +1633,10 @@ onBeforeUnmount(() => {
           </div>
         </UiScrollbar>
         <PluginPagination
-          v-if="marketplaceGridPlugins.length > marketplacePageSize"
+          v-if="sortedMarketplacePlugins.length > marketplacePageSize"
           v-model:page="marketplacePage"
           v-model:page-size="marketplacePageSize"
-          :total="marketplaceGridPlugins.length"
+          :total="sortedMarketplacePlugins.length"
         />
       </template>
     </main>
@@ -1474,8 +1668,10 @@ onBeforeUnmount(() => {
           </UiIconButton>
         </div>
       </template>
-      <div v-if="selectedMarket && selectedListing" class="drawer-body">
+      <!-- Keep the slotted container stable while the drawer moves it to the overlay. -->
+      <div class="drawer-body">
         <PluginMarketplaceDetails
+          v-if="selectedMarket && selectedListing"
           :key="selectedMarket.catalogSha256 + selectedListing.pluginId"
           :market="selectedMarket"
           :listing="selectedListing"
@@ -1498,7 +1694,7 @@ onBeforeUnmount(() => {
         <div class="drawer-header-row">
           <div class="drawer-heading">
             <h2>添加插件</h2>
-            <p>支持本地目录注册、本地开发连接、NPM 包与 Git 仓库安装</p>
+            <p>支持本地目录、ZIP 包、NPM 包和 Git 仓库</p>
           </div>
           <UiIconButton
             variant="ghost"
@@ -1559,6 +1755,25 @@ onBeforeUnmount(() => {
               ><template #prefix><PluginActionIcon name="plug" /></template>连接开发会话</UiButton
             >
           </div>
+        </div>
+        <div v-else-if="installMethod === 'zip'" class="drawer-form">
+          <label class="field">
+            <span>ZIP 插件包</span>
+            <div class="field-row">
+              <UiInput v-model="zipPath" placeholder="选择 .zip 文件" />
+              <UiButton variant="secondary" :disabled="isBusy" @click="pickPluginZip">
+                <template #prefix><PluginActionIcon name="folder" /></template>选择
+              </UiButton>
+            </div>
+          </label>
+          <UiButton
+            variant="primary"
+            block
+            :disabled="isBusy || !zipPath.trim()"
+            @click="handleInstallZip"
+          >
+            <template #prefix><PluginActionIcon name="download" /></template>安装插件
+          </UiButton>
         </div>
         <div v-else-if="installMethod === 'npm'" class="drawer-form">
           <label class="field"
@@ -1621,6 +1836,11 @@ onBeforeUnmount(() => {
             <div class="plugin-inspector__title">
               <div class="plugin-inspector__title-row">
                 <h2>{{ selectedPlugin.manifest.displayName }}</h2>
+                <span
+                  v-if="selectedPlugin.manifest.contributes?.desktopWidgets?.length"
+                  class="plugin-version-pill"
+                  >桌面组件</span
+                >
                 <span class="plugin-version-pill">v{{ selectedPlugin.manifest.version }}</span>
               </div>
               <div class="plugin-inspector__meta">
@@ -1628,6 +1848,20 @@ onBeforeUnmount(() => {
                 <UiTagChip
                   :label="installSourceLabel(selectedPlugin)"
                   :color="installSourceColor(selectedPlugin.installSource.type)"
+                  subtle
+                />
+                <UiTagChip
+                  v-if="selectedPlugin.installSource.workerConsent"
+                  :label="
+                    selectedPlugin.installSource.workerConsent.mode === 'full'
+                      ? '完整运行（高风险）'
+                      : '受限运行'
+                  "
+                  :color="
+                    selectedPlugin.installSource.workerConsent.mode === 'full'
+                      ? 'var(--gt-color-danger)'
+                      : 'var(--gt-color-primary)'
+                  "
                   subtle
                 />
               </div>
@@ -1649,6 +1883,8 @@ onBeforeUnmount(() => {
           <div class="plugin-inspector__actions">
             <UiButton
               v-if="
+                (selectedPlugin.installSource.type === 'local' &&
+                  localUpdateFor(selectedPlugin.manifest.id)?.changed) ||
                 selectedPlugin.installSource.type === 'git' ||
                 selectedPlugin.installSource.type === 'marketplace'
               "
@@ -1666,6 +1902,7 @@ onBeforeUnmount(() => {
               ><template #prefix><PluginActionIcon name="settings" /></template>调试</UiButton
             >
             <UiButton
+              v-if="!isBuiltinNativeFeature(selectedPlugin)"
               variant="danger"
               size="sm"
               :disabled="isBusy"
@@ -1686,7 +1923,36 @@ onBeforeUnmount(() => {
       </template>
       <div v-if="selectedPlugin" class="drawer-body plugin-details">
         <template v-if="detailTab === 'overview'">
-          <div class="detail-status-card">
+          <div
+            v-if="selectedPlugin.manifest.contributes?.desktopWidgets?.length"
+            class="detail-status-card"
+          >
+            <div class="detail-status-card__copy">
+              <strong>桌面组件</strong>
+              <span>{{ selectedDesktopTitles }}</span>
+              <span v-if="!selectedPlugin.enabled">启用插件并授权后，可在桌面组件中添加。</span>
+            </div>
+            <UiButton
+              v-if="selectedPlugin.enabled"
+              size="sm"
+              @click="router.push({ path: '/desktop-widgets', query: { section: 'plugins' } })"
+              >管理组件</UiButton
+            >
+          </div>
+          <div
+            v-if="isBuiltinNativeFeature(selectedPlugin) && selectedPlugin.enabled"
+            class="detail-status-card"
+          >
+            <div v-if="isBuiltinDesktop(selectedPlugin)" class="detail-status-card__copy">
+              <strong>内置桌面组件</strong>
+              <span>停止仅对本次运行生效。可在「基础设置」中调整随应用启动。</span>
+            </div>
+            <div v-else class="detail-status-card__copy">
+              <strong>内置截图</strong>
+              <span>截图和录屏随应用更新。框选区域后，点击工具栏中的录屏按钮即可录制。</span>
+            </div>
+          </div>
+          <div v-else class="detail-status-card">
             <div class="detail-status-card__copy">
               <strong>插件启用状态</strong>
               <span>控制插件是否加载运行并注册功能入口</span>
@@ -1699,7 +1965,7 @@ onBeforeUnmount(() => {
             />
           </div>
           <UiButton
-            v-if="supportsStandaloneWindow(selectedPlugin)"
+            v-if="!isBuiltinNativeFeature(selectedPlugin) && supportsStandaloneWindow(selectedPlugin)"
             size="sm"
             variant="primary"
             :disabled="isBusy || !selectedPlugin.enabled || selectedPlugin.status !== 'enabled'"
@@ -1761,7 +2027,7 @@ onBeforeUnmount(() => {
                 variant="secondary"
                 size="sm"
                 :disabled="isBusy"
-                @click="controlNativeWindow(selectedPlugin.manifest.id, item.action)"
+                @click="controlNativeWindow(selectedPlugin, item.action)"
                 >{{ item.label }}</UiButton
               >
               <UiButton
@@ -1785,9 +2051,11 @@ onBeforeUnmount(() => {
           >
             <div class="detail-section__head">
               <h3>开发会话</h3>
-              <span v-if="devSessionFor(selectedPlugin.manifest.id)" class="plugin-dev-badge"
-                >127.0.0.1:{{ devSessionFor(selectedPlugin.manifest.id)?.port }}</span
-              >
+              <span v-if="devSessionFor(selectedPlugin.manifest.id)" class="plugin-dev-badge">{{
+                devSessionFor(selectedPlugin.manifest.id)?.nativeEntry
+                  ? 'Rust · 本地编译'
+                  : '127.0.0.1:' + devSessionFor(selectedPlugin.manifest.id)?.port
+              }}</span>
             </div>
             <p v-if="devSessionFor(selectedPlugin.manifest.id)" class="detail-note">
               已连接本地热重载开发服务
@@ -1850,17 +2118,13 @@ onBeforeUnmount(() => {
             >
           </div>
           <p v-else class="detail-note">此插件未声明任何宿主权限。</p>
-          <div
-            v-if="
-              selectedPlugin.approvedPermissions.length < selectedPlugin.manifest.permissions.length
-            "
-          >
+          <div v-if="selectedPlugin.manifest.permissions.length">
             <UiButton
               variant="primary"
               size="sm"
               :disabled="isBusy"
               @click="requestApprovePermissions(selectedPlugin)"
-              ><template #prefix><PluginActionIcon name="check" /></template>确认权限</UiButton
+              ><template #prefix><PluginActionIcon name="check" /></template>管理权限</UiButton
             >
           </div>
         </div>
@@ -1899,32 +2163,26 @@ onBeforeUnmount(() => {
           :key="selectedPlugin.manifest.id"
           :plugin-id="selectedPlugin.manifest.id"
           :schema="selectedPlugin.manifest.settings"
+          :enabled="selectedPlugin.enabled && selectedPlugin.status === 'enabled'"
+          :splash-animations="selectedPlugin.manifest.contributes?.splashAnimations"
+          @open-editor="openEditorPage"
+          :extensions="selectedPlugin.manifest.contributes?.extensions"
+          :approved-permissions="selectedPlugin.approvedPermissions"
           :standalone-window="supportsStandaloneWindow(selectedPlugin)"
           :startup-page="getPluginStartupPage(selectedPlugin)?.title"
+          :runtime-startup="supportsRuntimeStartup(selectedPlugin)"
           :page-open-modes="selectedPluginPageOpenModes"
         />
       </div>
     </UiDrawer>
 
     <PluginPermissionDialog
-      :plugin="pendingMarketplacePlugin"
-      :visible="Boolean(pendingMarketplacePlugin)"
-      mode="install"
-      remote
-      @cancel="pendingMarketplacePlugin = null"
-      @confirm="confirmMarketplaceInstall"
-    />
-    <PluginPermissionDialog
-      :plugin="pendingPermissionPlugin"
-      :visible="Boolean(pendingPermissionPlugin)"
-      mode="approve"
-      :remote="
-        pendingPermissionPlugin?.installSource.type === 'npm' ||
-        pendingPermissionPlugin?.installSource.type === 'git' ||
-        pendingPermissionPlugin?.installSource.type === 'marketplace'
-      "
-      @cancel="pendingPermissionPlugin = null"
-      @confirm="confirmApprovePermissions"
+      :plugin="permissionDialogPlugin"
+      :visible="Boolean(permissionDialogPlugin)"
+      :mode="permissionDialogMode"
+      :remote="permissionDialogRemote"
+      @cancel="cancelPermissionDialog"
+      @confirm="confirmPermissionDialog"
     />
     <PluginUninstallDialog
       v-if="pendingUninstall"

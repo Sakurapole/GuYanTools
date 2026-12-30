@@ -14,6 +14,7 @@ import {
 const summary: PluginContributionsSummary = {
   pages: [],
   widgets: [],
+  desktopWidgets: [],
   commands: [],
   shortcuts: [],
   backgroundTasks: [],

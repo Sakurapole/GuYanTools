@@ -7,11 +7,19 @@ import { BrowserWindow, ipcMain, webContents } from 'electron';
 import { pluginHost } from './index';
 import { PluginContextGuard } from './context_guard';
 import { toPluginThemeDescriptor } from './theme_bridge';
+import { getBrowserIntegrationService } from '../browser-integration/service';
+import { createBrowserIntegrationEndpoint } from '../browser-integration/loopback_server';
 import { appConfigManager } from '../app-config/manager';
+import { isMusicAudioDeviceId, isMusicDspConfig } from '@/contracts/music_audio_effects';
 import { androidAdbService, androidScrcpyService } from '../android-tools';
 import type { AndroidDeviceEvent, AndroidSessionEvent } from '@/contracts/android-tools';
 import type { FileGrant } from '@/contracts/plugin_media';
-import type { PluginPermission, PluginRuntimeContext } from '@/contracts/plugin_host';
+import {
+  getPluginPageRoutePath,
+  type PluginPermission,
+  type PluginRuntimeContext,
+} from '@/contracts/plugin_host';
+import { isPluginLogLevel, type PluginRuntimeLogQuery } from '@/contracts/plugin_runtime_logs';
 import type {
   ModelInferenceInput,
   ModelFileHandle,
@@ -21,6 +29,7 @@ import type {
 } from '@/contracts/plugin_model';
 import { PluginApiError } from './plugin_api_error';
 import { knowledgeEditorSessions } from './knowledge_editor_sessions';
+import type { FtpPluginTransferInput } from './services/ftp_service';
 
 let registered = false;
 const guard = new PluginContextGuard();
@@ -232,6 +241,9 @@ const runtimeRoutes: RuntimeRoutes = {
   'plugin-runtime:knowledge-editor:get-context': {
     handler: (event) => knowledgeEditorSessions.getContext(event.sender.id),
   },
+  'plugin-runtime:knowledge-editor:get-asset-metadata': {
+    handler: (event) => knowledgeEditorSessions.getAssetMetadata(event.sender.id),
+  },
   'plugin-runtime:knowledge-editor:read-working-asset': {
     handler: (event) => knowledgeEditorSessions.readWorkingAsset(event.sender.id),
   },
@@ -250,6 +262,59 @@ const runtimeRoutes: RuntimeRoutes = {
   'plugin-runtime:knowledge-editor:set-ready': {
     handler: (event, input) => knowledgeEditorSessions.setReady(event.sender.id, input),
   },
+  'plugin-runtime:knowledge-editor:get-state': {
+    handler: (event) => knowledgeEditorSessions.getSessionState(event.sender.id),
+  },
+  'plugin-runtime:knowledge-editor:request-close': {
+    handler: (event) => knowledgeEditorSessions.requestClose(event.sender.id),
+  },
+  'plugin-runtime:knowledge-editor:force-close': {
+    handler: (event) => knowledgeEditorSessions.forceClose(event.sender.id),
+  },
+  'plugin-runtime:knowledge-editor:scoped:get-context': {
+    handler: (event, token: string) =>
+      knowledgeEditorSessions.getContextForTokenRuntime(token, event.sender.id),
+  },
+  'plugin-runtime:knowledge-editor:scoped:get-asset-metadata': {
+    handler: (event, token: string) =>
+      knowledgeEditorSessions.getAssetMetadataForTokenRuntime(token, event.sender.id),
+  },
+  'plugin-runtime:knowledge-editor:scoped:read-working-asset': {
+    handler: (event, token: string) =>
+      knowledgeEditorSessions.readWorkingAssetForToken(token, event.sender.id),
+  },
+  'plugin-runtime:knowledge-editor:scoped:save-working-asset': {
+    handler: (event, token: string, input) =>
+      knowledgeEditorSessions.saveWorkingAssetForToken(token, event.sender.id, input),
+  },
+  'plugin-runtime:knowledge-editor:scoped:save-derived-content': {
+    handler: (event, token: string, input) =>
+      knowledgeEditorSessions.saveDerivedContentForToken(token, event.sender.id, input),
+  },
+  'plugin-runtime:knowledge-editor:scoped:export-file': {
+    handler: (event, token: string, input) =>
+      knowledgeEditorSessions.exportFileForToken(token, event.sender.id, input),
+  },
+  'plugin-runtime:knowledge-editor:scoped:set-dirty': {
+    handler: (event, token: string, dirty: boolean) =>
+      knowledgeEditorSessions.setDirtyForTokenRuntime(token, event.sender.id, dirty),
+  },
+  'plugin-runtime:knowledge-editor:scoped:set-ready': {
+    handler: (event, token: string, input) =>
+      knowledgeEditorSessions.setReadyForToken(token, event.sender.id, input),
+  },
+  'plugin-runtime:knowledge-editor:scoped:get-state': {
+    handler: (event, token: string) =>
+      knowledgeEditorSessions.getSessionStateForToken(token, event.sender.id),
+  },
+  'plugin-runtime:knowledge-editor:scoped:request-close': {
+    handler: (event, token: string) =>
+      knowledgeEditorSessions.requestCloseForToken(token, event.sender.id),
+  },
+  'plugin-runtime:knowledge-editor:scoped:force-close': {
+    handler: (event, token: string) =>
+      knowledgeEditorSessions.forceCloseForToken(token, event.sender.id),
+  },
   'plugin-runtime:remote-ui:frame': {
     permission: 'ui.contribute',
     handler: (event, frame) => pluginHost.remoteWidgets.frame(event.sender, frame),
@@ -258,8 +323,31 @@ const runtimeRoutes: RuntimeRoutes = {
     permission: 'media.playback',
     handler: (event, request) => pluginHost.handlePlayback(event.sender.id, request),
   },
+  'plugin-runtime:music:sources:register': {
+    handler: (event, descriptor) =>
+      pluginHost.registerMusicSourceRuntime(event.sender.id, descriptor),
+  },
+  'plugin-runtime:music:sources:unregister': {
+    handler: (event, sourceId: string) =>
+      pluginHost.unregisterMusicSourceRuntime(event.sender.id, sourceId),
+  },
+  'plugin-runtime:music:sources:changed': {
+    handler: (event, sourceId: string) =>
+      pluginHost.changedMusicSourceRuntime(event.sender.id, sourceId),
+  },
+  'plugin-runtime:music:sources:respond': {
+    handler: (event, requestId: string, result) =>
+      pluginHost.resolveMusicSourceResult(event.sender.id, requestId, result),
+  },
   'plugin-runtime:worker:ready': {
     handler: (event) => pluginHost.markPluginWorkerReady(event.sender.id),
+  },
+  'plugin-runtime:native-core:invoke': {
+    permission: 'native.execute',
+    handler: (event, method: string, payload?: unknown) => {
+      const context = getSenderPluginContext(event.sender.id);
+      return pluginHost.invokeNativeCore(context.pluginId, method, payload);
+    },
   },
   'plugin-runtime:workspace:get-current': {
     permission: 'workspace.read',
@@ -284,6 +372,25 @@ const runtimeRoutes: RuntimeRoutes = {
     permission: 'navigation.open',
     handler: (event, route: string) => {
       pluginHost.getHostServices().navigation.openRoute(route);
+    },
+  },
+  'plugin-runtime:navigation:open-page': {
+    permission: 'ui.contribute',
+    handler: (event, pageId: string, pageTarget?: string) => {
+      const { pluginId } = getSenderPluginContext(event.sender.id);
+      if (
+        typeof pageId !== 'string' ||
+        (pageTarget !== undefined && (typeof pageTarget !== 'string' || pageTarget.length > 256))
+      ) {
+        throw new PluginApiError('INVALID_INPUT', 'Invalid plugin page target');
+      }
+      const target = pluginHost.resolvePluginPageTarget(pluginId, pageId, 'main');
+      if (target.mode !== 'main')
+        throw new PluginApiError('INVALID_INPUT', 'Plugin page is unavailable in the main window');
+      const query = pageTarget ? '?' + new URLSearchParams({ pluginTarget: pageTarget }) : '';
+      pluginHost
+        .getHostServices()
+        .navigation.openRoute(getPluginPageRoutePath(pluginId, pageId) + query);
     },
   },
   'plugin-runtime:commands:execute': {
@@ -332,6 +439,12 @@ const runtimeRoutes: RuntimeRoutes = {
       await pluginHost.getHostServices().system.showNotification(payload);
     },
   },
+  'plugin-runtime:system:show-in-app-notification': {
+    permission: 'system.notifications',
+    handler: async (event, payload) => {
+      pluginHost.getHostServices().system.showInAppNotification(payload);
+    },
+  },
   'plugin-runtime:system:open-external': {
     permission: 'navigation.open',
     handler: (_event, url: string) => pluginHost.getHostServices().system.openExternal(url),
@@ -367,6 +480,24 @@ const runtimeRoutes: RuntimeRoutes = {
     handler: (event, executableId: string) => {
       const context = getSenderPluginContext(event.sender.id);
       return pluginHost.getHostServices().process.getStatus(context.pluginId, executableId);
+    },
+  },
+  'plugin-runtime:process:ensure-service': {
+    permission: ['process.execute', 'network.fetch'],
+    handler: (event, executableId: string) => {
+      const context = getSenderPluginContext(event.sender.id);
+      return pluginHost
+        .getHostServices()
+        .process.ensureService(context.pluginId, event.sender.id, executableId);
+    },
+  },
+  'plugin-runtime:process:stop-service': {
+    permission: 'process.execute',
+    handler: (event, executableId: string) => {
+      const context = getSenderPluginContext(event.sender.id);
+      pluginHost
+        .getHostServices()
+        .process.services.stopService(context.pluginId, event.sender.id, executableId);
     },
   },
   'plugin-runtime:process:pick-executable': {
@@ -656,6 +787,49 @@ const runtimeRoutes: RuntimeRoutes = {
         );
     },
   },
+  'plugin-runtime:ftp:profiles:list': {
+    permission: 'ftp.profiles.read',
+    handler: (event) =>
+      pluginHost.getHostServices().ftp.listProfiles(getSenderPluginContext(event.sender.id)),
+  },
+  'plugin-runtime:ftp:sessions:list': {
+    permission: 'ftp.sessions.read',
+    handler: (event) =>
+      pluginHost.getHostServices().ftp.listSessions(getSenderPluginContext(event.sender.id)),
+  },
+  'plugin-runtime:ftp:sessions:connect': {
+    permission: 'ftp.sessions.connect',
+    handler: (event, profileId: unknown) =>
+      pluginHost
+        .getHostServices()
+        .ftp.connect(getSenderPluginContext(event.sender.id), String(profileId)),
+  },
+  'plugin-runtime:ftp:sessions:disconnect': {
+    permission: 'ftp.sessions.connect',
+    handler: async (event, sessionId: unknown) => {
+      await pluginHost
+        .getHostServices()
+        .ftp.disconnect(getSenderPluginContext(event.sender.id), String(sessionId));
+    },
+  },
+  'plugin-runtime:ftp:directories:list': {
+    permission: 'ftp.directories.read',
+    handler: (event, sessionId: unknown, remotePath: unknown) =>
+      pluginHost
+        .getHostServices()
+        .ftp.listRemoteDirectory(
+          getSenderPluginContext(event.sender.id),
+          String(sessionId),
+          String(remotePath)
+        ),
+  },
+  'plugin-runtime:ftp:transfer': {
+    permission: 'ftp.transfers.create',
+    handler: (event, input: unknown) =>
+      pluginHost
+        .getHostServices()
+        .ftp.transfer(getSenderPluginContext(event.sender.id), input as FtpPluginTransferInput),
+  },
 };
 
 export function registerPluginHostIpcHandlers(getMainWindow: () => BrowserWindow | null) {
@@ -669,6 +843,305 @@ export function registerPluginHostIpcHandlers(getMainWindow: () => BrowserWindow
       throw new PluginApiError('PERMISSION_DENIED', 'PLUGIN_HOST_ONLY');
     return host;
   };
+  ipcMain.handle('desktop:pins', (event, action) => {
+    requireTopFrame(event);
+    requireMain(event);
+    return pluginHost.desktopWindows.manage(action);
+  });
+  // Dedicated sandboxed preload. Every call is bound to the actual WebContents.
+  const desktopHost = (event: Electron.IpcMainInvokeEvent) => {
+    requireTopFrame(event);
+    pluginHost.desktopWindows.context(event.sender);
+    return event.sender;
+  };
+  ipcMain.handle('desktop:widget-context', (event) =>
+    pluginHost.desktopWindows.context(desktopHost(event))
+  );
+  ipcMain.handle('desktop:widget-command', (event, trigger) =>
+    pluginHost.desktopWindows.command(desktopHost(event), trigger)
+  );
+  ipcMain.handle('desktop:widget-remove', async (event) => {
+    await pluginHost.desktopWindows.remove(desktopHost(event));
+  });
+  ipcMain.handle('desktop:widget-mount', (event, input) =>
+    pluginHost.remoteWidgets.mountDesktop(desktopHost(event), input)
+  );
+  ipcMain.handle('desktop:widget-input', (event, input) =>
+    pluginHost.remoteWidgets.send(desktopHost(event), input)
+  );
+  ipcMain.handle('desktop:widget-asset', (event, id, asset) =>
+    pluginHost.remoteWidgets.readAsset(desktopHost(event), id, asset)
+  );
+  ipcMain.handle('desktop:widget-component', (event, id, node, action) =>
+    pluginHost.remoteWidgets.componentAction(desktopHost(event), id, node, action)
+  );
+  ipcMain.handle('desktop:control', (event, input: unknown) => {
+    requireTopFrame(event);
+    requireMain(event);
+    return pluginHost.desktopControl(event.sender.id, input);
+  });
+  ipcMain.handle('music:audio:devices:list', (event) => {
+    requireMain(event);
+    return pluginHost.listMusicAudioDevices();
+  });
+  ipcMain.handle('music:audio:device:set', (event, deviceId: unknown) => {
+    requireMain(event);
+    if (deviceId === null) return pluginHost.setMusicAudioDevice(null);
+    if (!isMusicAudioDeviceId(deviceId))
+      throw new PluginApiError('INVALID_INPUT', 'MUSIC_AUDIO_DEVICE_INVALID');
+    return pluginHost.setMusicAudioDevice(deviceId);
+  });
+  ipcMain.handle('music:audio:dsp:get', (event) => {
+    requireMain(event);
+    return pluginHost.getMusicDspConfig();
+  });
+  ipcMain.handle('music:audio:dsp:set', (event, input: unknown) => {
+    requireMain(event);
+    if (!isMusicDspConfig(input))
+      throw new PluginApiError('INVALID_INPUT', 'MUSIC_AUDIO_DSP_INVALID');
+    return pluginHost.setMusicDspConfig(input);
+  });
+  ipcMain.handle('music:audio:engine:get', (event) => {
+    requireMain(event);
+    return pluginHost.getMusicAudioEngineStatus();
+  });
+  ipcMain.handle('music:audio:engine:set', (event, mode: unknown) => {
+    requireMain(event);
+    if (mode !== 'native' && mode !== 'chromium')
+      throw new PluginApiError('INVALID_INPUT', 'MUSIC_AUDIO_ENGINE_INVALID');
+    return pluginHost.setMusicAudioEngineMode(mode);
+  });
+  ipcMain.handle('music:sources:list', (event) => {
+    requireMain(event);
+    return pluginHost.listMusicSources();
+  });
+  ipcMain.handle('music:sources:auth-state', (event, sourceId: unknown) => {
+    requireMain(event);
+    if (typeof sourceId !== 'string' || !/^[a-z][a-z0-9-]{1,63}$/.test(sourceId))
+      throw new PluginApiError('INVALID_INPUT', 'MUSIC_SOURCE_ID_INVALID');
+    return pluginHost.getMusicSourceAuthState(sourceId);
+  });
+  ipcMain.handle('music:sources:login', (event, sourceId: unknown, method: unknown) => {
+    requireMain(event);
+    if (typeof sourceId !== 'string' || !/^[a-z][a-z0-9-]{1,63}$/.test(sourceId))
+      throw new PluginApiError('INVALID_INPUT', 'MUSIC_SOURCE_ID_INVALID');
+    if (method !== undefined && (typeof method !== 'string' || method.length > 64))
+      throw new PluginApiError('INVALID_INPUT', 'MUSIC_SOURCE_AUTH_METHOD_INVALID');
+    return pluginHost.loginMusicSource(sourceId, method as string | undefined);
+  });
+  ipcMain.handle('music:sources:logout', (event, sourceId: unknown) => {
+    requireMain(event);
+    if (typeof sourceId !== 'string' || !/^[a-z][a-z0-9-]{1,63}$/.test(sourceId))
+      throw new PluginApiError('INVALID_INPUT', 'MUSIC_SOURCE_ID_INVALID');
+    return pluginHost.logoutMusicSource(sourceId);
+  });
+  ipcMain.handle('music:library:import', (event) =>
+    pluginHost.importMusicFiles(requireMain(event))
+  );
+  ipcMain.handle('music:library:list', (event) => {
+    requireMain(event);
+    return pluginHost.music.listLocalSongs();
+  });
+  ipcMain.handle('music:collections:get', (event) => {
+    requireMain(event);
+    return pluginHost.music.collections.snapshot();
+  });
+  ipcMain.handle('music:collections:update', (event, request) => {
+    requireMain(event);
+    return pluginHost.music.collections.update(request);
+  });
+  ipcMain.handle('music:queue:update', (event, request) => {
+    requireMain(event);
+    return pluginHost.music.updateQueue(request);
+  });
+  ipcMain.handle(
+    'music:sources:search',
+    (event, sourceId: unknown, query: unknown, page?: unknown) => {
+      requireMain(event);
+      if (
+        typeof sourceId !== 'string' ||
+        !/^[a-z][a-z0-9-]{1,63}$/.test(sourceId) ||
+        typeof query !== 'string' ||
+        query.length > 512
+      )
+        throw new PluginApiError('INVALID_INPUT', 'MUSIC_SOURCE_SEARCH_INVALID');
+      const raw = page && typeof page === 'object' ? (page as Record<string, unknown>) : {};
+      const limit = Number(raw.limit ?? 30);
+      const offset = Number(raw.offset ?? 0);
+      if (
+        !Number.isInteger(limit) ||
+        limit < 1 ||
+        limit > 100 ||
+        !Number.isInteger(offset) ||
+        offset < 0
+      )
+        throw new PluginApiError('INVALID_INPUT', 'MUSIC_SOURCE_PAGE_INVALID');
+      return pluginHost.searchMusicSource(sourceId, query, { limit, offset });
+    }
+  );
+  const musicSections = new Set([
+    'playlists',
+    'recommend',
+    'explore',
+    'albums',
+    'favorites',
+    'recent',
+    'cloud',
+  ]);
+  const musicCollectionKinds = new Set([
+    'playlist',
+    'favorites',
+    'album',
+    'recent',
+    'cloud',
+    'daily',
+  ]);
+  ipcMain.handle(
+    'music:sources:collections',
+    (event, sourceId: unknown, section: unknown, page?: unknown) => {
+      requireMain(event);
+      if (
+        typeof sourceId !== 'string' ||
+        !/^[a-z][a-z0-9-]{1,63}$/.test(sourceId) ||
+        typeof section !== 'string' ||
+        !musicSections.has(section)
+      )
+        throw new PluginApiError('INVALID_INPUT', 'MUSIC_SOURCE_COLLECTIONS_INVALID');
+      const raw = page && typeof page === 'object' ? (page as Record<string, unknown>) : {};
+      const limit = Number(raw.limit ?? 50);
+      const offset = Number(raw.offset ?? 0);
+      if (
+        !Number.isInteger(limit) ||
+        limit < 1 ||
+        limit > 100 ||
+        !Number.isInteger(offset) ||
+        offset < 0
+      )
+        throw new PluginApiError('INVALID_INPUT', 'MUSIC_SOURCE_PAGE_INVALID');
+      return pluginHost.listMusicSourceCollections(
+        sourceId,
+        section as import('@/contracts/music').MusicSourceSection,
+        { limit, offset }
+      );
+    }
+  );
+  ipcMain.handle(
+    'music:sources:collection-detail',
+    (event, sourceId: unknown, collectionId: unknown, kind: unknown, page?: unknown) => {
+      requireMain(event);
+      if (
+        typeof sourceId !== 'string' ||
+        !/^[a-z][a-z0-9-]{1,63}$/.test(sourceId) ||
+        typeof collectionId !== 'string' ||
+        !collectionId.trim() ||
+        collectionId.length > 128 ||
+        typeof kind !== 'string' ||
+        !musicCollectionKinds.has(kind)
+      )
+        throw new PluginApiError('INVALID_INPUT', 'MUSIC_SOURCE_COLLECTION_DETAIL_INVALID');
+      const raw = page && typeof page === 'object' ? (page as Record<string, unknown>) : {};
+      const limit = Number(raw.limit ?? 200);
+      const offset = Number(raw.offset ?? 0);
+      if (
+        !Number.isInteger(limit) ||
+        limit < 1 ||
+        limit > 1000 ||
+        !Number.isInteger(offset) ||
+        offset < 0
+      )
+        throw new PluginApiError('INVALID_INPUT', 'MUSIC_SOURCE_PAGE_INVALID');
+      return pluginHost.getMusicSourceCollectionDetail(
+        sourceId,
+        collectionId,
+        kind as import('@/contracts/music').MusicSourceCollectionKind,
+        { limit, offset }
+      );
+    }
+  );
+  ipcMain.handle('music:sources:favorite', (event, sourceId: unknown, songId: unknown) => {
+    requireMain(event);
+    requireTopFrame(event);
+    if (
+      typeof sourceId !== 'string' ||
+      !/^[a-z][a-z0-9-]{1,63}$/.test(sourceId) ||
+      typeof songId !== 'string' ||
+      !songId.trim() ||
+      songId.length > 256
+    )
+      throw new PluginApiError('INVALID_INPUT', 'MUSIC_SOURCE_SONG_INVALID');
+    return pluginHost.getMusicSourceFavorite(sourceId, songId);
+  });
+  ipcMain.handle('music:sources:mutate', (event, song: unknown, change: unknown) => {
+    requireMain(event);
+    requireTopFrame(event);
+    if (!song || typeof song !== 'object' || !change || typeof change !== 'object')
+      throw new PluginApiError('INVALID_INPUT', 'MUSIC_SOURCE_MUTATION_INVALID');
+    const { action, playlistId, liked } = change as Record<string, unknown>;
+    const track = song as import('@/contracts/music').MusicSong;
+    if (action === 'setFavorite' && typeof liked === 'boolean')
+      return pluginHost.mutateMusicSourceCollection(track, { action, liked });
+    if (
+      action === 'addToPlaylist' &&
+      typeof playlistId === 'string' &&
+      playlistId.trim() &&
+      playlistId.length <= 128
+    )
+      return pluginHost.mutateMusicSourceCollection(track, { action, playlistId });
+    throw new PluginApiError('INVALID_INPUT', 'MUSIC_SOURCE_MUTATION_INVALID');
+  });
+  ipcMain.handle('music:sources:lyrics', (event, song: unknown) => {
+    requireMain(event);
+    if (!song || typeof song !== 'object')
+      throw new PluginApiError('INVALID_INPUT', 'MUSIC_SOURCE_SONG_INVALID');
+    return pluginHost.getMusicLyrics(song as never);
+  });
+  ipcMain.handle('music:cover:data-url', (event, url: unknown) => {
+    requireMain(event);
+    if (typeof url !== 'string' || !url.trim() || url.length > 2048) {
+      return null;
+    }
+    return pluginHost.readMusicCoverDataUrl(url);
+  });
+  ipcMain.handle('music:playback:play-song', (event, song, quality) => {
+    requireMain(event);
+    return pluginHost.playMusicSong(song, quality);
+  });
+  ipcMain.handle('music:playback:command', (event, action: unknown) => {
+    requireMain(event);
+    if (!['play', 'pause', 'stop', 'dispose', 'getState'].includes(String(action)))
+      throw new PluginApiError('INVALID_INPUT', 'MUSIC_PLAYBACK_ACTION_INVALID');
+    return pluginHost.commandMusicPlayback(
+      action as 'play' | 'pause' | 'stop' | 'dispose' | 'getState'
+    );
+  });
+  ipcMain.handle('music:playback:seek', (event, position: unknown) => {
+    requireMain(event);
+    if (typeof position !== 'number' || !Number.isFinite(position) || position < 0)
+      throw new PluginApiError('INVALID_INPUT', 'MUSIC_PLAYBACK_POSITION_INVALID');
+    return pluginHost.seekMusicPlayback(position);
+  });
+  ipcMain.handle('music:playback:volume', (event, volume: unknown) => {
+    requireMain(event);
+    if (typeof volume !== 'number' || !Number.isFinite(volume) || volume < 0 || volume > 1)
+      throw new PluginApiError('INVALID_INPUT', 'MUSIC_PLAYBACK_VOLUME_INVALID');
+    return pluginHost.setMusicVolume(volume);
+  });
+  ipcMain.handle('music:playback:muted', (event, muted: unknown) => {
+    requireMain(event);
+    if (typeof muted !== 'boolean')
+      throw new PluginApiError('INVALID_INPUT', 'MUSIC_PLAYBACK_MUTED_INVALID');
+    return pluginHost.setMusicMuted(muted);
+  });
+  ipcMain.handle('music:playback:quality', (event, quality: unknown) => {
+    requireMain(event);
+    if (!['standard', 'high', 'lossless', 'hires'].includes(String(quality)))
+      throw new PluginApiError('INVALID_INPUT', 'MUSIC_QUALITY_INVALID');
+    return pluginHost.setMusicQuality(quality as import('@/contracts/music').MusicAudioQuality);
+  });
+  ipcMain.handle('music:playback:state', (event) => {
+    requireMain(event);
+    return pluginHost.getMusicPlaybackState();
+  });
   ipcMain.on('plugin-host:network-state', (event, online) => {
     if (event.sender.id === getMainWindow()?.webContents.id && typeof online === 'boolean') {
       emitPluginDomainEvent({ name: 'network.changed', data: { online } });
@@ -682,8 +1155,112 @@ export function registerPluginHostIpcHandlers(getMainWindow: () => BrowserWindow
     return pluginHost.prepareDevelopmentDemo();
   });
   ipcMain.handle('plugin-host:list-plugins', async () => pluginHost.listPlugins());
+  const validLogPluginId = (value: unknown): value is string =>
+    typeof value === 'string' && /^[a-z0-9][a-z0-9.-]{0,199}$/.test(value);
+  const invalidLogQuery = () => new PluginApiError('INVALID_INPUT', 'PLUGIN_LOG_QUERY_INVALID');
+  ipcMain.handle('plugin-host:list-runtime-log-dates', (event, pluginId: unknown) => {
+    requireMain(event);
+    requireTopFrame(event);
+    if (!validLogPluginId(pluginId)) throw invalidLogQuery();
+    return pluginHost.listRuntimeLogDates(pluginId);
+  });
+  ipcMain.handle('plugin-host:list-runtime-logs', (event, input: unknown) => {
+    requireMain(event);
+    requireTopFrame(event);
+    if (!input || typeof input !== 'object') throw invalidLogQuery();
+    const query = input as PluginRuntimeLogQuery;
+    const { pluginId, date, before, level, search, live } = query;
+    if (
+      !validLogPluginId(pluginId) ||
+      typeof date !== 'string' ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+      !Number.isFinite(Date.parse(date)) ||
+      (before !== undefined && (typeof before !== 'string' || before.length > 100)) ||
+      (level !== undefined && !isPluginLogLevel(level)) ||
+      (search !== undefined && (typeof search !== 'string' || search.length > 500)) ||
+      (live !== undefined &&
+        (!live ||
+          typeof live.segment !== 'string' ||
+          live.segment.length > 60 ||
+          !Number.isSafeInteger(live.offset) ||
+          live.offset < 0 ||
+          before !== undefined))
+    ) {
+      throw invalidLogQuery();
+    }
+    return pluginHost.listRuntimeLogs(query);
+  });
   ipcMain.handle('plugin-host:list-pages', async () => pluginHost.listPages());
   ipcMain.handle('plugin-host:list-contributions', async () => pluginHost.listContributions());
+  ipcMain.handle('plugin-host:list-splash-animations', async () =>
+    pluginHost.listSplashAnimations()
+  );
+  ipcMain.handle('plugin-host:browser-directory', async () => pluginHost.listBrowserDirectory());
+  ipcMain.handle(
+    'plugin-host:browser-action',
+    async (_event, bindingId: string, context: Record<string, unknown>) =>
+      pluginHost.executeBrowserAction(bindingId, context)
+  );
+  ipcMain.handle(
+    'plugin-host:browser-handoff:prepare',
+    async (_event, pluginId: string, bindingId: string, ttlMs?: number) =>
+      pluginHost.browserHandoffs.prepare(pluginId, bindingId, ttlMs)
+  );
+  ipcMain.handle(
+    'plugin-host:browser-handoff:transition',
+    async (
+      _event,
+      id: string,
+      status: 'confirmed' | 'rejected' | 'expired' | 'recovery-required',
+      result?: unknown
+    ) => pluginHost.browserHandoffs.transition(id, status, result)
+  );
+  ipcMain.handle('plugin-host:browser-handoff:recover', async (_event, id: string) =>
+    pluginHost.browserHandoffs.recover(id)
+  );
+  ipcMain.handle('browser-integration:list-pending', (event) => {
+    requireMain(event);
+    return getBrowserIntegrationService().listPending();
+  });
+  ipcMain.handle('browser-integration:descriptor', (event) => {
+    requireMain(event);
+    return createBrowserIntegrationEndpoint();
+  });
+  ipcMain.handle('browser-integration:list-pairings', (event) => {
+    requireMain(event);
+    return getBrowserIntegrationService().listPairings();
+  });
+  ipcMain.handle(
+    'browser-integration:approve',
+    async (event, requestId: string, workspaceId: string, browserProfile: string) => {
+      requireMain(event);
+      return getBrowserIntegrationService().approve(requestId, workspaceId, browserProfile);
+    }
+  );
+  ipcMain.handle('browser-integration:revoke', async (event, key) => {
+    requireMain(event);
+    return getBrowserIntegrationService().revoke(key);
+  });
+  ipcMain.handle('browser-integration:list-grants', (event, key) => {
+    requireMain(event);
+    return getBrowserIntegrationService().listGrants(key);
+  });
+  ipcMain.handle('browser-integration:set-grant', async (event, key, grant) => {
+    requireMain(event);
+    return getBrowserIntegrationService().setGrant(key, grant);
+  });
+  ipcMain.handle(
+    'browser-integration:set-default-handler',
+    async (event, key, trigger, bindingId) => {
+      requireMain(event);
+      return getBrowserIntegrationService().setDefaultHandler(key, trigger, bindingId);
+    }
+  );
+  ipcMain.handle('plugin-host:list-tray-contributions', (event) => {
+    requireTopFrame(event);
+    if (!isExtensionWindow(event.sender.id, 'tray')) requireMain(event);
+    return pluginHost.listTrayContributions();
+  });
   ipcMain.handle('plugin-host:list-audit-events', async (_event, pluginId?: string) =>
     pluginHost.listAuditEvents(pluginId)
   );
@@ -691,24 +1268,14 @@ export function registerPluginHostIpcHandlers(getMainWindow: () => BrowserWindow
     pluginHost.getPluginDebugInfo(pluginId)
   );
   ipcMain.handle('plugin-host:list-extensions', (event, location, context) => {
+    if (location === 'main.floating') requireTopFrame(event);
     if (!isExtensionWindow(event.sender.id, location)) requireMain(event);
     return pluginHost.extensionRegistry.list(location, context);
   });
-  ipcMain.handle('plugin-host:execute-extension', (event, owner, id, location, context) => {
+  ipcMain.handle('plugin-host:execute-extension', (event, owner, id, location, context, input) => {
+    if (location === 'main.floating') requireTopFrame(event);
     if (!isExtensionWindow(event.sender.id, location)) requireMain(event);
-    return pluginHost.extensionRegistry.execute(owner, id, location, context);
-  });
-  ipcMain.handle('plugin-host:ai-list', (event, id, scope) => {
-    requireMain(event);
-    return pluginHost.aiTools.list(id, scope);
-  });
-  ipcMain.handle('plugin-host:ai-approval', (event, id, toolId, approved) => {
-    requireMain(event);
-    return pluginHost.aiTools.setApproval(id, toolId, approved);
-  });
-  ipcMain.handle('plugin-host:ai-chat-tools', (event, scope, tools) => {
-    requireMain(event);
-    return pluginHost.aiTools.setChatTools(scope, tools);
+    return pluginHost.extensionRegistry.execute(owner, id, location, context, input);
   });
   for (const [method, channel] of Object.entries(marketplaceManagementChannels)) {
     ipcMain.handle(channel, (event, input) => {
@@ -863,13 +1430,24 @@ export function registerPluginHostIpcHandlers(getMainWindow: () => BrowserWindow
     requireMain(event);
     return pluginHost.executePluginCommand(pluginId, commandId, payload);
   });
+  ipcMain.handle(
+    'plugin-host:execute-tray-command',
+    (event, ...args: Parameters<typeof pluginHost.executeTrayCommand>) => {
+      requireTopFrame(event);
+      if (!isExtensionWindow(event.sender.id, 'tray'))
+        throw new PluginApiError('PERMISSION_DENIED', 'TRAY_WINDOW_ONLY');
+      if (typeof args[0] !== 'string' || typeof args[1] !== 'string' || args.length > 3)
+        throw new PluginApiError('INVALID_INPUT', 'Invalid tray request');
+      return pluginHost.executeTrayCommand(...args);
+    }
+  );
   ipcMain.handle('plugin-host:execute-menu', (event, pluginId, menuId, context) => {
     requireMain(event);
     return pluginHost.executeMenuCommand(pluginId, menuId, context);
   });
   const remoteHost = (event: Electron.IpcMainInvokeEvent) => {
     requireTopFrame(event);
-    return requireMain(event).webContents;
+    return pluginHost.getPageHostWebContents(event.sender.id);
   };
   ipcMain.handle('plugin-host:remote-ui:page', (event, input) =>
     pluginHost.remoteWidgets.mountPage(remoteHost(event), input)
@@ -883,6 +1461,18 @@ export function registerPluginHostIpcHandlers(getMainWindow: () => BrowserWindow
   ipcMain.handle('plugin-host:remote-ui:asset', (event, sessionId, asset) =>
     pluginHost.remoteWidgets.readAsset(remoteHost(event), sessionId, asset)
   );
+  ipcMain.handle('plugin-host:remote-ui:component-action', (event, sessionId, id, action) =>
+    pluginHost.remoteWidgets.componentAction(remoteHost(event), sessionId, id, action)
+  );
+  ipcMain.handle('plugin-host:remote-ui:motion-project', (event, sessionId, nodeId, request) => {
+    requireTopFrame(event);
+    return pluginHost.remoteWidgets.motionProject(
+      requireMain(event).webContents,
+      sessionId,
+      nodeId,
+      request
+    );
+  });
   ipcMain.handle('plugin-host:mount-widget', (event, input) =>
     pluginHost.mountWidget(requireMain(event), input)
   );
@@ -921,15 +1511,33 @@ export function registerPluginHostIpcHandlers(getMainWindow: () => BrowserWindow
     async (_event, inputPath: string, approvedPermissions?: PluginPermission[]) =>
       pluginHost.registerLocalPlugin(inputPath, approvedPermissions)
   );
+  ipcMain.handle('plugin-host:check-local-updates', (event) => {
+    requireMain(event);
+    requireTopFrame(event);
+    return pluginHost.checkLocalPluginUpdates();
+  });
   ipcMain.handle('plugin-host:pick-local-path', () => pluginHost.pickLocalPluginPath());
+  ipcMain.handle('plugin-host:pick-zip', (event) => {
+    requireMain(event);
+    requireTopFrame(event);
+    return pluginHost.pickPluginZip();
+  });
+  ipcMain.handle('plugin-host:install-zip', (event, inputPath: string) => {
+    requireMain(event);
+    requireTopFrame(event);
+    return pluginHost.installFromZip(inputPath);
+  });
   ipcMain.handle(
     'plugin-host:approve-permissions',
     async (_event, pluginId: string, approvedPermissions: PluginPermission[]) =>
       pluginHost.approvePermissions(pluginId, approvedPermissions)
   );
-  ipcMain.handle('plugin-host:install-git', async (_event, input) =>
-    pluginHost.installFromGit(input)
-  );
+  ipcMain.handle('plugin-host:install-git', async (event, input) => {
+    requireMain(event);
+    requireTopFrame(event);
+    const { url, ref, refType, approvedPermissions } = input;
+    return pluginHost.installFromGit({ url, ref, refType, approvedPermissions });
+  });
   ipcMain.handle(
     'plugin-host:install-marketplace',
     async (_event, marketplaceId: string, pluginId: string, approvedPermissions) =>
@@ -946,16 +1554,26 @@ export function registerPluginHostIpcHandlers(getMainWindow: () => BrowserWindow
   ipcMain.handle('plugin-host:uninstall', async (_event, pluginId: string) =>
     pluginHost.uninstallPlugin(pluginId)
   );
-  ipcMain.handle('plugin-host:dev-sessions:list', async () => pluginHost.listDevSessions());
-  ipcMain.handle('plugin-host:dev-sessions:connect', async (_event, session) =>
-    pluginHost.connectDevSession(session)
-  );
-  ipcMain.handle('plugin-host:dev-sessions:connect-file', async (_event, rootPath: string) =>
-    pluginHost.connectDevSessionFromFile(rootPath)
-  );
-  ipcMain.handle('plugin-host:dev-sessions:disconnect', async (_event, pluginId: string) =>
-    pluginHost.disconnectDevSession(pluginId)
-  );
+  ipcMain.handle('plugin-host:dev-sessions:list', (event) => {
+    requireMain(event);
+    requireTopFrame(event);
+    return pluginHost.listDevSessions();
+  });
+  ipcMain.handle('plugin-host:dev-sessions:connect', (event, session) => {
+    requireMain(event);
+    requireTopFrame(event);
+    return pluginHost.connectDevSession(session);
+  });
+  ipcMain.handle('plugin-host:dev-sessions:connect-file', (event, rootPath: string) => {
+    requireMain(event);
+    requireTopFrame(event);
+    return pluginHost.connectDevSessionFromFile(rootPath);
+  });
+  ipcMain.handle('plugin-host:dev-sessions:disconnect', (event, pluginId: string) => {
+    requireMain(event);
+    requireTopFrame(event);
+    return pluginHost.disconnectDevSession(pluginId);
+  });
   ipcMain.handle('plugin-host:marketplaces:list', async () => pluginHost.listMarketplaces());
   ipcMain.handle('plugin-host:marketplaces:refresh', async (_event, input) =>
     pluginHost.refreshMarketplace(input)
@@ -964,7 +1582,7 @@ export function registerPluginHostIpcHandlers(getMainWindow: () => BrowserWindow
     pluginHost.searchMarketplace(query)
   );
   ipcMain.handle('plugin-host:enable', async (_event, pluginId: string) =>
-    pluginHost.enablePlugin(pluginId)
+    pluginHost.enablePluginFromManager(pluginId)
   );
   ipcMain.handle('plugin-host:disable', async (_event, pluginId: string) =>
     pluginHost.disablePlugin(pluginId)
@@ -979,6 +1597,10 @@ export function registerPluginHostIpcHandlers(getMainWindow: () => BrowserWindow
     if (!mainWindow || event.sender.id !== mainWindow.webContents.id)
       throw new PluginApiError('PERMISSION_DENIED', 'KNOWLEDGE_EDITOR_HOST_ONLY');
     return pluginHost.mountKnowledgeEditor(input);
+  });
+  ipcMain.handle('plugin-host:issue-knowledge-editor-session-token', (event) => {
+    requireMain(event);
+    return pluginHost.issueKnowledgeEditorSessionToken();
   });
   ipcMain.handle(
     'plugin-host:update-knowledge-editor-view',
@@ -1001,6 +1623,33 @@ export function registerPluginHostIpcHandlers(getMainWindow: () => BrowserWindow
       throw new PluginApiError('PERMISSION_DENIED', 'KNOWLEDGE_EDITOR_HOST_ONLY');
     return pluginHost.getKnowledgeEditorDirty(mountId);
   });
+  ipcMain.handle(
+    'plugin-host:get-knowledge-editor-session-state',
+    async (event, remoteSessionId: string) => {
+      const mainWindow = getMainWindow();
+      if (!mainWindow || event.sender.id !== mainWindow.webContents.id)
+        throw new PluginApiError('PERMISSION_DENIED', 'KNOWLEDGE_EDITOR_HOST_ONLY');
+      return pluginHost.getKnowledgeEditorSessionState(remoteSessionId);
+    }
+  );
+  ipcMain.handle(
+    'plugin-host:request-knowledge-editor-close',
+    async (event, remoteSessionId: string) => {
+      const mainWindow = getMainWindow();
+      if (!mainWindow || event.sender.id !== mainWindow.webContents.id)
+        throw new PluginApiError('PERMISSION_DENIED', 'KNOWLEDGE_EDITOR_HOST_ONLY');
+      return pluginHost.requestKnowledgeEditorClose(remoteSessionId);
+    }
+  );
+  ipcMain.handle(
+    'plugin-host:force-close-knowledge-editor',
+    async (event, remoteSessionId: string) => {
+      const mainWindow = getMainWindow();
+      if (!mainWindow || event.sender.id !== mainWindow.webContents.id)
+        throw new PluginApiError('PERMISSION_DENIED', 'KNOWLEDGE_EDITOR_HOST_ONLY');
+      return pluginHost.forceCloseKnowledgeEditor(remoteSessionId);
+    }
+  );
   ipcMain.handle('plugin-host:update-page-bounds', async (event, bounds) =>
     pluginHost.updateMountedPageBoundsForSender(event.sender.id, bounds)
   );
@@ -1018,12 +1667,26 @@ export function registerPluginHostIpcHandlers(getMainWindow: () => BrowserWindow
   ipcMain.handle('plugin-host:unmount-page', async (event, pluginId?: string) =>
     pluginHost.unmountPageForSender(event.sender.id, pluginId)
   );
-  ipcMain.handle('plugin-host:open-devtools', (event, pluginId: string, pageId: string) => {
-    const mainWindow = getMainWindow();
-    if (!mainWindow || event.sender.id !== mainWindow.webContents.id)
-      throw new PluginApiError('PERMISSION_DENIED', 'PLUGIN_DEVTOOLS_HOST_ONLY');
-    return pluginHost.openDevTools(pluginId, pageId);
-  });
+  ipcMain.handle(
+    'plugin-host:open-devtools',
+    (event, ...[pluginId, pageId, point]: Parameters<typeof pluginHost.openDevTools>) => {
+      requireMain(event);
+      requireTopFrame(event);
+      if (
+        typeof pluginId !== 'string' ||
+        typeof pageId !== 'string' ||
+        (point !== undefined &&
+          (!point ||
+            !Number.isSafeInteger(point.x) ||
+            !Number.isSafeInteger(point.y) ||
+            point.x < 0 ||
+            point.y < 0))
+      ) {
+        throw new PluginApiError('INVALID_INPUT', 'PLUGIN_DEVTOOLS_TARGET_INVALID');
+      }
+      return pluginHost.openDevTools(pluginId, pageId, point);
+    }
+  );
 
   for (const channel of runtimeExtensionChannels) {
     runtimeRoutes[channel] = {

@@ -1,12 +1,25 @@
 import {
   getPluginPageRoutePath,
   getPluginStartupPage,
+  hiddenMainWindowItems,
+  runtimeStartupEnabled,
+  supportsRuntimeStartup,
   supportsStandaloneWindow,
 } from '@/contracts/plugin_host';
+import type { PluginStateRetention } from '@/contracts/plugin_state_management';
 import { refreshExtensionWindows } from './extension_windows';
 import { PluginWindowManager } from './plugin_window_manager';
+import { isBuiltinDesktop } from '@/contracts/desktop_widgets';
+import {
+  BUILTIN_NATIVE_FEATURES,
+  isBuiltinNativeFeature,
+  isBuiltinNativeId,
+  type BuiltinNativeId,
+} from '@/contracts/builtin_native';
+import { invokePanel, panelRequest } from './desktop_control';
+import { DesktopWindows } from './desktop_windows';
+import { DesktopCards } from './desktop_cards';
 import { createWorkflowRuntime } from './workflow_runtime';
-import { PluginAiToolBridge } from './ai_tools';
 import { MarketplaceManagementService } from './marketplace_management';
 import { PluginStartupPolicy } from './safe_mode';
 import { PluginExtensionRegistry } from './extension_registry';
@@ -15,12 +28,18 @@ import {
   matchesActivationEvent,
   type PluginActivationEvent,
   type PluginSettingScope,
+  type PluginDesktopChange,
+  type PluginDesktopRequest,
   type PluginWidgetSize,
   type PluginCommandContext,
   type PluginCapabilityRequest,
+  type PluginTrayValue,
+  type BrowserHandoffRecord,
 } from '@guyantools/plugin-sdk';
+import { resolveTrayInvocation, trayCommandState } from './tray_commands';
 import { PluginActivationManager } from './activation_manager';
 import { samplePluginRuntimeMetrics } from './runtime_metrics';
+import { ChildProcessSampler } from '@/main/process-manager/child_metrics';
 import { PluginBackupService } from './services/plugin_backup';
 import { RemoteWidgetSessions } from './remote_widget_sessions';
 import { PluginWidgetRuntime } from './widget_runtime';
@@ -29,24 +48,38 @@ import { PluginRuntimeExtensions } from './runtime_extensions';
 import { PluginApiError } from './plugin_api_error';
 import path from 'path';
 import { isDeepStrictEqual } from 'node:util';
-import { randomUUID } from 'node:crypto';
 import fs from 'fs-extra';
 import { app, BrowserWindow, clipboard, dialog, powerMonitor, webContents } from 'electron';
 import { PlaybackService } from './services/playback_service';
+import { PlaybackOutputFactory } from './services/playback_output_factory';
+import {
+  normalizeMusicDspConfig,
+  type MusicDspConfig,
+  type MusicAudioEngineMode,
+} from '@/contracts/music_audio_effects';
+import { MUSIC_HOST_ID } from '../music/music_playback_controller';
+import { MusicSourceRuntime } from '../music/music_source_runtime';
+import { MusicSession } from '../music/music_session';
+import { MusicCoverFetcher } from '../music/music_cover_fetch';
 import type { RouteWorker } from './pool/broker';
 import { prepareWorker } from './execution/admission';
+import { askWorkerMode, confirmWorker } from './execution/worker_consent';
 import { getPluginResourceRoot } from './runtime_security';
+import { accessMotionProject } from './splash_projects';
 import { PLUGIN_INSTALL_DIR } from '../constants/paths';
+import type { PluginRuntimeLogQuery } from '@/contracts/plugin_runtime_logs';
 import PluginManager from '../../core/plugin_core/plugin_manager';
 import { appConfigManager } from '../app-config/manager';
 import type {
   InstalledPluginRecord,
   PluginManifest,
+  PluginDevSession,
   PluginWidgetViewInput,
   PluginHostSummary,
   PluginInstallProgress,
   PluginPermission,
   PluginPageDescriptor,
+  PluginDevToolsPoint,
   PluginViewportBounds,
   PluginKnowledgeEditorViewInput,
   PluginContributionsSummary,
@@ -54,6 +87,9 @@ import type {
   PluginPermissionCopy,
   PluginPageOpenPreference,
   PluginPageOpenTarget,
+  LocalPluginUpdateInfo,
+  PluginSplashAnimationDescriptor,
+  PluginSplashAnimationSourceDescriptor,
 } from '@/contracts/plugin_host';
 import { HostServiceRegistry } from './host_services';
 import { resolvePluginProcessRecord, type PluginProcessRecord } from './services/process_service';
@@ -66,22 +102,32 @@ import { PluginRegistry } from './plugin_registry';
 import { PluginRuntimeRouter } from './runtime_router';
 import type { HostOverlayAction, HostOverlayState } from '@/contracts/host_overlay';
 import { createKnowledgeEditorSession } from '../knowledge/editor_host';
+import { knowledgeEditorSessions } from './knowledge_editor_sessions';
 import { UtilityWorkerHost } from './utility_worker_host';
 import { MarketplaceResolver } from './marketplace_resolver';
 import { dbManager } from '../../core/database';
 import { JobService } from './services/job_service';
 import { resolvePluginPreloadPath } from './preload_path';
-import { PluginDevSessionManager } from './dev_session';
+import { PluginDevSessionManager, validateDevSession } from './dev_session';
+import { readDevSessionFile, watchNativeDevSession } from './dev_session_file';
 import { LocalPluginDevChannel } from './dev_channel';
-import { toPluginThemeDescriptor } from './theme_bridge';
+import { toNativePluginThemeDescriptor, toPluginThemeDescriptor } from './theme_bridge';
 import { PLUGIN_PERMISSION_META, getDefaultApprovedSuggestions } from './permission_matrix';
 import { PluginAuditStore } from './audit_store';
 import { PluginCrashPolicy } from './crash_policy';
 import { assertPluginDependencies, orderPluginActivations } from './dependency_resolver';
-import { verifyCatalogSignature } from './plugin_signature';
 import { PluginBackgroundTaskScheduler } from './background_task_scheduler';
 import { isLegacyBuiltinModelSource, ModelRuntimeService } from './services/model_runtime_service';
 import type { JobRecord, PlaybackRequest } from '@/contracts/plugin_media';
+import type {
+  MusicLyrics,
+  MusicPage,
+  MusicPageRequest,
+  MusicSourceAuthState,
+  MusicSong,
+} from '@/contracts/music';
+import { normalizeMusicSourceSong } from '../music/music_source_registry';
+import { NATIVE_CORE_NETWORK_ACCESS_CHANNEL } from '@/contracts/native_runtime';
 import type {
   NativeRuntimeHandleSummary,
   NativeRuntimeManifest,
@@ -89,25 +135,37 @@ import type {
   NativeWindowAction,
 } from '@/contracts/native_runtime';
 import { NativeRuntimeManager, type NativeRuntimeHandle } from '@/main/native-runtime/manager';
+import { NativeCoreService } from './native_core_service';
 import { spawnNativeRuntimeProcess } from '@/main/native-runtime/supervisor';
 import {
   NATIVE_SCREENSHOT_CHANNELS,
   NATIVE_SCREENSHOT_PLUGIN_ID,
   type NativeScreenshotCaptureInput,
+  type NativeScreenshotRecordInput,
   type NativeScreenshotOutputInput,
-  type NativeScreenshotPreviewInput,
+  type NativeScreenshotOcrProvider,
   type NativeScreenshotSessionRequest,
 } from '@/contracts/native_screenshot';
-import {
-  BUILTIN_NATIVE_PLUGIN_IDS,
-  BuiltinNativePlugins,
-  isAllowedBuiltinNativeManifest,
-} from './builtin_native_plugins';
 import { NativeServices } from './native_services';
+import {
+  BUILTIN_DESKTOP_WIDGETS_PLUGIN_ID,
+  builtinNativeRoot,
+  resolveNativePluginExecutable,
+} from './native_plugin_security';
 import { NativeScreenshotHost } from '@/main/screenshot/native_host';
 import { broadcastScreenshotResult, broadcastScreenshotState } from '@/main/screenshot/events';
+import { BrowserDirectoryService } from '../browser-integration/directory';
+import { dispatchBrowserAction } from '../browser-integration/dispatch';
+import { BrowserHandoffStore } from '../browser-integration/handoff';
+import { getBrowserIntegrationService } from '../browser-integration/service';
 
 const REGISTRY_FILE = path.join(PLUGIN_INSTALL_DIR, 'guyantools-plugin-registry.json');
+const PLUGIN_INSTALL_CANCELLED_MESSAGE = '已取消插件安装';
+export { BUILTIN_DESKTOP_WIDGETS_PLUGIN_ID };
+
+function isPluginInstallCancelled(error: unknown): boolean {
+  return error instanceof Error && error.message === PLUGIN_INSTALL_CANCELLED_MESSAGE;
+}
 
 export function isBundledModelPluginRecord(
   record: InstalledPluginRecord | undefined,
@@ -120,17 +178,23 @@ export function isBundledModelPluginRecord(
 }
 
 export class PluginHost {
+  private readonly browserDirectory = new BrowserDirectoryService();
+  readonly browserHandoffs = new BrowserHandoffStore();
   private readonly pluginManager = new PluginManager({ baseDir: PLUGIN_INSTALL_DIR });
   private readonly startup = new PluginStartupPolicy();
   private readonly registry = new PluginRegistry(REGISTRY_FILE);
   private readonly hostServices = new HostServiceRegistry(
     path.join(PLUGIN_INSTALL_DIR, 'data'),
-    (pluginId) => this.resolvePluginProcessRecord(pluginId)
+    (pluginId) => this.resolvePluginProcessRecord(pluginId),
+    () => appConfigManager.getCachedConfig().plugins.networkWhitelist,
+    () => appConfigManager.getCachedConfig().plugins.networkIpWhitelist,
+    (pluginId) => this.hasUnrestrictedNetworkAccess(pluginId),
+    (pluginId) => pluginId === MUSIC_HOST_ID && !this.registry.get(pluginId)
   );
   readonly backups = new PluginBackupService(
     this.hostServices.storage,
     (id) => this.registry.get(id)?.manifest,
-    (id) => this.uninstallPlugin(id)
+    (id, retention) => this.uninstallPlugin(id, retention)
   );
   private readonly activation = new PluginActivationManager({
     authorize: (id) => {
@@ -160,6 +224,10 @@ export class PluginHost {
       this.registry.get(id)?.approvedPermissions.includes('background.resident') === true,
   });
   private readonly contexts = new PluginContextManager(this.hostServices.files);
+  private readonly musicSources = new MusicSourceRuntime(
+    (runtimeId) => this.getRuntimeContext(runtimeId),
+    (runtimeId, channel, value) => this.runtimeRouter.sendToRuntime(runtimeId, channel, value)
+  );
   private readonly starting = new Set<string>();
   private unsubscribeConfig?: () => void;
   private unsubscribeProviders?: () => void;
@@ -201,9 +269,34 @@ export class PluginHost {
         })
       ).response === 1,
     readClipboard: async () => clipboard.readText(),
+    writeClipboard: (text) => clipboard.writeText(text),
+    browserRequestShare: async (pluginId, input) => {
+      const request = input as { fields?: unknown };
+      if (
+        !Array.isArray(request?.fields) ||
+        !request.fields.length ||
+        request.fields.some((field) => field !== 'pageUrl' && field !== 'pageTitle')
+      )
+        throw new PluginApiError('INVALID_INPUT', 'BROWSER_SHARE_FIELDS_INVALID');
+      const pairing = getBrowserIntegrationService()
+        .store.list()
+        .find((item) => !item.revokedAt && item.workspaceId === this.extensions.currentWorkspace);
+      if (!pairing) throw new PluginApiError('TOOL_UNAVAILABLE', 'BROWSER_PAIRING_REQUIRED');
+      return getBrowserIntegrationService().createShare(
+        pluginId,
+        pairing,
+        request.fields as string[]
+      ).promise;
+    },
+    browserHandoffTransition: async (_pluginId, id, status, result) =>
+      this.browserHandoffs.transition(id, status as any, result),
+    browserHandoffGet: (_pluginId, id) => this.browserHandoffs.get(id),
     runtimeActive: (id, pluginId): boolean => this.getRuntimeContext(id)?.pluginId === pluginId,
     locale: () => appConfigManager.getCachedConfig().appearance.language,
     refresh: (target) => this.mainWindow?.webContents.send('plugin-host:widget-updated', target),
+    desktop: (pluginId, request): Promise<unknown> => this.desktopCards.request(pluginId, request),
+    refreshDesktop: (pluginId, widgetId, instanceId): Promise<void> =>
+      this.desktopCards.refresh(pluginId, widgetId, instanceId),
     record: (pluginId) => {
       const record = this.registry.get(pluginId);
       if (record && this.starting.has(pluginId)) return { ...record, enabled: true };
@@ -225,8 +318,11 @@ export class PluginHost {
     workspaceChanged: () => {
       void this.workflowRuntime?.dispose().catch(() => console.warn('Workflow shutdown failed'));
       this.workflowRuntime = undefined;
-      this.aiTools.clear();
+      this.desktopWindows.closeAll();
       this.remoteWidgets.closeAll('workspace');
+      this.desktopCards.clear();
+      queueMicrotask(() => void this.desktopCards.sync());
+      this.desktopWindows.restore();
       this.playback.stopAll();
       this.runtimeRouter.invalidateWorkspace();
       this.widgets.closeAll();
@@ -243,8 +339,9 @@ export class PluginHost {
     undefined,
     this.extensions
   );
-  private nativePlugins?: BuiltinNativePlugins;
   private readonly activeNativePlugins = new Set<string>();
+  private readonly startupNativeRuntimes = new WeakSet<NativeRuntimeHandle>();
+  private startupDispatched = false;
   private readonly nativeLaunches = new Map<string, Promise<NativeRuntimeHandle>>();
   private readonly nativeServices: NativeServices = new NativeServices(
     this.hostServices,
@@ -255,40 +352,100 @@ export class PluginHost {
         runtime.send({ version: 1, type: 'event', channel, payload });
     }
   );
-  private readonly nativeRuntimes: NativeRuntimeManager = new NativeRuntimeManager({
-    onRemoved: (id) => this.nativeServices.disposePlugin(id),
-    onChanged: () => {
-      const contents = this.mainWindow?.webContents;
-      if (contents && !contents.isDestroyed())
-        contents.send('plugin-host:native-runtimes-changed', this.listNativeRuntimes());
+  private readonly nativeCoreService = new NativeCoreService({
+    logForPlugin: (pluginId) => this.hostServices.logs?.sink?.(pluginId, 'native-core'),
+    onEvent: (pluginId, channel, payload, sequence) => {
+      this.runtimeRouter.broadcastNativeCoreEvent(pluginId, channel, payload, sequence);
     },
+    onUnexpectedExit: (pluginId) => {
+      this.runtimeRouter.broadcastNativeCoreEvent(pluginId, 'download.core.failed', {
+        code: 'NATIVE_CORE_EXITED',
+        message: 'Native core exited unexpectedly',
+      });
+    },
+    onRequest: async (pluginId, channel, payload) => {
+      if (channel === 'runtime.host.storage.get') {
+        const key = (payload as { key?: unknown } | undefined)?.key;
+        if (typeof key !== 'string') throw new Error('NATIVE_CORE_STORAGE_KEY_INVALID');
+        return this.getPluginStorageValue(pluginId, key);
+      }
+      if (channel === 'runtime.host.storage.set') {
+        const input = payload as { key?: unknown; value?: unknown } | undefined;
+        if (typeof input?.key !== 'string') throw new Error('NATIVE_CORE_STORAGE_KEY_INVALID');
+        await this.setPluginStorageValue(pluginId, input.key, input.value ?? null);
+        return true;
+      }
+      if (
+        channel === NATIVE_CORE_NETWORK_ACCESS_CHANNEL ||
+        channel === 'runtime.host.network.resolve-synthetic'
+      ) {
+        const record = this.registry.get(pluginId);
+        if (
+          !record?.manifest.permissions.includes('native.execute') ||
+          !record.approvedPermissions.includes('native.execute')
+        )
+          throw new Error('NATIVE_CORE_PERMISSION_DENIED');
+        if (channel === NATIVE_CORE_NETWORK_ACCESS_CHANNEL)
+          return this.hasUnrestrictedNetworkAccess(pluginId);
+        const hostname = (payload as { hostname?: unknown } | undefined)?.hostname;
+        return this.hostServices.network.resolveSyntheticTunHostname(hostname);
+      }
+      throw new Error('NATIVE_CORE_CHANNEL_UNSUPPORTED');
+    },
+  });
+  private readonly nativeRuntimes: NativeRuntimeManager = new NativeRuntimeManager({
+    onRemoved: (id) => {
+      this.nativeServices.disposePlugin(id);
+      if (id === BUILTIN_DESKTOP_WIDGETS_PLUGIN_ID) {
+        this.desktopCards.clear();
+        this.desktopWindows.closeAll();
+      }
+      if (id === NATIVE_SCREENSHOT_PLUGIN_ID) {
+        this.nativeScreenshotPrewarmPromise = null;
+        this.nativeScreenshotHost.dispose();
+      }
+    },
+    onChanged: () => this.notifyNativeRuntimesChanged(),
     createProcess: async (context) => {
       if (!context.rootPath) throw new Error('NATIVE_RUNTIME_ROOT_UNAVAILABLE');
-      return spawnNativeRuntimeProcess({ ...context, rootPath: context.rootPath });
+      const log = this.hostServices.logs?.sink?.(context.pluginId, 'native');
+      return spawnNativeRuntimeProcess({ ...context, rootPath: context.rootPath, log });
     },
     onUnexpectedExit: (pluginId) => {
       void this.handleUnexpectedWorkerExit(pluginId);
     },
     onEvent: (pluginId, message) => this.handleNativeRuntimeEvent(pluginId, message),
     onRequest: async (pluginId, message) => {
-      const record = this.registry.get(pluginId);
+      const record =
+        pluginId === NATIVE_SCREENSHOT_PLUGIN_ID
+          ? this.screenshotPlugin()
+          : this.registry.get(pluginId);
       const generation = this.nativeRuntimes.get(pluginId)?.generation;
       if (
         !record ||
-        !this.nativePlugins ||
         generation === undefined ||
         !message.id?.startsWith(`${generation}:`) ||
         !this.activeNativePlugins.has(pluginId)
       ) {
         throw new Error('NATIVE_RUNTIME_PERMISSION_DENIED');
       }
-      this.nativePlugins.assertTrusted(record);
-      if (pluginId === NATIVE_SCREENSHOT_PLUGIN_ID) {
+      await resolveNativePluginExecutable(record, this.devSessions.get(pluginId));
+      if (
+        this.nativeRuntimes.get(pluginId)?.generation !== generation ||
+        !this.activeNativePlugins.has(pluginId)
+      )
+        throw new Error('NATIVE_RUNTIME_PERMISSION_DENIED');
+      if (
+        pluginId === NATIVE_SCREENSHOT_PLUGIN_ID &&
+        message.channel?.startsWith('runtime.screenshot.')
+      ) {
         return this.handleNativeScreenshotRequest(message.channel, message.payload);
       }
       switch (message.channel) {
+        case 'runtime.desktop.instances':
+          return this.desktopCards.request(pluginId, message.payload as PluginDesktopRequest);
         case 'runtime.host.get-theme':
-          return toPluginThemeDescriptor(appConfigManager.getCachedConfig().appearance.theme);
+          return toNativePluginThemeDescriptor(appConfigManager.getCachedConfig().appearance);
         case 'runtime.host.get-context':
           return {
             pluginId,
@@ -306,14 +463,20 @@ export class PluginHost {
       }
     },
   });
-  private readonly nativeScreenshotHost = new NativeScreenshotHost();
-  private nativeScreenshotPrewarmed = false;
-  private nativeScreenshotPrewarmPromise: Promise<void> | null = null;
+  private readonly nativeScreenshotHost = new NativeScreenshotHost(async (generation) => {
+    const id = NATIVE_SCREENSHOT_PLUGIN_ID;
+    if (this.nativeRuntimes.get(id)?.generation === generation) {
+      await this.nativeRuntimes.stop(id, 'screenshot-window-unresponsive');
+    }
+  });
+  private nativeScreenshotPrewarmPromise: Promise<NativeRuntimeHandle> | null = null;
   private nativeGeneration = 0;
   private readonly manifestResolver = new PluginManifestResolver();
   private readonly permissionManager = new PluginPermissionManager();
   private readonly contributionAssembler = new PluginContributionAssembler();
   private readonly devSessions = new PluginDevSessionManager();
+  private readonly nativeWatchers = new Map<string, () => void>();
+  private readonly devChanges = new Map<string, Promise<void>>();
   private readonly auditStore = new PluginAuditStore();
   private readonly crashPolicy = new PluginCrashPolicy();
   private readonly backgroundTasks = new PluginBackgroundTaskScheduler(
@@ -347,7 +510,8 @@ export class PluginHost {
         properties: ['openDirectory'],
       });
       return result.canceled ? null : (result.filePaths[0] ?? null);
-    }
+    },
+    (pluginId, level, message) => this.hostServices.logs.append(pluginId, 'model', level, message)
   );
   private readonly lifecycleManager = new PluginLifecycleManager(
     this.registry,
@@ -360,9 +524,19 @@ export class PluginHost {
     () =>
       (process.env.GUYANTOOLS_PLUGIN_SIGNATURE_POLICY as 'enforce' | 'warn' | 'off' | undefined) ??
       'warn',
-    async (_previous, nextManifest) => {
-      await this.hostServices.storage?.removePluginState?.(nextManifest.id);
-    }
+    async (previous, nextManifest) => {
+      await this.hostServices.storage?.removePluginState?.(nextManifest.id, {
+        preserveRetained: !previous,
+      });
+    },
+    async (id, source) => {
+      this.assertNativeFeatureMutable(id, '替换');
+      if (source?.type === 'marketplace' && this.devSessions.get(id))
+        await this.disconnectDevSession(id);
+      await this.cleanupPluginRuntime(id);
+    },
+    (manifest, source, worker) =>
+      confirmWorker(manifest, source, worker, (prompt) => askWorkerMode(this.mainWindow, prompt))
   );
   private readonly runtimeRouter = new PluginRuntimeRouter(
     this.hostServices,
@@ -376,13 +550,20 @@ export class PluginHost {
     undefined,
     (runtimeId) => {
       this.playback.disposeRuntime(runtimeId);
+      this.hostServices.loopback.stopRuntime(runtimeId);
       this.remoteWidgets.clearRuntime(runtimeId);
       this.extensions.clearRuntime(runtimeId);
+      this.musicSources.clearRuntime(runtimeId);
+      knowledgeEditorSessions.revokeRuntime(runtimeId);
     },
-    (pluginId) => this.remoteWidgets.clearPlugin(pluginId)
+    (pluginId) => {
+      this.remoteWidgets.clearPlugin(pluginId);
+      this.musicSources.clearPlugin(pluginId);
+    }
   );
   private readonly pluginWindows = new PluginWindowManager(async (entry) => {
-    await this.runtimeRouter.unmountUiPage(entry.window, entry.pluginId);
+    this.remoteWidgets.clearRuntime(entry.webContentsId);
+    await this.runtimeRouter.unmountUiPage(entry.browserWindowId, entry.pluginId);
   });
   private readonly mediaLeases = new Map<number, AbortController>();
   private syncPlaybackLease(runtimeId: number, active: boolean) {
@@ -409,13 +590,59 @@ export class PluginHost {
         this.playback.disposeRuntime(runtimeId);
       });
   }
+  private readonly playbackOutput = new PlaybackOutputFactory({
+    getConfig: () => appConfigManager.getMusicConfig(),
+    beforeSwitch: () => this.playback.pauseOutputs(),
+    onSmtcAction: (action) => {
+      void this.music.onSmtcAction(action).catch((error: unknown) => {
+        this.mainWindow?.webContents.send(
+          'music:playback-error',
+          error instanceof Error ? error.message : 'MUSIC_PLAYBACK_FAILED'
+        );
+      });
+    },
+    onDeviceChange: () => this.mainWindow?.webContents.send('music:audio:devices:changed'),
+  });
+  private musicAudioUpdate = Promise.resolve();
+  private musicStreamEngine?: MusicAudioEngineMode;
   private readonly playback = new PlaybackService({
     files: this.hostServices.files,
     media: this.hostServices.media,
     network: this.hostServices.network,
-    send: (id, channel, state) => this.runtimeRouter.sendToRuntime(id, channel, state),
+    output: this.playbackOutput,
+    send: (id, channel, state) => {
+      if (id !== 0) this.runtimeRouter.sendToRuntime(id, channel, state);
+      else if (this.music.onPlayback(state)) {
+        const engine = this.playback.getRuntimeOutputEngine(id);
+        if (this.musicStreamEngine !== engine) {
+          this.musicStreamEngine = engine;
+          this.mainWindow?.webContents.send('music:audio:devices:changed');
+        }
+        this.mainWindow?.webContents.send('music:playback-state', state);
+      }
+    },
+    analysis: (id, frame) => {
+      if (id === 0) this.mainWindow?.webContents.send('music:analysis', frame);
+    },
     lease: (id, active) => this.syncPlaybackLease(id, active),
   });
+  readonly music = new MusicSession(
+    this.musicSources.registry,
+    this.playback,
+    this.hostServices.media,
+    this.hostServices.files,
+    (queue) => this.mainWindow?.webContents.send('music:queue:changed', queue),
+    () => this.mainWindow?.webContents.send('music:sources:changed'),
+    (code) => this.mainWindow?.webContents.send('music:playback-error', code),
+    {
+      output: this.playbackOutput,
+      getDspConfig: () => this.getMusicDspConfig(),
+      getPreferredQuality: () => appConfigManager.getMusicConfig().preferredQuality,
+      setPreferredQuality: async (preferredQuality) => {
+        await appConfigManager.updateMusicConfig({ preferredQuality });
+      },
+    }
+  );
   private readonly unsubscribePlayback: (() => void)[] = [];
   private readonly resume = () => this.activation.resume();
   private readonly pressure = () => {
@@ -492,8 +719,216 @@ export class PluginHost {
       request
     );
   }
+  readonly desktopWindows = new DesktopWindows({
+    instanceChanged: (pluginId, change) => this.desktopChanged(pluginId, change),
+    owner: (pluginId, widgetId) => {
+      const record = this.registry.get(pluginId);
+      if (
+        !record ||
+        this.suspendedCards.has(pluginId) ||
+        this.startup.safeMode ||
+        !this.startup.allowed(record)
+      )
+        return;
+      const widget = this.contributionAssembler
+        .listDesktopWidgets([record])
+        .find(
+          (row) =>
+            row.contribution.id === widgetId &&
+            ['remote', 'declarative'].includes(row.contribution.render)
+        )?.contribution;
+      return widget ? { widget, installedAt: record.installedAt } : undefined;
+    },
+    engine: () => {
+      const id = BUILTIN_DESKTOP_WIDGETS_PLUGIN_ID;
+      const record = this.registry.get(id);
+      if (
+        !record ||
+        !isBuiltinDesktop(record) ||
+        !this.activeNativePlugins.has(id) ||
+        this.startup.safeMode
+      )
+        return;
+      const handle = this.nativeRuntimes.get(id);
+      return handle && ['ready', 'visible', 'hidden'].includes(handle.summary().state)
+        ? handle
+        : undefined;
+    },
+    workspace: () => this.extensions.currentWorkspace,
+    appearance: () => {
+      const { theme, surfaceMode } = appConfigManager.getCachedConfig().appearance;
+      return { theme, surfaceMode };
+    },
+    nativeBounds: async () => {
+      const engine = this.nativeRuntimes.get(BUILTIN_DESKTOP_WIDGETS_PLUGIN_ID);
+      if (!engine) return [];
+      const panel = (await invokePanel(engine, {
+        op: 'read',
+      })) as import('@/contracts/desktop_widgets').DesktopSnapshot;
+      return panel.cards
+        .filter(
+          (row) =>
+            row.card.visible &&
+            row.bounds &&
+            (row.card.kind !== 'plugin' || row.extension?.available)
+        )
+        .map((row) => row.bounds);
+    },
+    read: () =>
+      appConfigManager.getCachedConfig().plugins.items[BUILTIN_DESKTOP_WIDGETS_PLUGIN_ID]
+        ?.desktopPins,
+    save: async (desktopPins) => {
+      const id = BUILTIN_DESKTOP_WIDGETS_PLUGIN_ID;
+      const saved = appConfigManager.getCachedConfig().plugins.items[id];
+      await appConfigManager.updateConfig({
+        plugins: { items: { [id]: { ...saved, desktopPins } } },
+      });
+    },
+    closeHost: (id) => this.remoteWidgets.clearRuntime(id),
+    changed: () => {
+      const target = this.mainWindow?.webContents;
+      if (target && !target.isDestroyed()) target.send('desktop:pins-changed');
+    },
+    execute: async (pin, command, trigger, size) => {
+      const owner = this.requireCommandOwner(pin.pluginId);
+      if (
+        !owner.approvedPermissions.includes('ui.contribute') ||
+        !owner.approvedPermissions.includes('commands.execute')
+      )
+        throw new Error('DESKTOP_WIDGET_UNAVAILABLE');
+      const payload = { widgetId: pin.widgetId, instanceId: pin.instanceId, trigger, ...size };
+      const result = await this.hostServices.commandRouter.execute(pin.pluginId, command, payload, {
+        source: 'widget',
+      });
+      return result.result;
+    },
+  });
+
+  private readonly cardIdle = new Map<string, NodeJS.Timeout>();
+  private readonly cardCommands = new Map<string, number>();
+  private readonly suspendedCards = new Set<string>();
+  private desktopChanged(pluginId: string, data: PluginDesktopChange) {
+    this.extensions.events.publish('desktop.instance', data, {
+      pluginId,
+      workspaceKey: this.extensions.currentWorkspace,
+    });
+    const runtime = this.nativeRuntimes.get(pluginId);
+    if (
+      runtime &&
+      this.activeNativePlugins.has(pluginId) &&
+      ['visible', 'hidden', 'ready'].includes(runtime.summary().state)
+    ) {
+      try {
+        runtime.send({
+          version: 1,
+          type: 'event',
+          channel: 'runtime.desktop.changed',
+          payload: data,
+        });
+      } catch {
+        // The provider may have exited between its last response and this notification.
+      }
+    }
+  }
+  private readonly desktopCards: DesktopCards = new DesktopCards({
+    web: this.desktopWindows,
+    workspace: () => this.extensions.currentWorkspace || 'default',
+    engine: () => {
+      const id = BUILTIN_DESKTOP_WIDGETS_PLUGIN_ID;
+      const record = this.registry.get(id);
+      const engine = this.nativeRuntimes.get(id);
+      if (
+        !record ||
+        !isBuiltinDesktop(record) ||
+        !this.activeNativePlugins.has(id) ||
+        this.startup.safeMode ||
+        !engine ||
+        !['visible', 'ready', 'hidden'].includes(engine.summary().state)
+      )
+        return;
+      return engine;
+    },
+    providers: () =>
+      this.listPlugins().flatMap((record) => {
+        if (this.suspendedCards.has(record.manifest.id) || !this.startup.allowed(record)) return [];
+        return this.contributionAssembler.listDesktopWidgets([record]).map((item) => ({
+          ...item,
+          installedAt: record.installedAt,
+        }));
+      }),
+    authorized: (id, manage) => {
+      const record = this.registry.get(id);
+      return (
+        !!record?.enabled &&
+        record.status === 'enabled' &&
+        record.installSource.type !== 'builtin' &&
+        !!record.manifest.contributes.desktopWidgets?.length &&
+        !this.suspendedCards.has(id) &&
+        !this.startup.safeMode &&
+        this.startup.allowed(record) &&
+        record.approvedPermissions.includes('ui.contribute') &&
+        record.manifest.permissions.includes('ui.contribute') &&
+        (!manage ||
+          (record.approvedPermissions.includes('desktop.instances.manage') &&
+            record.manifest.permissions.includes('desktop.instances.manage')))
+      );
+    },
+    changed: (pluginId, change) => this.desktopChanged(pluginId, change),
+    execute: async (owner, command, payload, signal) => {
+      const id = owner.pluginId;
+      const record = this.requireCommandOwner(id);
+      if (
+        record.installedAt !== owner.installedAt ||
+        !record.approvedPermissions.includes('ui.contribute') ||
+        !record.approvedPermissions.includes('commands.execute')
+      )
+        throw new Error('DESKTOP_WIDGET_UNAVAILABLE');
+      const cardOnly = record.manifest.nativeUi?.windows.every((w) =>
+        record.manifest.contributes.desktopWidgets?.some(
+          (c) => c.render === 'card' && c.windowId === w.id
+        )
+      );
+      if (cardOnly) {
+        clearTimeout(this.cardIdle.get(id));
+        this.cardCommands.set(id, (this.cardCommands.get(id) ?? 0) + 1);
+      }
+      try {
+        const result = await this.hostServices.commandRouter.execute(id, command, payload, {
+          source: 'widget',
+          signal,
+        });
+        return result.result;
+      } finally {
+        // A pure data provider has no window to keep alive between actions.
+        const active = this.nativeRuntimes.get(id);
+        if (cardOnly) {
+          const remaining = (this.cardCommands.get(id) ?? 1) - 1;
+          if (remaining) this.cardCommands.set(id, remaining);
+          else this.cardCommands.delete(id);
+        }
+        if (cardOnly && !this.cardCommands.has(id) && active && !this.suspendedCards.has(id)) {
+          clearTimeout(this.cardIdle.get(id));
+          const timer = setTimeout(() => {
+            this.cardIdle.delete(id);
+            if (this.nativeRuntimes.get(id) === active)
+              void this.nativeRuntimes.stop(id, 'desktop-card-idle').catch(() => {});
+          }, 5000);
+          timer.unref();
+          this.cardIdle.set(id, timer);
+        }
+      }
+    },
+  });
+
   readonly remoteWidgets = new RemoteWidgetSessions({
+    motionSource: (record, pageId) =>
+      this.contributionAssembler
+        .listSplashAnimationSources([record])
+        .find((animation) => animation.editable && animation.editorPageId === pageId),
+    motionAccess: accessMotionProject,
+    desktopOwner: (host, input) => this.desktopWindows.owns(host, input),
     host: () => this.mainWindow?.webContents,
+    hosts: () => this.pluginWindows.getWebContents(),
     worker: (id) => this.runtimeRouter.getRemoteWorker(id),
     record: (id) => {
       const record = this.registry.get(id);
@@ -504,22 +939,93 @@ export class PluginHost {
     activation: this.activation,
     quota: this.hostServices.quota,
     audit: this.auditStore,
+    openLink: (url) => this.hostServices.system.openExternal(url),
+    pickFiles: (pluginId, hostId, options, authorize) =>
+      this.hostServices.pickRemoteFiles(pluginId, hostId, options, authorize),
+    onPageSessionCreated: async (info) => {
+      const metadata = info.knowledgeEditor;
+      if (!metadata) return;
+      const record = this.registry.get(info.pluginId);
+      const contribution = record?.manifest.contributes.knowledgeEditors?.find(
+        (item) => item.id === metadata.editorId
+      );
+      const format = contribution?.formats.find((item) => item.id === metadata.formatId);
+      if (
+        !record ||
+        !contribution ||
+        contribution.pageId !== info.pageId ||
+        !format ||
+        (format.capabilities !== undefined && !format.capabilities.includes('open'))
+      )
+        throw new PluginApiError('INVALID_INPUT', 'KNOWLEDGE_EDITOR_CONTRIBUTION_INVALID');
+      if (
+        contribution.capabilities.includes('save') &&
+        (!record.approvedPermissions.includes('files.read') ||
+          !record.approvedPermissions.includes('files.write'))
+      )
+        throw new PluginApiError('PERMISSION_DENIED', 'KNOWLEDGE_EDITOR_PERMISSION_REQUIRED');
+      const session = await createKnowledgeEditorSession({
+        pluginId: info.pluginId,
+        editorId: metadata.editorId,
+        formatId: metadata.formatId,
+        format,
+        pageId: metadata.knowledgePageId,
+        assetId: metadata.assetId,
+        readOnly: !contribution.capabilities.includes('save'),
+        capabilities: contribution.capabilities,
+      });
+      knowledgeEditorSessions.bindPooled(
+        metadata.editorSessionToken,
+        info.workerRuntimeId,
+        info.remoteSessionId,
+        session.context,
+        session.handlers
+      );
+    },
+    onClosed: (remoteSessionId, _reason, knowledgeEditor) => {
+      if (knowledgeEditor?.editorSessionToken)
+        knowledgeEditorSessions.revokeToken(knowledgeEditor.editorSessionToken);
+      else knowledgeEditorSessions.revokeRemoteSession(remoteSessionId);
+    },
     appearance: () => {
-      const { theme, language } = appConfigManager.getCachedConfig().appearance;
-      return { theme, locale: language };
+      const { theme, surfaceMode, language } = appConfigManager.getCachedConfig().appearance;
+      return { theme, surfaceMode, locale: language };
     },
   });
   readonly extensionRegistry = new PluginExtensionRegistry({
     listPlugins: () => this.listPlugins(),
     getWorkspaceKey: () => this.extensions.currentWorkspace,
-    invoke: (id, commandId, source) =>
-      this.hostServices.commandRouter.execute(id, commandId, undefined, { source }),
+    showMainWindowItem: (id, itemId) => {
+      const record = this.registry.get(id);
+      if (
+        !record ||
+        hiddenMainWindowItems(appConfigManager.getCachedConfig().plugins.items[id]).includes(itemId)
+      )
+        return false;
+      if (
+        record.manifest.nativeUi &&
+        (!this.activeNativePlugins.has(id) ||
+          !record.approvedPermissions.includes('ui.native-window'))
+      )
+        return false;
+      return (
+        id !== NATIVE_SCREENSHOT_PLUGIN_ID ||
+        record.manifest.nativeUi?.windows.some((window) => window.role === 'overlay') === true
+      );
+    },
+    invoke: async (id, commandId, source, payload) => {
+      const response = await this.hostServices.commandRouter.execute(id, commandId, payload, {
+        source,
+      });
+      return response.result;
+    },
   });
   private readonly widgetSizes = new Map<
     string,
     PluginWidgetSize & { pluginId: string; widgetId: string; instanceId: string }
   >();
   private readonly widgets = new PluginWidgetRuntime({
+    logForPlugin: (pluginId) => this.hostServices.logs.sink(pluginId, 'widget'),
     preloadPath: resolvePluginPreloadPath(path.join(__dirname, '..', '..', '.vite', 'build')),
     getPlugin: (pluginId) => this.listPlugins().find((record) => record.manifest.id === pluginId),
     requireWidgetOwner: (workspace, pluginId, instanceId, widgetId) =>
@@ -540,51 +1046,13 @@ export class PluginHost {
         { pluginId, workspaceKey }
       ),
   });
-  readonly aiTools = new PluginAiToolBridge({
-    listPlugins: () => this.listPlugins(),
-    getWorkspaceKey: () => this.extensions.currentWorkspace,
-    invoke: (owner, id, payload, signal) =>
-      this.hostServices.commandRouter.execute(owner, id, payload, { source: 'automation', signal }),
-    audit: (event) => this.auditStore.record(event),
-  });
   private readonly devChannel = new LocalPluginDevChannel(async (session) => {
-    await this.runtimeRouter.connectDevSession(session);
+    await this.connectDevSession(session);
   });
-  private readonly marketplaceResolver = new MarketplaceResolver(async (url, ref) => {
-    const source = new URL(url);
-    const githubMatch =
-      source.hostname === 'github.com' && source.pathname.match(/^\/([^/]+)\/([^/]+)(?:\/|$)/);
-    const target = githubMatch
-      ? `https://raw.githubusercontent.com/${githubMatch[1]}/${githubMatch[2].replace(/\.git$/, '')}/${encodeURIComponent(ref)}/catalog.json`
-      : url;
-    const response = await fetch(target);
-    if (!response.ok) throw new Error(`PLUGIN_MARKETPLACE_FETCH_FAILED: ${response.status}`);
-    const raw = await response.text();
-    try {
-      const parsed = JSON.parse(raw) as {
-        signature?: {
-          algorithm: 'ed25519';
-          publicKey: string;
-          signature: string;
-          signedAt: string;
-        };
-      } & Record<string, unknown>;
-      if (parsed?.signature) {
-        const { signature, ...body } = parsed;
-        verifyCatalogSignature(JSON.stringify(body), signature);
-      }
-    } catch (error) {
-      if (
-        String(error).includes('PLUGIN_CATALOG_SIGNATURE_INVALID') ||
-        String(error).includes('PLUGIN_SIGNATURE_')
-      ) {
-        throw error;
-      }
-    }
-    return raw;
-  });
+  private readonly marketplaceResolver = new MarketplaceResolver();
   private mainWindow: BrowserWindow | null = null;
   private initialized = false;
+  private registryReady?: Promise<void>;
   private readonly contributionListeners = new Set<() => void>();
 
   onContributionsChanged(listener: () => void) {
@@ -610,6 +1078,8 @@ export class PluginHost {
   });
 
   private notifyContributionsChanged() {
+    void this.desktopCards.sync();
+    this.desktopWindows.revalidate();
     this.remoteWidgets.revalidate();
     for (const listener of this.contributionListeners) listener();
     this.mainWindow?.webContents.send('plugin-host:contributions-changed');
@@ -617,16 +1087,28 @@ export class PluginHost {
   }
 
   async dispose() {
-    this.activeNativePlugins.clear();
+    this.lifecycleManager.cancelDownloads();
+    for (const close of this.nativeWatchers.values()) close();
+    this.nativeWatchers.clear();
+    this.startupDispatched = true;
+    this.desktopCards.dispose();
+    for (const timer of this.cardIdle.values()) clearTimeout(timer);
+    this.cardIdle.clear();
+    this.desktopWindows.dispose();
     this.nativeLaunches.clear();
+    await this.nativeRuntimes.stopAll('app-quit');
+    this.devSessions.disconnectAll();
+    this.activeNativePlugins.clear();
     this.nativeServices.dispose();
+    await this.nativeCoreService.stopAll();
     for (const unsubscribe of this.unsubscribePlayback.splice(0)) unsubscribe();
+    await this.music.dispose();
     this.playback.dispose();
+    this.musicSources.dispose();
     this.remoteWidgets.dispose();
     this.unsubscribeConfig?.();
     this.unsubscribeProviders?.();
     await this.workflowRuntime?.dispose();
-    this.aiTools.clear();
     this.widgets.dispose();
     this.widgetSizes.clear();
     this.contexts.dispose();
@@ -638,9 +1120,50 @@ export class PluginHost {
       await this.modelRuntime.disposePlugin(record.manifest.id);
     await this.runtimeRouter.stopAll();
     this.hostServices.process?.stopAll?.();
-    await this.nativeRuntimes.stopAll('app-quit');
-    await this.nativeScreenshotHost.dispose();
-    this.devChannel.stop();
+    this.hostServices.loopback.stopPlugin();
+    await this.hostServices.ftp.dispose();
+    this.nativeScreenshotHost.dispose();
+    await this.devChannel.stop();
+    await this.hostServices.logs.close();
+  }
+
+  // Read the installed manifests once. Startup pages are independent of worker activation.
+  private loadRegistry() {
+    this.registryReady ??= this.registry.initialize().catch((error) => {
+      this.registryReady = undefined;
+      throw error;
+    });
+    return this.registryReady;
+  }
+
+  async prepareSplashAnimationSources(): Promise<PluginSplashAnimationSourceDescriptor[]> {
+    try {
+      await this.loadRegistry();
+      const eligible = this.listPlugins().filter((record) => {
+        if (
+          !record.enabled ||
+          record.status !== 'enabled' ||
+          !record.manifest.contributes?.splashAnimations?.length
+        )
+          return false;
+        try {
+          this.permissionManager.validateManifest(record.manifest);
+          this.permissionManager.validateCompatibility(record.manifest);
+          this.permissionManager.validateApprovedPermissions(
+            record.manifest,
+            record.approvedPermissions
+          );
+          return true;
+        } catch (error) {
+          console.warn('[splash] Skipping invalid plugin', record.manifest.id, error);
+          return false;
+        }
+      });
+      return this.contributionAssembler.listSplashAnimationSources(eligible);
+    } catch (error) {
+      console.warn('[splash] Could not read startup animations', error);
+      return [];
+    }
   }
 
   async initialize() {
@@ -648,11 +1171,18 @@ export class PluginHost {
       return;
     }
 
-    await this.registry.initialize();
+    await this.loadRegistry();
+    this.hostServices.logs.start();
+    await this.removeLegacyBundledPlugins();
+    await this.registerBuiltinDesktopWidgets().catch((error) => {
+      console.error('[desktop-widgets] 内置桌面引擎不可用，保留原布局', error);
+    });
+    await this.registerBuiltinNative(NATIVE_SCREENSHOT_PLUGIN_ID).catch((error) => {
+      console.error('[screenshot] 内置截图不可用', error);
+    });
     await this.registerBuiltinModelPlugin();
     await this.registerBuiltinKnowledgePlugins();
-    await this.registerBuiltinNativePlugins();
-    if (!app.isPackaged) await this.connectAvailableDevelopmentSessions();
+    if (!app.isPackaged && !this.startup.safeMode) await this.connectAvailableDevelopmentSessions();
     await this.discardLegacyHomePluginWidgets();
     this.jobService = this.getJobService();
     for (const record of this.registry.list()) {
@@ -718,7 +1248,12 @@ export class PluginHost {
     }
     let language = appConfigManager.getCachedConfig().appearance.language;
     let previousTheme = appConfigManager.getCachedConfig().appearance.theme;
-    this.unsubscribeConfig = appConfigManager.subscribe((config) => {
+    this.unsubscribeConfig = appConfigManager.subscribe((config, patch) => {
+      if (!patch || patch.appearance) {
+        this.pluginWindows.applyAppearance(config.appearance);
+        this.desktopWindows.theme();
+      }
+      if (!patch || patch.plugins?.items) this.notifyContributionsChanged();
       if (language !== config.appearance.language) {
         language = config.appearance.language;
         for (const { runtimeId, pluginId } of this.runtimeRouter.listRuntimeInventory()) {
@@ -732,8 +1267,106 @@ export class PluginHost {
         this.extensions.events.publish('theme.changed', { mode: theme.mode });
       previousTheme = theme.mode;
       this.runtimeRouter.broadcastTheme(theme);
-      this.nativeRuntimes.broadcast('theme.changed', theme);
+      this.nativeRuntimes.broadcast(
+        'theme.changed',
+        toNativePluginThemeDescriptor(config.appearance)
+      );
     });
+  }
+
+  private async removeLegacyBundledPlugins() {
+    for (const record of this.registry.list()) {
+      if (isBuiltinNativeFeature(record)) continue;
+      if (record.installSource.type !== 'builtin') continue;
+      if (!record.manifest.nativeUi && !record.manifest.contributes.desktopWidgets?.length)
+        continue;
+      // Removing a retired registration must never delete a user's data directory.
+      await this.registry.remove(record.manifest.id);
+    }
+  }
+
+  private async registerBuiltinNative(id: BuiltinNativeId) {
+    if (process.platform !== 'win32') return false;
+    const { directory } = BUILTIN_NATIVE_FEATURES[id];
+    const root = builtinNativeRoot(id);
+    const errorPrefix =
+      id === NATIVE_SCREENSHOT_PLUGIN_ID ? 'BUILTIN_SCREENSHOT' : 'BUILTIN_DESKTOP_WIDGETS';
+    if (!(await fs.pathExists(path.join(root, 'guyantools.plugin.json')))) {
+      if (app.isPackaged) throw new Error(errorPrefix + '_MISSING');
+      return false;
+    }
+    const { manifest, resolvedEntryPaths } = await this.manifestResolver.resolveFromDirectory(root, {
+      allowTrustedNative: true,
+    });
+    if (
+      manifest.id !== id ||
+      manifest.runtime !== 'native-ui' ||
+      manifest.trustLevel !== 'trusted' ||
+      manifest.nativeUi?.entry.win32 !== 'bin/' + directory + '.exe' ||
+      (id === NATIVE_SCREENSHOT_PLUGIN_ID &&
+        !manifest.nativeUi.windows.some((window) => window.role === 'overlay'))
+    )
+      throw new Error(errorPrefix + '_MANIFEST_INVALID');
+
+    const previous = this.registry.get(id);
+    if (previous && previous.installSource.type !== 'builtin') {
+      // Only migrate the former local workspace entry. Never adopt its executable.
+      const previousRoot = previous.localPath ?? previous.installSource.value;
+      const roots = [root];
+      if (!app.isPackaged)
+        roots.push(path.join(app.getAppPath(), '..', 'native_apps', 'apps', directory));
+      if (
+        previous.installSource.type !== 'local' ||
+        !previousRoot ||
+        !roots.some((dir) => !path.relative(dir, previousRoot))
+      )
+        throw new Error(errorPrefix + '_ID_CONFLICT');
+    }
+
+    // Replacing only registration metadata preserves the desktop layout, OCR
+    // settings and pinned save directories. Retain grants the user has narrowed.
+    const now = new Date().toISOString();
+    const enabled = previous?.enabled ?? true;
+    let approvedPermissions = manifest.permissions;
+    if (previous && (previous.installSource.type === 'builtin' || id === NATIVE_SCREENSHOT_PLUGIN_ID)) {
+      // The retired screenshot catalog predates the command and main-window grants.
+      const legacyScreenshot =
+        id === NATIVE_SCREENSHOT_PLUGIN_ID &&
+        !previous.manifest.permissions.includes('ui.main-window');
+      approvedPermissions = manifest.permissions.filter(
+        (permission) =>
+          previous.approvedPermissions.includes(permission) ||
+          (legacyScreenshot && !previous.manifest.permissions.includes(permission))
+      );
+    }
+    await this.registry.upsert({
+      manifest,
+      resolvedEntryPaths,
+      installSource: { type: 'builtin', value: root },
+      enabled,
+      status: enabled ? 'enabled' : 'disabled',
+      approvedPermissions,
+      installedAt: previous?.installedAt ?? now,
+      updatedAt: now,
+    });
+    return true;
+  }
+
+  private async registerBuiltinDesktopWidgets() {
+    if (!(await this.registerBuiltinNative(BUILTIN_DESKTOP_WIDGETS_PLUGIN_ID))) return;
+    const current = appConfigManager.getCachedConfig().plugins.items[BUILTIN_DESKTOP_WIDGETS_PLUGIN_ID];
+    if (
+      !current ||
+      (current.runOnStartup === undefined && current.openWindowOnStartup === undefined)
+    ) {
+      await appConfigManager.updateConfig({
+        plugins: {
+          items: {
+            [BUILTIN_DESKTOP_WIDGETS_PLUGIN_ID]: { ...current, runOnStartup: true },
+          },
+        },
+      });
+    }
   }
 
   private async resetBuiltinStateIfContractChanged(
@@ -746,9 +1379,7 @@ export class PluginHost {
       previous.manifest.workerRuntime === next.workerRuntime
     )
       return;
-    // The product explicitly does not migrate legacy plugin state. Clear even
-    // when the registry entry is absent so orphaned v2/legacy rows cannot revive.
-    await this.hostServices.storage.removePluginState(next.id);
+    await this.hostServices.storage.removePluginState(next.id, { preserveRetained: !previous });
   }
 
   private async clearLegacyBuiltinModelState() {
@@ -771,7 +1402,7 @@ export class PluginHost {
       const record = this.registry.get(pluginId);
       if (!record) return false;
       const { manifest } = record;
-      if (manifest.runtime === 'native-ui' || manifest.runtime === 'native-hybrid') return true;
+      if (manifest.runtime === 'native-ui') return true;
       return (
         manifest.runtime === 'worker' &&
         manifest.workerRuntime === 'pooled' &&
@@ -803,6 +1434,8 @@ export class PluginHost {
   }
   private async connectAvailableDevelopmentSessions() {
     for (const record of this.registry.list()) {
+      if (record.manifest.nativeUi && (record.installSource.type !== 'local' || !record.enabled))
+        continue;
       const root = record.localPath ?? record.installSource.value;
       if (!root || !path.isAbsolute(root)) continue;
       try {
@@ -884,42 +1517,6 @@ export class PluginHost {
         installedAt: previous?.installedAt ?? now,
         updatedAt: now,
       });
-    }
-  }
-
-  private async registerBuiltinNativePlugins() {
-    const root = app.isPackaged
-      ? path.join(process.resourcesPath, 'native-plugins')
-      : path.join(app.getAppPath(), 'resources', 'native-plugins');
-    this.nativePlugins = new BuiltinNativePlugins(root, app.isPackaged, this.manifestResolver);
-    const available = new Set<string>();
-    for (const id of process.platform === 'win32' ? BUILTIN_NATIVE_PLUGIN_IDS : []) {
-      const resolved = await this.nativePlugins.register(id);
-      if (!resolved) continue;
-      const { manifest, resolvedEntryPaths, pluginRoot } = resolved;
-      this.permissionManager.validateManifest(manifest);
-      this.permissionManager.validateCompatibility(manifest);
-      available.add(id);
-      const previous = this.registry.get(manifest.id);
-      if (previous && previous.installSource.type !== 'builtin') {
-        throw new Error(`BUILTIN_PLUGIN_ID_CONFLICT: ${manifest.id}`);
-      }
-      const now = new Date().toISOString();
-      await this.registry.upsert({
-        manifest,
-        resolvedEntryPaths,
-        installSource: { type: 'builtin', value: pluginRoot },
-        enabled: previous?.enabled ?? false,
-        status: previous?.status ?? 'resolved',
-        approvedPermissions: manifest.permissions,
-        installedAt: previous?.installedAt ?? now,
-        updatedAt: now,
-      });
-    }
-    for (const { manifest, installSource } of this.registry.list()) {
-      if (installSource.type === 'builtin' && manifest.nativeUi && !available.has(manifest.id)) {
-        await this.registry.remove(manifest.id);
-      }
     }
   }
 
@@ -1019,6 +1616,14 @@ export class PluginHost {
     this.hostServices.resetPluginQuota(pluginId);
   }
 
+  private hasUnrestrictedNetworkAccess(pluginId: string): boolean {
+    const record = this.registry.get(pluginId);
+    return (
+      record?.manifest.permissions.includes('network.unrestricted') === true &&
+      record.approvedPermissions.includes('network.unrestricted')
+    );
+  }
+
   private resolvePluginProcessRecord(pluginId: string): PluginProcessRecord | undefined {
     const record = this.registry.get(pluginId);
     if (!record) return undefined;
@@ -1035,6 +1640,8 @@ export class PluginHost {
       if (packageName) root = path.join(PLUGIN_INSTALL_DIR, 'node_modules', packageName);
     } else if (record.installSource.type === 'marketplace' || record.installSource.type === 'git') {
       root = path.join(PLUGIN_INSTALL_DIR, 'current', pluginId);
+    } else if (record.installSource.type === 'zip') {
+      root = record.localPath;
     } else {
       root = record.localPath ?? record.installSource.value;
     }
@@ -1042,25 +1649,39 @@ export class PluginHost {
   }
 
   private async cleanupPluginRuntime(pluginId: string) {
-    this.activeNativePlugins.delete(pluginId);
+    clearTimeout(this.cardIdle.get(pluginId));
+    this.cardIdle.delete(pluginId);
+    if (this.registry.get(pluginId)?.manifest.contributes.desktopWidgets?.length) {
+      this.suspendedCards.add(pluginId);
+      void this.desktopCards.sync();
+    }
+    // Keep the installed identity and permission checks alive for final
+    // storage writes until the native process has drained.
+    this.desktopWindows.closePlugin(pluginId);
     this.nativeLaunches.delete(pluginId);
+    await this.nativeRuntimes.stop(pluginId, 'plugin-cleanup');
+    this.clearNativeDevSession(pluginId);
+    this.activeNativePlugins.delete(pluginId);
     this.nativeServices.disposePlugin(pluginId);
     this.playback.disposePlugin(pluginId);
+    this.musicSources.clearPlugin(pluginId);
     this.remoteWidgets.clearPlugin(pluginId);
-    this.aiTools.clearPlugin(pluginId);
     this.widgets.clearPlugin(pluginId);
     for (const [id, widget] of this.widgetSizes)
       if (widget.pluginId === pluginId) this.widgetSizes.delete(id);
     this.contexts.clearPlugin(pluginId);
     this.extensions.clearPlugin(pluginId);
+    knowledgeEditorSessions.revokePlugin(pluginId);
     this.backgroundTasks.unregister(pluginId);
     await this.activation.unregister(pluginId);
     await this.modelRuntime.disposePlugin(pluginId);
     this.hostServices.process?.stopPlugin?.(pluginId);
+    this.hostServices.loopback.stopPlugin(pluginId);
+    await this.hostServices.ftp?.disposePlugin?.(pluginId);
     await this.hostServices.android.stopSessionsForOwner(pluginId);
     await this.runtimeRouter.stopWorker(pluginId).catch((): void => undefined);
     await this.pluginWindows.closePlugin(pluginId);
-    await this.nativeRuntimes.stop(pluginId, 'plugin-cleanup');
+    await this.nativeCoreService.stopPlugin(pluginId);
     if (this.mainWindow) {
       await this.runtimeRouter.unmountUiPage(this.mainWindow, pluginId);
       await this.runtimeRouter.unmountKnowledgeEditorsForPlugin(this.mainWindow, pluginId);
@@ -1069,12 +1690,36 @@ export class PluginHost {
     this.jobService?.offPlugin(pluginId);
   }
 
+  async invokeNativeCore(pluginId: string, method: string, payload?: unknown) {
+    const record = this.registry.get(pluginId);
+    if (!record) throw new PluginApiError('PLUGIN_NOT_FOUND', 'PLUGIN_NOT_FOUND');
+    let resolvedPayload = payload;
+    if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
+      const input = payload as Record<string, unknown>;
+      if ('directory_path' in input)
+        throw new PluginApiError('INVALID_INPUT', 'NATIVE_CORE_DIRECTORY_GRANT_REQUIRED');
+      if ('directoryGrantId' in input && input.directoryGrantId !== undefined) {
+        if (typeof input.directoryGrantId !== 'string')
+          throw new PluginApiError('INVALID_INPUT', 'NATIVE_CORE_DIRECTORY_GRANT_INVALID');
+        if (!record.approvedPermissions.includes('files.write'))
+          throw new PluginApiError('PERMISSION_DENIED', 'PLUGIN_FILE_ACCESS_DENIED');
+        const directoryPath = this.hostServices.files.resolve(
+          pluginId,
+          input.directoryGrantId,
+          '.',
+          'write'
+        );
+        const { directoryGrantId: _grantId, ...rest } = input;
+        resolvedPayload = { ...rest, directory_path: directoryPath };
+      }
+    }
+    return this.nativeCoreService.invoke(record, method, resolvedPayload);
+  }
+
   private async handleUnexpectedWorkerExit(pluginId: string) {
     const record = this.registry.get(pluginId);
     await this.cleanupPluginRuntime(pluginId);
     if (pluginId === NATIVE_SCREENSHOT_PLUGIN_ID) {
-      this.nativeScreenshotPrewarmed = false;
-      await this.nativeScreenshotHost.dispose();
       broadcastScreenshotState({ state: 'failed', message: '截图插件运行时异常退出' });
     }
     if (record?.enabled && record.status === 'enabled') {
@@ -1094,260 +1739,179 @@ export class PluginHost {
 
   private async handleNativeScreenshotRequest(channel: string | undefined, payload: unknown) {
     switch (channel) {
-      case NATIVE_SCREENSHOT_CHANNELS.takeSession:
-        return this.nativeScreenshotHost.takePendingSession();
       case NATIVE_SCREENSHOT_CHANNELS.capture:
         return this.nativeScreenshotHost.capture(payload as NativeScreenshotCaptureInput);
-      case NATIVE_SCREENSHOT_CHANNELS.preview:
-        return this.nativeScreenshotHost.preview(payload as NativeScreenshotPreviewInput);
+      case NATIVE_SCREENSHOT_CHANNELS.record: {
+        const { approvedPermissions } = this.screenshotPlugin();
+        return this.nativeScreenshotHost.record(payload as NativeScreenshotRecordInput, {
+          theme: appConfigManager.getCachedConfig().appearance.theme,
+          canSave:
+            approvedPermissions.includes('files.write') &&
+            approvedPermissions.includes('system.dialog'),
+        });
+      }
       case NATIVE_SCREENSHOT_CHANNELS.output: {
         const input = payload as NativeScreenshotOutputInput;
-        const record = this.registry.get(NATIVE_SCREENSHOT_PLUGIN_ID);
-        const requiredPermissions: Record<NativeScreenshotOutputInput['kind'], string[]> = {
+        const record = this.screenshotPlugin();
+        const permissions: Record<NativeScreenshotOutputInput['kind'], string[]> = {
           clipboard: ['system.clipboard'],
-          file: ['system.dialog', 'files.write'],
+          file: ['files.write'],
           pin: ['ui.native-window'],
           knowledge: ['data.project.write'],
-          ai: ['data.project.read'],
         };
         if (
           !record ||
-          requiredPermissions[input.kind]?.some(
+          !Object.hasOwn(permissions, input.kind) ||
+          permissions[input.kind].some(
             (permission) =>
               !record.approvedPermissions.includes(
                 permission as import('@/contracts/plugin_host').PluginPermission
               )
           )
-        ) {
+        )
           throw new Error('NATIVE_SCREENSHOT_OUTPUT_PERMISSION_DENIED');
-        }
-        const output = await this.nativeScreenshotHost.output(input);
-        if (input.kind === 'ai') {
-          const result = await this.nativeScreenshotHost.materializeResult(
-            input.sessionId,
-            input.assetId,
-            [],
-            input.annotations ?? []
-          );
-          broadcastScreenshotResult(result);
-        }
-        return output;
+        return this.nativeScreenshotHost.output(input);
       }
-      case NATIVE_SCREENSHOT_CHANNELS.cancel:
-        await this.nativeScreenshotHost.cancel((payload as { sessionId: string }).sessionId);
+      case NATIVE_SCREENSHOT_CHANNELS.cancel: {
+        const { sessionId, error } = payload as { sessionId: string; error?: string };
+        this.nativeScreenshotHost.finish(
+          sessionId,
+          error ? 'failed' : 'cancelled',
+          error || '截图已取消'
+        );
         return { accepted: true };
+      }
       case NATIVE_SCREENSHOT_CHANNELS.complete: {
-        const input = payload as {
-          sessionId: string;
-          assetId: string;
-          annotations?: NativeScreenshotOutputInput['annotations'];
-        };
-        const completed = await this.nativeScreenshotHost.complete(
+        const input = payload as Pick<
+          NativeScreenshotOutputInput,
+          'sessionId' | 'assetId' | 'annotations'
+        >;
+        const result = await this.nativeScreenshotHost.materializeResult(
           input.sessionId,
           input.assetId,
           input.annotations ?? []
         );
-        const result = await this.nativeScreenshotHost.materializeResult(
-          input.sessionId,
-          input.assetId,
-          [],
-          completed.annotations
-        );
         broadcastScreenshotResult(result);
+        await this.nativeScreenshotHost.dismiss(input.sessionId);
         return { accepted: true, sessionId: input.sessionId };
       }
+      case NATIVE_SCREENSHOT_CHANNELS.pinEvent:
+        return this.nativeScreenshotHost.handlePinEvent(
+          payload as { pinId: number; action: string; [key: string]: unknown }
+        );
       default:
         throw new Error(`NATIVE_RUNTIME_CHANNEL_UNSUPPORTED: ${channel ?? 'unknown'}`);
     }
   }
 
-  private async handleNativeRuntimeEvent(pluginId: string, message: NativeRuntimeMessage) {
-    if (pluginId !== NATIVE_SCREENSHOT_PLUGIN_ID) return;
-    const input = message.payload as {
-      sessionId: string;
-      traceId?: string;
-      assetId?: string;
-      annotations?: NativeScreenshotOutputInput['annotations'];
-      state?: import('@/contracts/native_screenshot').NativeScreenshotSessionState;
-      stage?: string;
-      elapsedMs?: number;
-      details?: Record<string, unknown>;
-    };
-    if (input.stage) {
-      console.info('[screenshot][' + input.stage + ']', {
-        traceId: input.traceId,
-        sessionId: input.sessionId,
-        elapsedMs: input.elapsedMs,
-        ...input.details,
-      });
-    }
-    if (message.channel === NATIVE_SCREENSHOT_CHANNELS.state && input.state) {
-      broadcastScreenshotState({ sessionId: input.sessionId, state: input.state });
+  private handleNativeRuntimeEvent(pluginId: string, message: NativeRuntimeMessage) {
+    if (pluginId === BUILTIN_DESKTOP_WIDGETS_PLUGIN_ID) {
+      const record = this.registry.get(pluginId);
+      const runtime = this.nativeRuntimes.get(pluginId);
+      if (
+        !runtime ||
+        !record ||
+        !isBuiltinDesktop(record) ||
+        !this.activeNativePlugins.has(pluginId)
+      )
+        return;
+      if (message.channel === 'runtime.desktop.cards') {
+        this.desktopCards.receive(
+          runtime.generation,
+          message.payload as Parameters<DesktopCards['receive']>[1]
+        );
+      } else if (message.channel === 'runtime.desktop.visibility') {
+        const input = message.payload as { showing?: unknown } | undefined;
+        if (typeof input?.showing === 'boolean') this.desktopWindows.setShowing(input.showing);
+      }
       return;
     }
-    if (message.channel === 'runtime.screenshot.session.cancelled') {
-      await this.nativeScreenshotHost.cancel(input.sessionId);
-      this.nativeScreenshotPrewarmed = Boolean(this.nativeRuntimes.get(pluginId));
-      broadcastScreenshotState({
-        sessionId: input.sessionId,
-        state: 'cancelled',
-        message: '截图已取消',
-      });
-      return;
-    }
-    if (message.channel !== 'runtime.screenshot.session.completed' || !input.assetId) return;
-    const record = this.registry.get(pluginId);
     if (
-      !record ||
-      record.installSource.type !== 'builtin' ||
-      !isAllowedBuiltinNativeManifest(record.manifest)
+      pluginId === NATIVE_SCREENSHOT_PLUGIN_ID &&
+      message.channel === NATIVE_SCREENSHOT_CHANNELS.state
     ) {
-      throw new Error('NATIVE_SCREENSHOT_TRUST_INVALID');
-    }
-    try {
-      const result = await this.nativeScreenshotHost.materializeResult(
-        input.sessionId,
-        input.assetId,
-        [],
-        input.annotations ?? []
+      this.nativeScreenshotHost.onState(
+        message.payload as Parameters<NativeScreenshotHost['onState']>[0]
       );
-      broadcastScreenshotResult(result);
-      broadcastScreenshotState({
-        sessionId: input.sessionId,
-        state: 'completed',
-        message: '截图完成',
-      });
-    } catch (error) {
-      console.error('[screenshot] native completion failed', error);
-      await this.nativeScreenshotHost.cancel(input.sessionId).catch((): void => undefined);
-      this.nativeScreenshotPrewarmed = Boolean(this.nativeRuntimes.get(pluginId));
-      broadcastScreenshotState({
-        sessionId: input.sessionId,
-        state: 'failed',
-        message: error instanceof Error ? error.message : String(error),
-      });
-      return;
     }
-    await this.nativeScreenshotHost.cancel(input.sessionId);
-    this.nativeScreenshotPrewarmed = Boolean(this.nativeRuntimes.get(pluginId));
+  }
+
+  private screenshotPlugin() {
+    const record = this.registry.get(NATIVE_SCREENSHOT_PLUGIN_ID);
+    if (
+      !record?.enabled ||
+      record.status !== 'enabled' ||
+      !this.startup.allowed(record) ||
+      !this.activeNativePlugins.has(record.manifest.id) ||
+      !record.approvedPermissions.includes('ui.native-window') ||
+      !record.manifest.nativeUi?.windows.some((window) => window.role === 'overlay')
+    )
+      throw new Error('NATIVE_SCREENSHOT_PLUGIN_UNAVAILABLE');
+    this.permissionManager.validateManifest(record.manifest);
+    this.permissionManager.validateCompatibility(record.manifest);
+    this.permissionManager.validateApprovedPermissions(record.manifest, record.approvedPermissions);
+    return record;
   }
 
   async prewarmNativeScreenshot() {
-    if (this.nativeScreenshotPrewarmed && this.nativeRuntimes.get(NATIVE_SCREENSHOT_PLUGIN_ID)) {
-      return;
-    }
-    if (this.nativeScreenshotPrewarmPromise) {
-      return this.nativeScreenshotPrewarmPromise;
-    }
-    const task = this.prewarmNativeScreenshotInternal();
+    if (!this.activeNativePlugins.has(NATIVE_SCREENSHOT_PLUGIN_ID)) return;
+    await this.prepareScreenshotWindow(this.screenshotPlugin());
+  }
+
+  private async prepareScreenshotWindow(
+    record: InstalledPluginRecord
+  ): Promise<NativeRuntimeHandle> {
+    if (this.nativeScreenshotPrewarmPromise) return this.nativeScreenshotPrewarmPromise;
+    const id = NATIVE_SCREENSHOT_PLUGIN_ID;
+    const current = this.nativeRuntimes.get(id);
+    if (current && ['visible', 'hidden'].includes(current.summary().state)) return current;
+    const task = this.ensureNativeRuntime(record).then(async (runtime) => {
+      // A transport handshake alone does not mean the Slint event loop is running.
+      const ack = (await runtime.invoke(NATIVE_SCREENSHOT_CHANNELS.prepare, {})) as {
+        accepted?: boolean;
+      };
+      if (!ack?.accepted || this.nativeRuntimes.get(id) !== runtime)
+        throw new Error('SCREENSHOT_PREWARM_FAILED');
+      runtime.setVisible(false);
+      return runtime;
+    });
     this.nativeScreenshotPrewarmPromise = task;
     try {
-      await task;
+      return await task;
+    } catch (error) {
+      if (this.nativeScreenshotPrewarmPromise === task) {
+        await this.nativeRuntimes.stop(id, 'screenshot-prewarm-failed');
+      }
+      throw error;
     } finally {
       if (this.nativeScreenshotPrewarmPromise === task) this.nativeScreenshotPrewarmPromise = null;
     }
   }
 
-  private async prewarmNativeScreenshotInternal() {
-    const record = this.registry.get(NATIVE_SCREENSHOT_PLUGIN_ID);
-    if (!record) throw new Error('NATIVE_SCREENSHOT_PLUGIN_UNAVAILABLE');
-    if (
-      record.installSource.type !== 'builtin' ||
-      !isAllowedBuiltinNativeManifest(record.manifest)
-    ) {
-      throw new Error('NATIVE_SCREENSHOT_TRUST_INVALID');
-    }
-    if (!this.nativePlugins) throw new Error('NATIVE_RUNTIME_UNAVAILABLE');
-    this.permissionManager.validateManifest(record.manifest);
-    this.permissionManager.validateCompatibility(record.manifest);
-    this.permissionManager.validateApprovedPermissions(record.manifest, record.approvedPermissions);
-    this.nativePlugins.assertTrusted(record);
-    this.activeNativePlugins.add(NATIVE_SCREENSHOT_PLUGIN_ID);
-    try {
-      await this.ensureNativeRuntime(record);
-      this.nativeScreenshotPrewarmed = true;
-      console.info('[screenshot] native runtime prewarmed');
-    } catch (error) {
-      this.activeNativePlugins.delete(NATIVE_SCREENSHOT_PLUGIN_ID);
-      this.nativeScreenshotPrewarmed = false;
-      throw error;
-    }
-  }
-
   async startNativeScreenshot(request: NativeScreenshotSessionRequest) {
-    const startedAt = performance.now();
-    const traceId = request.traceId ?? randomUUID();
-    const normalizedRequest = { ...request, traceId };
-    console.info('[screenshot][T1] startNativeScreenshot', { traceId });
-    const record = this.registry.get(NATIVE_SCREENSHOT_PLUGIN_ID);
-    if (!record) throw new Error('NATIVE_SCREENSHOT_PLUGIN_UNAVAILABLE');
-    if (
-      record.installSource.type !== 'builtin' ||
-      !isAllowedBuiltinNativeManifest(record.manifest)
-    ) {
-      throw new Error('NATIVE_SCREENSHOT_TRUST_INVALID');
-    }
-    this.permissionManager.validateManifest(record.manifest);
-    this.permissionManager.validateCompatibility(record.manifest);
-    this.permissionManager.validateApprovedPermissions(record.manifest, record.approvedPermissions);
-
-    if (this.nativeScreenshotPrewarmPromise) {
-      await this.nativeScreenshotPrewarmPromise.catch((): void => undefined);
-    }
-    let reuseRuntime = Boolean(this.nativeRuntimes.get(NATIVE_SCREENSHOT_PLUGIN_ID));
-    if (!reuseRuntime) {
-      this.nativeScreenshotPrewarmed = false;
-      await this.nativeRuntimes.stop(NATIVE_SCREENSHOT_PLUGIN_ID, 'screenshot-replaced');
-      this.activeNativePlugins.delete(NATIVE_SCREENSHOT_PLUGIN_ID);
-      this.nativeLaunches.delete(NATIVE_SCREENSHOT_PLUGIN_ID);
-    }
-    await this.nativeScreenshotHost.dispose();
-    const bootstrap = await this.nativeScreenshotHost.start(normalizedRequest);
-    console.info('[screenshot][T2-T4] native host session started', {
-      traceId,
-      sessionId: bootstrap.sessionId,
-      elapsedMs: Math.round(performance.now() - startedAt),
-      reusedRuntime: reuseRuntime,
-    });
-    try {
-      if (!this.nativePlugins) throw new Error('NATIVE_RUNTIME_UNAVAILABLE');
-      this.nativePlugins.assertTrusted(record);
-      this.activeNativePlugins.add(NATIVE_SCREENSHOT_PLUGIN_ID);
-      await this.ensureNativeRuntime(record);
-      reuseRuntime = true;
-      this.nativeScreenshotPrewarmed = true;
-      console.info('[screenshot][T4] native runtime ready', {
-        traceId,
-        sessionId: bootstrap.sessionId,
-        elapsedMs: Math.round(performance.now() - startedAt),
-        reusedRuntime: reuseRuntime,
-      });
-      broadcastScreenshotState({ sessionId: bootstrap.sessionId, state: 'selecting' });
-      return { accepted: true, sessionId: bootstrap.sessionId };
-    } catch (error) {
-      await this.nativeRuntimes.stop(NATIVE_SCREENSHOT_PLUGIN_ID, 'screenshot-start-failed');
-      this.activeNativePlugins.delete(NATIVE_SCREENSHOT_PLUGIN_ID);
-      this.nativeScreenshotPrewarmed = false;
-      await this.nativeScreenshotHost.dispose();
-      broadcastScreenshotState({
-        sessionId: bootstrap.sessionId,
-        state: 'failed',
-        message: error instanceof Error ? error.message : String(error),
-      });
-      throw error;
-    }
+    const record = this.screenshotPlugin();
+    const runtime = this.nativeRuntimes.get(NATIVE_SCREENSHOT_PLUGIN_ID);
+    const settings = await this.getPluginSettings(NATIVE_SCREENSHOT_PLUGIN_ID);
+    const configuredProvider = settings.ocrProvider;
+    const ocrProvider: NativeScreenshotOcrProvider =
+      configuredProvider === 'windows-media-ocr' || configuredProvider === 'paddleocr-onnx'
+        ? configuredProvider
+        : 'auto';
+    return this.nativeScreenshotHost.start(
+      request,
+      () => this.prepareScreenshotWindow(record),
+      runtime?.summary().state === 'hidden',
+      {
+        desktopDirectory: app.getPath('desktop'),
+        allowFolderPicker: record.approvedPermissions.includes('system.dialog'),
+        allowFixedDirectories: record.approvedPermissions.includes('storage.self'),
+      },
+      ocrProvider
+    );
   }
 
-  async stopNativeScreenshot(reason = 'screenshot-finished') {
-    await this.nativeScreenshotHost.dispose();
-    if (reason === 'renderer-cancelled') {
-      await this.nativeRuntimes.stop(NATIVE_SCREENSHOT_PLUGIN_ID, reason);
-      this.activeNativePlugins.delete(NATIVE_SCREENSHOT_PLUGIN_ID);
-      this.nativeScreenshotPrewarmed = false;
-      void this.prewarmNativeScreenshot().catch((error) => {
-        console.warn('[screenshot] native runtime re-prewarm failed:', error);
-      });
-    }
+  async stopNativeScreenshot() {
+    await this.nativeScreenshotHost.dismiss();
   }
 
   private async activateRuntime(installed: InstalledPluginRecord) {
@@ -1365,10 +1929,10 @@ export class PluginHost {
     this.startup.assertAllowed(installed);
     const record = await this.lifecycleManager.restoreWorkerEntry(installed);
     const pluginId = record.manifest.id;
+    this.suspendedCards.delete(pluginId);
     assertPluginDependencies(record, this.hostServices.capabilities);
     if (record.manifest.nativeUi) {
-      if (!this.nativePlugins) throw new Error('NATIVE_RUNTIME_UNAVAILABLE');
-      this.nativePlugins.assertTrusted(record);
+      await resolveNativePluginExecutable(record);
       this.activeNativePlugins.add(pluginId);
     }
     this.hostServices.capabilities.register(pluginId, record.manifest.capabilities ?? []);
@@ -1399,6 +1963,14 @@ export class PluginHost {
         try {
           execution.signal.throwIfAborted();
           if (
+            pluginId === NATIVE_SCREENSHOT_PLUGIN_ID &&
+            command.id === pluginId + '.capture' &&
+            execution.source === 'main-window'
+          ) {
+            await this.startNativeScreenshot({ mode: 'region' });
+            return;
+          }
+          if (
             record.manifest.nativeUi &&
             !this.runtimeRouter.hasWorkerCommand(pluginId, command.id)
           ) {
@@ -1411,15 +1983,50 @@ export class PluginHost {
       });
     }
     this.attachJobEventBridge(pluginId);
-    if (record.manifest.runtime === 'native-hybrid') {
-      await this.runtimeRouter.startWorker(record);
-    } else if (managed && shouldActivateOnStartup(record.manifest)) {
+    if (managed && shouldActivateOnStartup(record.manifest)) {
       await this.activation.wake(pluginId, 'onStartup');
     }
-    this.backgroundTasks.register(
-      pluginId,
-      record.manifest.contributes,
-      record.approvedPermissions
+    if (
+      record.installSource.workerConsent?.mode !== 'restricted' &&
+      record.approvedPermissions.includes('background.run') &&
+      record.approvedPermissions.includes('commands.execute')
+    ) {
+      this.backgroundTasks.register(
+        pluginId,
+        record.manifest.contributes,
+        record.approvedPermissions
+      );
+    }
+  }
+
+  // Called once after the main renderer is ready. Changing a preference must not
+  // close a user's window, or turn a later enable into a second app startup.
+  async runStartupPlugins() {
+    if (this.startupDispatched || this.startup.safeMode) return;
+    this.startupDispatched = true;
+    const { items } = appConfigManager.getCachedConfig().plugins;
+    await Promise.all(
+      this.listPlugins().map(async (record) => {
+        const { id } = record.manifest;
+        if (
+          !record.enabled ||
+          record.status !== 'enabled' ||
+          !supportsRuntimeStartup(record) ||
+          !runtimeStartupEnabled(items[id]) ||
+          this.nativeRuntimes.get(id) ||
+          this.nativeLaunches.has(id)
+        )
+          return;
+        try {
+          // The plugin restores its desktop surface. Never send show/focus or a toggle command.
+          const handle = await this.ensureNativeRuntime(record);
+          if (this.nativeRuntimes.get(id) !== handle) return;
+          this.startupNativeRuntimes.add(handle);
+          this.notifyNativeRuntimesChanged();
+        } catch (error) {
+          this.hostServices.observability?.error?.(id, 'Plugin startup failed', error);
+        }
+      })
     );
   }
 
@@ -1430,7 +2037,11 @@ export class PluginHost {
       throw new PluginApiError('PLUGIN_DISABLED', 'Plugin inactive');
     if (pluginId === NATIVE_SCREENSHOT_PLUGIN_ID || !supportsStandaloneWindow(record))
       throw new PluginApiError('PERMISSION_DENIED', 'Standalone window unavailable');
-    await this.ensureNativeRuntime(record);
+    const handle = await this.ensureNativeRuntime(record);
+    if (supportsRuntimeStartup(record)) {
+      await handle.invoke('runtime.window.action', { action: 'show' });
+      handle.setVisible(true);
+    }
   }
 
   private async restoreEnabledPlugins() {
@@ -1475,6 +2086,7 @@ export class PluginHost {
           if (
             !this.startup.safeMode &&
             supportsStandaloneWindow(record) &&
+            !supportsRuntimeStartup(record) &&
             appConfigManager.getCachedConfig().plugins.items[pluginId]?.openWindowOnStartup === true
           ) {
             await this.openNativeWindow(pluginId);
@@ -1581,6 +2193,24 @@ export class PluginHost {
     return this.hostServices.commands.executeHost(pluginId, commandId, payload);
   }
 
+  async executeTrayCommand(pluginId: string, itemId: string, value?: PluginTrayValue) {
+    const record = this.requireCommandOwner(pluginId);
+    const [entry] = this.contributionAssembler.listTray([record]);
+    if (!entry) throw new PluginApiError('PERMISSION_DENIED', 'Tray contribution unavailable');
+    const invocation = resolveTrayInvocation(entry.contribution.items, itemId, value);
+    if (!invocation) throw new PluginApiError('INVALID_INPUT', 'Unknown tray command');
+    const { result } = await this.hostServices.commandRouter.execute(
+      pluginId,
+      invocation.commandId,
+      invocation.payload,
+      { source: 'tray' }
+    );
+    const current = this.requireCommandOwner(pluginId);
+    if (current.manifest !== record.manifest || !current.approvedPermissions.includes('ui.tray'))
+      throw new PluginApiError('PERMISSION_DENIED', 'Tray contribution changed');
+    return trayCommandState(invocation, result);
+  }
+
   private requireCommandOwner(pluginId: string) {
     const record = this.registry.get(pluginId);
     this.startup.assertAllowed(record);
@@ -1662,6 +2292,16 @@ export class PluginHost {
       throw new PluginApiError('INVALID_INPUT', 'Unknown plugin');
     this.playback.stopPlugin(id);
   }
+  private readonly childSampler = new ChildProcessSampler();
+
+  private pluginChildren() {
+    return [
+      ...this.hostServices.process.listProcesses(),
+      ...this.hostServices.media.listProcesses(),
+      ...this.modelRuntime.listProcesses(),
+    ];
+  }
+
   pluginProcessLabels() {
     const labels = new Map<number, string>();
     for (const slot of this.runtimeRouter.poolDiagnostics()?.slots ?? []) {
@@ -1670,22 +2310,52 @@ export class PluginHost {
     }
     const playback = this.playback.outputProcessId;
     if (playback) labels.set(playback, '共享媒体播放');
+    const reader = this.nativeServices.mediaReaderPid;
+    if (reader) labels.set(reader, '共享系统媒体监听');
+    const displayName = (id: string) => this.registry.get(id)?.manifest.displayName ?? id;
+    for (const runtime of this.nativeRuntimes.list()) {
+      const pid = runtime.summary().pid;
+      if (pid) labels.set(pid, '原生插件 · ' + displayName(runtime.pluginId));
+    }
+    for (const { pid, pluginId } of this.pluginChildren())
+      labels.set(pid, '插件子进程 · ' + displayName(pluginId));
     return labels;
   }
+
+  isTaskManager(senderId: number) {
+    return !!this.mainWindow && this.runtimeRouter.isTaskManager(this.mainWindow, senderId);
+  }
+
   listPluginRuntimeMetrics() {
-    return samplePluginRuntimeMetrics({
-      records: this.registry.list(),
+    return this.samplePluginResources().rows;
+  }
+
+  samplePluginResources(appMetrics?: Electron.ProcessMetric[]) {
+    const nativeRuntimes = this.listNativeRuntimes();
+    const children = this.pluginChildren();
+    const mediaReaderPid = this.nativeServices.mediaReaderPid;
+    const externalUsage = this.childSampler.sample([
+      ...nativeRuntimes.flatMap(({ pid }) => (pid ? [pid] : [])),
+      ...children.map(({ pid }) => pid),
+      ...(mediaReaderPid ? [mediaReaderPid] : []),
+    ]);
+    const rows = samplePluginRuntimeMetrics({
+      records: this.listPlugins(),
+      nativeRuntimes,
+      children,
+      appMetrics,
+      externalUsage,
+      mediaReaderPid,
       getRuntimeContext: (id) => this.getRuntimeContext(id),
       getActivation: (id) => this.activation.snapshot(id),
       getRemoteSessionCount: (id) => this.remoteWidgets.count(id),
       getRemoteSessions: (id) => this.remoteWidgets.metrics(id),
-      additionalProcesses: this.runtimeRouter
-        .listRuntimeInventory()
-        .filter((item) => item.kind === 'utility' || item.kind === 'pooled'),
+      additionalProcesses: this.runtimeRouter.listRuntimeInventory(),
       poolStats: this.runtimeRouter.poolDiagnostics(),
       playbackPid: this.playback.outputProcessId,
       hasActivePlayback: (id: string) => this.playback.hasActivePlayback(id),
     });
+    return { rows, externalUsage };
   }
 
   async setPluginSuspended(pluginId: string, suspended: boolean) {
@@ -1813,6 +2483,200 @@ export class PluginHost {
     return this.extensions.dispatch(runtimeId, context, channel, args);
   }
 
+  registerMusicSourceRuntime(
+    runtimeId: number,
+    descriptor: import('@guyantools/plugin-sdk').MusicSourceDescriptor
+  ) {
+    return this.musicSources.register(runtimeId, descriptor);
+  }
+
+  unregisterMusicSourceRuntime(runtimeId: number, sourceId: string) {
+    return this.musicSources.unregister(runtimeId, sourceId);
+  }
+
+  changedMusicSourceRuntime(runtimeId: number, sourceId: string) {
+    const result = this.musicSources.changed(runtimeId, sourceId);
+    this.mainWindow?.webContents.send('music:sources:changed');
+    return result;
+  }
+
+  resolveMusicSourceResult(
+    runtimeId: number,
+    requestId: string,
+    result: { ok?: boolean; result?: unknown; error?: unknown }
+  ) {
+    return this.musicSources.resolve(runtimeId, requestId, result);
+  }
+
+  invokeMusicSource(sourceId: string, operation: string, args: unknown[] = []) {
+    return this.musicSources.invoke(sourceId, operation, args);
+  }
+
+  listMusicSources() {
+    return this.musicSources.list();
+  }
+
+  async importMusicFiles(parent: BrowserWindow) {
+    const selection = await dialog.showOpenDialog(parent, {
+      title: '导入本地音乐',
+      properties: ['openFile', 'multiSelections'],
+      filters: [{ name: '音频文件', extensions: this.music.fileTypes }],
+    });
+    return selection.canceled ? [] : this.music.importFiles(selection.filePaths);
+  }
+
+  playMusicSong(song: MusicSong, quality?: import('@/contracts/music').MusicAudioQuality) {
+    return this.music.playSong(song, quality);
+  }
+
+  setMusicQuality(quality: import('@/contracts/music').MusicAudioQuality) {
+    return this.music.setQuality(quality);
+  }
+
+  commandMusicPlayback(action: 'play' | 'pause' | 'stop' | 'dispose' | 'getState') {
+    return this.music.player.command(action);
+  }
+
+  seekMusicPlayback(position: number) {
+    return this.music.player.seek(position);
+  }
+
+  setMusicVolume(volume: number) {
+    return this.music.player.setVolume(volume);
+  }
+
+  setMusicMuted(muted: boolean) {
+    return this.music.player.setMuted(muted);
+  }
+
+  getMusicPlaybackState() {
+    return this.music.snapshot();
+  }
+
+  listMusicAudioDevices() {
+    return this.playbackOutput.listOutputDevices();
+  }
+
+  getMusicDspConfig() {
+    return appConfigManager.getMusicConfig().dsp;
+  }
+
+  private updateMusicAudio<T>(update: () => Promise<T>) {
+    const result = this.musicAudioUpdate.then(update);
+    this.musicAudioUpdate = result.then(
+      (): void => undefined,
+      (): void => undefined
+    );
+    return result;
+  }
+
+  setMusicAudioDevice(deviceId: string | null) {
+    return this.updateMusicAudio(async () => {
+      this.playbackOutput.setOutputDevice(deviceId);
+      const dsp = { ...this.getMusicDspConfig(), outputDeviceId: deviceId };
+      return (await appConfigManager.updateMusicConfig({ dsp })).dsp;
+    });
+  }
+
+  setMusicDspConfig(input: MusicDspConfig) {
+    return this.updateMusicAudio(async () => {
+      const previous = this.getMusicDspConfig();
+      const dsp = normalizeMusicDspConfig(input);
+      if (
+        dsp.outputDeviceId &&
+        dsp.outputDeviceId !== previous.outputDeviceId &&
+        !this.playbackOutput.listOutputDevices().some((device) => device.id === dsp.outputDeviceId)
+      )
+        throw new Error('MUSIC_AUDIO_DEVICE_UNAVAILABLE');
+      this.playbackOutput.setDspConfig(dsp);
+      const { dsp: saved } = await appConfigManager.updateMusicConfig({ dsp });
+      this.music.onDspChanged(previous, saved);
+      return saved;
+    });
+  }
+
+  getMusicAudioEngineStatus() {
+    const status = this.playbackOutput.getStatus();
+    if (status.active === 'native' && this.musicStreamEngine === 'chromium')
+      return { ...status, active: 'chromium' as const, fallbackReason: 'native-busy' as const };
+    return status;
+  }
+
+  setMusicAudioEngineMode(audioEngine: MusicAudioEngineMode) {
+    return this.updateMusicAudio(async () => {
+      const status = this.playbackOutput.setEngineMode(audioEngine);
+      await appConfigManager.updateMusicConfig({ audioEngine });
+      return status;
+    });
+  }
+
+  async searchMusicSource(
+    sourceId: string,
+    query: string,
+    page: MusicPageRequest
+  ): Promise<MusicPage<MusicSong>> {
+    return this.music.service.search(sourceId, query, page);
+  }
+
+  async listMusicSourceCollections(
+    sourceId: string,
+    section: import('@/contracts/music').MusicSourceSection,
+    page: MusicPageRequest
+  ): Promise<MusicPage<import('@/contracts/music').MusicRemoteCollection>> {
+    return this.music.service.listCollections(sourceId, section, page);
+  }
+
+  getMusicSourceFavorite(sourceId: string, songId: string) {
+    return this.music.service.getFavoriteState(sourceId, songId);
+  }
+
+  mutateMusicSourceCollection(
+    song: MusicSong,
+    change: import('@/contracts/music').MusicSourceMutation
+  ) {
+    return this.music.service.mutateCollection(song, change);
+  }
+
+  async getMusicSourceCollectionDetail(
+    sourceId: string,
+    collectionId: string,
+    kind: import('@/contracts/music').MusicSourceCollectionKind,
+    page: MusicPageRequest
+  ): Promise<import('@/contracts/music').MusicRemoteCollectionDetail | null> {
+    return this.music.service.getCollectionDetail(sourceId, collectionId, kind, page);
+  }
+
+  private musicCoverFetcher?: MusicCoverFetcher;
+
+  async getMusicLyrics(song: MusicSong): Promise<MusicLyrics | null> {
+    return this.music.service.getLyrics(normalizeMusicSourceSong(song));
+  }
+
+  async readMusicCoverDataUrl(url: string): Promise<string | null> {
+    if (!this.musicCoverFetcher) {
+      this.musicCoverFetcher = new MusicCoverFetcher(this.hostServices.network);
+    }
+    return this.musicCoverFetcher.readDataUrl(url);
+  }
+
+  async getMusicSourceAuthState(sourceId: string): Promise<MusicSourceAuthState> {
+    const source = this.musicSources.registry.get(sourceId);
+    if (!source?.getAuthState) throw new Error('MUSIC_SOURCE_AUTH_UNSUPPORTED');
+    return source.getAuthState();
+  }
+
+  async loginMusicSource(sourceId: string, method = 'qr'): Promise<MusicSourceAuthState> {
+    const source = this.musicSources.registry.get(sourceId);
+    if (!source?.login) throw new Error('MUSIC_SOURCE_AUTH_UNSUPPORTED');
+    return source.login(method);
+  }
+
+  async logoutMusicSource(sourceId: string): Promise<void> {
+    const source = this.musicSources.registry.get(sourceId);
+    if (!source?.logout) throw new Error('MUSIC_SOURCE_AUTH_UNSUPPORTED');
+    await source.logout();
+  }
+
   reportCommandProgress(runtimeId: number, requestId: string, update: unknown) {
     this.runtimeRouter.reportCommandProgress(runtimeId, requestId, update);
   }
@@ -1874,7 +2738,10 @@ export class PluginHost {
     if (this.mainWindow !== mainWindow) this.remoteWidgets.closeAll('window');
     this.mainWindow = mainWindow;
     const hostId = mainWindow.webContents?.id;
-    mainWindow.webContents?.once?.('destroyed', () => this.remoteWidgets.clearRuntime(hostId));
+    mainWindow.webContents?.once?.('destroyed', () => {
+      if (this.mainWindow === mainWindow) this.mainWindow = null;
+      this.remoteWidgets.clearRuntime(hostId);
+    });
     mainWindow.webContents?.on?.('render-process-gone', () =>
       this.remoteWidgets.clearRuntime(hostId)
     );
@@ -1891,6 +2758,7 @@ export class PluginHost {
     void this.runtimeRouter.warmHostOverlay(mainWindow);
     if (typeof (mainWindow as unknown as { once?: unknown }).once === 'function') {
       mainWindow.once('closed', () => {
+        if (this.mainWindow === mainWindow) this.mainWindow = null;
         this.runtimeRouter.disposeHostOverlayForWindow(mainWindow);
         void this.runtimeRouter.unmountKnowledgeEditorsForWindow(mainWindow);
         void this.devChannel.stop();
@@ -1902,28 +2770,130 @@ export class PluginHost {
     return this.runtimeRouter.getRuntimeContext(webContentsId);
   }
 
-  async connectDevSession(session: import('@/contracts/plugin_host').PluginDevSession) {
-    return this.runtimeRouter.connectDevSession(session);
+  private queueDevChange<T>(id: string, apply: () => Promise<T>) {
+    const task = (this.devChanges.get(id) ?? Promise.resolve()).then(apply);
+    const finished = task
+      .then(
+        () => {},
+        () => {}
+      )
+      .finally(() => {
+        if (this.devChanges.get(id) === finished) this.devChanges.delete(id);
+      });
+    this.devChanges.set(id, finished);
+    return task;
   }
+
+  async connectDevSession(session: PluginDevSession) {
+    validateDevSession(session);
+    if (this.startup.safeMode) throw new Error('PLUGIN_SAFE_MODE');
+    if (!session.nativeEntry) {
+      if (this.registry.get(session.pluginId)?.manifest.nativeUi)
+        throw new Error('NATIVE_DEV_ENTRY_REQUIRED');
+      return this.runtimeRouter.connectDevSession(session);
+    }
+    return this.queueDevChange(session.pluginId, () => this.applyNativeDevSession(session));
+  }
+
+  private async applyNativeDevSession(session: PluginDevSession) {
+    const id = session.pluginId;
+    const record = this.registry.get(id);
+    if (
+      !record?.manifest.nativeUi ||
+      record.installSource.type !== 'local' ||
+      record.manifest.runtime !== 'native-ui'
+    )
+      throw new Error('NATIVE_DEV_SOURCE_MISMATCH');
+    this.startup.assertAllowed(record);
+    await resolveNativePluginExecutable(record, session);
+    const { manifest } = await this.manifestResolver.resolveFromDirectory(session.rootPath, {
+      allowTrustedNative: true,
+    });
+    if (!isDeepStrictEqual(manifest, record.manifest))
+      throw new Error('NATIVE_DEV_MANIFEST_CHANGED: 请重新注册并确认插件权限');
+    if (this.registry.get(id) !== record) throw new Error('NATIVE_DEV_INSTALLATION_CHANGED');
+    const previous = this.devSessions.get(id);
+    if (
+      previous?.sessionToken === session.sessionToken &&
+      previous.nativeEntry === session.nativeEntry &&
+      previous.startedAt === session.startedAt
+    )
+      return previous;
+    const running = this.nativeRuntimes.get(id);
+    const restart = !!running || this.nativeLaunches.has(id);
+    const onStartup = running && this.startupNativeRuntimes.has(running);
+    const visibility = running?.summary().state;
+    const connected = await this.runtimeRouter.connectDevSession(session);
+    if (!restart) return connected;
+    try {
+      this.nativeLaunches.delete(id);
+      await this.nativeRuntimes.stop(id, 'native-dev-session-reload');
+      if (
+        !this.activeNativePlugins.has(id) ||
+        !record.enabled ||
+        this.registry.get(id) !== record ||
+        this.devSessions.get(id)?.nativeEntry !== session.nativeEntry
+      )
+        throw new Error('NATIVE_RUNTIME_STOPPED');
+      const handle = await this.ensureNativeRuntime(record);
+      if (onStartup) this.startupNativeRuntimes.add(handle);
+      if (id === NATIVE_SCREENSHOT_PLUGIN_ID) await this.prepareScreenshotWindow(record);
+      else if (visibility === 'visible' || visibility === 'hidden') {
+        await handle.invoke('runtime.window.action', {
+          action: visibility === 'hidden' ? 'hide' : 'show',
+        });
+        handle.setVisible(visibility === 'visible');
+      }
+      this.notifyNativeRuntimesChanged();
+      return connected;
+    } catch (error) {
+      if (
+        this.activeNativePlugins.has(id) &&
+        this.devSessions.get(id)?.nativeEntry === session.nativeEntry
+      ) {
+        await this.nativeRuntimes.stop(id, 'native-dev-session-failed');
+        if (previous) this.devSessions.connect(previous);
+        else this.devSessions.disconnect(id);
+        await this.ensureNativeRuntime(record).catch((): void => undefined);
+      }
+      throw error;
+    }
+  }
+
   async connectDevSessionFromFile(rootPath: string) {
-    const source = (await fs.readJSON(path.join(rootPath, '.guyantools', 'plugin.dev.json'))) as {
-      pluginId: string;
-      uiUrl: string;
-      workerUrl?: string;
-      sessionToken: string;
-    };
-    const url = new URL(source.uiUrl);
-    const session = {
-      ...source,
-      rootPath: path.resolve(rootPath),
-      host: '127.0.0.1' as const,
-      port: Number(url.port),
-      startedAt: new Date().toISOString(),
-    };
-    return this.runtimeRouter.connectDevSession(session);
+    const session = await readDevSessionFile(rootPath);
+    if (!session.nativeEntry) return this.connectDevSession(session);
+    const id = session.pluginId;
+    const connected = await this.connectDevSession(session);
+    const close = watchNativeDevSession(
+      session,
+      (next) =>
+        this.queueDevChange(id, async () => {
+          if (this.nativeWatchers.get(id) === close) await this.applyNativeDevSession(next);
+        }),
+      async () => {
+        if (this.nativeWatchers.get(id) === close) await this.disconnectDevSession(id);
+      }
+    );
+    this.nativeWatchers.get(id)?.();
+    this.nativeWatchers.set(id, close);
+    return connected;
   }
-  disconnectDevSession(pluginId: string) {
-    this.runtimeRouter.disconnectDevSession(pluginId);
+
+  private clearNativeDevSession(pluginId: string) {
+    this.nativeWatchers.get(pluginId)?.();
+    this.nativeWatchers.delete(pluginId);
+    if (this.devSessions.get(pluginId)?.nativeEntry) this.devSessions.disconnect(pluginId);
+  }
+
+  async disconnectDevSession(pluginId: string) {
+    await this.queueDevChange(pluginId, async () => {
+      if (this.devSessions.get(pluginId)?.nativeEntry) {
+        this.clearNativeDevSession(pluginId);
+        await this.stopNativeRuntime(pluginId);
+        this.notifyNativeRuntimesChanged();
+      } else this.runtimeRouter.disconnectDevSession(pluginId);
+    });
   }
   listDevSessions() {
     return this.runtimeRouter.listDevSessions();
@@ -1942,6 +2912,14 @@ export class PluginHost {
 
   listPlugins(): InstalledPluginRecord[] {
     return this.startup.visible(this.registry.list());
+  }
+
+  listRuntimeLogDates(pluginId: string) {
+    return this.hostServices.logs.dates(pluginId);
+  }
+
+  listRuntimeLogs(query: PluginRuntimeLogQuery) {
+    return this.hostServices.logs.list(query);
   }
 
   listPages(): PluginPageDescriptor[] {
@@ -1964,6 +2942,46 @@ export class PluginHost {
 
   listContributions(): PluginContributionsSummary {
     return this.contributionAssembler.listAll(this.listPlugins());
+  }
+
+  listSplashAnimations(): PluginSplashAnimationDescriptor[] {
+    return this.contributionAssembler.listSplashAnimations(this.listPlugins());
+  }
+
+  listSplashAnimationSources(): PluginSplashAnimationSourceDescriptor[] {
+    return this.contributionAssembler.listSplashAnimationSources(this.listPlugins());
+  }
+
+  listBrowserDirectory() {
+    return this.browserDirectory.getDirectory(this.listPlugins());
+  }
+  executeBrowserAction(bindingId: string, context: Record<string, unknown>) {
+    const action = this.browserDirectory
+      .getDirectory(this.listPlugins())
+      .actions.find((entry) => entry.bindingId === bindingId);
+    if (!action) throw new PluginApiError('PLUGIN_NOT_FOUND', 'BROWSER_ACTION_NOT_FOUND');
+    return dispatchBrowserAction(this.hostServices.commandRouter, action, context);
+  }
+
+  notifyBrowserHandoff(record: BrowserHandoffRecord) {
+    for (const runtime of this.runtimeRouter.listRuntimeInventory(record.pluginId)) {
+      if (runtime.runtimeId < 0)
+        this.utilityWorkers.broadcast(record.pluginId, 'plugin-runtime:browser:handoff', record);
+      else
+        this.runtimeRouter.sendToRuntime(
+          runtime.runtimeId,
+          'plugin-runtime:browser:handoff',
+          record
+        );
+    }
+  }
+
+  async getCurrentWorkspace() {
+    return this.hostServices.workspace.getCurrentWorkspace();
+  }
+
+  listTrayContributions(): NonNullable<PluginContributionsSummary['tray']> {
+    return this.contributionAssembler.listTray(this.listPlugins());
   }
 
   listAuditEvents(pluginId?: string): PluginAuditEvent[] {
@@ -2050,11 +3068,30 @@ export class PluginHost {
         )
       );
     } catch (error) {
-      this.publishInstallProgress({
-        phase: 'failed',
-        progress: 1,
-        error: error instanceof Error ? error.message : 'Plugin installation failed',
-      });
+      if (!isPluginInstallCancelled(error))
+        this.publishInstallProgress({
+          phase: 'failed',
+          progress: 1,
+          error: error instanceof Error ? error.message : 'Plugin installation failed',
+        });
+      throw error;
+    }
+  }
+
+  async installFromZip(inputPath: string) {
+    try {
+      return await this.publishContributionChange(
+        this.lifecycleManager.installFromZip(inputPath, (progress) =>
+          this.publishInstallProgress(progress)
+        )
+      );
+    } catch (error) {
+      if (!isPluginInstallCancelled(error))
+        this.publishInstallProgress({
+          phase: 'failed',
+          progress: 1,
+          error: error instanceof Error ? error.message : 'Plugin installation failed',
+        });
       throw error;
     }
   }
@@ -2088,6 +3125,23 @@ export class PluginHost {
   async updatePlugin(pluginId: string, approvedPermissions?: PluginPermission[]) {
     const current = this.registry.get(pluginId);
     if (!current) throw new Error(`Plugin ${pluginId} is not registered`);
+    if (current.installSource.type === 'local') {
+      try {
+        const updated = await this.publishContributionChange(
+          this.lifecycleManager.updateLocal(pluginId, approvedPermissions)
+        );
+        return current.enabled ? this.enablePlugin(pluginId) : updated;
+      } catch (error) {
+        if (!isPluginInstallCancelled(error))
+          this.publishInstallProgress({
+            phase: 'failed',
+            progress: 1,
+            pluginId,
+            error: error instanceof Error ? error.message : 'Plugin update failed',
+          });
+        throw error;
+      }
+    }
     if (current.installSource.type === 'marketplace') {
       const marketplaceId = current.installSource.marketplaceId;
       if (!marketplaceId) throw new Error(`Plugin ${pluginId} has no marketplace source`);
@@ -2106,29 +3160,77 @@ export class PluginHost {
         )
       );
     } catch (error) {
-      this.publishInstallProgress({
-        phase: 'failed',
-        progress: 1,
-        pluginId,
-        error: error instanceof Error ? error.message : 'Plugin update failed',
-      });
+      if (!isPluginInstallCancelled(error))
+        this.publishInstallProgress({
+          phase: 'failed',
+          progress: 1,
+          pluginId,
+          error: error instanceof Error ? error.message : 'Plugin update failed',
+        });
       throw error;
     }
+  }
+
+  async checkLocalPluginUpdates(): Promise<LocalPluginUpdateInfo[]> {
+    return Promise.all(
+      this.registry
+        .list()
+        .filter((record) => record.installSource.type === 'local')
+        .map(async (record): Promise<LocalPluginUpdateInfo> => {
+          const sourcePath = record.localPath ?? record.installSource.value ?? '';
+          try {
+            const inspected = await this.lifecycleManager.inspectLocalPlugin(record);
+            return {
+              pluginId: record.manifest.id,
+              sourcePath: inspected.sourcePath,
+              currentVersion: record.manifest.version,
+              availableVersion: inspected.manifest.version,
+              changed: inspected.changed,
+              changeType: !inspected.changed
+                ? 'none'
+                : inspected.manifest.version !== record.manifest.version
+                  ? 'version'
+                  : 'content',
+            };
+          } catch (error) {
+            return {
+              pluginId: record.manifest.id,
+              sourcePath,
+              currentVersion: record.manifest.version,
+              changed: false,
+              changeType: 'error',
+              error: error instanceof Error ? error.message : 'Unable to inspect local plugin',
+            };
+          }
+        })
+    );
   }
 
   async rollbackPlugin(pluginId: string) {
     await this.marketplace.assertRollbackAllowed(pluginId);
     return this.publishContributionChange(
       this.lifecycleManager.rollback(pluginId, async (candidate) => {
-        await prepareWorker(candidate, this.extensions.currentWorkspace, 0);
+        if (!candidate.manifest.nativeUi)
+          await prepareWorker(candidate, this.extensions.currentWorkspace, 0);
         await this.cleanupPluginRuntime(pluginId);
       })
     );
   }
 
-  async uninstallPlugin(pluginId: string) {
+  private assertNativeFeatureMutable(pluginId: string, action: '卸载' | '停用' | '替换') {
+    if (isBuiltinNativeId(pluginId) && this.registry.get(pluginId)?.installSource.type === 'builtin')
+      throw new PluginApiError(
+        'PERMISSION_DENIED',
+        BUILTIN_NATIVE_FEATURES[pluginId].label + '不能' + action
+      );
+  }
+
+  async uninstallPlugin(pluginId: string, retention: PluginStateRetention = 'remove') {
+    this.assertNativeFeatureMutable(pluginId, '卸载');
     await this.cleanupPluginRuntime(pluginId);
-    return this.publishContributionChange(this.lifecycleManager.uninstall(pluginId));
+    const result = await this.publishContributionChange(this.lifecycleManager.uninstall(pluginId, retention));
+    if (retention === 'remove') await this.desktopWindows.forgetPlugin(pluginId);
+    return result;
   }
 
   listMarketplaces() {
@@ -2138,7 +3240,7 @@ export class PluginHost {
   refreshMarketplace(input: { id: string; url: string; ref: string }) {
     return this.marketplaceResolver.refresh(input).then(async (record) => {
       const db = dbManager.getDatabase() as any;
-      if (typeof db.upsertPluginMarketplace === 'function') {
+      if (!record.fromCache && typeof db.upsertPluginMarketplace === 'function') {
         await db.upsertPluginMarketplace({
           id: record.marketplaceId,
           url: record.url,
@@ -2154,6 +3256,32 @@ export class PluginHost {
 
   searchMarketplace(query: string) {
     return this.marketplaceResolver.search(query);
+  }
+
+  async enablePluginFromManager(pluginId: string) {
+    const current = this.registry.get(pluginId);
+    this.startup.assertAllowed(current);
+    if (
+      current &&
+      !current.enabled &&
+      current.manifest.workerRuntime === 'pooled' &&
+      !current.manifest.nativeUi &&
+      current.installSource.type !== 'builtin' &&
+      !current.installSource.workerConsent
+    ) {
+      const record = await this.lifecycleManager.restoreWorkerEntry(current);
+      const installSource = { ...record.installSource };
+      await confirmWorker(
+        record.manifest,
+        installSource,
+        record.resolvedEntryPaths.worker,
+        (prompt) => askWorkerMode(this.mainWindow, prompt)
+      );
+      if (this.registry.get(pluginId) !== record)
+        throw new Error('PLUGIN_UPDATE_INSTALLATION_CHANGED');
+      await this.registry.upsert({ ...record, installSource });
+    }
+    return this.enablePlugin(pluginId);
   }
 
   async enablePlugin(pluginId: string) {
@@ -2174,6 +3302,13 @@ export class PluginHost {
       await this.activateRuntime(record);
       const enabled = await this.lifecycleManager.enable(pluginId);
       this.notifyContributionsChanged();
+      if (
+        record.manifest.contributes.desktopWidgets?.some(
+          (w) => w.render === 'remote' || w.render === 'declarative'
+        )
+      ) {
+        this.desktopWindows.restore();
+      }
       this.crashPolicy.recordStartSuccess(pluginId);
       await this.registry.updateStartFailures(pluginId, 0);
       return this.registry.get(pluginId) ?? enabled;
@@ -2193,6 +3328,7 @@ export class PluginHost {
   }
 
   async disablePlugin(pluginId: string) {
+    this.assertNativeFeatureMutable(pluginId, '停用');
     await this.cleanupPluginRuntime(pluginId);
     this.crashPolicy.reset(pluginId);
     await this.registry.updateStartFailures(pluginId, 0);
@@ -2201,39 +3337,56 @@ export class PluginHost {
     return result;
   }
 
+  private notifyNativeRuntimesChanged() {
+    if (this.mainWindow?.isDestroyed?.()) return;
+    const contents = this.mainWindow?.webContents;
+    if (contents && !contents.isDestroyed())
+      contents.send('plugin-host:native-runtimes-changed', this.listNativeRuntimes());
+  }
+
   listNativeRuntimes(): NativeRuntimeHandleSummary[] {
-    return this.nativeRuntimes.list().map((runtime) => runtime.summary());
+    return this.nativeRuntimes.list().map((runtime) => ({
+      ...runtime.summary(),
+      ...(this.startupNativeRuntimes.has(runtime) ? { startedOnStartup: true } : {}),
+    }));
   }
 
   private async ensureNativeRuntime(record: InstalledPluginRecord): Promise<NativeRuntimeHandle> {
     const id = record.manifest.id;
-    const catalog = this.nativePlugins;
-    if (!catalog || !this.activeNativePlugins.has(id))
-      throw new Error('NATIVE_RUNTIME_UNAVAILABLE');
-    catalog.assertTrusted(record);
+    if (!this.activeNativePlugins.has(id)) throw new Error('NATIVE_RUNTIME_UNAVAILABLE');
     const pending = this.nativeLaunches.get(id);
     if (pending) return pending;
     const existing = this.nativeRuntimes.get(id);
+    if (existing?.summary().state === 'draining') throw new Error('NATIVE_RUNTIME_STOPPED');
     if (existing) return existing;
-    const launch = catalog.verifyLaunch(record).then(async ({ manifest, binary, pluginRoot }) => {
-      if (this.nativeLaunches.get(id) !== launch || !this.activeNativePlugins.has(id))
-        throw new Error('NATIVE_RUNTIME_STOPPED');
-      this.permissionManager.validateApprovedPermissions(manifest, record.approvedPermissions);
-      const handle = await this.nativeRuntimes.start(
-        id,
-        manifest.nativeUi as NativeRuntimeManifest,
-        ++this.nativeGeneration,
-        pluginRoot,
-        binary
-      );
-      handle.send({
-        version: 1,
-        type: 'event',
-        channel: 'theme.changed',
-        payload: toPluginThemeDescriptor(appConfigManager.getCachedConfig().appearance.theme),
-      });
-      return handle;
-    });
+    const launch = resolveNativePluginExecutable(record, this.devSessions.get(id)).then(
+      async (executable) => {
+        if (this.nativeLaunches.get(id) !== launch || !this.activeNativePlugins.has(id))
+          throw new Error('NATIVE_RUNTIME_STOPPED');
+        this.permissionManager.validateApprovedPermissions(
+          record.manifest,
+          record.approvedPermissions
+        );
+        const handle = await this.nativeRuntimes.start(
+          id,
+          record.manifest.nativeUi as NativeRuntimeManifest,
+          ++this.nativeGeneration,
+          executable.rootPath,
+          executable.binaryPath
+        );
+        handle.send({
+          version: 1,
+          type: 'event',
+          channel: 'theme.changed',
+          payload: toNativePluginThemeDescriptor(appConfigManager.getCachedConfig().appearance),
+        });
+        if (id === BUILTIN_DESKTOP_WIDGETS_PLUGIN_ID && isBuiltinDesktop(record)) {
+          this.desktopWindows.setShowing(true);
+          void this.desktopCards.sync();
+        }
+        return handle;
+      }
+    );
     this.nativeLaunches.set(id, launch);
     try {
       return await launch;
@@ -2295,7 +3448,11 @@ export class PluginHost {
         'PERMISSION_DENIED',
         'Plugin page is not available in a standalone window'
       );
-    await this.pluginWindows.open(pluginId, contribution);
+    await this.pluginWindows.open(
+      pluginId,
+      contribution,
+      appConfigManager.getCachedConfig().appearance
+    );
   }
 
   private getNativeTool(pluginId: string) {
@@ -2305,25 +3462,63 @@ export class PluginHost {
       record.status !== 'enabled' ||
       !this.activeNativePlugins.has(pluginId) ||
       pluginId === NATIVE_SCREENSHOT_PLUGIN_ID ||
-      !this.nativePlugins
+      record.manifest.trustLevel !== 'trusted' ||
+      !record.manifest.nativeUi ||
+      !record.approvedPermissions.includes('ui.native-window')
     )
       throw new Error('NATIVE_TOOL_UNAVAILABLE');
-    this.nativePlugins.assertTrusted(record);
     return record;
   }
 
   private async invokeNativeCommand(pluginId: string, commandId: string, payload?: unknown) {
     const record = this.getNativeTool(pluginId);
-    if (!record.manifest.contributes.commands?.some((command) => command.id === commandId))
-      throw new Error('NATIVE_COMMAND_UNDECLARED');
+    const command = record.manifest.contributes.commands?.find((entry) => entry.id === commandId);
+    if (!command) throw new Error('NATIVE_COMMAND_UNDECLARED');
     const handle = await this.ensureNativeRuntime(record);
     const localId = commandId.slice(pluginId.length + 1);
     const result = await handle.invoke('runtime.command.invoke', {
       commandId: localId,
+      ...(command.resultType && command.resultType !== 'void' ? { awaitResult: true } : {}),
       payload: payload ?? null,
     });
     if (localId === 'open') handle.setVisible(true);
     return result;
+  }
+
+  async desktopControl(senderId: number, input: unknown) {
+    if (
+      senderId !== this.mainWindow?.webContents.id ||
+      this.startup.safeMode ||
+      process.platform !== 'win32'
+    )
+      throw new Error('DESKTOP_UNAVAILABLE');
+    const request = panelRequest(input);
+    const id = BUILTIN_DESKTOP_WIDGETS_PLUGIN_ID;
+    const record = this.getNativeTool(id);
+    if (!isBuiltinDesktop(record)) throw new Error('DESKTOP_UNAVAILABLE');
+    const handle =
+      request.op === 'read' && request.start
+        ? await this.ensureNativeRuntime(record)
+        : this.nativeRuntimes.get(id);
+    const waiting = request.op === 'wait' || request.op === 'cancel';
+    const stopped = () =>
+      this.nativeRuntimes.get(id) !== handle ||
+      !handle ||
+      !['visible', 'ready', 'hidden'].includes(handle.summary().state);
+    if (!handle || stopped()) {
+      if (waiting)
+        return { generation: request.generation, revision: request.revision, stopped: true };
+      throw new Error('DESKTOP_STOPPED');
+    }
+    try {
+      const response = await invokePanel(handle, request);
+      if (stopped() || !isBuiltinDesktop(this.getNativeTool(id))) throw new Error('DESKTOP_STALE');
+      return response;
+    } catch (error) {
+      if (waiting && (stopped() || /NATIVE_RUNTIME_(?:UNAVAILABLE|STOPPED)/.test(String(error))))
+        return { generation: request.generation, revision: request.revision, stopped: true };
+      throw error;
+    }
   }
 
   async controlNativeWindow(senderId: number, pluginId: string, action: NativeWindowAction) {
@@ -2345,6 +3540,8 @@ export class PluginHost {
   }
 
   async stopNativeRuntime(pluginId: string) {
+    if (pluginId === BUILTIN_DESKTOP_WIDGETS_PLUGIN_ID) this.desktopWindows.closeAll();
+    if (pluginId === NATIVE_SCREENSHOT_PLUGIN_ID) await this.nativeScreenshotHost.dismiss();
     this.nativeLaunches.delete(pluginId);
     await this.nativeRuntimes.stop(pluginId, 'user-request');
   }
@@ -2360,8 +3557,10 @@ export class PluginHost {
       contributions: {
         pages: this.contributionAssembler.listPages([record]),
         widgets: this.contributionAssembler.listWidgets([record]),
+        desktopWidgets: this.contributionAssembler.listDesktopWidgets([record]),
         commands: this.contributionAssembler.listCommands([record]),
         menus: this.contributionAssembler.listMenus([record]),
+        tray: this.contributionAssembler.listTray([record]),
         shortcuts: this.contributionAssembler.listShortcuts([record]),
         backgroundTasks: this.contributionAssembler.listBackgroundTasks([record]),
       },
@@ -2426,6 +3625,10 @@ export class PluginHost {
     if (!window || window.isDestroyed())
       throw new PluginApiError('PERMISSION_DENIED', 'PLUGIN_PAGE_HOST_INVALID');
     return window;
+  }
+
+  getPageHostWebContents(senderId: number) {
+    return this.requirePageHostWindow(senderId).webContents;
   }
 
   async mountPageForSender(
@@ -2544,11 +3747,13 @@ export class PluginHost {
     const contribution = record.manifest.contributes.knowledgeEditors?.find(
       (item) => item.id === input.editorId
     );
+    const format = contribution?.formats.find((item) => item.id === input.formatId);
     if (
       !contribution ||
       contribution.pageId !== input.pageId ||
       !contribution.capabilities.includes('open') ||
-      !contribution.formats.some((format) => format.id === input.formatId)
+      !format ||
+      (format.capabilities !== undefined && !format.capabilities.includes('open'))
     ) {
       throw new Error('KNOWLEDGE_EDITOR_CONTRIBUTION_INVALID');
     }
@@ -2563,6 +3768,7 @@ export class PluginHost {
       pluginId: input.pluginId,
       editorId: input.editorId,
       formatId: input.formatId,
+      format,
       pageId: input.knowledgePageId,
       assetId: input.assetId,
       readOnly: !contribution.capabilities.includes('save'),
@@ -2570,6 +3776,9 @@ export class PluginHost {
     });
     await this.wakeView(record, ('onPage:' + input.pageId) as PluginActivationEvent);
     return this.runtimeRouter.mountKnowledgeEditor(this.mainWindow, record, input, session);
+  }
+  issueKnowledgeEditorSessionToken() {
+    return knowledgeEditorSessions.createEditorSessionToken();
   }
   async updateKnowledgeEditorView(mountId: string, bounds: PluginViewportBounds, visible: boolean) {
     if (!this.mainWindow) throw new Error('Main window is not bound to plugin host');
@@ -2583,11 +3792,25 @@ export class PluginHost {
     if (!this.mainWindow) return false;
     return this.runtimeRouter.getKnowledgeEditorDirty(this.mainWindow, mountId);
   }
-  openDevTools(pluginId: string, pageId: string) {
+  getKnowledgeEditorSessionState(remoteSessionId: string) {
+    return knowledgeEditorSessions.getSessionStateForRemoteSession(remoteSessionId);
+  }
+  requestKnowledgeEditorClose(remoteSessionId: string) {
+    return knowledgeEditorSessions.requestCloseForRemoteSession(remoteSessionId);
+  }
+  forceCloseKnowledgeEditor(remoteSessionId: string) {
+    return knowledgeEditorSessions.forceCloseForRemoteSession(remoteSessionId);
+  }
+  openDevTools(pluginId: string, pageId: string, point?: PluginDevToolsPoint) {
     const record = this.registry.get(pluginId);
-    if (!this.mainWindow || !record?.enabled || record.manifest.ui?.showDevToolsButton !== true)
+    if (
+      !this.mainWindow ||
+      !record?.enabled ||
+      !record.manifest.contributes.pages?.some((page) => page.id === pageId)
+    ) {
       throw new Error('PLUGIN_DEVTOOLS_DISABLED');
-    this.runtimeRouter.openMountedDevTools(this.mainWindow, pluginId, pageId);
+    }
+    this.runtimeRouter.openPageDevTools(this.mainWindow, pluginId, pageId, point);
   }
 
   async unmountPageForSender(senderId: number, pluginId?: string) {
@@ -2617,6 +3840,10 @@ export class PluginHost {
 
   pickLocalPluginPath() {
     return this.hostServices.system.pickLocalPluginPath();
+  }
+
+  pickPluginZip() {
+    return this.hostServices.system.pickPluginZip();
   }
 
   getModelRuntimeService() {
