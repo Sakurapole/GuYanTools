@@ -6,13 +6,25 @@ export function validatePluginCommand(pluginId: string, commandId: string) {
   return commandId;
 }
 
-export function redactPluginLogMeta(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map((item) => redactPluginLogMeta(item));
+export function redactPluginLogMeta(value: unknown, depth = 0): unknown {
+  if (typeof value === 'string') return value.slice(0, 4096);
+  if (value instanceof Error)
+    return {
+      name: value.name.slice(0, 200),
+      message: value.message.slice(0, 4096),
+      ...(value.stack ? { stack: value.stack.slice(0, 4096) } : {}),
+    };
+  if (depth >= 5 && value && typeof value === 'object') return '[…]';
+  if (Array.isArray(value)) return value.slice(0, 16).map((item) => redactPluginLogMeta(item, depth + 1));
   if (!value || typeof value !== 'object') return value;
-  return Object.fromEntries(
-    Object.entries(value).map(([key, entry]) => [
-      key,
-      SENSITIVE_KEY.test(key) ? '[REDACTED]' : redactPluginLogMeta(entry),
-    ])
-  );
+  const result = Object.create(null) as Record<string, unknown>;
+  let count = 0;
+  for (const key in value) {
+    if (!Object.hasOwn(value, key)) continue;
+    if (++count > 16) break;
+    result[key.slice(0, 200)] = SENSITIVE_KEY.test(key)
+      ? '[REDACTED]'
+      : redactPluginLogMeta(Object.getOwnPropertyDescriptor(value, key)?.value, depth + 1);
+  }
+  return result;
 }

@@ -11,6 +11,8 @@ import {
   type WorkerInbound,
 } from '@/contracts/plugin_execution';
 import { PluginApiError } from '../plugin_api_error';
+import { MAX_PLUGIN_LOG_MESSAGE, isPluginLogLevel } from '@/contracts/plugin_runtime_logs';
+import type { PluginLogSink } from '../runtime_logs';
 
 export type RouteWorker = (
   endpoint: ExecutionEndpoint,
@@ -34,7 +36,8 @@ export class BrokerSlot implements PoolSlot {
     readonly id: string,
     preload: string,
     failed: () => void,
-    workerFailed: (id: number) => void
+    workerFailed: (id: number) => void,
+    readonly restricted = false
   ) {
     this.view = new WebContentsView({
       webPreferences: {
@@ -78,7 +81,12 @@ export class BrokerSlot implements PoolSlot {
     signal.addEventListener('abort', stop, { once: true });
     try {
       await this.view.webContents.loadURL(
-        'data:text/html;charset=utf-8,' + encodeURIComponent(shell)
+        'data:text/html;charset=utf-8,' +
+          encodeURIComponent(
+            this.restricted
+              ? shell.replace('script-src blob:', "script-src blob: 'wasm-unsafe-eval'")
+              : shell
+          )
       );
       signal.throwIfAborted();
       return this;
@@ -107,7 +115,8 @@ export class BrokerSlot implements PoolSlot {
     identity: ExecutionIdentity,
     source: string,
     dispatch: RouteWorker,
-    onFault: (reason: string) => void
+    onFault: (reason: string) => void,
+    log?: PluginLogSink
   ) {
     const { port1, port2 } = new MessageChannelMain();
     const id = identity.id;
@@ -172,6 +181,13 @@ export class BrokerSlot implements PoolSlot {
         onFault('PLUGIN_ACTIVATION_FAILED');
         return;
       }
+      if (data?.type === 'console') {
+        if (isPluginLogLevel(data.level) && typeof data.message === 'string' &&
+            data.message.length <= MAX_PLUGIN_LOG_MESSAGE) {
+          log?.(data.level, data.message);
+        }
+        return;
+      }
       if (!validWorkerRequest(data, sequence)) {
         onFault('INVALID_REQUEST');
         return;
@@ -223,7 +239,7 @@ export class BrokerSlot implements PoolSlot {
     try {
       this.view.webContents.postMessage(
         'plugin-pool:bind',
-        { id, context: identity.context, source },
+        { id, context: identity.context, source, restricted: this.restricted },
         [port2]
       );
     } catch (error) {

@@ -3,6 +3,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { afterEach, beforeEach, it, expect, vi } from 'vitest';
 import { app } from 'electron';
+import { confirmWorker, requireRestrictedChannel } from './worker_consent';
 import type { InstalledPluginRecord } from '@/contracts/plugin_host';
 import { prepareWorker } from './admission';
 import { digest } from './registry';
@@ -64,6 +65,27 @@ it('loads an authenticated local dev worker without using packaged approval byte
   expect(fetchMock).toHaveBeenCalledOnce();
   (app as any).isPackaged = true;
 });
+it('falls back to approved package bytes when a stale dev session cannot serve its worker', async () => {
+  (app as any).isPackaged = false;
+  const fetchMock = vi.fn(async () => {
+    throw new Error('connect ECONNREFUSED');
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  const result = await prepareWorker(record, 'dev', 1, {
+    pluginId: 'test.local',
+    rootPath: root,
+    host: '127.0.0.1',
+    port: 5173,
+    uiUrl: 'http://127.0.0.1:5173/guyantools.plugin.json',
+    workerUrl: 'http://127.0.0.1:5173/worker.js',
+    sessionToken: 'b'.repeat(32),
+    startedAt: new Date().toISOString(),
+  });
+  expect(result.source).toBe(source);
+  expect(result.domain.startsWith('L1:')).toBe(true);
+  expect(fetchMock).toHaveBeenCalledOnce();
+  (app as any).isPackaged = true;
+});
 it('uses only the approved bytes and changes isolation domains on workspace rotation', async () => {
   const a = await prepareWorker(record, 'a', 1);
   expect(a.source).toEqual(source);
@@ -87,6 +109,60 @@ it.each(['id', 'digest', 'source', 'signed', 'empty'])(
     });
   }
 );
+it.each([0, 1])(
+  'remembers installation choice %i for just the selected source and bytes',
+  async (response) => {
+    approvals.splice(0);
+    record.manifest.displayName = 'Example';
+    const ask = vi.fn(async (): Promise<'full' | 'restricted'> =>
+      response ? 'full' : 'restricted'
+    );
+    await confirmWorker(
+      record.manifest,
+      record.installSource,
+      record.resolvedEntryPaths.worker,
+      ask
+    );
+    expect(ask).toHaveBeenCalledWith(
+      expect.objectContaining({
+        source: expect.stringContaining(root),
+        sha256: digest(source),
+        pluginId: record.manifest.id,
+      })
+    );
+    const restored = JSON.parse(JSON.stringify(record));
+    restored.manifest = Object.fromEntries(Object.entries(restored.manifest).reverse());
+    expect((await prepareWorker(restored, 'workspace', 1)).domain).toMatch(
+      response ? /^L1:user:/ : /^L2:quickjs:/
+    );
+    restored.installSource.workerConsent.mode = response ? 'restricted' : 'full';
+    await expect(prepareWorker(restored, 'workspace', 1)).rejects.toThrow('重新安装');
+    restored.installSource.workerConsent.mode = response ? 'full' : 'restricted';
+    restored.installSource.type = 'git';
+    await expect(prepareWorker(restored, 'workspace', 1)).rejects.toThrow('重新安装');
+    await fs.appendFile(record.resolvedEntryPaths.worker!, '//new version');
+    await expect(prepareWorker(record, 'workspace', 1)).rejects.toThrow('重新安装');
+  }
+);
+
+it('cancels without issuing a decision and restricts system calls at dispatch', async () => {
+  record.manifest.displayName = 'Example';
+  await expect(
+    confirmWorker(
+      record.manifest,
+      record.installSource,
+      record.resolvedEntryPaths.worker,
+      async () => 'cancel'
+    )
+  ).rejects.toThrow('取消');
+  expect(record.installSource.workerConsent).toBeUndefined();
+  expect(() => requireRestrictedChannel('plugin-runtime:remote-ui:frame', [])).not.toThrow();
+  expect(() => requireRestrictedChannel('plugin-runtime:logger:info', [])).not.toThrow();
+  expect(() => requireRestrictedChannel('plugin-runtime:system:get-resource-usage', [])).not.toThrow();
+  expect(() => requireRestrictedChannel('plugin-runtime:system:request-clipboard-text', [])).toThrow();
+  expect(() => requireRestrictedChannel('plugin-runtime:system:show-notification', [])).toThrow();
+  expect(() => requireRestrictedChannel('plugin-runtime:network:fetch', [])).toThrow();
+});
 it('the emergency switch denies even pinned bytes before evaluating a module', async () => {
   vi.stubEnv('GUYANTOOLS_DISABLE_PLUGIN_POOL', '1');
   await expect(prepareWorker(record, 'a', 0)).rejects.toThrow('PLUGIN_POOL_DISABLED');

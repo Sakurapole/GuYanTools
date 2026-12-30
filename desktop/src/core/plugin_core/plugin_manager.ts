@@ -82,7 +82,7 @@ class PluginManager {
         cmd !== 'uninstall' && cmd !== 'link' ? modules.map((m) => `${m}@latest`) : modules
       );
       if (cmd !== 'link') {
-        args = args.concat('--color=always').concat('--save').concat(`--registry=${this.registry}`);
+        args = args.concat('--ignore-scripts', '--color=always', '--save', `--registry=${this.registry}`);
       }
 
       const npmCommand = process.platform === 'win32' ? 'npm.cmd' : 'npm';

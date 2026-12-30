@@ -2,19 +2,27 @@ import path from 'node:path';
 import os from 'node:os';
 import fs from 'fs-extra';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { InstalledPluginRecord } from '@/contracts/plugin_host';
+import type { PluginDevSessionManager } from '../dev_session';
+import type { InstalledPluginRecord, PluginDevSession } from '@/contracts/plugin_host';
+import type { PluginStateDatabase } from '../services/plugin_state';
 import { dbManager } from '@/core/database';
 import { PluginHost } from '../index';
-import { BuiltinNativePlugins } from '../builtin_native_plugins';
-import { PluginManifestResolver } from '../manifest_resolver';
+import { resolveNativePluginExecutable } from '../native_plugin_security';
 
 const { app, startWorker, items } = vi.hoisted(() => ({
-  items: {} as Record<string, { openWindowOnStartup: unknown }>,
-  app: { getPath: () => 'test-user-data', getAppPath: vi.fn<() => string>() },
+  items: {} as Record<string, Record<string, unknown>>,
+  app: { getPath: () => 'test-user-data', getAppPath: vi.fn<() => string>(), isPackaged: false },
   startWorker: vi.fn<(record: InstalledPluginRecord) => Promise<void>>(),
 }));
 
-vi.mock('electron', () => ({ app, BrowserWindow: class {} }));
+vi.mock('electron', () => ({
+  app,
+  BrowserWindow: class {},
+}));
+vi.mock('../execution/worker_consent', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../execution/worker_consent')>()),
+  askWorkerMode: vi.fn(async () => 'restricted'),
+}));
 vi.mock('../../native-runtime/supervisor', () => ({
   spawnNativeRuntimeProcess: async () => ({
     send: vi.fn(),
@@ -26,19 +34,42 @@ vi.mock('../../native-runtime/supervisor', () => ({
 vi.mock('../../../core/plugin_core/plugin_manager', () => ({ default: class {} }));
 vi.mock('../../app-config/manager', () => ({
   appConfigManager: {
-    getCachedConfig: () => ({ plugins: { items }, appearance: { theme: 'light' } }),
+    getCachedConfig: () => ({
+      plugins: { items },
+      appearance: { theme: 'light', surfaceMode: 'normal' },
+    }),
   },
 }));
-vi.mock('../host_services', () => ({
-  HostServiceRegistry: class {
-    capabilities = { register: vi.fn(), list: (): unknown[] => [] };
-    commandRouter = { register: vi.fn() };
-    android = { stopSessionsForOwner: vi.fn() };
-    resetPluginQuota = vi.fn();
-  },
-}));
+vi.mock('../host_services', async () => {
+  const { StorageService } = await import('../services/plugin_state');
+  return {
+    HostServiceRegistry: class {
+      storage = new StorageService(() => dbManager.getDatabase() as unknown as PluginStateDatabase);
+      capabilities = { register: vi.fn(), list: (): unknown[] => [] };
+      commandRouter = { register: vi.fn() };
+      loopback = { stopPlugin: vi.fn() };
+      android = { stopSessionsForOwner: vi.fn() };
+      resetPluginQuota = vi.fn();
+    },
+  };
+});
 vi.mock('../runtime_router', () => ({
   PluginRuntimeRouter: class {
+    constructor(
+      _host: unknown,
+      _preload: unknown,
+      _idle: unknown,
+      private sessions: PluginDevSessionManager
+    ) {}
+    async connectDevSession(session: PluginDevSession) {
+      return this.sessions.connect(session);
+    }
+    listDevSessions() {
+      return this.sessions.list();
+    }
+    disconnectDevSession(id: string) {
+      this.sessions.disconnect(id);
+    }
     configureExecutions = vi.fn();
     startWorker = startWorker;
     suspendWorker = vi.fn().mockResolvedValue(undefined);
@@ -71,6 +102,33 @@ describe('Hello Plugin after restarting the host', () => {
 
   afterEach(async () => {
     await fs.remove(root);
+  });
+
+  it('retires an old bundled desktop provider without deleting its data or separate installations', async () => {
+    const host = new PluginHost();
+    const registry = host['registry'];
+    await registry.initialize();
+    const id = 'test.old-desktop-widget';
+    const provider: InstalledPluginRecord = {
+      ...installed,
+      manifest: {
+        ...installed.manifest,
+        id,
+        runtime: 'worker',
+        contributes: { desktopWidgets: [{ id: 'sample', title: 'Sample', render: 'declarative' }] },
+      },
+      installSource: { type: 'builtin', value: path.join(root, 'resources/desktop-plugins') },
+    };
+    await registry.upsert(provider);
+    await host['hostServices'].storage.setPluginState(id, 'notes', 'keep');
+    await host['removeLegacyBundledPlugins']();
+    await registry.initialize();
+    expect(registry.get(id)).toBeUndefined();
+    expect(registry.get(installed.manifest.id)).toBeDefined();
+    expect(await host['hostServices'].storage.getPluginState(id, 'notes')).toBe('keep');
+    await registry.upsert({ ...provider, installSource: { type: 'local', value: demo } });
+    await host['removeLegacyBundledPlugins']();
+    expect(registry.get(id)?.installSource.type).toBe('local');
   });
 
   async function restartWithLegacyPaths(enabled: boolean) {
@@ -157,6 +215,7 @@ describe('Hello Plugin after restarting the host', () => {
     const host = new PluginHost();
     await host['registry'].initialize();
     expect(await host.prepareDevelopmentDemo()).toMatchObject({
+      installSource: { workerConsent: { mode: 'restricted' } },
       resolvedEntryPaths: installed.resolvedEntryPaths,
       approvedPermissions: ['commands.execute'],
     });
@@ -164,6 +223,34 @@ describe('Hello Plugin after restarting the host', () => {
     await host['registry'].initialize();
     expect((await host.prepareDevelopmentDemo()).approvedPermissions).toEqual([]);
   });
+
+  it.each(['keep', 'remove'] as const)(
+    'honors %s when reinstalling after an uninstall and host restart',
+    async (retention) => {
+      const { id } = installed.manifest;
+      const key = 'feed.sources.v1';
+      const sources = [{ url: 'https://example.com/rss.xml' }];
+      const host = new PluginHost();
+      await host['registry'].initialize();
+      // The mock Electron user-data path is shared across tests. The real directory
+      // cleanup is covered with an isolated root in lifecycle_manager.test.ts.
+      vi.spyOn(host['lifecycleManager']['pluginPaths'], 'remove').mockResolvedValue(undefined);
+      await host['hostServices'].storage.setPluginState(id, key, sources);
+
+      await host.backups.uninstallPluginWithState(id, retention);
+      expect(host.listPlugins()).toEqual([]);
+
+      const restarted = new PluginHost();
+      await restarted['registry'].initialize();
+      expect(await restarted.registerLocalPlugin(demo, ['storage.self'])).toMatchObject({
+        manifest: { id },
+        approvedPermissions: ['storage.self'],
+      });
+      expect(await restarted['hostServices'].storage.getPluginState(id, key)).toEqual(
+        retention === 'keep' ? sources : null
+      );
+    }
+  );
 
   it.each([true, false])(
     'recovers the declared worker on activation (enabled=%s)',
@@ -202,36 +289,39 @@ describe('Hello Plugin after restarting the host', () => {
 describe('restoring standalone native tools', () => {
   const viewer = 'guyantools.image-viewer';
   const lyrics = 'guyantools.desktop-lyrics';
+  const island = 'guyantools.lyric-island';
   const screenshot = 'guyantools.screenshot-native';
 
   let root: string;
-  let catalog: BuiltinNativePlugins;
 
   async function install(id: string, enabled = true, approved = true) {
-    // Exercise the catalog and launch checks against real manifests and inert test binaries.
+    // Exercise normal local registration with real manifests and inert test binaries.
     const file = 'guyantools.plugin.json';
     const directory = path.join(root, id);
-    await fs.copy(path.resolve(__dirname, '../../../../resources/native-plugins', id, file), path.join(directory, file));
-    await fs.outputFile(path.join(directory, 'bin', id.slice('guyantools.'.length) + '.exe'), 'fixture');
-    const { manifest, resolvedEntryPaths } = (await catalog.register(id))!;
-    const record: InstalledPluginRecord = {
-      manifest,
-      installSource: { type: 'builtin', value: directory },
-      resolvedEntryPaths,
-      approvedPermissions: approved ? manifest.permissions : [],
-      enabled,
-      status: enabled ? 'enabled' : 'disabled',
-      installedAt: '2026-01-01',
-      updatedAt: '2026-01-01',
-    };
-    await dbManager.getDatabase().upsertPlugin(JSON.stringify(record));
+    await fs.copy(
+      path.resolve(
+        __dirname,
+        '../../../../../native_apps/apps',
+        id.slice('guyantools.'.length),
+        file
+      ),
+      path.join(directory, file)
+    );
+    await fs.outputFile(
+      path.join(directory, 'bin', id.slice('guyantools.'.length) + '.exe'),
+      'fixture'
+    );
+    const host = new PluginHost();
+    const record = await host.registerLocalPlugin(directory);
+    expect(record.installSource.type).toBe('local');
+    if (approved) await host.approvePermissions(id, record.manifest.permissions);
+    if (enabled) await host['lifecycleManager'].enable(id);
   }
 
   beforeEach(async () => {
     for (const id of Object.keys(items)) delete items[id];
     await dbManager.initializeInMemory();
     root = await fs.mkdtemp(path.join(os.tmpdir(), 'guyantools-native-restore-'));
-    catalog = new BuiltinNativePlugins(root, false, new PluginManifestResolver());
   });
 
   afterEach(async () => {
@@ -240,12 +330,226 @@ describe('restoring standalone native tools', () => {
 
   async function restore() {
     const host = new PluginHost();
-    host['nativePlugins'] = catalog;
     const start = vi.spyOn(host['nativeRuntimes'], 'start');
     await host['registry'].initialize();
     await host['restoreEnabledPlugins']();
     return { host, start };
   }
+
+  const windowsTest = it.runIf(process.platform === 'win32');
+  async function stageScreenshot(resources: string) {
+    const directory = path.join(resources, 'screenshot-native');
+    const file = 'guyantools.plugin.json';
+    await fs.copy(
+      path.resolve(__dirname, '../../../../../native_apps/apps/screenshot-native', file),
+      path.join(directory, file)
+    );
+    await fs.outputFile(path.join(directory, 'bin/screenshot-native.exe'), 'fixture');
+    return directory;
+  }
+
+  windowsTest('migrates the workspace screenshot once and keeps its saved state on restart', async () => {
+    const desktop = path.join(root, 'desktop');
+    app.getAppPath.mockReturnValue(desktop);
+    const legacy = await stageScreenshot(path.join(root, 'native_apps/apps'));
+    const builtin = await stageScreenshot(path.join(desktop, 'resources'));
+    const first = new PluginHost();
+    const previous = await first.registerLocalPlugin(legacy);
+    await first.approvePermissions(screenshot, previous.manifest.permissions);
+    await first['lifecycleManager'].enable(screenshot);
+    const key = 'screenshot.fixed-directories';
+    await first['hostServices'].storage.setPluginState(screenshot, key, [{ path: 'D:/shots' }]);
+
+    const host = new PluginHost();
+    await host['registry'].initialize();
+    await host['removeLegacyBundledPlugins']();
+    await host['registerBuiltinNative'](screenshot);
+    await host['registry'].initialize();
+    await host['removeLegacyBundledPlugins']();
+    const migrated = host['registry'].get(screenshot)!;
+    expect(migrated).toMatchObject({
+      enabled: true,
+      status: 'enabled',
+      installedAt: previous.installedAt,
+      installSource: { type: 'builtin', value: builtin },
+      approvedPermissions: previous.manifest.permissions,
+    });
+    expect(migrated.localPath).toBeFalsy();
+    expect((await resolveNativePluginExecutable(migrated)).binaryPath).toBe(
+      path.join(builtin, 'bin/screenshot-native.exe')
+    );
+    expect(await host['hostServices'].storage.getPluginState(screenshot, key)).toEqual([
+      { path: 'D:/shots' },
+    ]);
+    await host['restoreEnabledPlugins']();
+    expect(host['screenshotPlugin']().manifest.id).toBe(screenshot);
+    expect(host.listNativeRuntimes()).toEqual([]);
+    await expect(host.disablePlugin(screenshot)).rejects.toThrow('内置截图不能停用');
+    await expect(host.uninstallPlugin(screenshot)).rejects.toThrow('内置截图不能卸载');
+    await expect(host.registerLocalPlugin(legacy)).rejects.toThrow('内置截图不能替换');
+    expect(host['screenshotPlugin']().installSource.type).toBe('builtin');
+    expect(items[screenshot]).toBeUndefined();
+    await host.approvePermissions(screenshot, ['ui.native-window']);
+    await host['registerBuiltinNative'](screenshot);
+    expect(host['registry'].get(screenshot)?.approvedPermissions).toEqual(['ui.native-window']);
+  });
+
+  windowsTest('upgrades the old catalog permissions without restoring an explicit opt-out', async () => {
+    const desktop = path.join(root, 'desktop');
+    app.getAppPath.mockReturnValue(desktop);
+    const directory = await stageScreenshot(path.join(desktop, 'resources'));
+    const host = new PluginHost();
+    await host['registry'].initialize();
+    await host['registerBuiltinNative'](screenshot);
+    const first = host['registry'].get(screenshot)!;
+    await host['registry'].upsert({
+      ...first,
+      manifest: { ...first.manifest, permissions: ['ui.native-window', 'system.clipboard'] },
+      installSource: { type: 'builtin', value: path.join(desktop, 'resources/native-plugins', screenshot) },
+      approvedPermissions: ['ui.native-window'],
+    });
+    await host['removeLegacyBundledPlugins']();
+    await host['registerBuiltinNative'](screenshot);
+    const current = host['registry'].get(screenshot)!;
+    expect(current.installSource.value).toBe(directory);
+    expect(current.approvedPermissions).toContain('ui.main-window');
+    expect(current.approvedPermissions).not.toContain('system.clipboard');
+  });
+
+  windowsTest('resolves a fresh packaged screenshot only under its own resources directory', async () => {
+    const resources = path.join(root, 'installed/resources');
+    const previous = Object.getOwnPropertyDescriptor(process, 'resourcesPath');
+    Object.defineProperty(process, 'resourcesPath', { configurable: true, value: resources });
+    app.isPackaged = true;
+    try {
+      const host = new PluginHost();
+      await host['registry'].initialize();
+      await expect(host['registerBuiltinNative'](screenshot)).rejects.toThrow('BUILTIN_SCREENSHOT_MISSING');
+      const directory = await stageScreenshot(resources);
+      await host['registerBuiltinNative'](screenshot);
+      await host['restoreEnabledPlugins']();
+      const record = host['screenshotPlugin']();
+      expect(record.installSource).toEqual({ type: 'builtin', value: directory });
+      expect(record.approvedPermissions).toEqual(record.manifest.permissions);
+      await expect(resolveNativePluginExecutable({
+        ...record,
+        installSource: { type: 'builtin', value: path.join(resources, 'desktop-widgets') },
+      })).rejects.toThrow('NATIVE_RUNTIME_SOURCE_INVALID');
+      await expect(resolveNativePluginExecutable({
+        ...record,
+        resolvedEntryPaths: { native: { win32: path.join(root, 'bin/screenshot-native.exe') } },
+      })).rejects.toThrow('NATIVE_RUNTIME_PATH_INVALID');
+      expect(host.listNativeRuntimes()).toEqual([]);
+    } finally {
+      app.isPackaged = false;
+      if (previous) Object.defineProperty(process, 'resourcesPath', previous);
+      else Reflect.deleteProperty(process, 'resourcesPath');
+    }
+  });
+
+  windowsTest('keeps an unrelated screenshot installation separate from the bundled program', async () => {
+    const desktop = path.join(root, 'desktop');
+    app.getAppPath.mockReturnValue(desktop);
+    await stageScreenshot(path.join(desktop, 'resources'));
+    await install(screenshot);
+    const host = new PluginHost();
+    await host['registry'].initialize();
+    await expect(host['registerBuiltinNative'](screenshot)).rejects.toThrow('BUILTIN_SCREENSHOT_ID_CONFLICT');
+    expect(host['registry'].get(screenshot)?.installSource.type).toBe('local');
+  });
+
+  it('retires only legacy native records, retaining ordinary installations and plugin data', async () => {
+    await install(viewer);
+    await install(lyrics);
+    const host = new PluginHost();
+    await host['registry'].initialize();
+    const previous = host['registry'].get(viewer)!;
+    await host['registry'].upsert({ ...previous, installSource: { type: 'builtin', value: root } });
+    const uninstall = vi.spyOn(host['lifecycleManager'], 'uninstall');
+    await host['removeLegacyBundledPlugins']();
+    await host['registry'].initialize();
+    expect(host.listPlugins().map((p) => p.manifest.id)).toEqual([lyrics]);
+    expect(uninstall).not.toHaveBeenCalled();
+    await expect(host.prewarmNativeScreenshot()).resolves.toBeUndefined();
+    await expect(host.startNativeScreenshot({ mode: 'region' })).rejects.toThrow(
+      'NATIVE_SCREENSHOT_PLUGIN_UNAVAILABLE'
+    );
+  });
+
+  it('watches atomic session replacements, preserves the installed entry and drops the override on detach', async () => {
+    await install(island);
+    items[island] = { runOnStartup: true };
+    const { host, start } = await restore();
+    const directory = path.join(root, island);
+    const file = path.join(directory, '.guyantools/plugin.dev.json');
+    const session = {
+      pluginId: island,
+      rootPath: directory,
+      sessionToken: 'x'.repeat(32),
+      host: '127.0.0.1' as const,
+      startedAt: new Date().toISOString(),
+      nativeEntry: 'bin/dev1.exe',
+    };
+    const update = async (entry: string) => {
+      await fs.outputFile(path.join(directory, entry), 'dev');
+      await fs.outputJSON(file + '.tmp', {
+        ...session,
+        nativeEntry: entry,
+        startedAt: new Date().toISOString(),
+      });
+      await fs.rename(file + '.tmp', file);
+    };
+    try {
+      await update(session.nativeEntry);
+      await host.connectDevSessionFromFile(directory);
+      expect(start).not.toHaveBeenCalled();
+      await host.runStartupPlugins();
+      expect(start.mock.calls[0][4]).toBe(path.join(directory, 'bin/dev1.exe'));
+      await expect(host.connectDevSession({ ...session, rootPath: root })).rejects.toThrow(
+        'SOURCE_MISMATCH'
+      );
+      await expect(
+        host.connectDevSession({ ...session, nativeEntry: 'bin/missing.exe' })
+      ).rejects.toThrow();
+      expect(host.listDevSessions()[0].nativeEntry).toBe('bin/dev1.exe');
+      await update('bin/dev2.exe');
+      await vi.waitFor(() => expect(start).toHaveBeenCalledTimes(2), { timeout: 4000 });
+      expect(start.mock.calls[1][4]).toBe(path.join(directory, 'bin/dev2.exe'));
+      expect(host.listNativeRuntimes()).toMatchObject([
+        { pluginId: island, startedOnStartup: true },
+      ]);
+      expect(host.listPlugins()[0].resolvedEntryPaths.native!.win32).toBe(
+        path.join(directory, 'bin/lyric-island.exe')
+      );
+      await fs.remove(file);
+      await vi.waitFor(() => expect(host.listDevSessions()).toEqual([]), { timeout: 4000 });
+      expect(host.listNativeRuntimes()).toEqual([]);
+      expect(host['nativeWatchers'].size).toBe(0);
+    } finally {
+      await host.disconnectDevSession(island);
+    }
+  });
+
+  it('refuses native dev sessions for remote installs and after revocation', async () => {
+    await install(viewer);
+    const { host } = await restore();
+    const session = {
+      pluginId: viewer,
+      rootPath: path.join(root, viewer),
+      sessionToken: 'x'.repeat(32),
+      host: '127.0.0.1' as const,
+      startedAt: new Date().toISOString(),
+      nativeEntry: 'bin/image-viewer.exe',
+    };
+    const record = host['registry'].get(viewer)!;
+    await host['registry'].upsert({ ...record, installSource: { type: 'git' } });
+    await expect(host.connectDevSession(session)).rejects.toThrow('NATIVE_DEV_SOURCE_MISMATCH');
+    await host['registry'].upsert({ ...record, approvedPermissions: [] });
+    await expect(host.connectDevSession(session)).rejects.toThrow(
+      'NATIVE_RUNTIME_PERMISSION_DENIED'
+    );
+    expect(host.listDevSessions()).toEqual([]);
+  });
 
   it('keeps both enabled without opening them by default and supports manual launch', async () => {
     await install(viewer);
@@ -259,6 +563,58 @@ describe('restoring standalone native tools', () => {
     expect(start.mock.calls.map(([id]) => id)).toEqual([viewer]);
     await host.disablePlugin(viewer);
     expect(host.listNativeRuntimes()).toEqual([]);
+  });
+
+  it('starts a configured native runtime without opening its settings window', async () => {
+    await install(island);
+    await install(viewer);
+    await install(screenshot);
+    items[island] = items[viewer] = items[screenshot] = { runOnStartup: true };
+    const { host, start } = await restore();
+    expect(start).not.toHaveBeenCalled();
+    const open = vi.spyOn(host, 'openNativeWindow');
+    await Promise.all([host.runStartupPlugins(), host.runStartupPlugins()]);
+    expect(start.mock.calls.map(([id]) => id)).toEqual([island]);
+    expect(open).not.toHaveBeenCalled();
+    expect(host.listStartupPages()).toEqual([]);
+    expect(host.listNativeRuntimes()).toMatchObject([
+      { pluginId: island, state: 'ready', startedOnStartup: true },
+    ]);
+    await host.stopNativeRuntime(island);
+    await host.runStartupPlugins();
+    expect(host.listNativeRuntimes()).toEqual([]);
+  });
+
+  it.each([
+    [{ openWindowOnStartup: true }, true],
+    [{ openWindowOnStartup: true, runOnStartup: false }, false],
+    [{ runOnStartup: 'true' }, false],
+    [{}, false],
+  ] as const)('resolves the saved startup preference %o', async (settings, expected) => {
+    await install(island);
+    items[island] = settings;
+    const { host, start } = await restore();
+    expect(start).not.toHaveBeenCalled();
+    await host.runStartupPlugins();
+    expect(start).toHaveBeenCalledTimes(expected ? 1 : 0);
+  });
+
+  it('does not start disabled plugins or treat manual enable as launch', async () => {
+    await install(island, false);
+    items[island] = { runOnStartup: true };
+    const { host, start } = await restore();
+    await host.runStartupPlugins();
+    await host.enablePlugin(island);
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it('skips the configured plugin in safe mode', async () => {
+    await install(island);
+    items[island] = { runOnStartup: true };
+    const { host, start } = await restore();
+    Object.assign(host['startup'], { safeMode: true });
+    await host.runStartupPlugins();
+    expect(start).not.toHaveBeenCalled();
   });
 
   it('opens only the opted-in plugin and leaves session overlays to their host', async () => {

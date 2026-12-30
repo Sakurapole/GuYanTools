@@ -65,10 +65,15 @@ export function decideIsolation(
       'L1:' + JSON.stringify([approved.cohort, facts.workspaceKey, facts.workspaceEpoch]);
     return { level: 'L1', executable: true, domain };
   }
-  // T04: no approved restricted backend. Never promote untrusted packages to a Worker.
+  // The user-selected execution paths are checked in admission.ts before legacy cohort decisions.
   return { level: 'L2', executable: false, reason: 'ISOLATION_UNAVAILABLE' };
 }
 
 export function isExecutableDomain(domain: string): boolean {
-  return typeof domain === 'string' && domain.startsWith('L1:') && !!domain.slice(3).trim();
+  return (
+    typeof domain === 'string' &&
+    ((domain.startsWith('L1:') && !!domain.slice(3).trim()) ||
+      /^L2:quickjs:[a-f0-9]{64}$/.test(domain) ||
+      /^DEV:\["[^"]+","[a-f0-9]{64}",".+",\d+\]$/.test(domain))
+  );
 }

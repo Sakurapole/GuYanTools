@@ -23,7 +23,7 @@ async function compileAndLaunch() {
     const shared = { root: desktop, cacheDir: path.join(outDir, 'cache'), logLevel: 'error' };
     await build({
       ...shared,
-      configFile: path.join(desktop, 'vite.preload-plugin.config.ts'),
+      configFile: path.join(desktop, 'vite.preload-plugin.config.mts'),
       build: { outDir, emptyOutDir: false },
     });
     await build({

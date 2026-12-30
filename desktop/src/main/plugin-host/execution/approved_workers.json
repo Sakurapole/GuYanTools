@@ -1,11 +1,5 @@
 [
   {
-    "pluginId": "guyantools.music-player",
-    "sha256": "a8d9b9d66124c2b0add68296b8d7f7831b6670577793690b6df6ac836db830ca",
-    "cohort": "reviewed-examples",
-    "source": "local"
-  },
-  {
     "pluginId": "guyantools.hello-plugin",
     "source": "local",
     "cohort": "reviewed-examples",
@@ -18,20 +12,26 @@
     "sha256": "ff0baf67c3da114b4b8560f84d242a26b3355e36a19cf22b2b52cfd000f036ed"
   },
   {
+    "pluginId": "guyantools.feed-aggregator",
+    "source": "local",
+    "cohort": "reviewed-examples",
+    "sha256": "d9d624b6b0e6c9acaf96c108f1f1f3207cdcec0929e25bf5988df2c5d51c705e"
+  },
+  {
     "pluginId": "guyantools.knowledge-text",
-    "sha256": "c27e8341187aac9c9e3add006ce67b7950093a6ff4ff064a8cb63f3f3defd3dd",
+    "sha256": "1e284c63a02f7fcb2c36db6f8f4a98fe0ddbcad1caa58b36011c38df038a81a5",
     "cohort": "reviewed-builtins",
     "source": "builtin"
   },
   {
     "pluginId": "guyantools.knowledge-drawio",
-    "sha256": "b28ee2ef173d1d022f013ffd1dc915f251c76685163d4ae3f75bf8eaa41c0d79",
+    "sha256": "cc627747135d87364d69525df69ac19ba12a349d99363848be35de418da52f18",
     "cohort": "reviewed-builtins",
     "source": "builtin"
   },
   {
     "pluginId": "guyantools.knowledge-excalidraw",
-    "sha256": "09985416675c4797964d022f59c0b71c34494b9f8ae27833a3e100c31e52a065",
+    "sha256": "17f73e54239555b95e264c4fec4cb5e704047f7dbb5553e3ad3df1c522ea7186",
     "cohort": "reviewed-builtins",
     "source": "builtin"
   },

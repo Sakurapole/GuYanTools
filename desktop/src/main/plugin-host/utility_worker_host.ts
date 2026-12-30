@@ -1,5 +1,7 @@
 import { runtimeExtensionChannels, type PluginRuntimeExtensions } from './runtime_extensions';
+import { capturePluginOutput, type PluginLogSink } from './runtime_logs';
 import {
+  app,
   utilityProcess,
   MessageChannelMain,
   type MessagePortMain,
@@ -8,6 +10,7 @@ import {
 import path from 'node:path';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import { devWorkerInspector, isNodeInspectorBannerLine } from '../diagnostics/dev_inspector';
 import type { InstalledPluginRecord, PluginRuntimeContext } from '@/contracts/plugin_host';
 import type { HostServiceRegistry } from './host_services';
 import type { JobService } from './services/job_service';
@@ -158,14 +161,31 @@ export class UtilityWorkerHost {
     if (!fs.existsSync(bootstrapPath)) {
       throw new PluginApiError('TOOL_UNAVAILABLE', 'PLUGIN_WORKER_BOOTSTRAP_MISSING');
     }
+    const execArgv = devWorkerInspector.getExecArgv('plugin', {
+      isPackaged: app?.isPackaged ?? true,
+      pluginId: record.manifest.id,
+    });
     const child = utilityProcess.fork(bootstrapPath, [entryPath], {
       serviceName: `plugin-worker-${record.manifest.id}`,
+      ...(execArgv ? { execArgv } : {}),
       env: {
         GUYANTOOLS_PLUGIN_ID: record.manifest.id,
         GUYANTOOLS_WORKER_RUNTIME: 'utility',
       },
       stdio: 'pipe',
     });
+    const log = this.hostServices.logs.sink(record.manifest.id, 'worker');
+    const stderrSink: PluginLogSink = execArgv
+      ? (level, message, meta) => {
+          if (isNodeInspectorBannerLine(message)) {
+            console.info(`[dev-inspector][plugin-worker:${record.manifest.id}] ${message}`);
+            return;
+          }
+          log(level, message, meta);
+        }
+      : log;
+    capturePluginOutput(child.stdout, 'info', log);
+    capturePluginOutput(child.stderr, 'error', stderrSink);
 
     const runtimeId = allocateRuntimeId();
     const context: PluginRuntimeContext = {
@@ -371,6 +391,24 @@ export class UtilityWorkerHost {
       case 'plugin-runtime:commands:execute':
         require('commands.execute');
         return host.commandRouter.execute(pluginId, String(args[0]), args[1], { source: 'internal' });
+      case 'plugin-runtime:ftp:profiles:list':
+        require('ftp.profiles.read');
+        return host.ftp.listProfiles(context);
+      case 'plugin-runtime:ftp:sessions:list':
+        require('ftp.sessions.read');
+        return host.ftp.listSessions(context);
+      case 'plugin-runtime:ftp:sessions:connect':
+        require('ftp.sessions.connect');
+        return host.ftp.connect(context, String(args[0]));
+      case 'plugin-runtime:ftp:sessions:disconnect':
+        require('ftp.sessions.connect');
+        return host.ftp.disconnect(context, String(args[0]));
+      case 'plugin-runtime:ftp:directories:list':
+        require('ftp.directories.read');
+        return host.ftp.listRemoteDirectory(context, String(args[0]), String(args[1]));
+      case 'plugin-runtime:ftp:transfer':
+        require('ftp.transfers.create');
+        return host.ftp.transfer(context, args[0] as never);
       default:
         throw new PluginApiError('INVALID_INPUT', `PLUGIN_UTILITY_CHANNEL_UNSUPPORTED: ${channel}`);
     }

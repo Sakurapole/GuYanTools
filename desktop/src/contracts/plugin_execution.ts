@@ -1,4 +1,5 @@
 import type { PluginRuntimeContext } from './plugin_host';
+import type { PluginLogLevel } from './plugin_runtime_logs';
 
 // Only the main process owns the binding. No identity, permission or slot field is accepted on RPC.
 export const EXECUTION_PROTOCOL = 1;
@@ -19,6 +20,7 @@ export interface WorkerInvocation {
 }
 export type WorkerOutbound =
   | WorkerInvocation
+  | { type: 'console'; level: PluginLogLevel; message: string }
   | { type: 'pong'; id: string }
   | { type: 'failure'; code: 'PLUGIN_ACTIVATION_FAILED' };
 export type WorkerInbound =

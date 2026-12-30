@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import PluginAIToolsPanel from './PluginAIToolsPanel.vue';
 import PluginRuntimeMetrics from './PluginRuntimeMetrics.vue';
 import PluginActionIcon from './PluginActionIcon.vue';
 import { computed, ref, watch } from 'vue';
@@ -17,6 +16,7 @@ import UiInput from '../../components/ui/UiInput.vue';
 import UiSelect, { type UiSelectOption } from '../../components/ui/UiSelect.vue';
 import UiScrollbar from '../../components/ui/UiScrollbar.vue';
 import { getPermissionCopy, getPermissionTier } from './permission_copy_client';
+import { notifyError } from '../../composables/useInAppNotification';
 
 export interface PluginDebugInfo {
   record: InstalledPluginRecord;
@@ -40,7 +40,6 @@ const emit = defineEmits<{ close: [] }>();
 
 const info = ref<PluginDebugInfo | null>(null);
 const settings = ref<Record<string, unknown>>({});
-const errorMessage = ref('');
 const showDeniedOnly = ref(false);
 
 const settingsSchema = computed<Record<string, PluginSettingSchema>>(
@@ -71,12 +70,12 @@ function settingOptions(schema: PluginSettingSchema): UiSelectOption[] {
 
 async function load() {
   if (!window.pluginHostApi || !props.pluginId) return;
-  errorMessage.value = '';
   try {
     info.value = await window.pluginHostApi.getPluginDebugInfo(props.pluginId);
     settings.value = await window.pluginHostApi.getPluginSettings(props.pluginId);
+    if (info.value.record.error) notifyError(info.value.record.error, '插件最近一次错误');
   } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : '加载调试信息失败';
+    notifyError(error, '加载调试信息失败');
   }
 }
 
@@ -86,7 +85,7 @@ async function saveSetting(key: string, value: unknown) {
     await window.pluginHostApi.setPluginSetting(props.pluginId, key, value);
     settings.value = await window.pluginHostApi.getPluginSettings(props.pluginId);
   } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : '保存设置失败';
+    notifyError(error, '保存设置失败');
   }
 }
 
@@ -142,13 +141,8 @@ watch(
 
     <UiScrollbar v-if="info" class="plugin-debug__scroll" :x="false" :y="true" :size="6">
       <div class="plugin-debug__panel">
-        <p v-if="errorMessage" class="plugin-debug__error">{{ errorMessage }}</p>
-        <p v-if="info.record.error" class="plugin-debug__error">
-          最近错误：{{ info.record.error }}
-        </p>
 
         <PluginRuntimeMetrics :plugin-id="pluginId" :visible="visible" />
-        <PluginAIToolsPanel :plugin-id="pluginId" />
 
         <section class="plugin-debug__section">
           <h3>权限</h3>

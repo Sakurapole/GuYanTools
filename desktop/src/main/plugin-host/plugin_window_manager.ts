@@ -1,13 +1,16 @@
 import { BrowserWindow } from 'electron';
 import path from 'node:path';
 import type { PluginWindowContribution } from '@/contracts/plugin_host';
+import type { AppAppearanceConfig } from '@/contracts/app_config';
 import { waitForDevServer } from '../windows/wait_for_dev_server';
 import { resolveWindowIconPath } from '../windows/window_icon';
+import { applyWindowAppearance, windowBackground } from '../windows/window_appearance';
 
 type PluginWindowEntry = {
   pluginId: string;
-  windowId: string;
   window: BrowserWindow;
+  browserWindowId: number;
+  webContentsId: number;
 };
 
 type PluginWindowClosedHandler = (entry: PluginWindowEntry) => void | Promise<void>;
@@ -17,7 +20,11 @@ export class PluginWindowManager {
 
   constructor(private readonly onClosed: PluginWindowClosedHandler) {}
 
-  async open(pluginId: string, contribution: PluginWindowContribution) {
+  async open(
+    pluginId: string,
+    contribution: PluginWindowContribution,
+    appearance: AppAppearanceConfig
+  ) {
     const key = this.key(pluginId, contribution.id);
     const existing = this.entries.get(key);
     if (existing && !existing.window.isDestroyed()) {
@@ -34,13 +41,24 @@ export class PluginWindowManager {
       show: false,
       title: contribution.title,
       icon: resolveWindowIconPath(),
-      backgroundColor: '#f7fbff',
+      backgroundColor: windowBackground(appearance.theme, appearance.surfaceMode),
       webPreferences: {
         preload: path.join(__dirname, 'preload.js'),
         webviewTag: true,
       },
     });
-    const entry = { pluginId, windowId: contribution.id, window };
+    applyWindowAppearance(
+      window,
+      appearance.theme,
+      appearance.windowOpacity,
+      appearance.surfaceMode
+    );
+    const entry = {
+      pluginId,
+      window,
+      browserWindowId: window.id,
+      webContentsId: window.webContents.id,
+    };
     this.entries.set(key, entry);
     window.on('closed', () => {
       if (this.entries.get(key) === entry) this.entries.delete(key);
@@ -68,7 +86,19 @@ export class PluginWindowManager {
   }
 
   getByWebContentsId(id: number) {
-    return [...this.entries.values()].find((entry) => entry.window.webContents.id === id)?.window;
+    return [...this.entries.values()].find((entry) => entry.webContentsId === id)?.window;
+  }
+
+  getWebContents() {
+    return [...this.entries.values()]
+      .filter((entry) => !entry.window.isDestroyed())
+      .map((entry) => entry.window.webContents);
+  }
+
+  applyAppearance({ theme, windowOpacity, surfaceMode }: AppAppearanceConfig) {
+    for (const { window } of this.entries.values()) {
+      if (!window.isDestroyed()) applyWindowAppearance(window, theme, windowOpacity, surfaceMode);
+    }
   }
 
   async closePlugin(pluginId: string) {

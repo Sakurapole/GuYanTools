@@ -7,6 +7,7 @@ import { getPluginResourceRoot } from '../runtime_security';
 import { PluginApiError } from '../plugin_api_error';
 import { decideIsolation } from '../pool/isolation';
 import { digest } from './registry';
+import { consentKey } from './worker_consent';
 import approvedWorkers from './approved_workers.json';
 
 export interface Approval {
@@ -49,8 +50,7 @@ async function hasApprovedBundledProcess(record: InstalledPluginRecord, root: st
   return true;
 }
 
-// Packaged execution remains platform-approved. Non-packaged execution may use an
-// authenticated loopback DevSession, but only for the explicitly connected local plugin root.
+// Platform cohorts remain available to builtins and pre-consent installations.
 async function approvals(record: InstalledPluginRecord): Promise<readonly Approval[]> {
   const root = process.env.GT_BENCH_ROOT;
   if (
@@ -114,9 +114,22 @@ export async function prepareWorker(
     if (sessionRoot !== root)
       throw new PluginApiError('PERMISSION_DENIED', 'PLUGIN_DEV_ROOT_MISMATCH');
   }
-  const code = devSession?.workerUrl
-    ? await fetchDevWorker(devSession.workerUrl)
-    : await readFile(resolved);
+  let usingDevWorker = false;
+  let code: Buffer;
+  if (devSession?.workerUrl && record.installSource.workerConsent?.mode !== 'restricted') {
+    try {
+      code = await fetchDevWorker(devSession.workerUrl);
+      usingDevWorker = true;
+    } catch (error) {
+      if (!(error instanceof PluginApiError) || error.message !== 'PLUGIN_DEV_WORKER_UNAVAILABLE')
+        throw error;
+      // A stale local dev-session file must not block an ordinary installed plugin.
+      // Continue with the package bytes so the normal approval table still decides execution.
+      code = await readFile(resolved);
+    }
+  } else {
+    code = await readFile(resolved);
+  }
   if (code.length > 8 * 1024 * 1024) throw new PluginApiError('QUOTA_EXCEEDED', 'WORKER_SIZE');
   const sha = digest(code),
     id = record.manifest.id;
@@ -128,7 +141,22 @@ export async function prepareWorker(
       /^[\w.-]{1,64}$/.test(a.cohort)
   );
   const source = record.installSource.type;
-  if (devSession && !app.isPackaged) {
+  const consent = record.installSource.workerConsent;
+  if (consent && !usingDevWorker) {
+    if (consent.key !== consentKey(record.manifest, record.installSource, sha, consent.mode))
+      throw new PluginApiError(
+        'PERMISSION_DENIED',
+        '插件内容或来源已变化，请重新安装并选择运行方式'
+      );
+    if (!workspaceKey || !Number.isSafeInteger(workspaceEpoch) || workspaceEpoch < 0)
+      throw new PluginApiError('PERMISSION_DENIED', 'INVALID_WORKSPACE');
+    const domain =
+      consent.mode === 'full'
+        ? 'L1:user:' + digest(JSON.stringify([id, consent.key, workspaceKey, workspaceEpoch]))
+        : 'L2:quickjs:' + digest(JSON.stringify([workspaceKey, workspaceEpoch]));
+    return { domain, source: code.toString('utf8'), sha };
+  }
+  if (usingDevWorker && devSession && !app.isPackaged) {
     return {
       domain: 'DEV:' + JSON.stringify([record.manifest.id, sha, workspaceKey, workspaceEpoch]),
       source: code.toString('utf8'),

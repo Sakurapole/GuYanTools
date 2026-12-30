@@ -3,6 +3,8 @@ import { EXECUTION_PROTOCOL, type WorkerBootstrap } from '@/contracts/plugin_exe
 // Vite synthesizes the constructor for this resource query, not the source module.
 // eslint-disable-next-line import/default
 import ExecutionWorker from './execution.worker?worker&inline';
+// eslint-disable-next-line import/default
+import RestrictedWorker from './restricted.worker?worker&inline';
 
 /** A pool document is platform-owned. It exposes no contextBridge or general IPC API. */
 export function installPoolBroker() {
@@ -10,7 +12,7 @@ export function installPoolBroker() {
   ipcRenderer.on('plugin-pool:bind', (event, input) => {
     const port = event.ports[0];
     if (!port || workers.has(input.id)) return;
-    const worker = new ExecutionWorker();
+    const worker = input.restricted ? new RestrictedWorker() : new ExecutionWorker();
     workers.set(input.id, worker);
     worker.onerror = (e) => {
       e.preventDefault();

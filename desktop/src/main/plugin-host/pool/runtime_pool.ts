@@ -109,7 +109,7 @@ export class RuntimePool {
     );
   }
 
-  /** The host supplies an approved L1 domain, never a renderer or manifest field.
+  /** The host supplies an approved domain, never a renderer or manifest field.
    * Release only after termination (also on failed binding). A shared generation must
    * bind once; generation is a scheduler fence, not an execution credential. */
   acquire(pluginId: string, domain: string, options: AcquireOptions = {}): Promise<PoolLease> {
@@ -835,6 +835,7 @@ export class RuntimePool {
       })),
       slots: [...this.slots.values()].map((host) => ({
         id: host.id,
+        ...(host.domain.startsWith('L2:') ? { isolation: 'L2' as 'L1' | 'L2' } : {}),
         ...(host.handle?.pid ? { pid: host.handle.pid } : {}),
         phase: host.phase,
         reserved: host.reserved,

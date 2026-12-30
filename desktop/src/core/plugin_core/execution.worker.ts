@@ -1,4 +1,5 @@
 import { createPluginApi, type PooledPluginActivation } from '@guyantools/plugin-sdk';
+import { formatWorkerConsole, workerConsole, workerConsoleLevels } from './worker_console';
 
 import {
   EXECUTION_PROTOCOL,
@@ -43,6 +44,14 @@ scope.onmessage = async ({ ports: [port], data: { source, context, protocol } })
   const listeners = new Map<string, Set<(value: unknown) => void>>();
   const pending = new Map<number, Pending>();
   const post: (message: WorkerOutbound) => void = port.postMessage.bind(port);
+  const log = workerConsole(post);
+  for (const method of Object.keys(workerConsoleLevels) as Array<keyof typeof workerConsoleLevels>) {
+    const original = console[method].bind(console);
+    console[method] = (...args: unknown[]) => {
+      original(...args);
+      if (!abort.signal.aborted) log(workerConsoleLevels[method], formatWorkerConsole(args));
+    };
+  }
   let sequence = 0;
   const api = createPluginApi(
     (channel, ...args) =>
