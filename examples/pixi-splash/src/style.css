@@ -1,0 +1,347 @@
+* {
+  box-sizing: border-box;
+}
+html {
+  --icon: url(../../../desktop/src/assets/icons/icon_256.png);
+  --ink: #f8fcff;
+  --accent: currentColor;
+  --back: #0b1831;
+  --left: 50%;
+  --top: 42%;
+  --control: 83%;
+  --type: clamp(35px, min(6.2vw, 11vh), 158px);
+  --align: center;
+  background: var(--back);
+  color: var(--ink);
+  font-family: 'Segoe UI Variable Display', 'Segoe UI', 'Microsoft YaHei UI', sans-serif;
+  user-select: none;
+  overflow: hidden;
+}
+body {
+  margin: 0;
+}
+[hidden] {
+  display: none !important;
+}
+canvas,
+main {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+canvas {
+  opacity: 0.7;
+  transition: opacity 260ms;
+}
+canvas.painted {
+  opacity: 1;
+}
+main {
+  transition:
+    opacity 320ms,
+    transform 780ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+.brand,
+.controls {
+  position: absolute;
+  top: var(--top);
+  left: var(--left);
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: var(--align);
+  width: max-content;
+}
+.mark {
+  width: calc(var(--type) * 1.18);
+  aspect-ratio: 1;
+  background: currentColor;
+  mask: var(--icon) center / contain no-repeat;
+  margin-bottom: calc(var(--type) * 0.22);
+}
+h1 {
+  font:
+    630 var(--type) / 1.12 'Segoe UI Variable Display',
+    'Segoe UI',
+    sans-serif;
+  margin: 0;
+  letter-spacing: -0.05em;
+}
+.controls {
+  top: var(--control);
+  width: clamp(248px, 22vw, 486px);
+  max-width: 84vw;
+  justify-content: center;
+}
+.loading {
+  width: 100%;
+}
+.track {
+  height: 2px;
+  background: color-mix(in srgb, currentColor 23%, transparent);
+}
+.fill {
+  height: 100%;
+  transform-origin: left;
+  transform: scaleX(0);
+  background: var(--accent);
+  transition: transform 220ms ease-out;
+}
+.caption {
+  margin-top: clamp(9px, 1.7vh, 18px);
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1em;
+  font:
+    500 clamp(12px, min(1vw, 1.68vh), 21px) / 1.5 'Segoe UI',
+    'Microsoft YaHei UI',
+    sans-serif;
+}
+.percent {
+  font-variant-numeric: tabular-nums;
+}
+button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1.55em;
+  border-radius: 99px;
+  border: 1px solid color-mix(in srgb, currentColor 55%, transparent);
+  padding: 0.82em 1.6em;
+  font:
+    550 clamp(14px, min(1.18vw, 2vh), 24px) / 1.4 'Segoe UI',
+    'Microsoft YaHei UI',
+    sans-serif;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--back) 50%, transparent);
+  cursor: pointer;
+  transition:
+    background 180ms,
+    color 180ms;
+  animation: reveal 400ms ease-out;
+}
+button:hover {
+  background: var(--ink);
+  color: var(--back);
+}
+button:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 5px;
+}
+button svg {
+  transition: transform 0.25s;
+}
+button:hover svg {
+  transform: translateX(4px);
+}
+.leaving main {
+  transform: scale(1.045);
+  opacity: 0;
+}
+.leaving canvas {
+  opacity: 0;
+  transition: opacity 580ms 290ms;
+}
+@keyframes reveal {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+}
+.prism {
+  --ink: #101c40;
+  --back: #e9effa;
+  --left: 9.2%;
+  --top: 43%;
+  --control: 68%;
+  --align: flex-start;
+  --accent: #345bfc;
+}
+.prism .brand,
+.prism .controls,
+.abyss .brand,
+.abyss .controls {
+  transform: translate(0, -50%);
+}
+.prism .mark {
+  background: linear-gradient(125deg, #059fff 14%, #2e52ef 55%, #804dff 88%);
+  margin-left: -0.115em;
+  margin-bottom: 4.4vh;
+  width: calc(var(--type) * 0.91);
+}
+.ink {
+  --back: #f6f3e9;
+  --ink: #122f34;
+  --top: 26%;
+  --control: 78%;
+  --type: clamp(37px, min(5.9vw, 9vh), 150px);
+}
+.ink .brand {
+  flex-direction: row;
+  gap: calc(var(--type) * 0.18);
+}
+.ink h1 {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-weight: 400;
+  letter-spacing: -0.048em;
+}
+.ink .mark {
+  order: 1;
+  width: calc(var(--type) * 0.52);
+  margin: 0;
+  mask: none;
+  background: #bb3825;
+  border-radius: 13% 9% 12% 10%;
+  transform: rotate(3deg);
+}
+.ink .mark::after {
+  content: '';
+  display: block;
+  height: 100%;
+  mask: var(--icon) center / 95% no-repeat;
+  background: #fff9e9;
+}
+.velocity {
+  --back: #0a0f28;
+  --accent: #72efff;
+  --top: 30%;
+  --control: 84%;
+}
+.velocity .brand {
+  flex-direction: row;
+  gap: 1.5vw;
+  transform: translate(-50%, -50%) skew(-10deg);
+}
+.velocity .mark {
+  margin: 0;
+}
+.velocity h1 {
+  font-weight: 760;
+}
+.velocity .controls,
+.coast .controls,
+.eclipse .controls {
+  text-shadow: 0 2px 4px #030724;
+}
+.eclipse {
+  --type: clamp(32px, min(4.3vw, 6.8vh), 94px);
+  --top: 48%;
+  --ink: #fff6e5;
+  --back: #07070d;
+  --accent: #ffc985;
+  --control: 90%;
+}
+.eclipse .mark {
+  color: var(--accent);
+  margin-bottom: 2.6vh;
+}
+.eclipse h1 {
+  font-weight: 330;
+  letter-spacing: 0.035em;
+}
+.coast {
+  --ink: #fff2c8;
+  --back: #181635;
+  --top: 28%;
+  --control: 88%;
+  --type: clamp(34px, min(5.8vw, 9vh), 114px);
+}
+.coast h1 {
+  font-family: Consolas, monospace;
+  letter-spacing: -0.046em;
+  text-shadow: 0 4px #823960;
+}
+.coast .mark {
+  display: none;
+}
+.coast canvas.painted + main h1 {
+  clip-path: inset(50%);
+}
+.coast .track {
+  height: 5px;
+  mask: repeating-linear-gradient(90deg, #000 0 3%, transparent 3% 4%);
+}
+.coast button {
+  border-radius: 0;
+  border-width: 2px;
+  box-shadow: 4px 4px #bf5579;
+}
+.abyss {
+  --ink: #e3fffc;
+  --back: #001a2a;
+  --left: 10.5%;
+  --top: 43%;
+  --align: flex-start;
+  --control: 69%;
+  --type: clamp(36px, min(5.8vw, 10.5vh), 133px);
+  --accent: #57ffe7;
+}
+.abyss .mark {
+  width: calc(0.98 * var(--type));
+  color: var(--accent);
+  margin-bottom: 4vh;
+}
+.abyss h1 {
+  font-weight: 330;
+  letter-spacing: -0.042em;
+}
+@media (max-aspect-ratio: 1/1) {
+  .prism,
+  .abyss {
+    --left: 50%;
+    --top: 18%;
+    --control: 85%;
+    --align: center;
+  }
+  .prism .brand,
+  .prism .controls,
+  .abyss .brand,
+  .abyss .controls {
+    transform: translate(-50%, -50%);
+  }
+  .prism .mark,
+  .abyss .mark {
+    margin-bottom: 1.5vh;
+  }
+  .ink {
+    --control: 76%;
+    --top: 22%;
+  }
+  .abyss .controls {
+    text-shadow:
+      0 1px 3px #002133,
+      0 1px 5px #002133;
+  }
+  .velocity {
+    --top: 26%;
+  }
+  .eclipse {
+    --type: min(7vw, 6vh);
+    --control: 83%;
+  }
+  .controls {
+    max-width: 78vw;
+  }
+}
+@media (min-aspect-ratio: 2/1) {
+  .ink {
+    --top: 18%;
+    --control: 85%;
+  }
+  .coast {
+    --control: 90%;
+  }
+}
+@media (max-aspect-ratio: 4/5) {
+  .ink {
+    --top: 12%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}

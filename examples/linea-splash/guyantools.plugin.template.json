@@ -1,0 +1,31 @@
+{
+  "schemaVersion": "1.1",
+  "id": "org.example.splash-linea",
+  "name": "splash-linea",
+  "displayName": "映线",
+  "version": "2.0.0",
+  "description": "将本地图片、视频或壁纸转码素材转换成从白描到原色的启动动画，支持选帧与时间轴编辑。",
+  "pluginApiVersion": "1.0.0",
+  "uiApiVersion": "1.0.0",
+  "hostVersionRange": ">=1.2.0",
+  "trustLevel": "sandboxed",
+  "runtime": "worker",
+  "workerRuntime": "pooled",
+  "executionApiVersion": 1,
+  "entry": { "worker": "dist/worker.js" },
+  "permissions": ["ui.contribute", "storage.self"],
+  "capabilities": [],
+  "contributes": {
+    "pages": [{ "id": "studio", "title": "映线编辑器", "openMode": "main" }],
+    "splashAnimations": [
+      {
+        "id": "org.example.splash-linea.main",
+        "title": "白描回彩",
+        "description": "在编辑器中选择壁纸或本地素材，调整线稿、镜头与标题。",
+        "entry": "splash/index.html",
+        "editable": true,
+        "editorPageId": "studio"
+      }
+    ]
+  }
+}

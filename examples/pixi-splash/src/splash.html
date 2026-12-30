@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN" class="{{scene}}">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'"
+    />
+    <title>GuYanTools</title>
+    <link rel="icon" href="gy.png" />
+    <link rel="stylesheet" href="style.css" />
+    <script defer src="splash.js"></script>
+  </head>
+  <body>
+    <canvas aria-hidden="true"></canvas>
+    <main>
+      <div class="brand">
+        <span class="mark" aria-hidden="true"></span>
+        <h1>GuYanTools</h1>
+      </div>
+      <div class="controls">
+        <div
+          class="loading"
+          role="progressbar"
+          aria-label="启动进度"
+          aria-valuemin="0"
+          aria-valuemax="100"
+        >
+          <div class="track"><div class="fill"></div></div>
+          <div class="caption"><span class="stage"></span><span class="percent"></span></div>
+        </div>
+        <button type="button" hidden disabled>
+          <span>进入应用</span>
+          <svg width="21" height="16" viewBox="0 0 21 16" fill="none" aria-hidden="true">
+            <path d="M1 8H19M12 1L19 8L12 15" stroke="currentColor" stroke-width="1.6" />
+          </svg>
+        </button>
+      </div>
+    </main>
+  </body>
+</html>
