@@ -28,6 +28,7 @@
     "node_modules/",
     "**/node_modules/",
     "src/main/plugin-host/fixtures/",
+    "src/windows/main/music/visualizers/folia/",
     "scripts/"
   ],
   "overrides": [
@@ -85,7 +86,7 @@
       },
       "alias": {
         "map": [["@", "./src"]],
-        "extensions": [".ts", ".js", ".vue", ".json"]
+        "extensions": [".ts", ".tsx", ".js", ".vue", ".json"]
       }
     }
   }

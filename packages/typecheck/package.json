@@ -1,0 +1,10 @@
+{
+  "name": "@guyantools/typecheck",
+  "private": true,
+  "scripts": {
+    "desktop": "tsc --noEmit -p ../../desktop/tsconfig.check.json --incremental --tsBuildInfoFile ../../desktop/.cache/ts7.tsbuildinfo"
+  },
+  "devDependencies": {
+    "typescript": "7.1.2"
+  }
+}
