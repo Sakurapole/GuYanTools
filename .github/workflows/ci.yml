@@ -18,25 +18,17 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
         with:
           version: 10.33.0
           run_install: false
 
-      - name: Restore pnpm store
-        uses: actions/cache@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
         with:
-          path: ~/.local/share/pnpm/store
-          key: ${{ runner.os }}-pnpm-${{ hashFiles('pnpm-lock.yaml') }}
-          restore-keys: |
-            ${{ runner.os }}-pnpm-
+          node-version: 22
+          cache: pnpm
 
       - name: Restore Rust cache
         uses: actions/cache@v4
@@ -45,9 +37,31 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             multi_platform_core/target
-          key: ${{ runner.os }}-cargo-${{ hashFiles('multi_platform_core/Cargo.lock') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-rust-${{ hashFiles('multi_platform_core/Cargo.lock') }}
           restore-keys: |
-            ${{ runner.os }}-cargo-
+            ${{ runner.os }}-${{ runner.arch }}-rust-
+
+      - name: Restore exact desktop task outputs
+        uses: actions/cache@v4
+        with:
+          path: |
+            .cache/guyantools-start-desktop.json
+            desktop/.cache
+            desktop/.vite
+            packages/*/dist
+            examples/*/dist
+            desktop/resources/knowledge-plugins/*/dist
+            desktop/resources/model-plugins/*/dist
+            desktop/resources/plugin-development-demo/dist
+            desktop/src/main/plugin-host/fixtures/*/dist
+            multi_platform_core/*.node
+            multi_platform_core/index.js
+            multi_platform_core/index.d.ts
+            desktop/node_modules/@guyantools/core/*.node
+            desktop/node_modules/@guyantools/core/index.js
+            desktop/node_modules/@guyantools/core/index.d.ts
+            desktop/resources/guyantools-terminal-broker.exe
+          key: ${{ runner.os }}-${{ runner.arch }}-desktop-output-${{ hashFiles('pnpm-lock.yaml', 'package.json', 'desktop/package.json', 'scripts/desktop-build.cjs', 'scripts/start-desktop-incremental.cjs', 'desktop/vite*.mts') }}
 
       - name: Enable Corepack
         run: corepack enable
@@ -56,13 +70,19 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Desktop lint
-        run: pnpm --dir desktop run lint
+        run: pnpm --dir desktop run lint:ci
+
+      - name: Desktop fast lint
+        run: pnpm run lint:fast
 
       - name: Portable unit tests
         run: pnpm run test:portable
 
       - name: Desktop typecheck
-        run: pnpm --dir desktop run typecheck
+        run: pnpm --dir desktop run typecheck:ci
+
+      - name: Desktop TypeScript 7 comparison
+        run: pnpm --dir desktop run typecheck:ts7
 
       - name: Design system lint
         run: pnpm --dir desktop run lint:design-system

@@ -29,20 +29,55 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
       - name: Enable pnpm
         shell: pwsh
         run: |
           corepack enable
           corepack prepare pnpm@10.33.0 --activate
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
       - name: Setup Rust
         shell: pwsh
-        run: rustup default stable
+        run: |
+          rustup default stable
+          "RUST_VERSION=$(rustc --version | ForEach-Object { $_.Split(' ')[1] })" >> $env:GITHUB_ENV
+
+      - name: Restore Rust release dependencies and build outputs
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            multi_platform_core/target/release
+            multi_platform_core/target/x86_64-pc-windows-msvc/release
+          key: ${{ runner.os }}-${{ runner.arch }}-release-${{ env.RUST_VERSION }}-${{ hashFiles('multi_platform_core/Cargo.lock') }}
+
+      - name: Restore exact release task outputs
+        uses: actions/cache@v4
+        with:
+          path: |
+            .cache/guyantools-start-desktop.json
+            desktop/.cache
+            desktop/.vite
+            packages/*/dist
+            examples/*/dist
+            desktop/resources/knowledge-plugins/*/dist
+            desktop/resources/model-plugins/*/dist
+            desktop/resources/plugin-development-demo/dist
+            multi_platform_core/*.node
+            multi_platform_core/index.js
+            multi_platform_core/index.d.ts
+            desktop/node_modules/@guyantools/core/*.node
+            desktop/node_modules/@guyantools/core/index.js
+            desktop/node_modules/@guyantools/core/index.d.ts
+            desktop/resources/guyantools-terminal-broker.exe
+          key: ${{ runner.os }}-${{ runner.arch }}-release-output-${{ env.RUST_VERSION }}-${{ hashFiles('pnpm-lock.yaml', 'package.json', 'desktop/package.json', 'scripts/desktop-build.cjs', 'scripts/start-desktop-incremental.cjs', 'desktop/vite*.mts') }}
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
