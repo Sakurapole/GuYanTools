@@ -6,6 +6,7 @@ import { fileURLToPath } from 'url';
 import type {
   NotificationImageSource,
   NotificationPayload,
+  NotificationSurfaceMode,
   NotificationTheme,
 } from '@/contracts/notification';
 import { NOTIFICATION_SIZE_MAP } from '@/contracts/notification';
@@ -36,7 +37,10 @@ function ensureThemeSync() {
   appThemeUnsubscribe = appConfigManager.subscribe((config) => {
     for (const item of activeNotifications) {
       if (!item.win.isDestroyed()) {
-        item.win.webContents.send('notification:theme', config.appearance.theme);
+        item.win.webContents.send('notification:appearance', {
+          theme: config.appearance.theme,
+          surfaceMode: config.appearance.surfaceMode,
+        });
       }
     }
   });
@@ -173,6 +177,8 @@ async function buildRenderablePayload(payload: NotificationPayload): Promise<Not
     ...payload,
     imageUrl,
     theme: payload.theme ?? (config.appearance.theme as NotificationTheme),
+    surfaceMode:
+      payload.surfaceMode ?? (config.appearance.surfaceMode as NotificationSurfaceMode),
   };
 }
 

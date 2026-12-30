@@ -185,7 +185,7 @@ onBeforeUnmount(() => {
 
     <Teleport to="body">
       <Transition :name="placement === 'top' ? 'ui-dropdown-up' : 'ui-dropdown'">
-        <div v-if="isOpen" ref="panelRef" class="repeat-panel" :style="panelStyle">
+        <div v-if="isOpen" ref="panelRef" class="repeat-panel ui-acrylic-surface" :style="panelStyle">
           <div class="panel-title">重复规则</div>
           <UiButton
             v-for="opt in presetOptions"
@@ -288,7 +288,6 @@ onBeforeUnmount(() => {
   position: fixed;
   z-index: var(--ui-z-picker);
   padding: 8px 0;
-  background: var(--ui-surface-glass-strong, #fff);
   border: 1px solid var(--ui-border-subtle);
   border-radius: 10px;
   box-shadow: var(--todo-popup-shadow);

@@ -6,12 +6,20 @@ import {
   cloneKnowledgeTldrawSnapshot,
   normalizeKnowledgeTldrawSnapshot,
   createDefaultKnowledgeTldrawDocument,
+  createKnowledgeTldrawDocumentFromMarkdown,
   deriveKnowledgeCanvasText,
   parseKnowledgeTldrawDocument,
   serializeKnowledgeTldrawDocument,
 } from './knowledge_tldraw_codec';
 
 describe('knowledge tldraw document codec', () => {
+  it('preserves searchable nested text when converting Markdown into canvas shapes', () => {
+    const doc = createKnowledgeTldrawDocumentFromMarkdown('Heading\n- [ ] Task');
+    const derived = deriveKnowledgeCanvasText(doc);
+    expect(derived.text).toContain('Heading');
+    expect(derived.markdown).toContain('- [ ] Task');
+  });
+
   it('creates a new document without legacy canvas elements', () => {
     const document = createDefaultKnowledgeTldrawDocument('Research canvas');
 

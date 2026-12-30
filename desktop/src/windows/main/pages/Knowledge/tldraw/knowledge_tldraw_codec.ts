@@ -251,7 +251,8 @@ export function deriveKnowledgeCanvasText(value: KnowledgeTldrawDocument) {
         if (shapeText.trim()) markdown.push(shapeText.trim());
         break;
       case 'text': {
-        const richText = readString(props.text) || readRichTextText(props.richText);
+        const richText =
+          readString(props.text) || readKnowledgeRichTextText(JSON.stringify(props.richText));
         if (richText.trim()) {
           markdown.push(richText.trim());
           text.push(richText.trim());
@@ -264,13 +265,6 @@ export function deriveKnowledgeCanvasText(value: KnowledgeTldrawDocument) {
     }
   }
   return { markdown: markdown.join('\n\n'), text: [...new Set(text)].join('\n') };
-}
-
-function readRichTextText(value: unknown): string {
-  if (!isRecord(value) || !Array.isArray(value.content)) return '';
-  return value.content
-    .flatMap((node) => (isRecord(node) && typeof node.text === 'string' ? [node.text] : []))
-    .join(' ');
 }
 
 function isKnowledgeTldrawDocument(value: unknown): value is KnowledgeTldrawDocument {

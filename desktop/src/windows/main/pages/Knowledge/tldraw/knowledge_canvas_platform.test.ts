@@ -80,7 +80,7 @@ describe('knowledge canvas platform integration', () => {
     expect(toggleSource).toContain("'gt-icon-button'");
     expect(styleSource).toContain('background: transparent;');
     expect(styleSource).toContain('var(--ui-icon-button-hover-bg)');
-    expect(styleSource).toContain('backdrop-filter: blur');
+    expect(styleSource).toContain('backdrop-filter: var(--ui-acrylic-filter);');
   });
 
   it('passes the configured tldraw license key from settings instead of hardcoding it', () => {

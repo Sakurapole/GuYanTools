@@ -1609,7 +1609,7 @@ function focusFirstContentBlockAfterTitle() {
       <div
         v-if="blockMenu"
         ref="blockMenuRef"
-        class="knowledge-block-menu"
+        class="knowledge-block-menu ui-acrylic-surface"
         :style="{ left: `${blockMenu.x}px`, top: `${blockMenu.y}px` }"
         role="menu"
         tabindex="-1"
@@ -1869,7 +1869,6 @@ function focusFirstContentBlockAfterTitle() {
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--ui-border-subtle) 82%, transparent);
   border-radius: 7px;
-  background: color-mix(in srgb, var(--ui-surface-panel) 98%, #fff);
   box-shadow:
     0 12px 24px rgb(15 23 42 / 12%),
     0 1px 2px rgb(15 23 42 / 8%);

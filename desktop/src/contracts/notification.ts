@@ -5,6 +5,7 @@ export type NotificationType = 'text' | 'image' | 'richText';
 export type NotificationSize = 'sm' | 'md' | 'lg';
 
 export type NotificationTheme = 'light' | 'dark';
+export type NotificationSurfaceMode = 'normal' | 'acrylic';
 export type NotificationTone = 'info' | 'success' | 'warning' | 'error';
 
 /** 图片来源：系统通知会在主进程内归一化成本窗口可直接渲染的地址 */
@@ -31,6 +32,8 @@ export interface NotificationPayload {
   icon?: string;
   /** 通知配色主题；外部调用可省略，由宿主按应用当前主题补齐 */
   theme?: NotificationTheme;
+  /** 面板表面模式；省略时由宿主按当前应用配置补齐 */
+  surfaceMode?: NotificationSurfaceMode;
   /**
    * 自动关闭时间（毫秒）。
    * - 默认值 `5000`

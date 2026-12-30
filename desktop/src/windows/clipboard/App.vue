@@ -273,8 +273,8 @@ function lastSeenLabel(device: MultiDeviceClipboardDeviceStatus) {
 
 function applyTheme(config: AppConfig) {
   const root = document.documentElement;
-  root.classList.remove('light', 'dark');
-  root.classList.add(config.appearance.theme);
+  root.classList.remove('light', 'dark', 'surface-normal', 'surface-acrylic');
+  root.classList.add(config.appearance.theme, `surface-${config.appearance.surfaceMode}`);
 }
 
 onMounted(() => {
@@ -689,6 +689,16 @@ body,
   --clipboard-scrollbar-track: rgba(220, 240, 255, 0.08);
 }
 
+:global(.surface-normal) {
+  --clipboard-surface: var(--theme-surface);
+  --clipboard-surface-muted: var(--theme-surface-muted);
+}
+
+:global(.surface-acrylic) {
+  --clipboard-surface: var(--ui-surface-panel);
+  --clipboard-surface-muted: var(--ui-surface-panel-muted);
+}
+
 .clipboard-shell {
   position: relative;
   isolation: isolate;
@@ -717,8 +727,8 @@ body,
   border: 1px solid var(--clipboard-border);
   border-radius: inherit;
   background: var(--clipboard-surface);
-  -webkit-backdrop-filter: blur(18px);
-  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: var(--ui-acrylic-filter, none);
+  backdrop-filter: var(--ui-acrylic-filter, none);
   pointer-events: none;
 }
 

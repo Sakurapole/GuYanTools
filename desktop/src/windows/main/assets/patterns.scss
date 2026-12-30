@@ -2,13 +2,11 @@
   border: var(--ui-border-width-thin) solid
     color-mix(in srgb, var(--ui-border-accent) 70%, var(--ui-border-subtle));
   border-radius: var(--ui-radius-lg);
-  background: var(--ui-surface-glass);
   box-shadow: var(--ui-panel-shadow);
-  backdrop-filter: var(--ui-backdrop-blur-md);
 }
 
 .ui-glass-surface--strong {
-  background: color-mix(in srgb, var(--ui-surface-glass-strong) 92%, var(--ui-surface-base));
+  border-color: var(--ui-border-accent);
 }
 
 .ui-soft-surface {
@@ -21,7 +19,8 @@
 .ui-status-banner {
   padding: 12px 14px;
   border-radius: var(--ui-radius-sm);
-  backdrop-filter: var(--ui-backdrop-blur-sm);
+  backdrop-filter: var(--ui-acrylic-filter);
+  -webkit-backdrop-filter: var(--ui-acrylic-filter);
 }
 
 .ui-status-banner--danger {
@@ -34,5 +33,6 @@
   border-radius: var(--ui-radius-sm);
   background: var(--ui-surface-overlay);
   color: var(--ui-text-muted);
-  backdrop-filter: var(--ui-backdrop-blur-md);
+  backdrop-filter: var(--ui-acrylic-filter);
+  -webkit-backdrop-filter: var(--ui-acrylic-filter);
 }

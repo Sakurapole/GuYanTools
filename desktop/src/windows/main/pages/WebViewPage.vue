@@ -552,7 +552,7 @@ watch(targetUrl, () => {
       <!-- Google 登录引导提示 -->
       <Transition name="ui-panel-pop">
         <div v-if="showGoogleLoginHint" class="webview-login-hint">
-          <div class="webview-login-hint__card">
+          <div class="webview-login-hint__card ui-acrylic-surface">
             <div class="webview-login-hint__header">
               <svg
                 class="webview-login-hint__icon"
@@ -868,17 +868,12 @@ watch(targetUrl, () => {
   gap: 10px;
   padding: 18px 22px;
   border-radius: var(--ui-radius-lg, 12px);
-  background: var(
-    --ui-surface-glass,
-    color-mix(in srgb, var(--ui-surface-elevated, #1e1e2e) 85%, transparent)
-  );
   border: var(--ui-border-width-thin, 1px) solid
     color-mix(
       in srgb,
       var(--ui-border-accent, rgba(128, 128, 128, 0.2)) 60%,
       var(--ui-border-subtle, rgba(128, 128, 128, 0.1))
     );
-  backdrop-filter: var(--ui-backdrop-blur-md, blur(12px));
   box-shadow: var(--ui-panel-shadow, 0 8px 32px rgba(0, 0, 0, 0.18));
   max-width: 340px;
 }

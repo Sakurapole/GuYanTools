@@ -184,7 +184,7 @@ function handleGlobalPointerdown(event: PointerEvent) {
     <div
       v-if="open"
       ref="menuRef"
-      class="knowledge-slash-menu"
+      class="knowledge-slash-menu ui-acrylic-surface"
       :style="menuStyle"
       role="menu"
       tabindex="-1"
@@ -244,7 +244,6 @@ function handleGlobalPointerdown(event: PointerEvent) {
   padding: 0;
   border: 1px solid color-mix(in srgb, var(--ui-border-subtle) 78%, transparent);
   border-radius: 7px;
-  background: color-mix(in srgb, var(--ui-surface-panel) 98%, #fff);
   box-shadow:
     0 12px 28px rgb(15 23 42 / 13%),
     0 1px 2px rgb(15 23 42 / 10%);

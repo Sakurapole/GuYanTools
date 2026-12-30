@@ -1207,7 +1207,7 @@ function countUnescapedPipes(line: string) {
       <Teleport to="body">
         <div
           v-if="inlineToolbar.visible"
-          class="knowledge-block-inline-toolbar"
+          class="knowledge-block-inline-toolbar ui-acrylic-surface"
           role="toolbar"
           aria-label="文本格式"
           :style="{ left: `${inlineToolbar.x}px`, top: `${inlineToolbar.y}px` }"
@@ -1630,7 +1630,7 @@ function countUnescapedPipes(line: string) {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
+@container style(--gt-motion-preference: reduce) {
   .knowledge-block__table-edge-actions,
   .knowledge-block__table td {
     transition: none;
@@ -1811,10 +1811,9 @@ function countUnescapedPipes(line: string) {
   display: inline-flex;
   gap: 2px;
   padding: 4px;
-  border: 1px solid rgb(255 255 255 / 10%);
+  border: 1px solid var(--ui-border-subtle);
   border-radius: 6px;
-  background: rgb(25 25 25);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 24%);
+  box-shadow: var(--ui-menu-shadow);
   transform: translate(-50%, -100%);
 
   :is(gt-button).knowledge-block-inline-toolbar__button {
@@ -1823,15 +1822,15 @@ function countUnescapedPipes(line: string) {
     min-height: 26px;
     padding: 0;
     border: 0;
-    color: rgb(245 245 245 / 82%);
+    color: var(--ui-menu-item-text);
     background: transparent;
     box-shadow: none;
     transform: none;
 
     &:hover,
     &:focus-visible {
-      color: #fff;
-      background: rgb(255 255 255 / 12%);
+      color: var(--ui-text-primary);
+      background: var(--ui-menu-item-hover-bg);
     }
   }
 
@@ -1846,7 +1845,7 @@ function countUnescapedPipes(line: string) {
   width: 1px;
   height: 18px;
   margin: 4px 3px;
-  background: rgb(255 255 255 / 14%);
+  background: var(--ui-menu-divider);
 }
 
 @media (max-width: 980px) {

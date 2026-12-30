@@ -905,7 +905,7 @@ defineExpose({
           </UiIconButton>
           <div
             v-if="tableToolOpen"
-            class="knowledge-markdown-editor__floating-panel knowledge-markdown-editor__floating-panel--table"
+            class="knowledge-markdown-editor__floating-panel knowledge-markdown-editor__floating-panel--table ui-acrylic-surface"
           >
             <label>
               行
@@ -946,7 +946,7 @@ defineExpose({
           >
             <IconRenderer icon="iconify:lucide:brackets" :size="15" />
           </UiIconButton>
-          <div v-if="pageLinkOpen" class="knowledge-markdown-editor__wikilink-menu">
+          <div v-if="pageLinkOpen" class="knowledge-markdown-editor__wikilink-menu ui-acrylic-surface">
             <UiInput
               v-model="pageLinkQuery"
               type="search"
@@ -1017,7 +1017,7 @@ defineExpose({
           </UiIconButton>
           <div
             v-if="exportOpen"
-            class="knowledge-markdown-editor__floating-panel knowledge-markdown-editor__floating-panel--export"
+            class="knowledge-markdown-editor__floating-panel knowledge-markdown-editor__floating-panel--export ui-acrylic-surface"
           >
             <UiButton type="button" variant="ghost" size="sm" @click="exportMarkdown"
               >Markdown</UiButton
@@ -1248,7 +1248,6 @@ defineExpose({
   padding: 8px;
   border: 1px solid var(--ui-border-subtle);
   border-radius: 8px;
-  background: var(--ui-surface-panel);
   box-shadow: var(--ui-shadow-popover, 0 10px 30px rgba(0, 0, 0, 0.22));
 }
 

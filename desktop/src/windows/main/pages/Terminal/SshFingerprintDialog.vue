@@ -168,8 +168,6 @@ function reject() {
 .fp-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.6);
-  backdrop-filter: blur(6px);
   display: flex;
   align-items: center;
   justify-content: center;

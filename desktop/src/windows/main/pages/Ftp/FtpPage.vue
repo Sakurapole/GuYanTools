@@ -799,7 +799,8 @@ const {
     return fileMenuSelection(kind === 'local' ? 'local' : 'ftp', () => {
       const live = activeFtpWorkspacePane();
       if (live?.key !== key || live.path !== path || live.sessionId !== sessionId) return [];
-      if (kind === 'remote' && (!sessionId || activeSession.value?.sessionId !== sessionId)) return [];
+      if (kind === 'remote' && (!sessionId || activeSession.value?.sessionId !== sessionId))
+        return [];
       return selectedActivePaneEntries.value;
     });
   },
@@ -851,7 +852,9 @@ const canEditRemoteFile = computed(() => {
   const pane = activeFtpWorkspacePane();
   return Boolean(pane?.kind === 'remote' && isEditableTextEntry(selectedActivePaneEntry.value));
 });
-const _canPreviewRemoteImage = computed(() => canPreviewRemoteImageEntry(selectedRemoteEntry.value));
+const _canPreviewRemoteImage = computed(() =>
+  canPreviewRemoteImageEntry(selectedRemoteEntry.value)
+);
 const canPreviewRemoteText = computed(() => {
   const pane = activeFtpWorkspacePane();
   return Boolean(
@@ -1912,7 +1915,12 @@ function updateFtpPaneSelection(pane: FtpWorkspacePane, paths: string[], lastSel
   updateFtpWorkspacePane(pane.key, { selectedPaths: paths, lastSelectedIndex });
 }
 
-function openFtpEntryMenu(pane: FtpWorkspacePane, event: MouseEvent, entry: FileTransferEntry, index: number) {
+function openFtpEntryMenu(
+  pane: FtpWorkspacePane,
+  event: MouseEvent,
+  entry: FileTransferEntry,
+  index: number
+) {
   if (activeBrowserPanel.value !== pane.key) setActiveBrowserPanel(pane.key);
   if (!pane.selectedPaths.includes(entry.path)) updateFtpPaneSelection(pane, [entry.path], index);
   handleEntryContextMenu(event, pane.kind, entry, index);
@@ -4718,7 +4726,7 @@ onBeforeUnmount(() => {
       },
     ]"
     layout-class="ftp-layout"
-    sidebar-class="ftp-sidebar"
+    sidebar-class="ftp-sidebar ui-acrylic-surface"
     sidebar-collapsed-class="ftp-sidebar--collapsed"
     main-class="ftp-main"
     :stage-class="[
@@ -6081,8 +6089,8 @@ onBeforeUnmount(() => {
     color 0.16s ease;
 
   &:hover,
-&:active,
-&[active] {
+  &:active,
+  &[active] {
     box-shadow: none;
     transform: none;
   }
@@ -6098,7 +6106,7 @@ onBeforeUnmount(() => {
   }
 
   &.terminal-pane-tab--active,
-&[active] {
+  &[active] {
     background: color-mix(in srgb, var(--ui-tabs-active-bg) 84%, transparent);
     color: var(--ui-text-primary);
   }
@@ -6141,8 +6149,8 @@ onBeforeUnmount(() => {
   transform: none;
 
   &:hover,
-&:active,
-&[active] {
+  &:active,
+  &[active] {
     box-shadow: none;
     transform: none;
   }
@@ -6179,9 +6187,9 @@ onBeforeUnmount(() => {
   transform: none;
 
   &:hover,
-&:active,
-&:focus-visible,
-&[active] {
+  &:active,
+  &:focus-visible,
+  &[active] {
     outline: none;
     background: transparent;
     box-shadow: none;
@@ -6220,8 +6228,8 @@ onBeforeUnmount(() => {
     color 0.18s ease;
 
   &:hover,
-&:active,
-&[active] {
+  &:active,
+  &[active] {
     box-shadow: none;
     transform: none;
   }
@@ -6234,7 +6242,7 @@ onBeforeUnmount(() => {
   }
 
   &.ftp-aux-dock__tab--active,
-&[active] {
+  &[active] {
     background: transparent;
     color: #0b67d8;
     font-weight: 700;

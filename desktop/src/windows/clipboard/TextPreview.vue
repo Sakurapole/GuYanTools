@@ -104,8 +104,8 @@ function formatSize(bytes: number) {
 
 function applyTheme(config: AppConfig) {
   const root = document.documentElement;
-  root.classList.remove('light', 'dark');
-  root.classList.add(config.appearance.theme);
+  root.classList.remove('light', 'dark', 'surface-normal', 'surface-acrylic');
+  root.classList.add(config.appearance.theme, `surface-${config.appearance.surfaceMode}`);
 }
 
 function closeWindow() {
@@ -404,6 +404,8 @@ body,
   flex-direction: column;
   color: var(--preview-text);
   background: var(--preview-surface);
+  -webkit-backdrop-filter: var(--ui-acrylic-filter, none);
+  backdrop-filter: var(--ui-acrylic-filter, none);
   box-shadow: none;
 }
 

@@ -403,8 +403,6 @@ function handleBackgroundConfirm(payload: BackgroundConfirmPayload) {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(0, 0, 0, 0.55);
-  backdrop-filter: blur(4px);
 }
 
 .tpd-dialog {

@@ -5,6 +5,7 @@
       `notification--${data.size}`,
       `notification--${data.type}`,
       `notification-theme--${theme}`,
+      `notification-surface--${surfaceMode}`,
       `notification-tone--${data.tone ?? 'info'}`,
       { 'notification--visible': visible },
     ]"
@@ -110,6 +111,13 @@ const visible = ref(false);
 const paused = ref(false);
 const duration = ref(5000);
 const theme = ref<NotificationTheme>('dark');
+const surfaceMode = ref<'normal' | 'acrylic'>('normal');
+
+function applySurfaceMode(value: 'normal' | 'acrylic') {
+  const surfaceClass = `surface-${value}`;
+  document.documentElement.classList.remove('surface-normal', 'surface-acrylic');
+  document.documentElement.classList.add(surfaceClass);
+}
 
 let autoCloseTimer: ReturnType<typeof setTimeout> | null = null;
 let remainingTime = 0;
@@ -173,6 +181,8 @@ onMounted(() => {
     Object.assign(data, payload);
     duration.value = payload.duration ?? 5000;
     theme.value = payload.theme ?? 'dark';
+    surfaceMode.value = payload.surfaceMode === 'acrylic' ? 'acrylic' : 'normal';
+    applySurfaceMode(surfaceMode.value);
 
     // 触发入场动画
     requestAnimationFrame(() => {
@@ -182,6 +192,14 @@ onMounted(() => {
     startAutoClose();
   });
 
+  const removeAppearanceListener = ipc?.on(
+    'notification:appearance',
+    (appearance: { theme?: NotificationTheme; surfaceMode?: 'normal' | 'acrylic' }) => {
+      theme.value = appearance.theme === 'dark' ? 'dark' : 'light';
+      surfaceMode.value = appearance.surfaceMode === 'acrylic' ? 'acrylic' : 'normal';
+      applySurfaceMode(surfaceMode.value);
+    }
+  );
   const removeThemeListener = ipc?.on('notification:theme', (nextTheme: NotificationTheme) => {
     theme.value = nextTheme === 'dark' ? 'dark' : 'light';
   });
@@ -189,6 +207,7 @@ onMounted(() => {
   // cleanup
   onBeforeUnmount(() => {
     removeListener?.();
+    removeAppearanceListener?.();
     removeThemeListener?.();
     if (autoCloseTimer) clearTimeout(autoCloseTimer);
   });
@@ -246,7 +265,8 @@ body {
     0 14px 36px var(--notification-shadow),
     0 0 0 1px var(--notification-ring),
     inset 0 1px 0 var(--notification-inner-glow);
-  backdrop-filter: blur(18px) saturate(1.6);
+  backdrop-filter: var(--ui-acrylic-filter);
+  -webkit-backdrop-filter: var(--ui-acrylic-filter);
   overflow: hidden;
   color: var(--notification-text);
   cursor: default;

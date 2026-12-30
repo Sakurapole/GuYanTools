@@ -185,7 +185,8 @@ onBeforeUnmount(() => {
   border: 1px solid var(--ui-border-subtle);
   background: color-mix(in srgb, var(--ui-surface-panel, #fff) 94%, transparent);
   pointer-events: all;
-  backdrop-filter: blur(10px);
+  backdrop-filter: var(--ui-acrylic-filter);
+  -webkit-backdrop-filter: var(--ui-acrylic-filter);
   transition:
     width 0.22s ease,
     box-shadow 0.22s ease,
@@ -237,7 +238,8 @@ onBeforeUnmount(() => {
   color: var(--ui-icon-button-text);
   cursor: pointer;
   box-shadow: none;
-  backdrop-filter: none;
+  backdrop-filter: var(--ui-acrylic-filter);
+  -webkit-backdrop-filter: var(--ui-acrylic-filter);
   transform: none;
   transition:
     background-color 0.16s ease,
@@ -327,7 +329,8 @@ onBeforeUnmount(() => {
   background: color-mix(in srgb, var(--ui-surface-panel, #fff) 96%, transparent);
   box-shadow: -8px 0 24px rgb(15 23 42 / 10%);
   pointer-events: all;
-  backdrop-filter: blur(10px);
+  backdrop-filter: var(--ui-acrylic-filter);
+  -webkit-backdrop-filter: var(--ui-acrylic-filter);
   transition:
     width 0.22s ease,
     box-shadow 0.22s ease,
@@ -1711,7 +1714,7 @@ onBeforeUnmount(() => {
   flex-direction: column;
 }
 
-@media (prefers-reduced-motion: reduce) {
+@container style(--gt-motion-preference: reduce) {
   :deep(.knowledge-tldraw-app .tlui-layout__top__left),
   :deep(.knowledge-tldraw-app .tlui-navigation-panel),
   :deep(.knowledge-tldraw-sidebar),

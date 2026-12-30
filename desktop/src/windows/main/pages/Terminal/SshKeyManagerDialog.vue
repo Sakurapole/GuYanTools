@@ -394,8 +394,6 @@ async function handleDeleteKey(key: SshManagedKey) {
   align-items: center;
   justify-content: center;
   padding: 28px;
-  background: var(--ui-dialog-overlay, var(--modal-overlay-bg-color));
-  backdrop-filter: var(--ui-backdrop-blur-md);
 }
 
 .key-manager {
@@ -423,7 +421,7 @@ async function handleDeleteKey(key: SshManagedKey) {
     gap: 16px;
     padding: 22px 24px 18px;
     border-bottom: 1px solid var(--modal-header-border-color, var(--ui-border-subtle));
-    background: color-mix(in srgb, var(--ui-surface-panel-muted) 72%, transparent);
+    background: var(--ui-acrylic-inset);
 
     h3 {
       margin: 0;
@@ -480,7 +478,7 @@ async function handleDeleteKey(key: SshManagedKey) {
     padding: 16px;
     border: 1px solid var(--ui-border-subtle);
     border-radius: 4px;
-    background: var(--ui-surface-panel);
+    background: var(--ui-acrylic-inset);
     box-shadow: var(--ui-button-secondary-shadow);
   }
 

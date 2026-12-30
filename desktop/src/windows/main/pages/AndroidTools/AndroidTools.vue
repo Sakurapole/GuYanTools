@@ -420,7 +420,7 @@ onUnmounted(() => {
 
 <template>
   <main class="android-tools-page">
-    <aside class="android-tools-sidebar" aria-label="Android 工具箱导航">
+    <aside class="android-tools-sidebar ui-acrylic-surface" aria-label="Android 工具箱导航">
       <div class="android-tools-sidebar__brand">
         <span class="android-tools-sidebar__brand-icon"
           ><IconRenderer icon="iconify:lucide:smartphone" :size="18"
@@ -607,8 +607,9 @@ onUnmounted(() => {
             </div>
           </div>
           <div class="android-tools-device-summary">
-            <strong>{{ selectedDevice?.model || '未选择设备' }}</strong
-            ><span>{{ selectedDevice?.serial || '连接 USB 并开启 USB 调试' }}</span
+            <strong>{{ selectedDevice?.model || '未选择设备' }}</strong><span>{{
+              selectedDevice?.serial || '连接 USB 并开启 USB 调试'
+            }}</span
             ><span v-if="selectedDevice"
               >{{ stateLabels[selectedDevice.state] }} ·
               {{ transportLabels[selectedDevice.transport] }}</span

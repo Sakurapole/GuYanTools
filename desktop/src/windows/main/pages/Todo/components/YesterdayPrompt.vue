@@ -26,7 +26,7 @@ function dismiss() {
     :model-value="true"
     variant="dialog"
     overlay-class="prompt-overlay"
-    panel-class="prompt-card"
+    panel-class="prompt-card ui-acrylic-surface"
     aria-label="昨天未完成任务"
     z-index="var(--ui-z-popover)"
     @close="dismiss"
@@ -86,9 +86,6 @@ function dismiss() {
   left: 0;
   right: 0;
   bottom: 0;
-  background: rgba(0, 0, 0, 0.35);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -106,9 +103,6 @@ function dismiss() {
 }
 
 .prompt-card {
-  background: var(--ui-surface-glass-strong);
-  backdrop-filter: blur(32px);
-  -webkit-backdrop-filter: blur(32px);
   border: 1px solid var(--ui-border-subtle);
   border-radius: 20px;
   padding: 0;

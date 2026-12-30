@@ -99,7 +99,7 @@ const emit = defineEmits<{
   transform: translateX(0);
 }
 
-@media (prefers-reduced-motion: reduce) {
+@container style(--gt-motion-preference: reduce) {
   .knowledge-block__actions {
     transition: opacity 0.01ms linear;
   }

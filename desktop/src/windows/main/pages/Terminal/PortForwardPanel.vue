@@ -365,7 +365,7 @@ async function handleImport() {
 </script>
 
 <template>
-  <div class="pfp">
+  <div class="pfp ui-acrylic-surface">
     <!-- Header bar (always visible) -->
     <div class="pfp__header">
       <div class="pfp__header-left">
@@ -824,12 +824,10 @@ async function handleImport() {
   display: flex;
   flex-direction: column;
   border-radius: var(--ui-radius-md);
-  background: var(--ui-surface-panel);
   border: 1px solid var(--ui-border-subtle);
   box-shadow:
     0 24px 80px rgba(0, 0, 0, 0.34),
     0 0 0 1px rgba(255, 255, 255, 0.03);
-  backdrop-filter: blur(16px);
   overflow: hidden;
   transform: translate(-50%, -50%);
   transition: box-shadow 0.2s;
