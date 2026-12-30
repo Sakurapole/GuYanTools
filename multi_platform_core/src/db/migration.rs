@@ -163,6 +163,14 @@ pub fn run_migrations(conn: &Connection) -> DbResult<()> {
             "037_preserve_plugin_runtime_entries",
             include_str!("../../migrations/037_preserve_plugin_runtime_entries.sql"),
         ),
+        (
+            "038_add_ai_workspace_core",
+            include_str!("../../migrations/038_add_ai_workspace_core.sql"),
+        ),
+        (
+            "039_add_ai_image_jobs",
+            include_str!("../../migrations/039_add_ai_image_jobs.sql"),
+        ),
     ];
 
     // 执行每个迁移
@@ -329,6 +337,99 @@ mod tests {
             "INSERT INTO knowledge_asset_versions (id, asset_id, version, hash, storage_path, size_bytes) VALUES ('v3', 'asset', 2, 'hash3', 'path3', 1)",
             [],
         ).unwrap();
+    }
+
+    #[test]
+    fn test_ai_workspace_core_migration_creates_tables_and_indexes() {
+        let conn = Connection::open_in_memory().unwrap();
+        run_migrations(&conn).unwrap();
+
+        for table in [
+            "ai_workspace_sessions",
+            "ai_workspace_runs",
+            "ai_workspace_run_events",
+            "ai_workspace_artifacts",
+            "ai_workspace_artifact_versions",
+            "ai_workspace_assets",
+        ] {
+            let exists: bool = conn
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
+                    [table],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert!(exists, "{} should be created by AI Workspace migration", table);
+        }
+
+        for index in [
+            "idx_ai_workspace_sessions_updated",
+            "idx_ai_workspace_runs_session_updated",
+            "idx_ai_workspace_runs_status_updated",
+            "idx_ai_workspace_run_events_run_seq",
+            "idx_ai_workspace_artifacts_session_updated",
+            "idx_ai_workspace_artifact_versions_artifact_version",
+            "idx_ai_workspace_assets_source_created",
+        ] {
+            let exists: bool = conn
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?1)",
+                    [index],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert!(exists, "{} should be created by AI Workspace migration", index);
+        }
+
+        conn.execute(
+            "INSERT INTO ai_workspace_sessions (id, kind, title) VALUES ('session', 'chat', 'Session')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO ai_workspace_runs (id, session_id, mode) VALUES ('run', 'session', 'chat')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO ai_workspace_run_events (event_id, run_id, seq, type, payload_json) VALUES ('event', 'run', 0, 'run.started', '{}')",
+            [],
+        )
+        .unwrap();
+        assert!(conn.execute(
+            "INSERT INTO ai_workspace_run_events (event_id, run_id, seq, type, payload_json) VALUES ('event-duplicate', 'run', 0, 'run.started', '{}')",
+            [],
+        ).is_err());
+    }
+
+    #[test]
+    fn test_ai_image_jobs_migration_creates_tables_and_constraints() {
+        let conn = Connection::open_in_memory().unwrap();
+        run_migrations(&conn).unwrap();
+        for table in ["ai_image_jobs", "ai_image_recipes"] {
+            let exists: bool = conn
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
+                    [table],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert!(exists, "{} should be created by AI Image migration", table);
+        }
+        conn.execute(
+            "INSERT INTO ai_image_jobs (id, operation, provider_id, model_id, recipe_json) VALUES ('job', 'generate', 'provider', 'model', '{}')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO ai_image_recipes (id, job_id, operation, provider_id, model_id, recipe_json) VALUES ('recipe', 'job', 'generate', 'provider', 'model', '{}')",
+            [],
+        )
+        .unwrap();
+        assert!(conn.execute(
+            "INSERT INTO ai_image_recipes (id, job_id, operation, provider_id, model_id, recipe_json) VALUES ('recipe-2', 'job', 'generate', 'provider', 'model', '{}')",
+            [],
+        ).is_err());
     }
 
     #[test]

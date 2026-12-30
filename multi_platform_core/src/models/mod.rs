@@ -1,4 +1,3 @@
-mod ai;
 pub mod home_layout;
 mod knowledge;
 pub mod multi_device_clipboard;
@@ -9,16 +8,6 @@ mod sync;
 mod todo;
 mod user;
 
-pub use ai::{
-    AiCanvasFile, AiCanvasOperation, AiCanvasVersion, AiCanvasWorkspace, AiChatMessage, AiCitation,
-    AiConversation, AiMemory, AiProject, AiResearchJob, AiResearchSource,
-    CreateAiCanvasOperationInput, CreateAiCanvasVersionInput, CreateAiCanvasWorkspaceInput,
-    CreateAiCitationInput, CreateAiConversationInput, CreateAiMemoryInput, CreateAiMessageInput,
-    CreateAiProjectInput, CreateAiResearchJobInput, CreateAiResearchSourceInput,
-    ListAiMemoriesInput, ListAiResearchJobsInput, UpdateAiCanvasOperationInput,
-    UpdateAiCanvasWorkspaceInput, UpdateAiConversationInput, UpdateAiMemoryInput,
-    UpdateAiMessageInput, UpdateAiProjectInput, UpdateAiResearchJobInput, UpsertAiCanvasFileInput,
-};
 pub use home_layout::{
     CreateHomeCategoryInput, CreateHomeWidgetInput, HomeCategory, HomeLayout, HomeLayoutCategory,
     HomeWidget, HomeWorkspace, ImportHomeCategoryInput, ImportHomeLayoutInput,
