@@ -108,7 +108,7 @@ impl Controller {
         #[cfg(windows)]
         if prompt.pending_focus && platform::focus_editor(prompt.ui.window()) {
             prompt.pending_focus = false;
-            view::window_material(&prompt.ui, self.images.host_acrylic);
+            view::window_material(&prompt.ui, self.images.host_material);
             prompt.ui.invoke_start();
         }
         let Some(confirmed) = prompt.result.take() else {

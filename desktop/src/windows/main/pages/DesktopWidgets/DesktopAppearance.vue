@@ -47,7 +47,7 @@ async function preset(index: number) {
   }
 }
 const modes = ['followApp', 'light', 'dark'],
-  materials = ['followApp', 'normal', 'acrylic'];
+  materials = ['followApp', 'normal', 'acrylic', 'liquid-glass'];
 const choices = (labels: string[]) => labels.map((label, value) => ({ label, value }));
 const sliders: [keyof DesktopLook, DesktopKey, string, number, number, string][] = [
   ['opacity', 'opacity', '背景不透明度', 30, 100, '%'],
@@ -161,7 +161,7 @@ onBeforeUnmount(() => {
         <div class="dw-row">
           <strong>背景材质</strong
           ><UiSelect
-            :options="choices(['跟随主应用', '普通', '实时透色'])"
+            :options="choices(['跟随主应用', '普通', '实时透色', '液态玻璃'])"
             :disabled="readonly"
             :model-value="materials.indexOf(look.material)"
             aria-label="背景材质"

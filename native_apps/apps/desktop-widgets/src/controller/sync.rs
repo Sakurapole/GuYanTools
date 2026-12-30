@@ -4,20 +4,20 @@ impl Controller {
     pub(super) fn update_panel_material(&mut self) {
         // Winit may defer HWND creation until the event loop has resumed.
         self.pending_panel_material = self.panel.window().is_visible()
-            && !view::window_material(&self.panel, self.images.host_acrylic);
+            && !view::window_material(&self.panel, self.images.host_material);
     }
 
-    pub(super) fn apply_appearance(&mut self, dark: bool, acrylic: bool) {
-        if (self.images.host_dark, self.images.host_acrylic) == (dark, acrylic) {
+    pub(super) fn apply_appearance(&mut self, dark: bool, material: Material) {
+        if (self.images.host_dark, self.images.host_material) == (dark, material) {
             return;
         }
         self.images.host_dark = dark;
-        self.images.host_acrylic = acrylic;
+        self.images.host_material = material;
         view::theme(&self.panel, dark);
         self.update_panel_material();
         if let Some(dialog) = &self.dissolve {
             view::theme(&dialog.ui, dark);
-            view::window_material(&dialog.ui, acrylic);
+            view::window_material(&dialog.ui, material);
         }
         // Theme events must not rebind the file model, rewrite the editor or
         // advance the layout revision of either settings client.

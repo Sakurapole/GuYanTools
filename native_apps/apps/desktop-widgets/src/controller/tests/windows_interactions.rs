@@ -573,10 +573,10 @@ fn real_title_editor_and_card_menu_never_open_settings() {
                 return;
             }
             match step {
-                7 | 41 => c.apply_appearance(true, true),
-                17 => c.apply_appearance(false, true),
-                26 => c.apply_appearance(true, false),
-                48 => c.apply_appearance(false, false),
+                7 | 41 => c.apply_appearance(true, Material::Acrylic),
+                17 => c.apply_appearance(false, Material::Acrylic),
+                26 => c.apply_appearance(true, Material::Normal),
+                48 => c.apply_appearance(false, Material::Normal),
                 2 | 4 | 18 | 20 => unsafe {
                     SendMessageW(hwnd, WM_LBUTTONDOWN, 1, position);
                     SendMessageW(hwnd, WM_LBUTTONUP, 0, position);

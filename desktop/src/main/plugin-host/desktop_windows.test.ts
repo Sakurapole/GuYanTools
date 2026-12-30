@@ -323,6 +323,14 @@ describe('desktop contributions', () => {
       expect(
         vi.mocked(host.send).mock.calls.filter(([key]) => key === 'desktop:theme')
       ).toHaveLength(2);
+      f.state.appearance.surfaceMode = 'liquid-glass';
+      f.windows.theme();
+      expect(host.send).toHaveBeenCalledWith('desktop:theme', {
+        theme: 'dark',
+        surfaceMode: 'liquid-glass',
+      });
+      if (process.platform === 'win32')
+        expect(win.setBackgroundMaterial).toHaveBeenLastCalledWith('acrylic');
       win.setBackgroundMaterial.mockImplementation(() => {
         throw Error('no system material');
       });

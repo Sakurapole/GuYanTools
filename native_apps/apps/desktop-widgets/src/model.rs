@@ -53,6 +53,14 @@ pub enum Material {
     FollowApp,
     Normal,
     Acrylic,
+    #[serde(rename = "liquid-glass")]
+    LiquidGlass,
+}
+
+impl Material {
+    pub fn translucent(self) -> bool {
+        matches!(self, Self::Acrylic | Self::LiquidGlass)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -136,11 +144,10 @@ impl Look {
         }
     }
 
-    pub fn acrylic(&self, host_acrylic: bool) -> bool {
+    pub fn resolved_material(&self, host: Material) -> Material {
         match self.material {
-            Material::FollowApp => host_acrylic,
-            Material::Acrylic => true,
-            Material::Normal => false,
+            Material::FollowApp => host,
+            material => material,
         }
     }
 

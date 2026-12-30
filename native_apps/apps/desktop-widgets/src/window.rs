@@ -309,6 +309,9 @@ impl Widget {
 
     pub fn apply_skin(&self, skin: crate::Skin, motion: bool) {
         crate::view::theme(&self.ui, skin.dark);
+        self.ui
+            .global::<UiTheme>()
+            .set_liquid_glass(skin.liquid_glass);
         self.ui.global::<crate::Paint>().set_acrylic(skin.acrylic);
         self.ui.global::<UiTheme>().set_reduced_motion(!motion);
         self.ui.set_skin(skin);

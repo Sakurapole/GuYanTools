@@ -1,6 +1,7 @@
 import { UiTheme, Paint, Icons, Button, Label, Glyph, GeneratedPressable, Reveal } from "controls.slint";
 import { AboutSlint, Palette, ScrollView, ComboBox } from "std-widgets.slint";
 import { Desk } from "state.slint";
+import { GlassHighlight } from "../../../crates/native-ui-kit-slint/ui/base.slint";
 import { Overview, Assignments } from "overview.slint";
 import { Rules } from "rules.slint";
 import { Archive, Transfer } from "archive.slint";
@@ -117,6 +118,7 @@ export component SettingsWindow inherits Window {
     min-width: 540px; min-height: 360px;
     out property <bool> compact: root.width < 900px || root.height < 590px;
     background: Paint.canvas;
+    if UiTheme.liquid-glass : GlassHighlight {}
     default-font-family: "Microsoft YaHei UI"; default-font-size: 14px;
     private property <[string]> titles: ["我的桌面", "整理规则", "主题设置", "布局备份", "常规设置", "移动与撤销", "高级设置", "关于与帮助"];
     private property <int> page: Desk.page;

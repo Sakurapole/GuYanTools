@@ -527,6 +527,7 @@ impl Controller {
                 look.material = match value {
                     1 => Material::Normal,
                     2 => Material::Acrylic,
+                    3 => Material::LiquidGlass,
                     _ => Material::FollowApp,
                 }
             }

@@ -1,6 +1,7 @@
 import '@guyantools/ui-core/tokens.css';
 import '../main/assets/theme.scss';
 import './window.css';
+import { applyAppSurface } from '../app_surface';
 import type {
   DesktopWebApi,
   DesktopWebAppearance,
@@ -24,10 +25,7 @@ let disposeContent: (() => void) | undefined;
 function applyAppearance({ theme, surfaceMode }: DesktopWebAppearance) {
   const html = document.documentElement;
   html.dataset.theme = theme;
-  html.classList.toggle('dark', theme === 'dark');
-  html.classList.toggle('light', theme === 'light');
-  html.classList.toggle('surface-acrylic', surfaceMode === 'acrylic');
-  html.classList.toggle('surface-normal', surfaceMode === 'normal');
+  applyAppSurface({ theme, surfaceMode });
 }
 function status(message = '') {
   notice.hidden = !message;

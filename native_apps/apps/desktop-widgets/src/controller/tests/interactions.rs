@@ -174,7 +174,7 @@ fn two_tabs_replace_the_title_without_displacing_categories_or_actions() {
     c.poll_rename();
     assert_eq!(c.layout.card(1).unwrap().title, "临时项目");
     assert_eq!(c.layout.card(2).unwrap().title, "收纳盒 2");
-    c.apply_appearance(true, true);
+    c.apply_appearance(true, Material::Acrylic);
     advance(&time, 300);
     frame(ui.window(), "wide-two-dark");
 }

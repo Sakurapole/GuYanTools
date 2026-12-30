@@ -7,6 +7,7 @@ body {
   background: transparent;
 }
 html {
+  --desktop-widget-radius: 15px;
   font:
     14px/1.45 'Segoe UI',
     'Microsoft YaHei UI',
@@ -21,15 +22,32 @@ body {
   display: flex;
   flex-direction: column;
   border: 1px solid var(--ui-border-subtle);
-  border-radius: 15px;
+  border-radius: var(--desktop-widget-radius);
   background: color-mix(in srgb, var(--theme-surface-page) 90%, transparent);
   padding: 0 12px 10px;
 }
 .surface-acrylic body {
   background: var(--ui-acrylic-canvas), color-mix(in srgb, var(--theme-surface-page) 72%, transparent);
 }
+.surface-liquid-glass::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: var(--ui-liquid-scene);
+  border-radius: var(--desktop-widget-radius);
+}
+.surface-liquid-glass body {
+  position: relative;
+  background: transparent;
+  border-color: var(--ui-liquid-reflection);
+  box-shadow: var(--ui-liquid-edge);
+  backdrop-filter: var(--ui-liquid-panel-filter);
+}
 @media (prefers-reduced-transparency: reduce) {
-  html.surface-acrylic body, html.surface-normal body {
+  html.surface-acrylic body,
+  html.surface-normal body,
+  html.surface-liquid-glass body {
     background: var(--theme-surface-page);
   }
 }

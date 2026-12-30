@@ -1,9 +1,10 @@
 import { UiTheme, Paint, Glyph, Icons, Button, Meter, Label, Reveal } from "controls.slint";
 import { ScrollView } from "std-widgets.slint";
 import { TitleEdit, InlineTitle } from "rename.slint";
+import { GlassHighlight } from "../../../crates/native-ui-kit-slint/ui/base.slint";
 
 export struct Skin {
-    dark: bool, acrylic: bool, color-mode: int, material: int, custom-color: bool,
+    dark: bool, acrylic: bool, liquid-glass: bool, color-mode: int, material: int, custom-color: bool,
     background: color, foreground: color, accent: color, selection: color,
     radius: int, opacity: float, hover-opaque: bool, border: bool,
     title-bar: bool, title-shade: float, title-bottom: bool, tabs-bottom: bool,
@@ -445,7 +446,7 @@ export component CardBody inherits Rectangle {
     private property <bool> has-tabs: is-files && data.tabs.length > 1;
     private property <color> fg: skin.foreground;
     // DWM blends this tint directly against the live surface below the window.
-    private property <float> fill-alpha: min(1, skin.opacity * (skin.acrylic ? 0.74 : 1) + (hovered && skin.hover-opaque ? 0.04 : 0));
+    private property <float> fill-alpha: min(1, skin.opacity * (skin.liquid-glass ? 0.64 : skin.acrylic ? 0.74 : 1) + (hovered && skin.hover-opaque ? 0.04 : 0));
     animate fg, background, border-color, border-radius { duration: Paint.normal; easing: ease-out; }
     border-radius: skin.radius * 1px;
     background: skin.background.with-alpha(fill-alpha);
@@ -456,6 +457,11 @@ export component CardBody inherits Rectangle {
         source: root.skin.picture; image-fit: root.skin.cover ? cover : fill;
         opacity: root.fill-alpha * 0.46;
         animate opacity { duration: Paint.normal; easing: ease-out; }
+    }
+    if skin.liquid-glass : GlassHighlight {
+        dark: root.skin.dark;
+        border-radius: root.border-radius;
+        border-width: root.skin.border && !root.drop-target ? 1px : 0px;
     }
     function popup() {
         if !root.preview {

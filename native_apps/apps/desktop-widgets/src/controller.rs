@@ -393,10 +393,15 @@ impl Controller {
             AppEvent::Window(WindowAction::Hide) => self.hide()?,
             AppEvent::Window(WindowAction::Close) | AppEvent::Disconnected => self.close(now)?,
             AppEvent::Theme(mode) => {
-                self.apply_appearance(mode == "dark", self.images.host_acrylic)
+                self.apply_appearance(mode == "dark", self.images.host_material)
             }
             AppEvent::SurfaceMode(mode) => {
-                self.apply_appearance(self.images.host_dark, mode == "acrylic")
+                let material = match mode.as_str() {
+                    "liquid-glass" => Material::LiquidGlass,
+                    "acrylic" => Material::Acrylic,
+                    _ => Material::Normal,
+                };
+                self.apply_appearance(self.images.host_dark, material)
             }
             AppEvent::Command { id, .. } => match id.as_str() {
                 "open" => self.open()?,

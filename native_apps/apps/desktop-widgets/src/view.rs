@@ -84,13 +84,15 @@ where
 
 /// Winit can create the HWND after show() returns. Once it exists the
 /// requested backdrop is either applied or replaced by an opaque fallback.
-pub fn window_material<'a, T: ComponentHandle>(ui: &'a T, acrylic: bool) -> bool
+pub fn window_material<'a, T: ComponentHandle>(ui: &'a T, material: Material) -> bool
 where
     UiTheme<'a>: Global<'a, T>,
     crate::Paint<'a>: Global<'a, T>,
 {
     let dark = ui.global::<UiTheme>().get_dark();
-    let enabled = desktop::window_material(ui.window(), dark, acrylic);
+    let enabled = desktop::window_material(ui.window(), dark, material.translucent());
+    ui.global::<UiTheme>()
+        .set_liquid_glass(material == Material::LiquidGlass);
     ui.global::<crate::Paint>()
         .set_acrylic(enabled == Some(true));
     enabled.is_some()
@@ -111,7 +113,7 @@ pub struct Images {
     shell: HashMap<PathBuf, std::sync::Arc<[u8]>>,
     preview: bool,
     pub host_dark: bool,
-    pub host_acrylic: bool,
+    pub host_material: Material,
 }
 
 impl Images {
@@ -127,7 +129,7 @@ impl Images {
             shell: Default::default(),
             preview,
             host_dark: false,
-            host_acrylic: false,
+            host_material: Material::Normal,
         }
     }
 
@@ -371,11 +373,13 @@ impl Images {
             .as_ref()
             .and_then(|p| self.get(p, Asset::Background(look.blur)));
         let [red, green, blue, alpha] = ICON_SELECTION;
+        let material = look.resolved_material(self.host_material);
         Skin {
             selection: Color::from_argb_u8(alpha, red, green, blue),
             dark,
             custom_color: custom.is_some(),
-            acrylic: look.acrylic(self.host_acrylic),
+            acrylic: material.translucent(),
+            liquid_glass: material == Material::LiquidGlass,
             color_mode: look.color_mode as i32,
             material: look.material as i32,
             background: color(background),

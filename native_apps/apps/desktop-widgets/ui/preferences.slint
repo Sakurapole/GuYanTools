@@ -162,7 +162,7 @@ export component Appearance inherits VerticalLayout {
     Row {
         label: "背景材质"; span: 205px;
         ComboBox {
-            model: ["跟随主应用", "普通", "实时透色"]; current-index: Desk.skin.material;
+            model: ["跟随主应用", "普通", "实时透色", "液态玻璃"]; current-index: Desk.skin.material;
             selected(_) => { Desk.change("material", self.current-index); }
         }
     }

@@ -771,7 +771,7 @@ export class DesktopWindows {
     if (previous?.theme === theme && previous.surfaceMode === surfaceMode) return;
     if (previous?.surfaceMode !== surfaceMode && process.platform === 'win32') {
       try {
-        entry.win.setBackgroundMaterial(surfaceMode === 'acrylic' ? 'acrylic' : 'none');
+        entry.win.setBackgroundMaterial(surfaceMode === 'normal' ? 'none' : 'acrylic');
       } catch {
         // Transparent desktop windows still have a readable CSS tint without DWM.
       }

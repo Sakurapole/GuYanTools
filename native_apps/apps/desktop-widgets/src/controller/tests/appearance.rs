@@ -88,6 +88,33 @@ fn main_palette_drives_every_window_without_editing_or_rebinding_the_layout() {
 }
 
 #[test]
+fn glass_follows_host_without_overriding_an_explicit_material() {
+    let (mut c, _) = preview();
+    let revision = c.bridge.revision();
+    c.host(AppEvent::SurfaceMode("liquid-glass".into()), Instant::now())
+        .unwrap();
+    let skin = c.widgets[&1].ui.get_skin();
+    assert!(skin.liquid_glass && skin.acrylic);
+    assert!(c.panel.global::<Desk>().get_skin().liquid_glass);
+    assert_eq!(c.bridge.revision(), revision);
+    for material in [Material::Acrylic, Material::Normal] {
+        let look = Look {
+            material,
+            ..Look::default()
+        };
+        let skin = c.images.skin(&look);
+        assert!(!skin.liquid_glass);
+        assert_eq!(skin.acrylic, material == Material::Acrylic);
+    }
+    c.apply_appearance(true, Material::Acrylic);
+    assert!(!c.widgets[&1].ui.get_skin().liquid_glass);
+    assert_eq!(
+        serde_json::to_string(&Material::LiquidGlass).unwrap(),
+        r#""liquid-glass""#
+    );
+}
+
+#[test]
 fn appearance_preserves_custom_tints_and_matches_real_button_fills() {
     let (mut c, time) = preview();
     c.layout.card_mut(2).unwrap().look = Some(Look {
@@ -99,21 +126,22 @@ fn appearance_preserves_custom_tints_and_matches_real_button_fills() {
     let panel = c.panel.clone_strong();
     let before = c.layout.clone();
     for dark in [false, true] {
-        for acrylic in [false, true] {
-            c.apply_appearance(dark, acrylic);
+        for (material, name) in [
+            (Material::Normal, "normal"),
+            (Material::Acrylic, "acrylic"),
+            (Material::LiquidGlass, "liquid-glass"),
+        ] {
+            let acrylic = material.translucent();
+            c.apply_appearance(dark, material);
             let boxed = c.widgets[&2].ui.get_skin();
-            assert!(boxed.dark && !boxed.acrylic && boxed.custom_color);
+            assert!(boxed.dark && !boxed.acrylic && !boxed.liquid_glass && boxed.custom_color);
             assert_eq!(boxed.background, view::color(0x143048));
             assert_eq!(boxed.foreground, view::color(0xffffff));
             // Simulate DWM acceptance in the offscreen renderer. Real HWND
             // tests independently verify the OS material and composed pixels.
             panel.global::<Paint>().set_acrylic(acrylic);
             advance(&time, 450);
-            let label = format!(
-                "{}-{}",
-                if dark { "dark" } else { "light" },
-                if acrylic { "acrylic" } else { "normal" }
-            );
+            let label = format!("{}-{name}", if dark { "dark" } else { "light" });
             let data = frame(panel.window(), &format!("appearance-{label}"));
             let paint = panel.global::<Paint>();
             assert_eq!(paint.get_canvas().alpha() < 255, acrylic);
