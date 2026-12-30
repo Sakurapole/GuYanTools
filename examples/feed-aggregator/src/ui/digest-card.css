@@ -1,0 +1,206 @@
+.feed-digest {
+  container: feed-digest / size;
+  --feed-digest-ink: var(--widget-text-primary, var(--gt-color-text, CanvasText));
+  --feed-digest-ink-muted: var(
+    --widget-text-secondary,
+    var(--theme-ink-secondary, var(--gt-color-text-muted, CanvasText))
+  );
+  --feed-digest-surface: color-mix(in srgb, var(--feed-digest-ink) 9%, transparent);
+  --feed-digest-surface-hover: color-mix(in srgb, var(--feed-digest-ink) 15%, transparent);
+  --ui-select-bg: var(--feed-digest-surface);
+  --ui-input-bg: var(--feed-digest-surface);
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border-radius: var(--ui-radius-xs, 6px);
+  background: transparent;
+  color: var(--feed-digest-ink);
+  font: 400 12px / 1.4 var(--ui-font-family, system-ui);
+}
+
+.feed-digest__toolbar {
+  padding: 2px 5px;
+  border-bottom: 1px solid var(--ui-border-subtle);
+  background: var(--feed-digest-surface);
+}
+
+.feed-digest__select {
+  width: 100%;
+}
+
+.feed-digest__refresh {
+  flex: none;
+  align-self: end;
+  color: var(--feed-digest-ink);
+}
+
+.feed-digest__scroll {
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.feed-digest__list {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0;
+  padding: 6px 9px 6px 6px;
+  list-style: none;
+}
+
+.feed-digest__list[data-columns='2'] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.feed-digest__list[data-columns='3'] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.feed-digest__article {
+  position: relative;
+  display: grid;
+  gap: 3px;
+  align-content: start;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  padding: 6px 22px 6px 10px;
+  border: 1px solid var(--ui-border-subtle);
+  border-inline-start: 3px solid transparent;
+  border-radius: 6px;
+  background: var(--feed-digest-surface);
+  color: var(--feed-digest-ink);
+  text-align: start;
+  font: inherit;
+  cursor: pointer;
+}
+
+.feed-digest__article[data-unread] {
+  border-inline-start-color: var(--gt-color-primary);
+}
+
+.feed-digest__article:hover,
+.feed-digest__article:focus-visible {
+  background: var(--feed-digest-surface-hover);
+}
+
+.feed-digest__title,
+.feed-digest__excerpt {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+}
+
+.feed-digest__title {
+  font-size: 13px;
+  font-weight: 600;
+  -webkit-line-clamp: 2;
+}
+
+.feed-digest__article[data-unread] .feed-digest__title {
+  font-weight: 700;
+}
+
+.feed-digest__excerpt {
+  -webkit-line-clamp: 1;
+}
+
+.feed-digest__meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 7px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.feed-digest__unread {
+  padding: 0 4px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--feed-digest-ink) 16%, transparent);
+  color: var(--feed-digest-ink);
+}
+
+.feed-digest__excerpt,
+.feed-digest__meta,
+.feed-digest__arrow,
+.feed-digest__message,
+.feed-digest__notice,
+.feed-digest__pages {
+  color: var(--feed-digest-ink-muted);
+}
+
+.feed-digest__arrow {
+  position: absolute;
+  inset: 50% 8px auto auto;
+  transform: translateY(-50%);
+  font-size: 18px;
+}
+
+.feed-digest__message,
+.feed-digest__notice {
+  margin: 0;
+  padding: 4px 8px;
+  overflow-wrap: anywhere;
+}
+
+.feed-digest__notice {
+  border-bottom: 1px solid var(--ui-border-subtle);
+}
+
+.feed-digest__notice[data-error] {
+  color: var(--ui-state-danger, var(--gt-color-danger));
+}
+
+.feed-digest__pages {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 3px;
+  padding-inline: 5px;
+  border-top: 1px solid var(--ui-border-subtle);
+  font-size: 11px;
+}
+
+.feed-digest__pages button {
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.feed-digest__pages button:hover:not(:disabled) {
+  background: var(--feed-digest-surface-hover);
+}
+
+.feed-digest__pages button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+@container feed-digest (max-width: 190px) {
+  .feed-digest__toolbar {
+    padding-inline: 4px;
+  }
+
+  .feed-digest__article {
+    padding-inline: 6px 14px;
+  }
+
+  .feed-digest__arrow {
+    right: 4px;
+  }
+}
+
+@container feed-digest (max-height: 95px) {
+  .feed-digest__pages button {
+    height: 20px;
+  }
+}

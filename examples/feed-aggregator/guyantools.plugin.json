@@ -1,0 +1,192 @@
+{
+  "$schema": "./guyantools.plugin.schema.json",
+  "schemaVersion": "1.1",
+  "id": "guyantools.feed-aggregator",
+  "name": "guyantools-feed-aggregator",
+  "displayName": "信息源聚合",
+  "version": "0.1.1",
+  "description": "多源信息聚合 Web 插件：支持 RSS/Atom/JSON Feed 订阅与信息网站规则/智能抓取，提供主页聚合、独立信息源页面与设置页面。",
+  "pluginApiVersion": "1.0.0",
+  "uiApiVersion": "1.0.0",
+  "hostVersionRange": ">=1.2.0",
+  "trustLevel": "sandboxed",
+  "runtime": "worker",
+  "workerRuntime": "pooled",
+  "executionApiVersion": 1,
+  "ui": {
+    "theme": "guyantools",
+    "components": "@guyantools/plugin-ui"
+  },
+  "entry": {
+    "worker": "dist/worker.js"
+  },
+  "permissions": [
+    "ui.contribute",
+    "storage.self",
+    "settings.self",
+    "commands.execute",
+    "network.fetch",
+    "network.unrestricted",
+    "navigation.open",
+    "system.clipboard",
+    "observability.logs",
+    "background.run",
+    "system.notifications"
+  ],
+  "capabilities": [],
+  "settings": {
+    "widgetSourceId": {
+      "type": "string",
+      "title": "固定源卡片的信息源 ID",
+      "description": "可直接在固定源卡片中选择信息源。",
+      "default": "",
+      "maxLength": 256
+    },
+    "fetchTimeoutSec": {
+      "type": "number",
+      "title": "单次抓取超时（秒）",
+      "description": "每个信息源网络请求的超时上限。",
+      "default": 15,
+      "minimum": 3,
+      "maximum": 60
+    },
+    "maxItemsPerSource": {
+      "type": "number",
+      "title": "单源保留条数",
+      "description": "每个信息源在本地缓存中最多保留的条目数（收藏条目优先保留）。",
+      "default": 40,
+      "minimum": 10,
+      "maximum": 200
+    },
+    "pageSize": {
+      "type": "number",
+      "title": "每页展示条数",
+      "description": "列表每页渲染的条目数量，兼顾浏览效率与沙箱渲染性能。",
+      "default": 12,
+      "minimum": 6,
+      "maximum": 24
+    },
+    "defaultSort": {
+      "type": "select",
+      "title": "默认排序方式",
+      "description": "主页聚合与信息源页面的默认条目排序。",
+      "default": "newest",
+      "options": [
+        { "label": "最新发布优先", "value": "newest" },
+        { "label": "未读优先", "value": "unread-first" },
+        { "label": "按来源分组", "value": "source" }
+      ]
+    },
+    "showExcerpt": {
+      "type": "boolean",
+      "title": "显示列表摘要",
+      "description": "在文章流列表中显示正文摘录。",
+      "default": true
+    }
+  },
+  "contributes": {
+    "pages": [
+      {
+        "id": "main",
+        "title": "信息源聚合",
+        "routePath": "/plugins/guyantools.feed-aggregator/main",
+        "openMode": "both"
+      }
+    ],
+    "windows": [
+      {
+        "id": "aggregator",
+        "title": "信息源聚合",
+        "pageId": "main",
+        "width": 1240,
+        "height": 820,
+        "minWidth": 760,
+        "minHeight": 540
+      }
+    ],
+    "widgets": [
+      {
+        "id": "digest",
+        "target": "home",
+        "title": "信息源动态",
+        "description": "切换信息源标签查看最新文章，并同步当前来源。",
+        "render": "remote",
+        "remoteUiVersion": 1,
+        "entry": "dist/widgets/digest.js",
+        "pageId": "main",
+        "windowId": "aggregator",
+        "layout": "responsive",
+        "size": { "colSpan": 4, "rowSpan": 2 },
+        "minSize": { "colSpan": 2, "rowSpan": 2 },
+        "responsiveSizes": {
+          "narrow": { "colSpan": 2, "rowSpan": 2 },
+          "standard": { "colSpan": 4, "rowSpan": 2 },
+          "wide": { "colSpan": 4, "rowSpan": 3 }
+        }
+      },
+      {
+        "id": "source-digest",
+        "target": "home",
+        "title": "固定信息源",
+        "description": "订阅一个指定信息源，在卡片中查看更新并打开文章。",
+        "render": "remote",
+        "remoteUiVersion": 1,
+        "entry": "dist/widgets/source-digest.js",
+        "pageId": "main",
+        "windowId": "aggregator",
+        "layout": "responsive",
+        "size": { "colSpan": 4, "rowSpan": 2 },
+        "minSize": { "colSpan": 2, "rowSpan": 2 },
+        "responsiveSizes": {
+          "narrow": { "colSpan": 2, "rowSpan": 2 },
+          "standard": { "colSpan": 4, "rowSpan": 2 },
+          "wide": { "colSpan": 4, "rowSpan": 3 }
+        }
+      }
+    ],
+    "backgroundTasks": [
+      {
+        "id": "guyantools.feed-aggregator.refresh-scheduled",
+        "title": "定时更新信息源",
+        "schedule": "every:1m"
+      }
+    ],
+    "commands": [
+      {
+        "id": "guyantools.feed-aggregator.refresh-scheduled",
+        "title": "定时更新信息源",
+        "visibility": "background",
+        "mode": "background",
+        "timeoutMs": 300000,
+        "resultType": "void"
+      },
+      {
+        "id": "guyantools.feed-aggregator.summary",
+        "title": "读取聚合摘要",
+        "visibility": "widget",
+        "resultType": "object"
+      },
+      {
+        "id": "guyantools.feed-aggregator.refresh-all",
+        "title": "刷新全部信息源",
+        "visibility": "public",
+        "resultType": "object",
+        "cancellable": true
+      },
+      {
+        "id": "guyantools.feed-aggregator.refresh-source",
+        "title": "刷新单个信息源",
+        "visibility": "internal",
+        "arguments": [
+          {
+            "name": "sourceId",
+            "type": "string",
+            "label": "信息源 ID",
+            "required": true
+          }
+        ],
+        "resultType": "object"
+      }
+    ]
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "name": "guyantools-feed-aggregator",
+  "version": "0.1.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "guyantools-plugin dev",
+    "test": "guyantools-plugin test",
+    "doctor": "guyantools-plugin doctor",
+    "validate": "guyantools-plugin validate",
+    "build": "guyantools-plugin build",
+    "pack": "guyantools-plugin pack",
+    "typecheck": "vue-tsc --noEmit"
+  },
+  "dependencies": {
+    "marked": "^17.0.5",
+    "vue": "^3.5.13"
+  },
+  "devDependencies": {
+    "@guyantools/plugin-cli": "workspace:*",
+    "@guyantools/plugin-sdk": "workspace:*",
+    "typescript": "^5.8.3",
+    "vue-tsc": "^2.2.10"
+  }
+}
