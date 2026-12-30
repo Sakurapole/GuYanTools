@@ -1,15 +1,17 @@
 import { createHash } from 'node:crypto';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { capturePluginOutput, type PluginProcessLogSink } from '../runtime_logs';
 import fs from 'fs-extra';
 import path from 'node:path';
-import type { PluginProcessStatus } from '@guyantools/plugin-sdk';
 import type { InstalledPluginRecord, PluginManifest } from '@/contracts/plugin_host';
 import type {
   PluginProcessRunRequest,
   PluginProcessRunResult,
+  PluginProcessStatus,
   ProcessPlatform,
 } from '@guyantools/plugin-sdk';
 import { FileGrantService } from './file_grant_service';
+import { LoopbackServices } from './loopback_service';
 
 export interface PluginProcessRecord {
   manifest: PluginManifest;
@@ -29,6 +31,29 @@ function isInside(root: string, target: string) {
     relative === '' ||
     (relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative))
   );
+}
+
+export async function resolveBundledProcessExecutable(
+  packageRoot: string,
+  relativePath: string,
+  expectedHash?: string,
+  service = false
+) {
+  try {
+    const root = await fs.realpath(packageRoot);
+    const executable = await fs.realpath(path.resolve(root, relativePath));
+    if (!isInside(root, executable) || !executable.toLowerCase().endsWith(service ? '.cjs' : '.exe'))
+      return undefined;
+    if (!(await fs.stat(executable)).isFile()) return undefined;
+    if (expectedHash) {
+      const hash = createHash('sha256');
+      for await (const chunk of fs.createReadStream(executable)) hash.update(chunk as Buffer);
+      if (hash.digest('hex') !== expectedHash.toLowerCase()) return undefined;
+    }
+    return executable;
+  } catch {
+    return undefined;
+  }
 }
 
 function appendOutput(current: string, chunk: Buffer, limit: number) {
@@ -51,8 +76,20 @@ export class PluginProcessService {
     private readonly pickExecutablePath?: (
       pluginId: string,
       executableId: string
-    ) => Promise<string | null>
+    ) => Promise<string | null>,
+    private readonly onOutput?: PluginProcessLogSink,
+    readonly services = new LoopbackServices()
   ) {}
+
+  async ensureService(pluginId: string, runtimeId: number, executableId: string) {
+    const record = this.resolveRecord(pluginId);
+    const declaration = record?.manifest.bundledProcesses?.[executableId];
+    const entry = (declaration?.platforms as Record<string, string> | undefined)?.['node-service'];
+    if (!record || !declaration || !entry) throw new Error('PLUGIN_SERVICE_UNAVAILABLE');
+    const expected = (declaration.sha256 as Record<string, string> | undefined)?.['node-service'];
+    return this.services.ensure(pluginId, runtimeId, executableId, async () =>
+      resolveBundledProcessExecutable(record.packageRoot, entry, expected, true), () => undefined);
+  }
 
   async getStatus(pluginId: string, executableId: string): Promise<PluginProcessStatus> {
     const record = this.resolveRecord(pluginId);
@@ -109,24 +146,12 @@ export class PluginProcessService {
   ) {
     const platform = platformKey();
     const relative = platform ? declaration.platforms?.[platform] : undefined;
-    if (!relative) return undefined;
-    try {
-      const root = await fs.realpath(record.packageRoot);
-      const executable = await fs.realpath(path.resolve(root, relative));
-      if (!isInside(root, executable) || !executable.toLowerCase().endsWith('.exe'))
-        return undefined;
-      const stats = await fs.stat(executable);
-      if (!stats.isFile()) return undefined;
-      const expectedHash = declaration.sha256?.[platform];
-      if (
-        expectedHash &&
-        (await this.sha256(executable)).toLowerCase() !== expectedHash.toLowerCase()
-      )
-        return undefined;
-      return executable;
-    } catch {
-      return undefined;
-    }
+    if (!platform || !relative) return undefined;
+    return resolveBundledProcessExecutable(
+      record.packageRoot,
+      relative,
+      declaration.sha256?.[platform]
+    );
   }
 
   private async resolveExecutable(
@@ -197,6 +222,11 @@ export class PluginProcessService {
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
+    if (this.onOutput) {
+      const output: PluginProcessLogSink = this.onOutput;
+      capturePluginOutput(child.stdout, 'info', (level, message) => output(pluginId, level, message));
+      capturePluginOutput(child.stderr, 'error', (level, message) => output(pluginId, level, message));
+    }
     const current = this.running.get(pluginId) ?? new Set<ChildProcessWithoutNullStreams>();
     current.add(child);
     this.running.set(pluginId, current);
@@ -207,9 +237,8 @@ export class PluginProcessService {
       let stderr = '';
       let truncated = false;
       let settled = false;
-      let timer: NodeJS.Timeout | undefined;
       const cleanup = () => {
-        if (timer) clearTimeout(timer);
+        clearTimeout(timer);
         current.delete(child);
         if (current.size === 0) this.running.delete(pluginId);
       };
@@ -256,12 +285,20 @@ export class PluginProcessService {
         fail(new Error('PLUGIN_PROCESS_START_FAILED: ' + error.message))
       );
       child.once('close', finish);
-      timer = setTimeout(() => {
+      const timer = setTimeout(() => {
         child.kill();
         fail(new Error('PLUGIN_PROCESS_TIMEOUT'));
       }, timeoutMs);
       timer.unref?.();
     });
+  }
+
+  listProcesses() {
+    return [...this.running].flatMap(([pluginId, children]) =>
+      [...children].flatMap((child) =>
+        child.pid && child.exitCode === null && !child.killed ? [{ pluginId, pid: child.pid }] : []
+      )
+    );
   }
 
   stopPlugin(pluginId: string) {
@@ -273,12 +310,6 @@ export class PluginProcessService {
     for (const pluginId of this.running.keys()) this.stopPlugin(pluginId);
   }
 
-  private async sha256(filePath: string) {
-    const hash = createHash('sha256');
-    const stream = fs.createReadStream(filePath);
-    for await (const chunk of stream) hash.update(chunk as Buffer);
-    return hash.digest('hex');
-  }
 }
 
 export function resolvePluginProcessRecord(

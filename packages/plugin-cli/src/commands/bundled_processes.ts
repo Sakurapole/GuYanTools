@@ -33,7 +33,8 @@ export async function verifyBundledProcessFiles(
     if (options.requireHashes && !entry.expectedHash)
       throw new Error('PLUGIN_PROCESS_HASH_REQUIRED: ' + entry.id + ' ' + entry.platform);
     const resolved = path.resolve(root, entry.relativePath);
-    if (!isInside(root, resolved) || !resolved.toLowerCase().endsWith('.exe'))
+    const extension = entry.platform === 'node-service' ? '.cjs' : '.exe';
+    if (!isInside(root, resolved) || !resolved.toLowerCase().endsWith(extension))
       throw new Error('PLUGIN_PROCESS_PATH_DENIED: ' + entry.id);
     const stat = await fs.lstat(resolved).catch(() => undefined);
     if (!stat || !stat.isFile() || stat.isSymbolicLink())

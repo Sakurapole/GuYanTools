@@ -1,4 +1,4 @@
-export type ProcessPlatform = 'win32-x64' | 'win32-arm64';
+export type ProcessPlatform = 'win32-x64' | 'win32-arm64' | 'node-service';
 export interface PluginBundledProcessDeclaration {
   /** Optional bundled fallback. When external is true, the user may configure a path in the plugin page. */
   external?: boolean;
@@ -26,6 +26,9 @@ export interface PluginProcessStatus {
   name?: string;
 }
 export interface PluginProcessApi {
+  /** Starts a verified package service and returns its health-checked loopback origin. */
+  ensureService(executableId: string): Promise<{ origin: string }>;
+  stopService(executableId: string): Promise<void>;
   getStatus(executableId: string): Promise<PluginProcessStatus>;
   pickExecutable(executableId: string): Promise<PluginProcessStatus>;
   run(input: PluginProcessRunRequest): Promise<PluginProcessRunResult>;
@@ -56,37 +59,51 @@ export function validateBundledProcesses(manifest: {
     throw new Error('PLUGIN_PROCESS_INVALID');
   const paths = new Set<string>();
   for (const [id, tool] of Object.entries(declared)) {
-    if (
+    const descriptor = record(tool) ? tool : {};
+    const serviceDeclaration =
+      record(tool) &&
+      record(tool.platforms) &&
+      Object.keys(tool.platforms).length === 1 &&
+      Object.hasOwn(tool.platforms, 'node-service');
+    const platforms = record(descriptor.platforms) ? descriptor.platforms : undefined;
+    const invalid =
       !/^[a-z0-9][a-z0-9.-]{0,63}$/.test(id) ||
       !record(tool) ||
-      Object.keys(tool).some(
-        (key) => !['external', 'platforms', 'sha256', 'flags'].includes(key)
-      ) ||
-      (!tool.external &&
-        (!record(tool.platforms) ||
-          !Object.keys(tool.platforms ?? {}).length ||
-          !record(tool.sha256) ||
-          Object.keys(tool.sha256 ?? {}).length !== Object.keys(tool.platforms ?? {}).length)) ||
-      (tool.external && tool.platforms !== undefined && !record(tool.platforms)) ||
-      (tool.external && tool.sha256 !== undefined && !record(tool.sha256)) ||
-      (tool.flags !== undefined &&
-        (!Array.isArray(tool.flags) ||
-          tool.flags.length > 64 ||
-          tool.flags.some(
-            (flag) => typeof flag !== 'string' || !/^--?[a-zA-Z0-9][\w-]{0,62}$/.test(flag)
-          )))
-    )
-      throw new Error('PLUGIN_PROCESS_INVALID: ' + id);
-    for (const [platform, file] of Object.entries(tool.platforms ?? {})) {
-      const hash = (tool.sha256 as Record<string, unknown> | undefined)?.[platform];
+      Object.keys(descriptor).some((key) => !['external', 'platforms', 'sha256', 'flags'].includes(key)) ||
+      (!descriptor.external &&
+        (!platforms ||
+          !Object.keys(platforms).length ||
+          (!serviceDeclaration &&
+            (!record(descriptor.sha256) ||
+              Object.keys(descriptor.sha256).length !== Object.keys(platforms).length)))) ||
+      (descriptor.external && descriptor.platforms !== undefined && !platforms) ||
+      (descriptor.external && descriptor.sha256 !== undefined && !record(descriptor.sha256)) ||
+      (descriptor.flags !== undefined &&
+        (!Array.isArray(descriptor.flags) ||
+          descriptor.flags.length > 64 ||
+          descriptor.flags.some(
+            (flag: unknown) => typeof flag !== 'string' || !/^--?[a-zA-Z0-9][\\w-]{0,62}$/.test(flag)
+          )));
+    if (invalid) throw new Error('PLUGIN_PROCESS_INVALID: ' + id);
+    for (const [platform, file] of Object.entries(descriptor.platforms ?? {})) {
+      const hash = (descriptor.sha256 as Record<string, unknown> | undefined)?.[platform];
+      const service = platform === 'node-service';
+      if (service && (descriptor.external !== undefined || tool.flags !== undefined ||
+          Object.keys(descriptor.platforms ?? {}).length !== 1 ||
+          !Array.isArray(manifest.permissions) || !manifest.permissions.includes('network.fetch')))
+        throw new Error('PLUGIN_SERVICE_INVALID: ' + id);
+      const pattern = service
+        ? /^bin\/(?:[\w-]+\/)*[\w-][\w.-]*\.cjs$/i
+        : /^bin\/(?:[\w-]+\/)*[\w-][\w.-]*\.exe$/i;
       if (
-        !['win32-x64', 'win32-arm64'].includes(platform) ||
+        !['win32-x64', 'win32-arm64', 'node-service'].includes(platform) ||
         typeof file !== 'string' ||
         file.length > 200 ||
-        !/^bin\/(?:[\w-]+\/)*[\w-][\w.-]*\.exe$/i.test(file) ||
+        !pattern.test(file) ||
         /\/(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|\/)/i.test(file) ||
         paths.has(file.toLowerCase()) ||
-        (!tool.external && (typeof hash !== 'string' || !/^[a-f0-9]{64}$/i.test(hash)))
+        (!service && !descriptor.external && (typeof hash !== 'string' || !/^[a-f0-9]{64}$/i.test(hash))) ||
+        (service && hash !== undefined && (typeof hash !== 'string' || !/^[a-f0-9]{64}$/i.test(hash)))
       )
         throw new Error('PLUGIN_PROCESS_INVALID: ' + id);
       paths.add(file.toLowerCase());
