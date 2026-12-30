@@ -1,87 +1,54 @@
-import {bindExtensionWindow} from '../plugin-host/extension_windows';
+import { bindExtensionWindow } from '../plugin-host/extension_windows';
 import { BrowserWindow, ipcMain, screen } from 'electron';
 import path from 'path';
 import { waitForDevServer } from '../windows/wait_for_dev_server';
 
-/** Fixed dimensions of the tray popup menu */
-const MENU_WIDTH = 190;
-const MENU_HEIGHT = 122; // header + divider + 2 items + divider + padding
+let menu: { window: BrowserWindow; anchor: Electron.Rectangle } | null = null;
 
-let menuWindow: BrowserWindow | null = null;
+export function trayMenuBounds(
+  anchor: Electron.Rectangle,
+  work: Electron.Rectangle,
+  requestedWidth = 190,
+  requestedHeight = 122
+) {
+  const gap = 4;
+  const width = Math.max(
+    1,
+    Math.min(work.width - gap * 2, 320, Math.max(190, Math.ceil(requestedWidth)))
+  );
+  const height = Math.max(
+    1,
+    Math.min(work.height - gap * 2, 620, Math.max(1, Math.ceil(requestedHeight)))
+  );
+  const cx = anchor.x + anchor.width / 2;
+  const cy = anchor.y + anchor.height / 2;
+  const left = cx - work.x;
+  const right = work.x + work.width - cx;
+  const top = cy - work.y;
+  const bottom = work.y + work.height - cy;
+  const edge = Math.min(left, right, top, bottom);
+  let x = cx - width / 2;
+  let y = cy - height / 2;
+  if (edge === bottom) y = anchor.y - height - gap;
+  else if (edge === top) y = anchor.y + anchor.height + gap;
+  else if (edge === right) x = anchor.x - width - gap;
+  else x = anchor.x + anchor.width + gap;
 
-/**
- * Calculate the best position for the tray menu popup near the tray icon.
- * Respects whether the taskbar is at the bottom, top, left, or right of the screen.
- */
-function calcMenuPosition(
-  trayX: number,
-  trayY: number,
-  trayW: number,
-  trayH: number
-): { x: number; y: number } {
-  const display = screen.getDisplayNearestPoint({ x: trayX, y: trayY });
-  const { workArea } = display;
-
-  // Determine taskbar edge by comparing tray center to work area edges
-  const trayCX = trayX + trayW / 2;
-  const trayCY = trayY + trayH / 2;
-
-  const fromLeft = trayCX - workArea.x;
-  const fromRight = workArea.x + workArea.width - trayCX;
-  const fromTop = trayCY - workArea.y;
-  const fromBottom = workArea.y + workArea.height - trayCY;
-
-  const minDist = Math.min(fromLeft, fromRight, fromTop, fromBottom);
-
-  let x: number;
-  let y: number;
-
-  if (minDist === fromBottom) {
-    // Taskbar at bottom — show menu above tray icon
-    x = trayX + trayW / 2 - MENU_WIDTH / 2;
-    y = trayY - MENU_HEIGHT - 4;
-  } else if (minDist === fromTop) {
-    // Taskbar at top — show menu below tray icon
-    x = trayX + trayW / 2 - MENU_WIDTH / 2;
-    y = trayY + trayH + 4;
-  } else if (minDist === fromRight) {
-    // Taskbar at right — show menu to the left
-    x = trayX - MENU_WIDTH - 4;
-    y = trayY + trayH / 2 - MENU_HEIGHT / 2;
-  } else {
-    // Taskbar at left — show menu to the right
-    x = trayX + trayW + 4;
-    y = trayY + trayH / 2 - MENU_HEIGHT / 2;
-  }
-
-  // Clamp to work area bounds
-  x = Math.max(workArea.x + 4, Math.min(x, workArea.x + workArea.width - MENU_WIDTH - 4));
-  y = Math.max(workArea.y + 4, Math.min(y, workArea.y + workArea.height - MENU_HEIGHT - 4));
-
-  return { x: Math.round(x), y: Math.round(y) };
+  return {
+    width,
+    height,
+    x: Math.round(Math.max(work.x + gap, Math.min(x, work.x + work.width - width - gap))),
+    y: Math.round(Math.max(work.y + gap, Math.min(y, work.y + work.height - height - gap))),
+  };
 }
 
-/** Show (or create) the tray context menu popup near the given tray icon bounds */
-export async function showTrayMenu(trayBounds: Electron.Rectangle): Promise<void> {
-  // If already visible, just close it (toggle behavior)
-  if (menuWindow && !menuWindow.isDestroyed()) {
-    menuWindow.close();
-    menuWindow = null;
+export async function showTrayMenu(anchor: Electron.Rectangle): Promise<void> {
+  if (menu && !menu.window.isDestroyed()) {
+    closeTrayMenu();
     return;
   }
-
-  const { x, y } = calcMenuPosition(
-    trayBounds.x,
-    trayBounds.y,
-    trayBounds.width,
-    trayBounds.height
-  );
-
-  menuWindow = new BrowserWindow({
-    width: MENU_WIDTH,
-    height: MENU_HEIGHT,
-    x,
-    y,
+  const window = new BrowserWindow({
+    ...trayMenuBounds(anchor, screen.getDisplayNearestPoint(anchor).workArea),
     frame: false,
     transparent: true,
     alwaysOnTop: true,
@@ -96,40 +63,68 @@ export async function showTrayMenu(trayBounds: Electron.Rectangle): Promise<void
       contextIsolation: true,
     },
   });
-  bindExtensionWindow(menuWindow, 'tray');
-
-  // Load the tray menu renderer
-  if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
-    const url = `${MAIN_WINDOW_VITE_DEV_SERVER_URL}/tray_menu.html`;
-    await waitForDevServer(url);
-    await menuWindow.loadURL(url);
-  } else {
-    await menuWindow.loadFile(
-      path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/tray_menu.html`)
-    );
-  }
-
-  menuWindow.show();
-
-  // Close on blur (click outside)
-  menuWindow.on('blur', () => closeTrayMenu());
-
-  menuWindow.on('closed', () => {
-    menuWindow = null;
+  menu = { window, anchor };
+  bindExtensionWindow(window, 'tray');
+  window.once('closed', () => {
+    if (menu?.window === window) menu = null;
   });
-}
+  window.on('blur', () => {
+    if (menu?.window === window) closeTrayMenu();
+  });
 
-/** Close the tray menu if open */
-export function closeTrayMenu() {
-  if (menuWindow && !menuWindow.isDestroyed()) {
-    menuWindow.close();
-    menuWindow = null;
+  try {
+    if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
+      const url = MAIN_WINDOW_VITE_DEV_SERVER_URL + '/tray_menu.html';
+      await waitForDevServer(url);
+      if (menu?.window !== window || window.isDestroyed()) return;
+      await window.loadURL(url);
+    } else {
+      await window.loadFile(
+        path.join(__dirname, '../renderer', MAIN_WINDOW_VITE_NAME, 'tray_menu.html')
+      );
+    }
+    if (menu?.window === window && !window.isDestroyed()) window.show();
+  } catch (error) {
+    if (menu?.window !== window) return;
+    closeTrayMenu();
+    throw error;
   }
 }
 
-/** Register IPC handlers for tray-menu-ready signal */
+export function closeTrayMenu() {
+  const window = menu?.window;
+  menu = null;
+  if (window && !window.isDestroyed()) window.close();
+}
+
 export function registerTrayMenuWindowHandlers() {
-  ipcMain.on('tray-menu:ready', () => {
-    // Window is ready — no extra config needed currently
+  ipcMain.on('tray-menu:resize', (event, width, height) => {
+    if (
+      !menu ||
+      menu.window.isDestroyed() ||
+      event.sender !== menu.window.webContents ||
+      !event.senderFrame ||
+      event.senderFrame !== event.sender.mainFrame ||
+      !Number.isFinite(width) ||
+      !Number.isFinite(height) ||
+      width <= 0 ||
+      height <= 0
+    )
+      return;
+    const { window, anchor } = menu;
+    const bounds = trayMenuBounds(
+      anchor,
+      screen.getDisplayNearestPoint(anchor).workArea,
+      width,
+      height
+    );
+    const current = window.getBounds();
+    if (
+      current.width !== bounds.width ||
+      current.height !== bounds.height ||
+      current.x !== bounds.x ||
+      current.y !== bounds.y
+    )
+      window.setBounds(bounds, false);
   });
 }

@@ -14,6 +14,29 @@ const playing = { title: '歌', artist: '乐队', positionMs: 4500, playing: tru
 const paused = { ...playing, playing: false };
 
 describe('Windows playback normalization', () => {
+  it('retains media identity, rate and duration without embedding artwork in progress', () => {
+    expect(
+      normalizePlayback(
+        {
+          ...sample,
+          album: 'Album',
+          sourceAppId: 'player.exe',
+          mediaType: 'Music',
+          artwork: 'AAAA',
+        },
+        3000
+      )
+    ).toEqual({
+      ...playing,
+      track: {
+        sourceAppId: 'player.exe',
+        mediaType: 'Music',
+        album: 'Album',
+        durationMs: 6000,
+        rateMilli: 1500,
+      },
+    });
+  });
   it('uses the reported update time and rate only during playback, capped at the end', () => {
     expect(normalizePlayback(sample, 3000)).toEqual(playing);
     expect(normalizePlayback(sample, 6000)?.positionMs).toBe(6000);
@@ -39,7 +62,7 @@ describe('Windows playback normalization', () => {
 });
 
 function setup() {
-  let publish: (state: PlaybackState | null) => void;
+  let publish: (state: PlaybackState | null, artwork?: string | null) => void;
   const close = vi.fn();
   const emit = vi.fn();
   const watch = vi.fn((handler: typeof publish) => {
@@ -59,6 +82,44 @@ function setup() {
 }
 
 describe('NativePlayback subscriptions', () => {
+  it('restarts the reader after a failure and cancels retries on last unsubscribe', async () => {
+    vi.useFakeTimers();
+    const watch = vi.fn((publish: (state: PlaybackState | null) => void, failed: () => void) => {
+      publish(null);
+      failed();
+      return vi.fn();
+    });
+    const playback = new NativePlayback(vi.fn(), watch);
+    try {
+      await playback.subscribe('subscriber', 1);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(watch).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(watch).toHaveBeenCalledTimes(2);
+      playback.disposePlugin('subscriber');
+      await vi.advanceTimersByTimeAsync(30000);
+      expect(watch).toHaveBeenCalledTimes(2);
+    } finally {
+      playback.dispose();
+      vi.useRealTimers();
+    }
+  });
+
+  it('scopes cover bytes to the current song and subscriber generation', async () => {
+    const h = setup();
+    const first = h.playback.subscribe('a', 1);
+    h.publish(playing, 'AAAA');
+    await first;
+    h.publish(paused);
+    expect(h.playback.artwork('a', 1)).toMatchObject({ title: playing.title, base64: 'AAAA' });
+    expect(h.playback.artwork('a', 2)).toBeNull();
+    expect(h.playback.artwork('b', 1)).toBeNull();
+    h.publish({ ...playing, title: 'B' });
+    expect(h.playback.artwork('a', 1)).toBeNull();
+    h.publish({ ...playing, title: 'C' }, 'a'.repeat(524289));
+    expect(h.playback.artwork('a', 1)).toBeNull();
+    h.playback.dispose();
+  });
   it('shares one reader, de-duplicates samples, routes changes only to current generations and closes on last exit', async () => {
     const h = setup();
     const first = h.playback.subscribe('a', 1);
