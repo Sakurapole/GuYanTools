@@ -105,6 +105,7 @@ export type WidgetEditPayload = {
 };
 
 export type WidgetCreatePayload = {
+  pluginSettings?: Record<string, unknown>;
   label: string;
   icon?: string;
   action?: WidgetAction;

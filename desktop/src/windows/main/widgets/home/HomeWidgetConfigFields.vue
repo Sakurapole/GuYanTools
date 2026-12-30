@@ -8,6 +8,7 @@ import UiCheckbox from '../../components/ui/UiCheckbox.vue';
 import { useFtpStore } from '../../stores/ftp_store';
 import { useSshStore } from '../../stores/ssh_store';
 import { useTerminalStore } from '../../stores/terminal_store';
+import { useTodoListStore } from '../../stores/todo_list_store';
 import {
   CONNECTION_LAYOUTS_CHANGED_EVENT,
   describeConnectionLayoutConfig,
@@ -26,10 +27,15 @@ const emit = defineEmits<{
   'update:modelValue': [value: WidgetConfig | undefined];
 }>();
 
-const booleanOptions = [
-  { label: '开启', value: 'true' },
-  { label: '关闭', value: 'false' },
-];
+const todoListStore = useTodoListStore();
+const todoViewOptions = computed(() => [
+  { label: '我的一天', value: 'my-day' },
+  { label: '重要', value: 'important' },
+  { label: '计划内', value: 'planned' },
+  { label: '全部任务', value: 'all' },
+  { label: '已完成', value: 'completed' },
+  ...todoListStore.lists.map(({ id, name }) => ({ label: name, value: id })),
+]);
 const ftpStore = useFtpStore();
 const sshStore = useSshStore();
 const terminalStore = useTerminalStore();
@@ -187,8 +193,6 @@ async function loadTerminalConfigOptions() {
 }
 
 onMounted(() => {
-  void loadFtpConfigOptions();
-  void loadTerminalConfigOptions();
   loadConnectionLayouts();
   window.addEventListener(CONNECTION_LAYOUTS_CHANGED_EVENT, loadConnectionLayouts);
 });
@@ -202,7 +206,9 @@ watch(
   () => {
     void loadFtpConfigOptions();
     void loadTerminalConfigOptions();
-  }
+    if (props.widgetType === 'todo') void todoListStore.loadLists();
+  },
+  { immediate: true }
 );
 </script>
 
@@ -248,30 +254,23 @@ watch(
         @update:modelValue="updateConfigField('longBreakInterval', Number($event))"
       />
     </UiField>
-    <UiField label="自动进入下一阶段">
-      <UiSelect
-        :model-value="String((normalizedConfig as any)?.autoStartNext ?? false)"
-        :options="booleanOptions"
-        size="md"
-        @update:modelValue="updateConfigField('autoStartNext', $event === 'true')"
-      />
-    </UiField>
-    <UiField label="到时通知">
-      <UiSelect
-        :model-value="String((normalizedConfig as any)?.enableNotification ?? true)"
-        :options="booleanOptions"
-        size="md"
-        @update:modelValue="updateConfigField('enableNotification', $event === 'true')"
-      />
-    </UiField>
-    <UiField label="到时提示音">
-      <UiSelect
-        :model-value="String((normalizedConfig as any)?.enableSound ?? false)"
-        :options="booleanOptions"
-        size="md"
-        @update:modelValue="updateConfigField('enableSound', $event === 'true')"
-      />
-    </UiField>
+    <div class="home-widget-config-fields__flags">
+      <UiCheckbox
+        :model-value="(normalizedConfig as any)?.autoStartNext ?? false"
+        @update:model-value="updateConfigField('autoStartNext', $event)"
+        >自动进入下一阶段</UiCheckbox
+      >
+      <UiCheckbox
+        :model-value="(normalizedConfig as any)?.enableNotification ?? true"
+        @update:model-value="updateConfigField('enableNotification', $event)"
+        >到时通知</UiCheckbox
+      >
+      <UiCheckbox
+        :model-value="(normalizedConfig as any)?.enableSound ?? false"
+        @update:model-value="updateConfigField('enableSound', $event)"
+        >到时提示音</UiCheckbox
+      >
+    </div>
   </div>
 
   <div v-else-if="props.widgetType === 'date'" class="home-widget-config-fields">
@@ -297,14 +296,13 @@ watch(
         @update:modelValue="updateConfigField('weekStartsOn', $event)"
       />
     </UiField>
-    <UiField label="显示周数">
-      <UiSelect
-        :model-value="String((normalizedConfig as any)?.showWeekNumber ?? true)"
-        :options="booleanOptions"
-        size="md"
-        @update:modelValue="updateConfigField('showWeekNumber', $event === 'true')"
-      />
-    </UiField>
+    <div class="home-widget-config-fields__flags">
+      <UiCheckbox
+        :model-value="(normalizedConfig as any)?.showWeekNumber ?? true"
+        @update:model-value="updateConfigField('showWeekNumber', $event)"
+        >显示周数</UiCheckbox
+      >
+    </div>
   </div>
 
   <div v-else-if="props.widgetType === 'weather'" class="home-widget-config-fields">
@@ -338,22 +336,18 @@ watch(
         @update:modelValue="updateConfigField('refreshMinutes', Number($event))"
       />
     </UiField>
-    <UiField label="显示小时趋势">
-      <UiSelect
-        :model-value="String((normalizedConfig as any)?.showHourly ?? true)"
-        :options="booleanOptions"
-        size="md"
-        @update:modelValue="updateConfigField('showHourly', $event === 'true')"
-      />
-    </UiField>
-    <UiField label="显示未来预报">
-      <UiSelect
-        :model-value="String((normalizedConfig as any)?.showDaily ?? true)"
-        :options="booleanOptions"
-        size="md"
-        @update:modelValue="updateConfigField('showDaily', $event === 'true')"
-      />
-    </UiField>
+    <div class="home-widget-config-fields__flags">
+      <UiCheckbox
+        :model-value="(normalizedConfig as any)?.showHourly ?? true"
+        @update:model-value="updateConfigField('showHourly', $event)"
+        >显示小时趋势</UiCheckbox
+      >
+      <UiCheckbox
+        :model-value="(normalizedConfig as any)?.showDaily ?? true"
+        @update:model-value="updateConfigField('showDaily', $event)"
+        >显示未来预报</UiCheckbox
+      >
+    </div>
   </div>
 
   <div v-else-if="props.widgetType === 'todo'" class="home-widget-config-fields">
@@ -361,32 +355,22 @@ watch(
       <UiSelect
         :model-value="(normalizedConfig as any)?.view ?? 'my-day'"
         size="md"
-        :options="[
-          { label: '我的一天', value: 'my-day' },
-          { label: '重要', value: 'important' },
-          { label: '计划内', value: 'planned' },
-          { label: '全部任务', value: 'all' },
-          { label: '已完成', value: 'completed' },
-        ]"
+        :options="todoViewOptions"
         @update:modelValue="updateConfigField('view', $event)"
       />
     </UiField>
-    <UiField label="快速新增任务">
-      <UiSelect
-        :model-value="String((normalizedConfig as any)?.allowQuickAdd ?? true)"
-        :options="booleanOptions"
-        size="md"
-        @update:modelValue="updateConfigField('allowQuickAdd', $event === 'true')"
-      />
-    </UiField>
-    <UiField label="显示已完成任务">
-      <UiSelect
-        :model-value="String((normalizedConfig as any)?.showCompleted ?? false)"
-        :options="booleanOptions"
-        size="md"
-        @update:modelValue="updateConfigField('showCompleted', $event === 'true')"
-      />
-    </UiField>
+    <div class="home-widget-config-fields__flags">
+      <UiCheckbox
+        :model-value="(normalizedConfig as any)?.allowQuickAdd ?? true"
+        @update:model-value="updateConfigField('allowQuickAdd', $event)"
+        >快速新增任务</UiCheckbox
+      >
+      <UiCheckbox
+        :model-value="(normalizedConfig as any)?.showCompleted ?? false"
+        @update:model-value="updateConfigField('showCompleted', $event)"
+        >显示已完成任务</UiCheckbox
+      >
+    </div>
   </div>
 
   <div v-else-if="props.widgetType === 'ftp_profile_group'" class="home-widget-config-fields">
@@ -480,9 +464,25 @@ watch(
 
 <style lang="scss" scoped>
 .home-widget-config-fields {
+  display: grid;
+  grid-template-columns: var(--widget-config-columns, minmax(0, 1fr));
+  gap: 14px;
+
+  > gt-field {
+    min-width: 0;
+  }
+
+  > gt-field:only-child,
+  > gt-field:first-child:nth-last-child(2):has(+ .home-widget-config-fields__flags) {
+    grid-column: 1 / -1;
+  }
+}
+
+.home-widget-config-fields__flags {
   display: flex;
-  flex-direction: column;
-  gap: 16px;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  gap: 10px 16px;
 }
 
 .home-widget-config-fields__folder-list {
