@@ -17,7 +17,7 @@ if (!process.versions.electron) {
     assert(!app.isPackaged && process.env.GT_BENCH_GROUP === group);
     const { run, invoke, until } = await start(electron, profile);
     const { applyRemoteFrame } = await import('@guyantools/plugin-sdk');
-    const names = ['hello-plugin', 'remote-dashboard', 'music-player'];
+    const names = ['hello-plugin', 'remote-dashboard', 'music-source-netease'];
     const ids = [];
     const initial = new Set(webContents.getAllWebContents().map((w) => w.id));
     const created = [];

@@ -1,4 +1,4 @@
-// Same shell and isolation boundary as music-electron.cjs. Only desktop integration is stubbed.
+// Same shell and isolation boundary as the desktop plugin-platform integration tests. Only desktop integration is stubbed.
 
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
@@ -18,8 +18,8 @@ function checkedRoot(profile) {
   return target;
 }
 
-function launch(file, group, output) {
-  assert(fs.existsSync(entry), 'Missing desktop build: ' + entry);
+function launch(file, group, output, archive) {
+  assert(fs.existsSync(archive ?? entry), 'Missing desktop build: ' + (archive ?? entry));
   const electron = require('electron');
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'gt-remote-bench-'));
   const env = {
@@ -61,11 +61,11 @@ function launch(file, group, output) {
   }
 }
 
-async function start(electron, profile) {
+async function start(electron, profile, { archive, showInactiveWindow } = {}) {
   const root = checkedRoot(profile);
   assert.equal(process.env.GUYANTOOLS_USER_DATA, profile);
   const { app, BrowserWindow, dialog, globalShortcut, ipcMain } = electron;
-  app.setAppPath(desktop);
+  app.setAppPath(archive ? path.dirname(path.dirname(archive)) : desktop);
   for (const key of ['appData', 'userData', 'sessionData', 'logs', 'crashDumps'])
     app.setPath(key, profile);
   // Keep the real shell, native child views and plugin IPC. Suppress desktop integration.
@@ -130,7 +130,10 @@ async function start(electron, profile) {
     win.setIgnoreMouseEvents(true);
     win.webContents.setBackgroundThrottling(false);
     showWithoutFocus.set(win, win.showInactive.bind(win));
-    win.show = win.showInactive = win.focus = () => {};
+    win.show = win.focus = () => {};
+    win.showInactive = () => {
+      if (showInactiveWindow?.(win)) showWithoutFocus.get(win)();
+    };
   });
   dialog.showErrorBox = (title, message) => {
     console.error('REMOTE_BENCH startup', title, message);
@@ -160,7 +163,7 @@ async function start(electron, profile) {
     return request === 'electron' ? isolated : originalLoad.call(this, request, ...args);
   };
   try {
-    require(entry);
+    require(archive ? path.join(archive, '.vite/build/index.js') : entry);
   } catch (error) {
     console.error(error);
     app.exit(1);

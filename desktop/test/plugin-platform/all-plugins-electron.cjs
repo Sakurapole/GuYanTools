@@ -138,7 +138,18 @@ async function check(electron){
    const rows=await metrics();
    const missing=remote.filter(({id})=>!rows.find(r=>r.pluginId===id)?.remoteSessionCount);
    if(!missing.length)return true;
-   await run(()=>{const vp=document.querySelector('.comp-area-viewport')?.shadowRoot?.querySelector('[part=viewport]');if(vp)vp.scrollTop=vp.scrollTop+vp.clientHeight>=vp.scrollHeight-1?0:vp.scrollTop+vp.clientHeight/2});
+   await run(()=>{
+     const wall=document.querySelector('.current-page .infinite-wall');
+     if(wall){
+       const bounds=wall.getBoundingClientRect();
+       const cards=[...wall.querySelectorAll('.remote-plugin-widget')];
+       const below=cards.some(el=>el.getBoundingClientRect().bottom>bounds.bottom);
+       wall.dispatchEvent(new WheelEvent('wheel',{cancelable:true,deltaY:below?wall.clientHeight/2:-wall.clientHeight/2}));
+       return;
+     }
+     const vp=document.querySelector('.comp-area-viewport')?.shadowRoot?.querySelector('[part=viewport]');
+     if(vp)vp.scrollTop=vp.scrollTop+vp.clientHeight>=vp.scrollHeight-1?0:vp.scrollTop+vp.clientHeight/2;
+   });
    return false;
  },'six real Remote UI cards in the Home grid');
  await until(()=>run(total=>[...document.querySelectorAll('.remote-plugin-widget')].filter(el=>el.shadowRoot?.textContent?.trim()&&el.getAttribute('aria-busy')==='false').length===total,remote.length),'all Remote UI Shadow DOM roots');

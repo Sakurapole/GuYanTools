@@ -4,7 +4,6 @@ const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const { launch, start } = require('./benchmark-shell.cjs');
-const { createLegacyMusicFixture } = require('./fixtures/music-legacy/index.cjs');
 const group = 'legacy-surfaces';
 const root = path.resolve(__dirname, '../../../examples');
 const manifestFile = 'guyantools.plugin.json';
@@ -25,8 +24,6 @@ async function check(electron) {
     fs.writeFileSync(path.join(directory,'dist/index.html'),'<!doctype html><title>legacy</title>');
     await assert.rejects(invoke('registerLocalPlugin',directory,['ui.contribute']),/RUNTIME_INCOMPATIBLE/);
   }
-  const legacy=createLegacyMusicFixture(path.join(root,'music-player','dist'),profile);
-  await assert.rejects(invoke('registerLocalPlugin',legacy.root,legacy.manifest.permissions),/RUNTIME_INCOMPATIBLE/);
   assert.equal(created.length,0);
   fs.writeFileSync(path.join(profile, 'passed'), 'ok', { flag: 'wx' });
 }

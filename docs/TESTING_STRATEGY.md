@@ -24,7 +24,7 @@
 | ------------------------- | -----------: | ---------------------------------------------------------------------------------------------------------- |
 | Desktop Vitest            |        1,241 | main/contracts 812（含 3 skipped）+ renderer/config 429                                                    |
 | Packages Vitest           |          467 | plugin-sdk 243、plugin-ui 10、plugin-cli 30、plugin-vite 8、ui-core 148、ui-vue 28                         |
-| Example TypeScript Vitest |           17 | knowledge 三个 format suite 7 + music-player 10                                                            |
+| Example TypeScript Vitest |            7 | knowledge 三个 format suite 7                                                                             |
 | Node test() 声明          |           69 | 17 个 .test.cjs/.test.mjs 文件；其中一部分依赖先构建插件或运行时产物                                       |
 | multi_platform_core Cargo |           82 | cargo test --features desktop-native -- --list：lib 77 + broker 2 + doctest 3                              |
 | native Cargo 工程         |          200 | 当前 workspace 命令只能看到 25；其余来自 4 个 standalone app、3 个 UI kit 和 standalone contract/sdk crate |
@@ -63,8 +63,8 @@
 
 ### 4.1 收窄测试发现范围
 
-- desktop/vite.main.config.ts 现在只发现 src/main/**/\*.test.ts 和 src/contracts/**/*.test.ts。
-- desktop/vite.renderer.config.ts 现在只发现 src/windows/**/*.test.ts 和 vite.renderer.config.test.ts。
+- desktop/vite.main.config.mts 现在只发现 src/main/**/\*.test.ts 和 src/contracts/**/*.test.ts。
+- desktop/vite.renderer.config.mts 现在只发现 src/windows/**/*.test.ts 和 vite.renderer.config.test.ts。
 - 这样不会在 renderer suite 中误收集 desktop/resources 下的 Node runtime test，也不会因为 jsdom 加载 xterm 而产生无关的 Canvas 错误。
 
 ### 4.2 修复并统一 Desktop test entrypoint
@@ -75,7 +75,7 @@
 - pnpm --dir desktop run test:renderer
 - pnpm --dir desktop run test:unit
 
-同时给 test:android-tools 补上 --config vite.main.config.ts。此前该脚本会因缺少 @/contracts alias 而出现 Cannot find package '@/contracts/app_config'，现在 13 个文件、64 个用例通过。
+同时给 test:android-tools 补上 --config vite.main.config.mts。此前该脚本会因缺少 @/contracts alias 而出现 Cannot find package '@/contracts/app_config'，现在 13 个文件、64 个用例通过。
 
 ### 4.3 补齐 package 和 root 聚合脚本
 
