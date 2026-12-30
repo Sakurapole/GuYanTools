@@ -103,9 +103,15 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import type { AppLanguage } from '@/contracts/app_config';
-import type { SplashStartupProgressPayload } from '@/contracts/splash';
+import type {
+  SplashAnimationCatalogPayload,
+  SplashAnimationDescriptor,
+  SplashAnimationSelectionMode,
+  SplashStartupProgressPayload,
+} from '@/contracts/splash';
 import {
   advanceSplashStartupProgress,
+  createSplashAnimationCatalog,
   createSplashStartupProgress,
   formatSplashVersionTag,
   getFallbackSplashStartupProgress,
@@ -116,6 +122,7 @@ import {
   getSplashParticleReleaseThreshold,
   getSplashExitProgress,
   getSplashLoadingStatus,
+  resolveSplashAnimation,
   shouldRevealSplashVersion,
   stepSplashAnimationProgress,
   SPLASH_SCATTER_END_PROGRESS,
@@ -238,6 +245,14 @@ const versionTag = ref<string>(resolveInitialVersionTag());
 const startupProgress = ref<SplashStartupProgressPayload>(
   createSplashStartupProgress('database-config')
 );
+const animationCatalog = ref<SplashAnimationCatalogPayload>(createSplashAnimationCatalog());
+const activeAnimation = ref<SplashAnimationDescriptor>(
+  resolveSplashAnimation(
+    animationCatalog.value.animations,
+    resolveInitialAnimationMode(),
+    resolveInitialAnimationId()
+  )
+);
 const loadingPercent = ref(0);
 const isVersionVisible = ref(false);
 const isReady = ref(false);
@@ -268,6 +283,7 @@ let resizeDebounceTimer: number | undefined;
 let exitFadeTimer: number | undefined;
 let removeProgressListener: (() => void) | undefined;
 let removeExitListener: (() => void) | undefined;
+let removeAnimationListener: (() => void) | undefined;
 let removeConfigListener: (() => void) | undefined;
 let displayedPercentFloat = 0;
 let animationProgress = 0;
@@ -328,6 +344,16 @@ function resolveInitialVersionTag(): string {
   return formatSplashVersionTag(rawVersion);
 }
 
+function resolveInitialAnimationMode(): SplashAnimationSelectionMode {
+  return new URLSearchParams(window.location.search).get('animationMode') === 'specific'
+    ? 'specific'
+    : 'random';
+}
+
+function resolveInitialAnimationId(): string | undefined {
+  return new URLSearchParams(window.location.search).get('animationId') ?? undefined;
+}
+
 function syncDocumentThemeBackground(activeTheme: SplashTheme) {
   const bg = THEME_PALETTES[activeTheme].background;
   document.documentElement.style.backgroundColor = bg;
@@ -357,6 +383,91 @@ function getVoxelColor(nx: number, nz: number, themeKey: SplashTheme): VoxelColo
       Math.round((c1[2] + (c2[2] - c1[2]) * frac) * (shade + nz * palette.depthCoolShift))
     ),
   };
+}
+
+function parseAnimationColor(value: string | undefined, fallback: RgbTuple): RgbTuple {
+  if (!value || !/^#[0-9a-f]{6}$/i.test(value)) return fallback;
+  return [Number.parseInt(value.slice(1, 3), 16), Number.parseInt(value.slice(3, 5), 16), Number.parseInt(value.slice(5, 7), 16)];
+}
+
+function drawAnimationLogo(cx: number, cy: number, elapsedSec: number, exitElapsed: number) {
+  if (!ctx) return;
+  const animation = activeAnimation.value;
+  const primary = parseAnimationColor(animation.primaryColor, THEME_PALETTES[theme.value].stops[1]);
+  const alpha = isExiting.value ? Math.max(0, 1 - exitElapsed * 1.6) : 0.92;
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = `rgba(${primary[0]}, ${primary[1]}, ${primary[2]}, ${alpha})`;
+  ctx.shadowColor = `rgba(${primary[0]}, ${primary[1]}, ${primary[2]}, ${alpha * 0.75})`;
+  ctx.shadowBlur = 28;
+  ctx.font = `600 ${Math.max(28, Math.min(68, width * 0.055))}px ${getComputedStyle(document.body).fontFamily}`;
+  const reveal = clamp(animationProgress * 1.35, 0, 1);
+  ctx.globalAlpha = reveal;
+  ctx.fillText(animation.logo || 'GY Tools', cx, cy);
+  ctx.shadowBlur = 0;
+  ctx.font = `500 ${Math.max(11, Math.min(15, width * 0.012))}px ${getComputedStyle(document.body).fontFamily}`;
+  ctx.fillStyle = `rgba(${primary[0]}, ${primary[1]}, ${primary[2]}, ${alpha * 0.68})`;
+  ctx.fillText(animation.tagline || 'Preparing your workspace', cx, cy + 42);
+  ctx.restore();
+}
+
+function renderDeclarativeAnimation(elapsedSec: number, cx: number, cy: number, exitElapsed: number) {
+  if (!ctx) return;
+  const animation = activeAnimation.value;
+  const primary = parseAnimationColor(animation.primaryColor, THEME_PALETTES[theme.value].stops[1]);
+  const secondary = parseAnimationColor(animation.secondaryColor, THEME_PALETTES[theme.value].stops[2]);
+  const fade = isExiting.value ? Math.max(0, 1 - exitElapsed * 1.6) : 1;
+  const progress = clamp(animationProgress, 0, 1);
+
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  if (animation.effect === 'orbit') {
+    const radius = Math.min(width, height) * (0.14 + progress * 0.18);
+    for (let ring = 0; ring < 3; ring += 1) {
+      const angle = elapsedSec * (0.28 + ring * 0.12) + ring * 1.25;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(angle);
+      ctx.strokeStyle = `rgba(${ring % 2 ? secondary[0] : primary[0]}, ${ring % 2 ? secondary[1] : primary[1]}, ${ring % 2 ? secondary[2] : primary[2]}, ${0.18 * fade})`;
+      ctx.lineWidth = 1.2 + ring * 0.5;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, radius + ring * 22, radius * (0.34 + ring * 0.06), 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+    const glow = ctx.createRadialGradient(cx, cy, 2, cx, cy, radius * 0.75);
+    glow.addColorStop(0, `rgba(${secondary[0]}, ${secondary[1]}, ${secondary[2]}, ${0.8 * fade})`);
+    glow.addColorStop(1, `rgba(${primary[0]}, ${primary[1]}, ${primary[2]}, 0)`);
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius * 0.9, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    const wave = Math.min(width, height) * 0.42;
+    for (let layer = 0; layer < 4; layer += 1) {
+      const y = cy - 55 + layer * 34;
+      const amplitude = 22 + layer * 7;
+      ctx.beginPath();
+      ctx.moveTo(-20, y);
+      for (let x = -20; x <= width + 20; x += 24) {
+        const t = x / Math.max(1, width);
+        const offset = Math.sin(elapsedSec * (0.7 + layer * 0.12) + t * 7 + layer) * amplitude;
+        ctx.lineTo(x, y + offset * (0.35 + progress * 0.65));
+      }
+      ctx.lineTo(width + 20, y + wave);
+      ctx.lineTo(-20, y + wave);
+      ctx.closePath();
+      const gradient = ctx.createLinearGradient(0, y - amplitude, width, y + amplitude);
+      gradient.addColorStop(0, `rgba(${primary[0]}, ${primary[1]}, ${primary[2]}, ${0.025 * fade})`);
+      gradient.addColorStop(0.5, `rgba(${secondary[0]}, ${secondary[1]}, ${secondary[2]}, ${0.12 * fade})`);
+      gradient.addColorStop(1, `rgba(${primary[0]}, ${primary[1]}, ${primary[2]}, 0)`);
+      ctx.fillStyle = gradient;
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+  drawAnimationLogo(cx, cy, elapsedSec, exitElapsed);
 }
 
 // Sequential Yaw (Y) -> Pitch (X) -> Roll (Z) 3D rotation
@@ -431,7 +542,7 @@ function build3DScene(preserveState = false) {
     const nx = (bp.x - minX) / spanX;
 
     for (let l = 0; l < VOXEL_LAYERS; l += 1) {
-      const nz = VOXEL_LAYERS === 1 ? 0 : l / (VOXEL_LAYERS - 1);
+      const nz = VOXEL_LAYERS <= 1 ? 0 : l / (VOXEL_LAYERS - 1);
       const tz = (nz - 0.5) * VOXEL_TOTAL_DEPTH;
 
       const theta = Math.random() * Math.PI * 2;
@@ -626,6 +737,17 @@ function syncTimelineState(elapsedMs: number, dt: number) {
   }
 }
 
+function notifyExitIfReady(exitElapsedMs: number): boolean {
+  if (!isExiting.value || getSplashExitProgress(exitElapsedMs) < 1 || exitNotified) return false;
+  exitNotified = true;
+  if (window.splashApi) {
+    window.splashApi.notifyExitFinished();
+  } else {
+    window.ipcRenderer?.send('splash-exit-finished');
+  }
+  return true;
+}
+
 function render(now: number) {
   if (!ctx) return;
 
@@ -659,6 +781,14 @@ function render(now: number) {
   );
   ctx.fillStyle = bgGrad;
   ctx.fillRect(0, 0, width, height);
+
+  if (activeAnimation.value.effect !== 'voxel') {
+    renderDeclarativeAnimation(elapsedSec, cx, cy, exitElapsed);
+    syncTimelineState(elapsedMs, dt);
+    if (notifyExitIfReady(exitElapsedMs)) return;
+    animationFrameId = window.requestAnimationFrame(render);
+    return;
+  }
 
   // 2) Update virtual 3D camera choreography, inertia decay, breathing, and mouse parallax
   const introT = getSplashCameraIntroProgress(animationProgress);
@@ -873,15 +1003,7 @@ function render(now: number) {
   // 8) Sync real startup progress bar, status label, version reveal, and exit completion
   syncTimelineState(elapsedMs, dt);
 
-  if (isExiting.value && getSplashExitProgress(exitElapsedMs) >= 1 && !exitNotified) {
-    exitNotified = true;
-    if (window.splashApi) {
-      window.splashApi.notifyExitFinished();
-    } else {
-      window.ipcRenderer?.send('splash-exit-finished');
-    }
-    return;
-  }
+  if (notifyExitIfReady(exitElapsedMs)) return;
 
   animationFrameId = window.requestAnimationFrame(render);
 }
@@ -998,6 +1120,21 @@ function applyStartupProgress(payload?: SplashStartupProgressPayload | null) {
   startupProgress.value = advanceSplashStartupProgress(startupProgress.value, payload);
 }
 
+function applyAnimationCatalog(payload?: SplashAnimationCatalogPayload | null) {
+  if (!payload?.animations?.length) return;
+  animationCatalog.value = payload;
+  activeAnimation.value = resolveSplashAnimation(
+    payload.animations,
+    payload.mode,
+    payload.animationId
+  );
+  if (activeAnimation.value.effect !== 'voxel') {
+    particles = [];
+  } else if (!particles.length && width > 0) {
+    build3DScene(true);
+  }
+}
+
 function enterApp() {
   if (!isReady.value || isEntering.value || isExiting.value) return;
   isEntering.value = true;
@@ -1056,8 +1193,13 @@ onMounted(() => {
     void window.splashApi
       .getProgress()
       .then(applyStartupProgress)
-      .catch(() => undefined);
+      .catch((): undefined => undefined);
     removeExitListener = window.splashApi.onStartExit(startExit);
+    removeAnimationListener = window.splashApi.onAnimationCatalog(applyAnimationCatalog);
+    void window.splashApi
+      .getAnimationCatalog()
+      .then(applyAnimationCatalog)
+      .catch((): undefined => undefined);
   } else {
     removeExitListener = window.ipcRenderer?.on('splash-start-exit', startExit);
   }
@@ -1082,6 +1224,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleWindowKeyDown);
   removeProgressListener?.();
   removeExitListener?.();
+  removeAnimationListener?.();
   removeConfigListener?.();
 });
 </script>
@@ -1286,8 +1429,8 @@ body,
   border-radius: 999px;
   border: 1px solid var(--btn-border);
   background: var(--btn-bg);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: var(--ui-acrylic-filter);
+  -webkit-backdrop-filter: var(--ui-acrylic-filter);
   color: var(--btn-text);
   box-shadow: var(--btn-shadow);
   font-family: var(--font-sans);
@@ -1440,7 +1583,7 @@ body,
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
+@container style(--gt-motion-preference: reduce) {
   .status-dot {
     animation: none;
   }

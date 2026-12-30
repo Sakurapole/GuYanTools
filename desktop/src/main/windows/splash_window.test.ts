@@ -21,6 +21,9 @@ import {
   SPLASH_STARTUP_STAGES,
   SPLASH_VERSION_FADE_IN_MS,
   stepDisplayedSplashProgress,
+  createSplashAnimationCatalog,
+  getBuiltinSplashAnimationCatalog,
+  resolveSplashAnimation,
 } from '../../windows/splash/animation';
 import {
   bindSplashBoundsToOwner,
@@ -30,6 +33,20 @@ import {
 } from './startup_visibility';
 
 describe('splash window bounds and lifecycle', () => {
+  it('provides multiple built-in startup animations and resolves random or specific selection', () => {
+    const builtin = getBuiltinSplashAnimationCatalog();
+    expect(builtin.length).toBeGreaterThanOrEqual(3);
+    expect(resolveSplashAnimation(builtin, 'specific', 'builtin.orbit').id).toBe('builtin.orbit');
+    expect(resolveSplashAnimation(builtin, 'specific', 'missing.animation', () => 0).id).toBe(
+      builtin[0].id
+    );
+    expect(resolveSplashAnimation(builtin, 'random', undefined, () => 0.99).id).toBe(
+      builtin[builtin.length - 1].id
+    );
+    expect(
+      createSplashAnimationCatalog([{ ...builtin[0], id: 'plugin.demo', source: 'plugin' }]).animations
+    ).toHaveLength(builtin.length + 1);
+  });
   it('uses the same fallback dimensions as the main window when owner bounds are absent', () => {
     expect(createSplashWindowBounds()).toEqual(MAIN_WINDOW_BOUNDS);
   });

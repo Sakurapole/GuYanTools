@@ -1,7 +1,79 @@
 import type { AppLanguage } from '@/contracts/app_config';
-import type { SplashStartupProgressPayload, SplashStartupStageId } from '@/contracts/splash';
+import type {
+  SplashAnimationCatalogPayload,
+  SplashAnimationDescriptor,
+  SplashAnimationSelectionMode,
+  SplashStartupProgressPayload,
+  SplashStartupStageId,
+} from '@/contracts/splash';
 
 export type SplashAnimationPhase = 'scatter' | 'forming' | 'ready';
+
+export const BUILTIN_SPLASH_ANIMATIONS: readonly SplashAnimationDescriptor[] = [
+  {
+    id: 'builtin.voxel',
+    title: 'Voxel GY Tools',
+    description: '3D voxel logo with scatter and formation choreography',
+    effect: 'voxel',
+    source: 'builtin',
+    primaryColor: '#66ccff',
+    secondaryColor: '#8ad9ff',
+    logo: 'GY Tools',
+    tagline: 'Move pointer for 3D parallax',
+  },
+  {
+    id: 'builtin.orbit',
+    title: 'Orbit Core',
+    description: 'Orbital rings and a compact glowing core',
+    effect: 'orbit',
+    source: 'builtin',
+    primaryColor: '#7c8cff',
+    secondaryColor: '#66e0ff',
+    logo: 'GY Tools',
+    tagline: 'Connecting your workspace',
+  },
+  {
+    id: 'builtin.aurora',
+    title: 'Aurora Field',
+    description: 'Layered aurora ribbons around the startup mark',
+    effect: 'aurora',
+    source: 'builtin',
+    primaryColor: '#7ee7c8',
+    secondaryColor: '#8aa8ff',
+    logo: 'GY Tools',
+    tagline: 'Preparing a calm workspace',
+  },
+] as const;
+
+export function getBuiltinSplashAnimationCatalog(): SplashAnimationDescriptor[] {
+  return BUILTIN_SPLASH_ANIMATIONS.map((animation) => ({ ...animation }));
+}
+
+export function resolveSplashAnimation(
+  catalog: readonly SplashAnimationDescriptor[],
+  mode: SplashAnimationSelectionMode = 'random',
+  animationId?: string,
+  random = Math.random
+): SplashAnimationDescriptor {
+  const available = catalog.length ? [...catalog] : getBuiltinSplashAnimationCatalog();
+  if (mode === 'specific') {
+    return (
+      available.find((animation) => animation.id === animationId) ??
+      available.find((animation) => animation.source === 'builtin') ??
+      available[0]
+    );
+  }
+  return available[Math.floor(Math.max(0, Math.min(0.999999, random())) * available.length)] ?? available[0];
+}
+
+export function createSplashAnimationCatalog(
+  pluginAnimations: readonly SplashAnimationDescriptor[] = [],
+  mode: SplashAnimationSelectionMode = 'random',
+  animationId?: string
+): SplashAnimationCatalogPayload {
+  const animations = [...getBuiltinSplashAnimationCatalog(), ...pluginAnimations];
+  return { mode, animationId, animations };
+}
 
 export interface SplashStartupStageDefinition {
   id: SplashStartupStageId;

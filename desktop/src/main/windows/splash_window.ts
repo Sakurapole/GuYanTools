@@ -1,20 +1,27 @@
 import { app, BrowserWindow, ipcMain } from 'electron';
 import path from 'path';
+import { pathToFileURL } from 'node:url';
 import type { AppLanguage, AppTheme } from '@/contracts/app_config';
 import type {
+  SplashAnimationCatalogPayload,
+  SplashAnimationDescriptor,
   SplashCreateOptions,
   SplashStartupProgressPayload,
   SplashStartupStageId,
 } from '@/contracts/splash';
+import type { PluginSplashAnimationSourceDescriptor } from '@/contracts/plugin_host';
 import {
   advanceSplashStartupProgress,
   createSplashStartupProgress,
   getSplashWindowExitOpacity,
+  resolveSplashAnimation,
   SPLASH_EXIT_DURATION_MS,
+  createSplashAnimationCatalog,
 } from '../../windows/splash/animation';
+import { bindSplashPage, splashPagePreferences } from '../plugin-host/splash_projects';
 import { createSplashWindowOptions } from './window_dimensions';
 import { bindSplashBoundsToOwner, showSplashAfterOwner } from './startup_visibility';
-import { waitForDevServer } from './wait_for_dev_server';
+import { loadDevServerPage } from './wait_for_dev_server';
 
 export default () => {
   let splashWindow: BrowserWindow | null = null;
@@ -22,9 +29,12 @@ export default () => {
   let exitFadeTimer: ReturnType<typeof setInterval> | null = null;
   let currentProgress: SplashStartupProgressPayload =
     createSplashStartupProgress('database-config');
+  let animationCatalog: SplashAnimationCatalogPayload = createSplashAnimationCatalog();
 
   ipcMain.removeHandler('splash:get-progress');
   ipcMain.handle('splash:get-progress', () => currentProgress);
+  ipcMain.removeHandler('splash:get-animation-catalog');
+  ipcMain.handle('splash:get-animation-catalog', () => animationCatalog);
 
   const clearExitFadeTimer = () => {
     if (exitFadeTimer !== null) {
@@ -38,62 +48,117 @@ export default () => {
     splashWindow.webContents.send('splash:progress', currentProgress);
   };
 
+  const pushAnimationCatalogToWindow = () => {
+    if (!splashWindow || splashWindow.isDestroyed()) return;
+    splashWindow.webContents.send('splash:animation-catalog', animationCatalog);
+  };
+
+  const loadPlugin = async (
+    parent: BrowserWindow,
+    theme: AppTheme,
+    source: PluginSplashAnimationSourceDescriptor
+  ): Promise<BrowserWindow | null> => {
+    let win: BrowserWindow | undefined;
+    try {
+      win = new BrowserWindow({
+        ...createSplashWindowOptions(theme, parent),
+        webPreferences: splashPagePreferences(source),
+      });
+      bindSplashPage(win.webContents, source);
+      const url = pathToFileURL(source.entryPath);
+      url.searchParams.set('guyantoolsSplash', '1');
+      await win.loadURL(url.href);
+      return win.isDestroyed() ? null : win;
+    } catch (error) {
+      if (win && !win.isDestroyed()) win.destroy();
+      console.warn('[splash] Plugin entry failed to load', source.id, error);
+      return null;
+    }
+  };
+
+  const loadBuiltin = async (
+    parent: BrowserWindow,
+    theme: AppTheme,
+    language: AppLanguage,
+    animationId: string
+  ) => {
+    const win = new BrowserWindow({
+      ...createSplashWindowOptions(theme, parent),
+      webPreferences: { preload: path.join(__dirname, 'preload-splash.js') },
+    });
+    const query = {
+      theme,
+      version: app.getVersion(),
+      lang: language,
+      animationMode: 'specific',
+      animationId,
+    };
+    try {
+      if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
+        const url = `${MAIN_WINDOW_VITE_DEV_SERVER_URL}/splash.html?${new URLSearchParams(query)}`;
+        await loadDevServerPage(win, url);
+      } else {
+        await win.loadFile(
+          path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/splash.html`),
+          {
+            query,
+          }
+        );
+      }
+      return win;
+    } catch (error) {
+      if (!win.isDestroyed()) win.destroy();
+      throw error;
+    }
+  };
+
   const create = async (
     themeOrOptions: AppTheme | SplashCreateOptions,
-    parentWindow: BrowserWindow
+    parentWindow: BrowserWindow,
+    pluginAnimations: readonly PluginSplashAnimationSourceDescriptor[] = []
   ) => {
     clearExitFadeTimer();
     unbindOwnerBounds?.();
     unbindOwnerBounds = null;
-
-    const theme: AppTheme =
-      typeof themeOrOptions === 'string' ? themeOrOptions : themeOrOptions.theme;
-    const language: AppLanguage =
-      typeof themeOrOptions === 'string' ? 'zh' : (themeOrOptions.language ?? 'zh');
-    const version = app.getVersion();
-
+    const {
+      theme,
+      language = 'zh',
+      animationMode = 'random',
+      animationId,
+    }: SplashCreateOptions = typeof themeOrOptions === 'string'
+      ? { theme: themeOrOptions }
+      : themeOrOptions;
     currentProgress = createSplashStartupProgress('database-config');
 
-    splashWindow = new BrowserWindow({
-      ...createSplashWindowOptions(theme, parentWindow),
-      webPreferences: {
-        preload: path.join(__dirname, 'preload.js'),
-      },
-    });
-
-    splashWindow.once('closed', clearExitFadeTimer);
-    unbindOwnerBounds = bindSplashBoundsToOwner(parentWindow, splashWindow);
-
-    splashWindow.webContents.on('did-fail-load', (_, errorCode, errorDescription, validatedURL) => {
-      console.error('Splash window failed to load:', {
-        errorCode,
-        errorDescription,
-        validatedURL,
-      });
-    });
-
-    if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
-      const query = new URLSearchParams({ theme, version, lang: language }).toString();
-      const splashUrl = `${MAIN_WINDOW_VITE_DEV_SERVER_URL}/splash.html?${query}`;
-      await waitForDevServer(splashUrl);
-      await splashWindow.loadURL(splashUrl);
-    } else {
-      await splashWindow.loadFile(
-        path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/splash.html`),
-        { query: { theme, version, lang: language } }
-      );
+    // Decide once, before the first navigation. Both the URL and IPC must identify the
+    // same choice so a built-in renderer cannot reroll a random selection on mount.
+    const publicAnimations: SplashAnimationDescriptor[] = pluginAnimations.map(
+      ({ entryPath: _entryPath, rootPath: _rootPath, ...item }) => ({ ...item, source: 'plugin' })
+    );
+    const { animations } = createSplashAnimationCatalog(publicAnimations);
+    const selected = resolveSplashAnimation(animations, animationMode, animationId);
+    animationCatalog = { mode: 'specific', animationId: selected.id, animations };
+    const source =
+      selected.source === 'plugin'
+        ? pluginAnimations.find((item) => item.id === selected.id)
+        : undefined;
+    let win = source ? await loadPlugin(parentWindow, theme, source) : null;
+    if (parentWindow.isDestroyed()) {
+      win?.destroy();
+      throw new Error('Splash owner was closed during startup');
     }
-
-    if (!parentWindow.isDestroyed() && !splashWindow.isDestroyed()) {
-      const ownerBounds = parentWindow.getBounds();
-      splashWindow.setResizable(true);
-      splashWindow.setBounds(ownerBounds);
-      splashWindow.setResizable(false);
+    if (!win) {
+      const builtinId = selected.source === 'builtin' ? selected.id : 'builtin.voxel';
+      animationCatalog.animationId = builtinId;
+      win = await loadBuiltin(parentWindow, theme, language, builtinId);
     }
-
+    splashWindow = win;
+    win.once('closed', clearExitFadeTimer);
+    unbindOwnerBounds = bindSplashBoundsToOwner(parentWindow, win);
     pushProgressToWindow();
-    showSplashAfterOwner(parentWindow, splashWindow);
-    return splashWindow;
+    pushAnimationCatalogToWindow();
+    showSplashAfterOwner(parentWindow, win);
+    return win;
   };
 
   const updateProgress = (stage: SplashStartupStageId, percent?: number) => {
@@ -110,7 +175,6 @@ export default () => {
     const exitStartedAt = Date.now();
     targetWindow.webContents.send('splash:start-exit');
     targetWindow.webContents.send('splash-start-exit');
-
     if (typeof targetWindow.setOpacity === 'function') {
       exitFadeTimer = setInterval(() => {
         if (targetWindow.isDestroyed()) {
