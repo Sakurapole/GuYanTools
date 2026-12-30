@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+import { openCardPage } from '../cardNavigation';
 import { computed, onMounted, ref } from 'vue';
 import type { TerminalProfile } from '@/contracts/terminal';
 import { resolveWidgetSizeTier } from '../widget_size';
@@ -93,10 +94,8 @@ async function loadProfiles() {
 
 async function openProfile() {
   if (!props.interactive || !config.value.profileId) return;
-  await openTerminalProfileFromHome({
-    kind: config.value.profileKind,
-    profileId: config.value.profileId,
-  });
+  const target = { kind: config.value.profileKind, profileId: config.value.profileId };
+  await openCardPage(props.item.id, () => openTerminalProfileFromHome(target));
 }
 
 onMounted(() => {

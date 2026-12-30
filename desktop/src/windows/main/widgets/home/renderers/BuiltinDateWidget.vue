@@ -1,11 +1,12 @@
 <script lang="ts" setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import type { DateWidgetConfig, GridItem } from '../../../types/grid';
+import type { WidgetRenderItem } from '../widget_size';
+import type { DateWidgetConfig } from '../../../types/grid';
 import { resolveWidgetSizeTier } from '../widget_size';
 import { normalizeWidgetConfig } from '../registry';
 
 const props = defineProps<{
-  item: GridItem;
+  item: WidgetRenderItem;
   interactive?: boolean;
 }>();
 
@@ -35,6 +36,7 @@ const yearFormatter = computed(
     })
 );
 
+const weekday = new Intl.DateTimeFormat('zh-CN', { weekday: 'long' });
 const monthGrid = computed(() => {
   const current = now.value;
   const firstDay = new Date(current.getFullYear(), current.getMonth(), 1);
@@ -62,6 +64,17 @@ const monthGrid = computed(() => {
   return cells;
 });
 
+const weekNumber = computed(
+  () => Math.floor(monthGrid.value.findIndex((cell) => cell.today) / 7) + 1
+);
+
+const weekDays = computed(() =>
+  monthGrid.value.slice((weekNumber.value - 1) * 7, weekNumber.value * 7)
+);
+const weekOverview = computed(
+  () => props.item.wall && !isLarge.value && props.item.colSpan >= 3 && props.item.rowSpan === 2
+);
+
 onMounted(() => {
   timer.value = window.setInterval(() => {
     now.value = new Date();
@@ -76,15 +89,30 @@ onBeforeUnmount(() => {
 <template>
   <div
     class="date-widget"
-    :class="{ 'date-widget--compact': isCompact, 'date-widget--large': isLarge }"
+    :class="{
+      'date-widget--compact': isCompact,
+      'date-widget--large': isLarge,
+      'date-widget--wall': item.wall,
+      'date-widget--focused': item.focused,
+      'date-widget--week': weekOverview,
+      'date-widget--tiny': item.wall && (item.rowSpan === 1 || item.colSpan === 1),
+    }"
   >
     <div class="date-widget__top">
       <div class="date-widget__year">{{ yearFormatter.format(now) }}</div>
-      <div class="date-widget__headline">{{ dateFormatter.format(now) }}</div>
+      <div class="date-widget__headline">
+        {{ item.wall ? weekday.format(now) : dateFormatter.format(now) }}
+      </div>
       <div class="date-widget__day">{{ now.getDate() }}</div>
+      <div
+        v-if="item.wall && (isLarge || weekOverview) && config.showWeekNumber"
+        class="date-widget__week"
+      >
+        本月第 {{ weekNumber }} 周
+      </div>
     </div>
 
-    <div v-if="!isCompact" class="date-widget__weekdays">
+    <div v-if="!isCompact && (!item.wall || isLarge || weekOverview)" class="date-widget__weekdays">
       <span
         v-for="label in config.weekStartsOn === 'sunday'
           ? ['日', '一', '二', '三', '四', '五', '六']
@@ -94,9 +122,9 @@ onBeforeUnmount(() => {
       >
     </div>
 
-    <div v-if="isLarge" class="date-widget__grid">
+    <div v-if="isLarge || weekOverview" class="date-widget__grid">
       <span
-        v-for="(cell, index) in monthGrid"
+        v-for="(cell, index) in weekOverview ? weekDays : monthGrid"
         :key="index"
         :class="{ active: cell.today, muted: !cell.day }"
       >
@@ -104,7 +132,10 @@ onBeforeUnmount(() => {
       </span>
     </div>
 
-    <div v-else-if="!isCompact" class="date-widget__summary">
+    <div v-else-if="item.wall && !isCompact && config.showWeekNumber" class="date-widget__summary">
+      本月第 {{ weekNumber }} 周
+    </div>
+    <div v-else-if="!item.wall && !isCompact" class="date-widget__summary">
       <span>本月第 {{ Math.ceil(now.getDate() / 7) }} 周</span>
       <span v-if="config.showWeekNumber">周序 {{ Math.ceil((now.getDate() + 6) / 7) }}</span>
     </div>
@@ -227,5 +258,149 @@ onBeforeUnmount(() => {
 
 .date-widget--large .date-widget__grid {
   font-size: 10px;
+}
+
+.date-widget--wall {
+  padding: 14px;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+
+  .date-widget__top {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+  .date-widget__headline {
+    font-size: 15px;
+    font-weight: 550;
+  }
+  .date-widget__day {
+    grid-row: 1 / 3;
+    grid-column: 2;
+    font-size: 38px;
+    font-weight: 650;
+  }
+  .date-widget__weekdays {
+    text-align: center;
+    font-size: 11px;
+  }
+  .date-widget__grid {
+    font-size: 12px;
+    grid-template-rows: none;
+    grid-auto-rows: minmax(0, 1fr);
+    span {
+      border-radius: 0;
+      background: transparent;
+    }
+    .active {
+      color: var(--ui-button-primary-text);
+      background: var(--ui-button-primary-bg);
+    }
+  }
+
+  &.date-widget--large:not(.date-widget--focused) {
+    .date-widget__top {
+      grid-template-columns: minmax(0, 1fr) auto auto;
+      column-gap: 14px;
+    }
+    .date-widget__day {
+      grid-column: 3;
+    }
+    .date-widget__week {
+      grid-column: 2;
+      grid-row: 1 / 3;
+      font-size: 12px;
+      opacity: 0.8;
+    }
+  }
+
+  &.date-widget--compact,
+  &:not(.date-widget--large) {
+    justify-content: center;
+
+    .date-widget__top {
+      display: flex;
+      align-items: flex-start;
+      gap: 6px;
+    }
+    .date-widget__day {
+      order: -1;
+      font-size: 56px;
+    }
+    .date-widget__headline {
+      font-size: 13px;
+    }
+  }
+
+  &.date-widget--week {
+    .date-widget__top {
+      flex-direction: row;
+      align-items: baseline;
+      gap: 8px;
+    }
+    .date-widget__day {
+      font-size: 30px;
+    }
+    .date-widget__grid {
+      font-size: 13px;
+    }
+    .date-widget__week {
+      margin-left: auto;
+      font-size: 11px;
+      opacity: 0.8;
+    }
+    .date-widget__grid span {
+      align-self: center;
+      height: 32px;
+    }
+  }
+
+  &.date-widget--tiny {
+    padding: 6px;
+    .date-widget__top {
+      align-items: center;
+      gap: 2px;
+    }
+    .date-widget__day {
+      font-size: 30px;
+    }
+    .date-widget__year,
+    .date-widget__summary {
+      display: none;
+    }
+    .date-widget__headline {
+      font-size: 11px;
+    }
+  }
+
+  &.date-widget--focused {
+    display: grid;
+    grid-template-columns: 94px minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 10px 16px;
+    padding: 22px 16px;
+    .date-widget__top {
+      display: flex;
+      grid-row: 1 / -1;
+      justify-content: center;
+      gap: 6px;
+      border-right: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+      padding-right: 12px;
+    }
+    .date-widget__day {
+      font-size: 58px;
+    }
+    .date-widget__headline {
+      order: 1;
+    }
+    .date-widget__week {
+      order: 2;
+      font-size: 12px;
+      opacity: 0.85;
+    }
+    .date-widget__grid {
+      font-size: 14px;
+    }
+  }
 }
 </style>

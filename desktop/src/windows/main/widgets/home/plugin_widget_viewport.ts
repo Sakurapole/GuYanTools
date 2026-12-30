@@ -15,6 +15,8 @@ import type { PluginWidgetViewInput, PluginViewportBounds } from '@/contracts/pl
 interface WidgetGrid {
   active: () => boolean;
   viewport: () => HTMLElement | null;
+  /** A floating Home control must stay above a native WebContentsView. */
+  floatingControl?: () => HTMLElement | null;
 }
 const overlayKey: InjectionKey<Ref<boolean>> = Symbol('plugin-widget-overlay');
 export function provideWidgetOverlay() {
@@ -50,6 +52,25 @@ export function clippedBounds(
   const height =
     Math.floor(Math.min(window.innerHeight, rect.bottom, ...clips.map((c) => c.bottom))) - y;
   return width > 0 && height > 0 ? { x, y, width, height } : undefined;
+}
+
+/** Native views are rectangular. Retain the largest visible strip around
+ * the floating control regardless of which edge is closest. */
+export function clipAroundControl(bounds: PluginViewportBounds, control: DOMRectReadOnly) {
+  const { x, y, width, height } = bounds;
+  const right = x + width;
+  const bottom = y + height;
+  if (control.left >= right || control.right <= x || control.top >= bottom || control.bottom <= y)
+    return bounds;
+  const cuts = [
+    { x, y, width, height: Math.floor(control.top) - y },
+    { x, y: Math.ceil(control.bottom), width, height: bottom - Math.ceil(control.bottom) },
+    { x, y, width: Math.floor(control.left) - x, height },
+    { x: Math.ceil(control.right), y, width: right - Math.ceil(control.right), height },
+  ];
+  return cuts
+    .filter((cut) => cut.width > 0 && cut.height > 0)
+    .sort((a, b) => b.width * b.height - a.width * a.height)[0];
 }
 
 // One set of document listeners for all visible grid instances. The last subscriber releases it.
@@ -124,6 +145,8 @@ export function useWidgetViewport(element: Ref<HTMLElement | null>, enabled: () 
         const area = node.closest('.comp-area-viewport');
         if (area) clips.push(area.getBoundingClientRect());
         let next = clippedBounds(rect, clips);
+        const control = grid?.floatingControl?.()?.getBoundingClientRect();
+        if (next && control) next = clipAroundControl(next, control);
         if (
           !intersecting ||
           !node.isConnected ||
@@ -152,6 +175,9 @@ export function useWidgetViewport(element: Ref<HTMLElement | null>, enabled: () 
             }
           }
           for (let parent: HTMLElement | null = node; parent; parent = parent.parentElement) {
+            // The card-layer fade neither moves nor hides widgets. Preserve their
+            // interaction state during the first click when returning to Home.
+            const wall = parent.classList.contains('comp-area');
             if (
               parent
                 .getAnimations?.()
@@ -160,7 +186,9 @@ export function useWidgetViewport(element: Ref<HTMLElement | null>, enabled: () 
                     a.playState === 'running' &&
                     (a.effect as KeyframeEffect)
                       ?.getKeyframes?.()
-                      .some((k) => 'transform' in k || 'translate' in k || 'opacity' in k)
+                      .some(
+                        (k) => 'transform' in k || 'translate' in k || (!wall && 'opacity' in k)
+                      )
                 )
             ) {
               next = undefined;

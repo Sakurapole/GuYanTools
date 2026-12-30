@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import type { GridItem, WeatherWidgetConfig } from '../../../types/grid';
+import type { WidgetRenderItem } from '../widget_size';
+import type { WeatherWidgetConfig } from '../../../types/grid';
 import { resolveWidgetSizeTier } from '../widget_size';
 import { normalizeWidgetConfig } from '../registry';
 
@@ -17,7 +18,7 @@ type WeatherSnapshot = {
 };
 
 const props = defineProps<{
-  item: GridItem;
+  item: WidgetRenderItem;
   interactive?: boolean;
 }>();
 
@@ -30,7 +31,11 @@ const snapshot = ref<WeatherSnapshot | null>(null);
 const refreshTimer = ref<number | null>(null);
 const requestVersion = ref(0);
 const sizeTier = computed(() => resolveWidgetSizeTier(props.item.colSpan, props.item.rowSpan));
-const isCompact = computed(() => sizeTier.value === 'compact');
+const isCompact = computed(
+  () =>
+    sizeTier.value === 'compact' ||
+    (props.item.wall && (props.item.colSpan < 3 || props.item.rowSpan === 1))
+);
 const isLarge = computed(() => sizeTier.value === 'expanded');
 const selectedCity = computed(() => config.value.city.trim());
 const selectedUnit = computed(() => config.value.unit);
@@ -190,15 +195,8 @@ onMounted(() => {
 });
 
 watch(
-  () => [
-    selectedCity.value,
-    selectedUnit.value,
-    selectedRefreshMinutes.value,
-    Boolean(props.interactive),
-  ],
-  () => {
-    syncWeatherState();
-  }
+  [selectedCity, selectedUnit, selectedRefreshMinutes, () => Boolean(props.interactive)],
+  syncWeatherState
 );
 
 onBeforeUnmount(() => {
@@ -207,7 +205,14 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="weather-widget">
+  <div
+    class="weather-widget"
+    :class="{
+      'weather-widget--wall': item.wall,
+      'weather-widget--focused': item.focused,
+      'weather-widget--small': item.wall && (item.colSpan === 1 || item.rowSpan === 1),
+    }"
+  >
     <template v-if="!props.interactive">
       <div class="weather-widget__state">
         <span class="weather-widget__title">{{ config.city || '天气' }}</span>
@@ -215,7 +220,7 @@ onBeforeUnmount(() => {
       </div>
     </template>
 
-    <template v-if="status === 'loading' && !snapshot">
+    <template v-else-if="status === 'loading' && !snapshot">
       <div class="weather-widget__state">
         <span class="weather-widget__title">{{ config.city || '天气' }}</span>
         <strong>加载中...</strong>
@@ -245,14 +250,17 @@ onBeforeUnmount(() => {
       </div>
 
       <div v-if="!isCompact && config.showHourly" class="weather-widget__hourly">
-        <div v-for="item in snapshot.hourly.slice(0, isLarge ? 4 : 3)" :key="item.time">
+        <div
+          v-for="item in snapshot.hourly.slice(0, props.item.focused ? 6 : isLarge ? 4 : 3)"
+          :key="item.time"
+        >
           <span>{{ item.time.slice(11, 16) }}</span>
           <strong>{{ item.temperature }}°</strong>
         </div>
       </div>
 
       <div v-if="isLarge && config.showDaily" class="weather-widget__daily">
-        <div v-for="item in snapshot.daily.slice(0, 4)" :key="item.date">
+        <div v-for="item in snapshot.daily.slice(0, props.item.focused ? 5 : 4)" :key="item.date">
           <span>{{ item.date.slice(5) }}</span>
           <span>{{ weatherText(item.weatherCode) }}</span>
           <strong>{{ item.max }}° / {{ item.min }}°</strong>
@@ -316,5 +324,73 @@ onBeforeUnmount(() => {
   padding: 8px;
   border-radius: 12px;
   background: color-mix(in srgb, var(--widget-text-primary, #ecfeff) 10%, transparent);
+}
+
+.weather-widget--wall {
+  gap: 6px;
+  padding: 12px 14px;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+  .weather-widget__hourly,
+  .weather-widget__daily {
+    gap: 0;
+    text-align: center;
+    padding-block: 7px;
+    border-top: 1px solid color-mix(in srgb, currentColor 24%, transparent);
+    div {
+      gap: 3px;
+      padding: 0;
+      background: none;
+      border-radius: 0;
+    }
+  }
+  .weather-widget__meta {
+    justify-content: space-between;
+  }
+  &.weather-widget--focused {
+    padding: 20px;
+    .weather-widget__temp {
+      font-size: 52px;
+      font-weight: 650;
+    }
+    .weather-widget__summary {
+      font-size: 22px;
+    }
+    .weather-widget__hourly,
+    .weather-widget__daily {
+      font-size: 13px;
+    }
+  }
+}
+
+.weather-widget--small {
+  padding: 5px;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  .weather-widget__current,
+  .weather-widget__state {
+    flex-direction: column;
+    gap: 0;
+    max-width: 100%;
+    > div {
+      min-width: 0;
+      max-width: 100%;
+    }
+  }
+  .weather-widget__title,
+  .weather-widget__summary {
+    font-size: 11px;
+    line-height: 1.3;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .weather-widget__temp {
+    font-size: 23px;
+  }
+  .weather-widget__meta {
+    display: none;
+  }
 }
 </style>

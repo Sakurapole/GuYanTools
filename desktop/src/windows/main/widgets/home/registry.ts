@@ -1,3 +1,4 @@
+import { encodeSvgIcon } from '../../composables/iconUtils';
 import type {
   DateWidgetConfig,
   FtpProfileGroupWidgetConfig,
@@ -11,6 +12,7 @@ import type {
   TodoWidgetConfig,
   WeatherWidgetConfig,
   WidgetConfig,
+  WidgetSpan,
   WidgetSizePreset,
 } from '../../types/grid';
 
@@ -33,6 +35,10 @@ export type HomeWidgetDefinition = {
   allowAction: boolean;
   allowCustomIcon: boolean;
   supportedSizes: WidgetSizeDefinition[];
+  presetOnly?: boolean;
+  /** Temporary content size on selection. Omit for renderers that cannot reflow. */
+  focusSize?: WidgetSpan;
+  focusButton?: boolean;
   createDefaultConfig: () => WidgetConfig | undefined;
 };
 
@@ -57,7 +63,46 @@ export const HOME_WIDGET_DEFINITIONS: HomeWidgetDefinition[] = [
   },
   {
     sourceType: 'builtin',
+    widgetType: 'music',
+    focusButton: true,
+    focusSize: { colSpan: 6, rowSpan: 4 },
+    title: '音乐',
+    description: '控制当前播放，跟随歌曲查看同步歌词。点击封面打开音乐库。',
+    defaultLabel: '音乐',
+    defaultIcon: 'mdi:music-note',
+    defaultColor: 'linear-gradient(135deg, #0f766e 0%, #7c3aed 100%)',
+    allowAction: false,
+    allowCustomIcon: false,
+    presetOnly: true,
+    supportedSizes: [
+      { preset: '2x2', label: '2 × 2', description: '封面与播放控制', colSpan: 2, rowSpan: 2 },
+      { preset: '4x2', label: '4 × 2', description: '单行歌词与进度', colSpan: 4, rowSpan: 2 },
+      { preset: '4x3', label: '4 × 3', description: '多行歌词，悬停控制', colSpan: 4, rowSpan: 3 },
+    ],
+    createDefaultConfig: () => undefined,
+  },
+  {
+    sourceType: 'builtin',
+    widgetType: 'music_queue',
+    focusSize: { colSpan: 5, rowSpan: 5 },
+    title: '当前播放列表',
+    description: '点击歌曲切换播放，移入卡片可在底部切换播放顺序。',
+    defaultLabel: '当前播放列表',
+    defaultIcon: 'iconify:mdi:playlist-music',
+    defaultColor: 'linear-gradient(140deg, #213d4c, #182934)',
+    allowAction: false,
+    allowCustomIcon: false,
+    presetOnly: true,
+    supportedSizes: [
+      { preset: '4x3', label: '4 × 3', description: '完整列表', colSpan: 4, rowSpan: 3 },
+      { preset: '4x2', label: '4 × 2', description: '紧凑列表', colSpan: 4, rowSpan: 2 },
+    ],
+    createDefaultConfig: () => undefined,
+  },
+  {
+    sourceType: 'builtin',
     widgetType: 'pomodoro',
+    focusSize: { colSpan: 4, rowSpan: 3 },
     title: '番茄钟',
     description: '专注计时、休息轮换和完成统计。',
     defaultLabel: '番茄钟',
@@ -79,6 +124,7 @@ export const HOME_WIDGET_DEFINITIONS: HomeWidgetDefinition[] = [
   {
     sourceType: 'builtin',
     widgetType: 'date',
+    focusSize: { colSpan: 5, rowSpan: 4 },
     title: '日期',
     description: '展示今日信息和月历视图。',
     defaultLabel: '日期',
@@ -96,6 +142,7 @@ export const HOME_WIDGET_DEFINITIONS: HomeWidgetDefinition[] = [
   {
     sourceType: 'builtin',
     widgetType: 'weather',
+    focusSize: { colSpan: 5, rowSpan: 4 },
     title: '天气',
     description: '展示当前天气、小时趋势和未来预报。',
     defaultLabel: '天气',
@@ -115,6 +162,7 @@ export const HOME_WIDGET_DEFINITIONS: HomeWidgetDefinition[] = [
   {
     sourceType: 'builtin',
     widgetType: 'todo',
+    focusSize: { colSpan: 5, rowSpan: 5 },
     title: '待办清单',
     description: '展示待办任务列表，支持快速新增与完成操作。',
     defaultLabel: '待办清单',
@@ -132,6 +180,7 @@ export const HOME_WIDGET_DEFINITIONS: HomeWidgetDefinition[] = [
   {
     sourceType: 'builtin',
     widgetType: 'ftp_profile_group',
+    focusSize: { colSpan: 5, rowSpan: 4 },
     title: '传输分组',
     description: '展示某个分组下的传输配置，双击配置直接打开连接。',
     defaultLabel: '传输分组',
@@ -150,6 +199,7 @@ export const HOME_WIDGET_DEFINITIONS: HomeWidgetDefinition[] = [
   {
     sourceType: 'builtin',
     widgetType: 'ftp_profile',
+    focusSize: { colSpan: 4, rowSpan: 3 },
     title: '传输配置',
     description: '固定一个远程配置，双击组件即可打开连接。',
     defaultLabel: '传输配置',
@@ -168,6 +218,7 @@ export const HOME_WIDGET_DEFINITIONS: HomeWidgetDefinition[] = [
   {
     sourceType: 'builtin',
     widgetType: 'terminal_profile_group',
+    focusSize: { colSpan: 5, rowSpan: 4 },
     title: '终端分组',
     description: '展示某个 SSH 分组下的终端配置，双击配置直接连接。',
     defaultLabel: '终端分组',
@@ -186,6 +237,7 @@ export const HOME_WIDGET_DEFINITIONS: HomeWidgetDefinition[] = [
   {
     sourceType: 'builtin',
     widgetType: 'terminal_profile',
+    focusSize: { colSpan: 4, rowSpan: 3 },
     title: '终端配置',
     description: '固定一个本地终端或 SSH 配置，双击即可打开。',
     defaultLabel: '终端配置',
@@ -205,6 +257,7 @@ export const HOME_WIDGET_DEFINITIONS: HomeWidgetDefinition[] = [
   {
     sourceType: 'builtin',
     widgetType: 'connection_layout',
+    focusSize: { colSpan: 5, rowSpan: 4 },
     title: '连接布局',
     description: '固定一个终端或传输布局配置，快速打开多连接工作区。',
     defaultLabel: '连接布局',
@@ -224,6 +277,7 @@ export const HOME_WIDGET_DEFINITIONS: HomeWidgetDefinition[] = [
   {
     sourceType: 'builtin',
     widgetType: 'webview_keepalive',
+    focusSize: { colSpan: 5, rowSpan: 4 },
     title: '保活网页',
     description: '管理正在后台保留状态的 WebView 页面。',
     defaultLabel: '保活网页',
@@ -238,12 +292,32 @@ export const HOME_WIDGET_DEFINITIONS: HomeWidgetDefinition[] = [
     createDefaultConfig: () => undefined,
   },
   {
+    sourceType: 'builtin',
+    widgetType: 'running_plugins',
+    focusSize: { colSpan: 6, rowSpan: 4 },
+    title: '已运行插件',
+    description: '查看当前运行中的插件及其资源占用。',
+    defaultLabel: '已运行插件',
+    defaultIcon: 'iconify:lucide:boxes',
+    defaultColor: 'linear-gradient(135deg, #0f766e 0%, #2563eb 100%)',
+    allowAction: false,
+    allowCustomIcon: false,
+    supportedSizes: [
+      { preset: '4x2', label: '4 × 2', description: '运行摘要', colSpan: 4, rowSpan: 2 },
+      { preset: '4x3', label: '4 × 3', description: '更多插件', colSpan: 4, rowSpan: 3 },
+    ],
+    createDefaultConfig: () => undefined,
+  },
+  {
     sourceType: 'shortcut',
     widgetType: 'shortcut',
+    focusSize: { colSpan: 3, rowSpan: 2 },
     title: '快捷卡片',
-    description: '保留原有的图标 + 标题 + 动作卡片。',
+    description: '双击卡片可打开应用、网页、内部功能或执行插件动作。',
     defaultLabel: '新组件',
-    defaultIcon: 'mdi:application-outline',
+    defaultIcon: encodeSvgIcon(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18"/></svg>'
+    ),
     defaultColor: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
     allowAction: true,
     allowCustomIcon: true,
@@ -258,6 +332,17 @@ const widgetDefinitionMap = new Map(
 
 export function getHomeWidgetDefinition(widgetType: HomeWidgetType): HomeWidgetDefinition {
   return widgetDefinitionMap.get(widgetType) ?? widgetDefinitionMap.get('shortcut')!;
+}
+
+export function getWidgetFocusSize(
+  item: WidgetSpan & { widgetType: HomeWidgetType }
+): WidgetSpan | undefined {
+  const size = getHomeWidgetDefinition(item.widgetType).focusSize;
+  if (!size || (item.colSpan >= size.colSpan && item.rowSpan >= size.rowSpan)) return undefined;
+  return {
+    colSpan: Math.max(item.colSpan, size.colSpan),
+    rowSpan: Math.max(item.rowSpan, size.rowSpan),
+  };
 }
 
 export function getWidgetSizeDefinition(

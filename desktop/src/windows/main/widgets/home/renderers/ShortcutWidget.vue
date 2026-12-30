@@ -1,26 +1,47 @@
 <script lang="ts" setup>
 import { computed } from 'vue';
-import type { GridItem } from '../../../types/grid';
-import IconRenderer from '../../../components/ui/IconRenderer.vue';
+import type { WidgetRenderItem } from '../widget_size';
+import UiButton from '../../../components/ui/UiButton.vue';
+import HomeIcon from '../HomeIcon.vue';
 import { resolveWidgetSizeTier } from '../widget_size';
 
 const props = defineProps<{
-  item: GridItem;
+  item: WidgetRenderItem;
   interactive?: boolean;
 }>();
 
-const hasIcon = computed(() => Boolean(props.item.icon));
+const emit = defineEmits<{ open: [] }>();
+const actionLabel = computed(() => {
+  switch (props.item.action?.type) {
+    case 'plugin_command':
+      return '执行命令';
+    case 'plugin_page':
+      return '打开插件页面';
+    case 'open_webpage':
+      return '打开网页';
+    case 'external_app':
+      return '打开应用';
+    default:
+      return '打开';
+  }
+});
 const isIconOnly = computed(() => props.item.colSpan === 1 && props.item.rowSpan === 1);
 const isHorizontal = computed(() => props.item.colSpan > 1 && props.item.rowSpan === 1);
 const sizeTier = computed(() => resolveWidgetSizeTier(props.item.colSpan, props.item.rowSpan));
 const isExpanded = computed(() => sizeTier.value === 'expanded');
+const iconSize = computed(() => {
+  if (props.item.wall) return isHorizontal.value ? 24 : props.item.focused ? 44 : 32;
+  return isIconOnly.value || isHorizontal.value ? 20 : isExpanded.value ? 32 : 24;
+});
 </script>
 
 <template>
   <div
     class="shortcut-widget"
     :class="{
-      'shortcut-widget--interactive': props.interactive !== false,
+      'shortcut-widget--interactive': props.interactive !== false && !item.wall,
+      'shortcut-widget--wall': item.wall,
+      'shortcut-widget--focused': item.focused,
       'shortcut-widget--hero': isExpanded,
       'shortcut-widget--icon-only': isIconOnly,
       'shortcut-widget--horizontal': isHorizontal,
@@ -28,17 +49,23 @@ const isExpanded = computed(() => sizeTier.value === 'expanded');
     :title="isIconOnly ? props.item.label : undefined"
   >
     <div class="shortcut-widget__icon">
-      <IconRenderer
-        v-if="hasIcon"
-        :icon="props.item.icon!"
-        :size="isIconOnly || isHorizontal ? 20 : isExpanded ? 32 : 24"
-        color="var(--widget-text-primary, white)"
-      />
+      <HomeIcon v-if="item.icon" :icon="item.icon" :label="item.label" :size="iconSize" />
       <span v-else class="shortcut-widget__text-icon">{{ props.item.label.slice(0, 1) }}</span>
     </div>
     <div v-if="!isIconOnly" class="shortcut-widget__label" :title="props.item.label">
       {{ props.item.label }}
     </div>
+    <UiButton
+      v-if="item.focused && item.openable"
+      class="shortcut-widget__open"
+      size="sm"
+      variant="secondary"
+      :disabled="!interactive"
+      @pointerdown.stop
+      @dblclick.stop
+      @click.stop="emit('open')"
+      >{{ actionLabel }}</UiButton
+    >
   </div>
 </template>
 
@@ -231,7 +258,44 @@ const isExpanded = computed(() => sizeTier.value === 'expanded');
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
+.shortcut-widget--wall {
+  gap: 8px;
+
+  .shortcut-widget__icon {
+    background: none;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  &.shortcut-widget--focused {
+    display: grid;
+    grid-template-columns: 52px minmax(0, 1fr);
+    align-content: center;
+    justify-items: start;
+    gap: 10px 14px;
+    padding: 18px;
+    text-align: left;
+
+    .shortcut-widget__icon {
+      grid-row: 1 / -1;
+      align-self: center;
+    }
+    .shortcut-widget__label {
+      overflow-wrap: anywhere;
+      font-size: 17px;
+    }
+
+    &:has(.shortcut-widget__open) {
+      grid-template-rows: auto auto;
+    }
+    .shortcut-widget__open {
+      grid-column: 2;
+    }
+  }
+}
+
+@container style(--gt-motion-preference: reduce) {
   .shortcut-widget,
   .shortcut-widget::before,
   .shortcut-widget::after,

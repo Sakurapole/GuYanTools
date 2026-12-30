@@ -83,7 +83,7 @@ async function setup(key = true) {
     workspace: { requireActive: vi.fn(), requireWidgetOwner: vi.fn() },
     quota: { remoteSession: () => () => true },
     audit: { record: vi.fn() },
-    appearance: () => ({ theme: 'dark', locale: 'en' }),
+    appearance: () => ({ theme: 'dark', surfaceMode: 'normal', locale: 'en' }),
   });
   const api: RemoteHostApi = {
     onRemoteWidgetFrame: (handler) => {

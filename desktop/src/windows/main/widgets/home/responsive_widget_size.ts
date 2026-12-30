@@ -1,8 +1,10 @@
 import type {
+  HomeWidgetType,
   ResponsiveWidgetBreakpoint,
   ResponsiveWidgetSizes,
   WidgetSpan,
 } from '@/contracts/home_widget';
+import { getHomeWidgetDefinition } from './registry';
 import { normalizeWidgetSpan } from './widget_size';
 
 export const RESPONSIVE_WIDGET_BREAKPOINTS: Record<ResponsiveWidgetBreakpoint, number> = {
@@ -19,14 +21,24 @@ export function resolveResponsiveWidgetBreakpoint(windowWidth: number): Responsi
 
 export function normalizeResponsiveWidgetSizes(
   value: Partial<ResponsiveWidgetSizes> | undefined,
-  fallback: WidgetSpan
+  fallback: WidgetSpan & { widgetType?: HomeWidgetType }
 ): ResponsiveWidgetSizes {
-  const normalizedFallback = normalizeWidgetSpan(fallback.colSpan, fallback.rowSpan);
-  const normalizeProfile = (profile: WidgetSpan | undefined) =>
-    normalizeWidgetSpan(
-      profile?.colSpan ?? normalizedFallback.colSpan,
-      profile?.rowSpan ?? normalizedFallback.rowSpan
+  const definition = fallback.widgetType && getHomeWidgetDefinition(fallback.widgetType);
+  const normalizeProfile = (profile: WidgetSpan | undefined) => {
+    const span = normalizeWidgetSpan(
+      profile?.colSpan ?? fallback.colSpan,
+      profile?.rowSpan ?? fallback.rowSpan
     );
+    if (!definition?.presetOnly || !definition.supportedSizes.length) return span;
+
+    // Older layouts allowed custom spans. Keep each breakpoint as close to its saved size as possible.
+    const distance = (size: WidgetSpan) =>
+      Math.abs(size.colSpan - span.colSpan) + Math.abs(size.rowSpan - span.rowSpan);
+    const { colSpan, rowSpan } = definition.supportedSizes.reduce((best, size) =>
+      distance(size) < distance(best) ? size : best
+    );
+    return { colSpan, rowSpan };
+  };
 
   return {
     narrow: normalizeProfile(value?.narrow),

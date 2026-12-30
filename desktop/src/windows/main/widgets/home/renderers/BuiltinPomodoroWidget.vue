@@ -1,13 +1,14 @@
 <script lang="ts" setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
-import type { GridItem, PomodoroWidgetConfig } from '../../../types/grid';
+import type { WidgetRenderItem } from '../widget_size';
+import type { PomodoroWidgetConfig } from '../../../types/grid';
 import { resolveWidgetSizeTier } from '../widget_size';
 import UiButton from '../../../components/ui/UiButton.vue';
 import { normalizeWidgetConfig } from '../registry';
 
 const props = withDefaults(
   defineProps<{
-    item: GridItem;
+    item: WidgetRenderItem;
     interactive?: boolean;
   }>(),
   {
@@ -28,7 +29,10 @@ const config = computed(
   () => normalizeWidgetConfig('pomodoro', props.item.widgetConfig) as PomodoroWidgetConfig
 );
 const sizeTier = computed(() => resolveWidgetSizeTier(props.item.colSpan, props.item.rowSpan));
-const isCompact = computed(() => sizeTier.value === 'compact');
+const miniature = computed(
+  () => props.item.wall && (props.item.colSpan === 1 || props.item.rowSpan === 1)
+);
+const isCompact = computed(() => sizeTier.value === 'compact' || miniature.value);
 const isLarge = computed(() => sizeTier.value === 'expanded');
 const tickTimer = ref<number | null>(null);
 const runtime = reactive<PomodoroRuntimeState>({
@@ -200,7 +204,12 @@ onBeforeUnmount(() => {
 <template>
   <div
     class="pomodoro-widget"
-    :class="{ 'pomodoro-widget--compact': isCompact, 'pomodoro-widget--large': isLarge }"
+    :class="{
+      'pomodoro-widget--wall': item.wall,
+      'pomodoro-widget--mini': miniature,
+      'pomodoro-widget--compact': isCompact,
+      'pomodoro-widget--large': isLarge,
+    }"
   >
     <div class="pomodoro-widget__header">
       <span class="pomodoro-widget__eyebrow">{{ modeLabel }}</span>
@@ -321,5 +330,61 @@ onBeforeUnmount(() => {
 
 .pomodoro-widget--compact .pomodoro-widget__time {
   font-size: 28px;
+}
+
+.pomodoro-widget--wall {
+  gap: 6px;
+  padding: 12px 16px;
+  .pomodoro-widget__time {
+    font-size: 36px;
+    font-weight: 650;
+    letter-spacing: 0;
+    line-height: 1.1;
+  }
+  .pomodoro-widget__actions,
+  .pomodoro-widget__modes {
+    justify-content: flex-start;
+    gap: 4px;
+    gt-button {
+      flex: 1;
+      height: 32px;
+      min-width: 0;
+      padding: 0;
+      border-radius: 0;
+      --ui-button-ghost-text: var(--widget-text-primary, #fff7ed);
+    }
+    gt-button::part(base) {
+      padding: 0 5px;
+      min-height: 0;
+      height: 100%;
+      width: 100%;
+      border-radius: 0;
+    }
+  }
+  .pomodoro-widget__modes gt-button.active,
+  .pomodoro-widget__actions gt-button.primary {
+    background: color-mix(in srgb, currentColor 30%, transparent);
+  }
+  &.pomodoro-widget--compact {
+    .pomodoro-widget__time {
+      font-size: 30px;
+    }
+  }
+}
+
+.pomodoro-widget--wall.pomodoro-widget--mini {
+  justify-content: center;
+  gap: 5px;
+  padding: 5px;
+  .pomodoro-widget__header {
+    display: none;
+  }
+  .pomodoro-widget__time {
+    text-align: center;
+    font-size: 18px;
+  }
+  .pomodoro-widget__actions gt-button {
+    height: 26px;
+  }
 }
 </style>

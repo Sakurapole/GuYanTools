@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+import { openCardPage } from '../cardNavigation';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type { FtpProfile, FtpSessionFolder } from '@/contracts/ftp';
 import { resolveWidgetSizeTier } from '../widget_size';
@@ -125,7 +126,7 @@ async function loadProfiles() {
 
 async function openProfile(profile: FtpProfile) {
   if (!props.interactive) return;
-  await openFtpProfileFromHome(profile);
+  await openCardPage(props.item.id, () => openFtpProfileFromHome(profile));
 }
 
 onMounted(() => {

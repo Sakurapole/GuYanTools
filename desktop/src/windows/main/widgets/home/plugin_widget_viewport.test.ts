@@ -8,7 +8,7 @@ import type { GridItem } from '../../types/grid';
 
 const item = { id: 'first', colSpan: 3, rowSpan: 2 } as GridItem;
 const identity = { pluginId: 'demo', widgetId: 'player', instanceId: 'first' };
-function setup(interactive = true) {
+function setup(interactive = true, floatingControl?: HTMLElement) {
   let intersection!: (entries: Partial<IntersectionObserverEntry>[]) => void;
   let resized!: () => void;
   let overlay!: (state: unknown) => void;
@@ -57,7 +57,11 @@ function setup(interactive = true) {
     defineComponent({
       setup() {
         provideWidgetOverlay();
-        provideWidgetGrid({ active: () => grid.value, viewport: () => viewport });
+        provideWidgetGrid({
+          active: () => grid.value,
+          viewport: () => viewport,
+          floatingControl: () => floatingControl ?? null,
+        });
         return () =>
           h(KeepAlive, () =>
             present.value
@@ -99,6 +103,48 @@ afterEach(() => {
 });
 
 describe('isolated home widget surface', () => {
+  it('keeps the largest visible native area beside the floating category button and restores its full area when moved away', async () => {
+    const trigger = document.createElement('button');
+    trigger.getBoundingClientRect = () => new DOMRect(16, 88, 48, 48);
+    const { api, wrapper, intersect, resize } = setup(true, trigger);
+    await flushPromises();
+    intersect();
+    await flushPromises();
+    expect(api.mountWidget).toHaveBeenCalledWith(
+      expect.objectContaining({
+        clipBounds: { x: 64, y: 32, width: 146, height: 108 },
+      })
+    );
+    resize(new DOMRect(65, 32, 90, 70));
+    await flushPromises();
+    expect(api.updateWidgetBounds).toHaveBeenCalledWith(
+      expect.objectContaining({
+        bounds: { x: 65, y: 32, width: 90, height: 70 },
+      })
+    );
+    expect(api.updateWidgetBounds.mock.calls.at(-1)?.at(0)).not.toHaveProperty('clipBounds');
+    wrapper.unmount();
+    await flushPromises();
+  });
+
+  it('keeps widget input enabled during Home opacity changes, but not while the wall is being transformed', async () => {
+    const { api, wrapper, intersect, viewport } = setup();
+    viewport.classList.add('comp-area');
+    const keyframes = vi.fn<() => Keyframe[]>(() => [{ opacity: 0.45 }, { opacity: 1 }]);
+    Object.defineProperty(viewport, 'getAnimations', {
+      value: () => [{ playState: 'running', effect: { getKeyframes: keyframes } }],
+    });
+    await flushPromises();
+    intersect();
+    await flushPromises();
+    expect(api.mountWidget).toHaveBeenCalledOnce();
+    keyframes.mockReturnValue([{ transform: 'translate(60px,20px)' }]);
+    viewport.dispatchEvent(new Event('scroll'));
+    await flushPromises();
+    expect(api.unmountWidget).toHaveBeenCalledOnce();
+    wrapper.unmount();
+  });
+
   it('clips to the grid and viewport, avoids redundant updates and releases on occlusion', async () => {
     const { api, wrapper, resize, intersect, overlay, off, disconnect, viewport } = setup();
     await flushPromises();

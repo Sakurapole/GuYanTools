@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+import { openCardPage } from '../cardNavigation';
 import { computed, onMounted, ref } from 'vue';
 import type { FtpProfileWidgetConfig, GridItem } from '../../../types/grid';
 import { resolveWidgetSizeTier } from '../widget_size';
@@ -54,7 +55,8 @@ async function loadProfiles() {
 
 async function openProfile() {
   if (!props.interactive || !profile.value) return;
-  await openFtpProfileFromHome(profile.value);
+  const selected = profile.value;
+  await openCardPage(props.item.id, () => openFtpProfileFromHome(selected));
 }
 
 onMounted(() => {

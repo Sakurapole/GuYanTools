@@ -1,3 +1,8 @@
+import type { GridItem } from '../../types/grid';
+
+/** Only passed to the renderer. Editors and persistence always receive the original item. */
+export type WidgetRenderItem = GridItem & { focused?: boolean; wall?: boolean; openable?: boolean };
+
 export type WidgetSizeTier = 'compact' | 'standard' | 'expanded';
 
 export const HOME_WIDGET_MIN_SPAN = 1;

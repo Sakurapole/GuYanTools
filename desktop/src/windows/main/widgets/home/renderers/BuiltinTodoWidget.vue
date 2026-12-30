@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import { computed, onMounted, ref, watch } from 'vue';
-import type { GridItem, TodoWidgetConfig } from '../../../types/grid';
+import type { WidgetRenderItem } from '../widget_size';
+import type { TodoWidgetConfig } from '../../../types/grid';
 import { resolveWidgetSizeTier } from '../widget_size';
 import { normalizeWidgetConfig } from '../registry';
 import type { Todo, TodoList } from '@/contracts/todo';
@@ -16,7 +17,7 @@ const { todoMutationTick, notifyTodoMutated } = useTodoEvents();
 
 const props = withDefaults(
   defineProps<{
-    item: GridItem;
+    item: WidgetRenderItem;
     interactive?: boolean;
   }>(),
   {
@@ -26,7 +27,10 @@ const props = withDefaults(
 
 // ── 尺寸分档 ──────────────────────────────────────────
 const sizeTier = computed(() => resolveWidgetSizeTier(props.item.colSpan, props.item.rowSpan));
-const isCompact = computed(() => sizeTier.value === 'compact');
+const miniature = computed(
+  () => props.item.wall && (props.item.colSpan === 1 || props.item.rowSpan === 1)
+);
+const isCompact = computed(() => sizeTier.value === 'compact' || miniature.value);
 const isLarge = computed(() => sizeTier.value === 'expanded');
 
 // ── 配置 ──────────────────────────────────────────────
@@ -70,6 +74,11 @@ const displayTodos = computed(() => {
   if (v === 'completed') return todos.value;
   if (config.value.showCompleted) return todos.value;
   return todos.value.filter((t: Todo) => !t.isCompleted);
+});
+
+const visibleCount = computed(() => {
+  if (props.item.focused) return displayTodos.value.length;
+  return isCompact.value ? 3 : isLarge.value ? 8 : 5;
 });
 
 // 头部角标计数：已完成视图显示完成数；其他视图显示未完成数
@@ -200,6 +209,9 @@ watch(todoMutationTick, () => {
     :class="{
       'todo-widget--compact': isCompact,
       'todo-widget--large': isLarge,
+      'todo-widget--wall': item.wall,
+      'todo-widget--mini': miniature,
+      'todo-widget--focused': item.focused,
     }"
   >
     <!-- 头部 -->
@@ -242,7 +254,8 @@ watch(todoMutationTick, () => {
     </div>
 
     <!-- 任务列表 -->
-    <div class="todo-widget__list" :class="{ 'todo-widget__list--loading': loading }">
+    <strong v-if="miniature" class="todo-widget__total">{{ loading ? '…' : badgeCount }}</strong>
+    <div v-else class="todo-widget__list" :class="{ 'todo-widget__list--loading': loading }">
       <template v-if="loading">
         <div v-for="i in isCompact ? 2 : isLarge ? 6 : 4" :key="i" class="todo-widget__skeleton" />
       </template>
@@ -263,7 +276,7 @@ watch(todoMutationTick, () => {
       </template>
       <template v-else>
         <div
-          v-for="todo in displayTodos.slice(0, isCompact ? 3 : isLarge ? 8 : 5)"
+          v-for="todo in displayTodos.slice(0, visibleCount)"
           :key="todo.id"
           class="todo-widget__item"
           :class="{ 'todo-widget__item--done': todo.isCompleted }"
@@ -302,11 +315,8 @@ watch(todoMutationTick, () => {
       </template>
 
       <!-- 更多提示 -->
-      <div
-        v-if="!loading && displayTodos.length > (isCompact ? 3 : isLarge ? 8 : 5)"
-        class="todo-widget__more"
-      >
-        还有 {{ displayTodos.length - (isCompact ? 3 : isLarge ? 8 : 5) }} 项…
+      <div v-if="!loading && displayTodos.length > visibleCount" class="todo-widget__more">
+        还有 {{ displayTodos.length - visibleCount }} 项…
       </div>
     </div>
 
@@ -728,6 +738,53 @@ watch(todoMutationTick, () => {
   .todo-widget__add-btn {
     font-size: 12.5px;
     padding: 6px 11px;
+  }
+}
+
+.todo-widget--wall {
+  min-height: 100px;
+  padding: 12px;
+  gap: 6px;
+
+  .todo-widget__list {
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, currentColor 30%, transparent) transparent;
+    gap: 2px;
+  }
+  .todo-widget__item {
+    padding: 4px;
+    border-radius: 0;
+  }
+  &.todo-widget--focused {
+    padding: 18px;
+    gap: 12px;
+    .todo-widget__item {
+      padding-block: 8px;
+    }
+    .todo-widget__item-title {
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+  }
+}
+
+.todo-widget--mini {
+  min-height: 0;
+  padding: 6px;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  .todo-widget__icon {
+    display: none;
+  }
+  .todo-widget__view-name {
+    max-width: 62px;
+    font-size: 11px;
+  }
+  .todo-widget__total {
+    font-size: 25px;
+    font-variant-numeric: tabular-nums;
   }
 }
 </style>

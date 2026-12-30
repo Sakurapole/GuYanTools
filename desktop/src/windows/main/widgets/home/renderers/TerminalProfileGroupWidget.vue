@@ -1,13 +1,12 @@
 <script lang="ts" setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { openCardPage } from '../cardNavigation';
+import { computed, onMounted, ref, watch } from 'vue';
 import type { SshProfile, SshProfileFolder } from '@/contracts/ssh';
 import { resolveWidgetSizeTier } from '../widget_size';
 import type { GridItem, TerminalProfileGroupWidgetConfig } from '../../../types/grid';
 import { useSshStore } from '../../../stores/ssh_store';
 import { normalizeWidgetConfig } from '../registry';
 import { openTerminalProfileFromHome } from '../terminalWidgetNavigation';
-import UiIconButton from '../../../components/ui/UiIconButton.vue';
-import IconRenderer from '../../../components/ui/IconRenderer.vue';
 
 const props = withDefaults(
   defineProps<{
@@ -37,14 +36,14 @@ const groupTabs = computed(() =>
     )
     .filter((folder): folder is { id: string; label: string } => Boolean(folder))
 );
+const tabs = computed(() => groupTabs.value.map(({ id, label }) => ({ value: id, label })));
 const activeFolderId = ref('');
 watch(
-  () => groupTabs.value.map((folder) => `${folder.id}\0${folder.label}`).join('\u0001'),
-  () => {
-    if (!groupTabs.value.some((folder) => folder.id === activeFolderId.value)) {
-      activeFolderId.value = groupTabs.value[0]?.id ?? '';
+  tabs,
+  (items) => {
+    if (!items.some((item) => item.value === activeFolderId.value)) {
+      activeFolderId.value = items[0]?.value ?? '';
     }
-    void nextTick(updateTabScrollState);
   },
   { immediate: true }
 );
@@ -62,37 +61,6 @@ const profiles = computed(() => {
 const sizeTier = computed(() => resolveWidgetSizeTier(props.item.colSpan, props.item.rowSpan));
 const isCompact = computed(() => sizeTier.value === 'compact');
 const isExpanded = computed(() => sizeTier.value === 'expanded');
-
-const tabsRef = ref<HTMLElement | null>(null);
-const hasTabOverflow = ref(false);
-const canScrollLeft = ref(false);
-const canScrollRight = ref(false);
-let tabsResizeObserver: ResizeObserver | null = null;
-
-function updateTabScrollState() {
-  const tabs = tabsRef.value;
-  if (!tabs) {
-    hasTabOverflow.value = false;
-    canScrollLeft.value = false;
-    canScrollRight.value = false;
-    return;
-  }
-
-  const maxScrollLeft = Math.max(0, tabs.scrollWidth - tabs.clientWidth);
-  hasTabOverflow.value = maxScrollLeft > 1;
-  canScrollLeft.value = tabs.scrollLeft > 1;
-  canScrollRight.value = tabs.scrollLeft < maxScrollLeft - 1;
-}
-
-function scrollTabs(direction: -1 | 1) {
-  const tabs = tabsRef.value;
-  if (!tabs) return;
-
-  tabs.scrollBy({
-    left: direction * Math.max(tabs.clientWidth * 0.75, 80),
-    behavior: 'smooth',
-  });
-}
 
 function isProfileInsideFolder(profile: SshProfile, folderId: string) {
   let currentId = profile.folderId || '';
@@ -126,24 +94,13 @@ async function loadProfiles() {
 
 async function openProfile(profile: SshProfile) {
   if (!props.interactive) return;
-  await openTerminalProfileFromHome({ kind: 'ssh', profileId: profile.id });
+  await openCardPage(props.item.id, () =>
+    openTerminalProfileFromHome({ kind: 'ssh', profileId: profile.id })
+  );
 }
 
 onMounted(() => {
   void loadProfiles();
-  void nextTick(() => {
-    updateTabScrollState();
-    const tabs = tabsRef.value;
-    if (!tabs || typeof ResizeObserver === 'undefined') return;
-
-    tabsResizeObserver = new ResizeObserver(updateTabScrollState);
-    tabsResizeObserver.observe(tabs);
-  });
-});
-
-onBeforeUnmount(() => {
-  tabsResizeObserver?.disconnect();
-  tabsResizeObserver = null;
 });
 </script>
 
@@ -161,56 +118,18 @@ onBeforeUnmount(() => {
           <div class="terminal-group-widget__eyebrow">SSH 分组</div>
           <span class="terminal-group-widget__count">{{ profiles.length }}</span>
         </div>
-        <div v-if="groupTabs.length" class="terminal-group-widget__tab-strip">
-          <UiIconButton
-            v-if="hasTabOverflow"
-            class="terminal-group-widget__tab-scroll-button"
-            type="button"
-            size="sm"
-            variant="ghost"
-            title="向左滚动分组"
-            aria-label="向左滚动分组"
-            :disabled="!canScrollLeft"
-            @click="scrollTabs(-1)"
-          >
-            <IconRenderer icon="iconify:lucide:chevron-left" :size="14" />
-          </UiIconButton>
-
-          <div
-            ref="tabsRef"
-            class="terminal-group-widget__tabs"
-            role="tablist"
-            aria-label="SSH 分组"
-            @scroll="updateTabScrollState"
-          >
-            <button
-              v-for="folder in groupTabs"
-              :key="folder.id || 'ungrouped'"
-              type="button"
-              class="terminal-group-widget__tab"
-              role="tab"
-              :aria-selected="folder.id === activeFolderId"
-              :title="folder.label"
-              @click="activeFolderId = folder.id"
-            >
-              {{ folder.label }}
-            </button>
-          </div>
-
-          <UiIconButton
-            v-if="hasTabOverflow"
-            class="terminal-group-widget__tab-scroll-button"
-            type="button"
-            size="sm"
-            variant="ghost"
-            title="向右滚动分组"
-            aria-label="向右滚动分组"
-            :disabled="!canScrollRight"
-            @click="scrollTabs(1)"
-          >
-            <IconRenderer icon="iconify:lucide:chevron-right" :size="14" />
-          </UiIconButton>
-        </div>
+        <gt-tabs
+          v-if="tabs.length"
+          class="terminal-group-widget__tabs"
+          variant="scrollable"
+          size="sm"
+          aria-label="SSH 分组"
+          :items="tabs"
+          :value="activeFolderId"
+          @pointerdown.stop
+          @dblclick.stop
+          @gt-change="activeFolderId = $event.detail.value"
+        />
       </div>
     </header>
 
@@ -283,64 +202,13 @@ onBeforeUnmount(() => {
   min-width: 0;
 }
 
-.terminal-group-widget__tab-strip {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  width: 100%;
-  max-width: 100%;
-  min-width: 0;
-  margin-top: 5px;
-}
-
 .terminal-group-widget__tabs {
-  display: flex;
-  gap: 4px;
-  flex: 1 1 auto;
-  max-width: 100%;
-  min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.terminal-group-widget__tabs::-webkit-scrollbar {
-  display: none;
-}
-
-:is(gt-icon-button).terminal-group-widget__tab-scroll-button {
-  flex: 0 0 auto;
-  width: 22px;
-  min-width: 22px;
-  height: 22px;
-  padding: 0;
-  border-radius: 5px;
-  color: var(--widget-text-primary, rgba(255, 255, 255, 0.88));
-}
-
-:is(gt-icon-button).terminal-group-widget__tab-scroll-button:hover:not([disabled]) {
-  background: color-mix(in srgb, var(--widget-text-primary, white) 15%, transparent);
-}
-
-.terminal-group-widget__tab {
-  flex: 0 0 auto;
-  max-width: 140px;
-  overflow: hidden;
-  padding: 4px 8px;
-  border: 1px solid transparent;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--widget-text-muted, rgba(255, 255, 255, 0.7));
-  font: inherit;
-  font-size: 0.7rem;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.terminal-group-widget__tab[aria-selected='true'] {
-  border-color: color-mix(in srgb, var(--widget-text-primary, white) 20%, transparent);
-  background: color-mix(in srgb, var(--widget-text-primary, white) 13%, transparent);
-  color: var(--widget-text-primary, white);
+  margin-top: 5px;
+  --ui-tabs-text: var(--widget-text-muted, rgba(255, 255, 255, 0.7));
+  --ui-tabs-active-text: var(--widget-text-primary, white);
+  --ui-tabs-hover-text: var(--ui-tabs-active-text);
+  --ui-tabs-border: color-mix(in srgb, var(--ui-tabs-active-text) 20%, transparent);
+  --ui-tabs-active-bg: color-mix(in srgb, var(--ui-tabs-active-text) 13%, transparent);
 }
 
 .terminal-group-widget__eyebrow {

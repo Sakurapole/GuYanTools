@@ -50,6 +50,7 @@ const countLabel = computed(() => `${webviewStore.instances.length} 个页面`);
 
     <WebViewKeepAliveList
       class="webview-keepalive-widget__list"
+      :home-widget-id="item.id"
       compact
       empty-text="暂无保活网页"
     />

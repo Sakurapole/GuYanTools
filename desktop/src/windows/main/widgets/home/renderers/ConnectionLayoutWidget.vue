@@ -1,6 +1,8 @@
 <script lang="ts" setup>
+import { openCardPage } from '../cardNavigation';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import type { ConnectionLayoutWidgetConfig, GridItem } from '../../../types/grid';
+import type { WidgetRenderItem } from '../widget_size';
+import type { ConnectionLayoutWidgetConfig } from '../../../types/grid';
 import { resolveWidgetSizeTier } from '../widget_size';
 import {
   CONNECTION_LAYOUTS_CHANGED_EVENT,
@@ -15,7 +17,7 @@ import UiButton from '../../../components/ui/UiButton.vue';
 
 const props = withDefaults(
   defineProps<{
-    item: GridItem;
+    item: WidgetRenderItem;
     interactive?: boolean;
   }>(),
   {
@@ -42,7 +44,9 @@ const title = computed(() => layout.value?.name || props.item.label || '连接�
 const meta = computed(() =>
   layout.value ? describeConnectionLayoutConfig(layout.value) : '选择布局后可快速打开多连接工作区'
 );
-const visibleTargets = computed(() => layout.value?.targets.slice(0, isTall.value ? 4 : 2) ?? []);
+const visibleTargets = computed(
+  () => layout.value?.targets.slice(0, props.item.focused ? 8 : isTall.value ? 4 : 2) ?? []
+);
 
 function refreshLayout() {
   refreshTick.value += 1;
@@ -50,7 +54,8 @@ function refreshLayout() {
 
 async function openLayout() {
   if (!props.interactive || !layout.value) return;
-  await openConnectionLayoutFromHome(layout.value);
+  const selected = layout.value;
+  await openCardPage(props.item.id, () => openConnectionLayoutFromHome(selected));
 }
 
 onMounted(() => {
@@ -92,7 +97,7 @@ onBeforeUnmount(() => {
     <div v-if="visibleTargets.length && isWide" class="connection-layout-widget__targets">
       <span
         v-for="target in visibleTargets"
-        :key="`${target.surface}:${target.kind}:${target.label ?? ''}:${'profileId' in target ? (target.profileId ?? '') : target.path}`"
+        :key="`${target.surface}:${target.kind}:${target.label ?? ''}:${target.surface === 'ftp' && target.kind === 'local' ? target.path : target.profileId}`"
       >
         {{ target.label || (target.kind === 'local' ? '本地' : target.kind.toUpperCase()) }}
       </span>
