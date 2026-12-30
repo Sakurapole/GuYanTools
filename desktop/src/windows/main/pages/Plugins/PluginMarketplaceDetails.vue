@@ -6,6 +6,7 @@ import type {
   MarketplaceOverview,
   MarketplaceRelease,
   MarketplacePolicy,
+  MarketplaceInstallRequest,
 } from '@/contracts/plugin_marketplace_management';
 import UiSelect from '../../components/ui/UiSelect.vue';
 import UiButton from '../../components/ui/UiButton.vue';
@@ -20,7 +21,11 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{
   changed: [];
-  install: [release: MarketplaceRelease, confirmDowngrade: boolean];
+  install: [
+    release: MarketplaceRelease,
+    confirmDowngrade: boolean,
+    switchFrom?: MarketplaceInstallRequest['switchFrom'],
+  ];
 }>();
 const channels = [
   { value: 'stable', label: '稳定版' },
@@ -68,15 +73,37 @@ const lockedOut = computed(
     (props.listing.policy.locked.version !== release.value.version ||
       props.listing.policy.locked.resolvedCommit !== release.value.resolvedCommit)
 );
+const sourceSwitch = computed<MarketplaceInstallRequest['switchFrom']>(() => {
+  const current = props.installed;
+  const type = current?.installSource.type;
+  if (
+    !current ||
+    (type !== 'local' && type !== 'zip') ||
+    !release.value.packageUrl ||
+    current.manifest.runtime !== release.value.runtime ||
+    current.manifest.trustLevel !== release.value.trustLevel
+  )
+    return undefined;
+  return { type, version: current.manifest.version, updatedAt: current.updatedAt };
+});
+const switchConsent = ref(false);
 const sourceConflict = computed(
   () =>
+    !sourceSwitch.value &&
     props.installed &&
-    (props.installed.installSource.marketplaceId !== props.market.marketplaceId ||
+    (props.installed.installSource.type !== 'marketplace' ||
+      props.installed.installSource.marketplaceId !== props.market.marketplaceId ||
       (props.installed.installSource.url &&
         props.installed.installSource.url !== release.value.repository))
 );
 const downgrade = computed(() => release.value.downgrade === true);
 const consent = ref(false);
+function requestInstall() {
+  if (sourceSwitch.value) {
+    if (switchConsent.value)
+      emit('install', release.value, downgrade.value && consent.value, sourceSwitch.value);
+  } else emit('install', release.value, downgrade.value && consent.value);
+}
 const policy = ref<MarketplacePolicy>({ ...props.listing.policy });
 const lock = ref(!!policy.value.locked);
 const busy = ref(false);
@@ -84,12 +111,16 @@ const status = ref('');
 const image = ref('');
 const imageStatus = ref('');
 let sequence = 0;
-watch(version, () => {
-  image.value = '';
-  imageStatus.value = '';
-  consent.value = false;
-  sequence++;
-});
+watch(
+  [version, () => props.installed?.updatedAt, () => props.installed?.installSource.type],
+  () => {
+    image.value = '';
+    imageStatus.value = '';
+    consent.value = false;
+    switchConsent.value = false;
+    sequence++;
+  }
+);
 async function loadScreenshot(index: number) {
   const current = ++sequence;
   image.value = '';
@@ -160,12 +191,21 @@ async function savePolicy() {
             busy ||
             lockedOut ||
             !!sourceConflict ||
+            (!!sourceSwitch && !switchConsent) ||
             market.signature === 'key-mismatch' ||
             release.compatibility === 'incompatible' ||
             (downgrade && !consent)
           "
-          @click="emit('install', release, downgrade && consent)"
-          >{{ downgrade ? '降级' : installed ? '安装此版本' : '安装插件' }}</UiButton
+          @click="requestInstall"
+          >{{
+            sourceSwitch
+              ? '切换到市场版'
+              : downgrade
+                ? '降级'
+                : installed
+                  ? '安装此版本'
+                  : '安装插件'
+          }}</UiButton
         >
       </div>
       <small
@@ -178,8 +218,17 @@ async function savePolicy() {
         {{ installed.signatureVerified ? '已验证本地包签名' : '本地包签名未验证' }}</small
       >
       <p v-if="sourceConflict" class="market-detail__alert" role="alert">
-        已安装的同名插件来自其他来源。
+        当前安装来源或运行环境与此版本不同，已阻止替换。
       </p>
+      <template v-if="sourceSwitch">
+        <small>保留原文件和插件数据。市场版将接管此 ID 的更新，需重新确认权限并启用。</small>
+        <UiCheckbox v-model="switchConsent">
+          将{{ sourceSwitch.type === 'local' ? '本地目录' : 'ZIP' }}版 v{{
+            sourceSwitch.version
+          }}
+          切换为市场版 v{{ release.version }}
+        </UiCheckbox>
+      </template>
       <p v-if="lockedOut" class="market-detail__alert" role="alert">
         当前锁定 v{{ listing.policy.locked?.version }}，更换版本前请先解除锁定。
       </p>
@@ -187,6 +236,20 @@ async function savePolicy() {
         >确认降级至 v{{ release.version }}，已备份插件数据</UiCheckbox
       >
       <div class="market-detail__facts">
+        <div class="market-detail__fact">
+          <span class="market-detail__fact-label">来源</span>
+          <span class="market-detail__fact-value">{{
+            release.packageUrl || release.repository
+          }}</span>
+        </div>
+        <div v-if="release.packageSha256" class="market-detail__fact">
+          <span class="market-detail__fact-label">SHA-256</span>
+          <code class="market-detail__fact-value">{{ release.packageSha256 }}</code>
+        </div>
+        <div v-if="release.platforms?.length" class="market-detail__fact">
+          <span class="market-detail__fact-label">适用平台</span>
+          <span class="market-detail__fact-value">{{ release.platforms.join('、') }}</span>
+        </div>
         <div class="market-detail__fact">
           <span class="market-detail__fact-label">权限</span>
           <span class="market-detail__fact-value">{{
@@ -357,12 +420,14 @@ async function savePolicy() {
 }
 
 .market-detail__fact-label {
-  flex: 0 0 36px;
+  flex: 0 0 60px;
   color: var(--ui-text-muted);
   font-weight: 600;
 }
 
 .market-detail__fact-value {
+  min-width: 0;
+  overflow-wrap: anywhere;
   color: var(--ui-text-secondary);
   font-family: var(--ui-font-mono, Consolas, monospace);
 }

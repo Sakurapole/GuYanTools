@@ -1,4 +1,5 @@
 import { validateProductionManifest } from '@guyantools/plugin-vite';
+import { checkNativeManifest, isNativeManifest } from '../commands/native.js';
 import type { MarketplaceCatalogEntry } from './publish_config.js';
 
 export function createCatalogEntry(
@@ -7,7 +8,9 @@ export function createCatalogEntry(
   tag: string,
   resolvedCommit: string
 ): MarketplaceCatalogEntry {
-  validateProductionManifest(manifest);
+  const native = isNativeManifest(manifest);
+  if (native) checkNativeManifest(manifest);
+  else validateProductionManifest(manifest);
   return {
     id: requireString(manifest, 'id'),
     name:
@@ -20,9 +23,22 @@ export function createCatalogEntry(
     ref: tag,
     refType: 'tag',
     resolvedCommit,
+    manifestPath: 'guyantools.plugin.json',
     hostVersionRange: optionalString(manifest, 'hostVersionRange'),
-    workerRuntime: 'pooled',
-    executionApiVersion: 1,
+    pluginApiVersion: optionalString(manifest, 'pluginApiVersion') ?? '1.0.0',
+    uiApiVersion: optionalString(manifest, 'uiApiVersion'),
+    ...(native
+      ? {
+          runtime: manifest.runtime as 'native-ui',
+          trustLevel: 'trusted' as const,
+          nativeUi: manifest.nativeUi,
+        }
+      : {
+          runtime: 'worker' as const,
+          trustLevel: 'sandboxed' as const,
+          workerRuntime: 'pooled' as const,
+          executionApiVersion: 1 as const,
+        }),
     permissions: stringArray(manifest.permissions),
     capabilities: Array.isArray(manifest.capabilities) ? [...manifest.capabilities] : [],
   };

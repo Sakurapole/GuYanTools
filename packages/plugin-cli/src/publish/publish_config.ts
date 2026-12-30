@@ -18,7 +18,19 @@ export interface MarketplaceCatalogEntry {
   ref: string;
   refType: 'tag';
   resolvedCommit: string;
+  manifestPath?: string;
+  packageUrl?: string;
+  packageSha256?: string;
+  manifestSha256?: string;
+  signature?: { algorithm: 'ed25519'; publicKey: string; signature: string; signedAt: string };
+  platforms?: string[];
+  releases?: MarketplaceCatalogEntry[];
   hostVersionRange?: string;
+  runtime?: 'worker' | 'native-ui';
+  pluginApiVersion?: string;
+  uiApiVersion?: string;
+  trustLevel?: 'sandboxed' | 'trusted';
+  nativeUi?: unknown;
   workerRuntime?: 'pooled';
   executionApiVersion?: 1;
   permissions: string[];
@@ -29,6 +41,7 @@ export interface CommandSpec {
   command: string;
   args: string[];
   cwd?: string;
+  gitIndexFile?: string;
 }
 
 export interface CommandResult {
@@ -43,6 +56,8 @@ export interface CommandExecutor {
 export interface PackedPlugin {
   archive: string;
   sha256: string;
+  manifestSha256?: string;
+  signature?: MarketplaceCatalogEntry['signature'];
 }
 
 export interface MarketplacePublishResult {

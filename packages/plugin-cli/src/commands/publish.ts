@@ -1,6 +1,8 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { nativeReleaseCommit } from '../publish/native_release.js';
+import { isNativeManifest } from './native.js';
 import { validatePlugin } from './validate.js';
 import { packPlugin } from './pack.js';
 import { createCatalogEntry } from '../publish/catalog_entry.js';
@@ -41,9 +43,9 @@ export async function publish(options: PublishOptions): Promise<PublishResult> {
   if (!config.marketplace)
     throw new Error('PLUGIN_PUBLISH_CONFIG_INVALID: marketplace is required');
 
-  const manifest = await validatePlugin(rootPath);
+  const manifest = await validatePlugin(rootPath, { checkEntryFiles: false });
   const tag = `v${stringValue(manifest, 'version')}`;
-  const packed = await (options.pack ?? packPlugin)(rootPath);
+  const native = isNativeManifest(manifest);
   const executor = options.executor ?? processCommandExecutor;
   const commandPlan: string[] = [];
   const run = async (command: CommandSpec) => {
@@ -51,20 +53,51 @@ export async function publish(options: PublishOptions): Promise<PublishResult> {
     if (!options.dryRun) return executor.run(command);
     return { stdout: '', stderr: '' };
   };
-  if (!options.dryRun) {
+  if (!options.dryRun && !options.noPush) {
     if ((await ensureGitHubCredentials(executor)) === 'gh')
       commandPlan.push(displayCommand({ command: 'gh', args: ['auth', 'status'] }));
   }
-  const resolvedCommit = options.dryRun
-    ? 'HEAD'
-    : (await run({ command: 'git', args: ['rev-parse', 'HEAD'], cwd: rootPath })).stdout.trim();
+  let resolvedCommit = 'HEAD';
+  // Publish the exact production tree for both runtimes. A source HEAD can omit
+  // dist/ or include unrelated work from a development branch.
+  const staged = !options.pack || native;
+  const packed: PackedPlugin =
+    staged && !options.dryRun
+      ? await packPlugin(rootPath, async (staging) => {
+          resolvedCommit = await nativeReleaseCommit(rootPath, staging, tag, run);
+        })
+      : await (options.pack ?? packPlugin)(rootPath);
+  if (!staged && !options.dryRun)
+    resolvedCommit = (
+      await run({ command: 'git', args: ['rev-parse', 'HEAD'], cwd: rootPath })
+    ).stdout.trim();
+  if (staged && options.dryRun) {
+    commandPlan.push('git commit-tree <package-tree> -m "Release ' + tag + '"');
+    resolvedCommit = '<release-commit>';
+  }
+  const tagArgs = ['tag', '-a', tag, '-m', `Release ${tag}`, ...(staged ? [resolvedCommit] : [])];
   const catalogEntry = createCatalogEntry(manifest, config.repository, tag, resolvedCommit);
+  if (
+    config.releaseAsset &&
+    packed.manifestSha256 &&
+    /^https:\/\/github\.com\/[\w-]+\/[\w.-]+$/i.test(config.repository)
+  ) {
+    const asset = path.basename(packed.archive);
+    if (!/^[a-z0-9][a-z0-9._+-]{0,199}\.zip$/i.test(asset))
+      throw new Error('PLUGIN_PUBLISH_ASSET_NAME_INVALID');
+    catalogEntry.packageUrl =
+      config.repository.replace(/\.git$/, '') + '/releases/download/' + tag + '/' + asset;
+    catalogEntry.packageSha256 = packed.sha256;
+    catalogEntry.manifestSha256 = packed.manifestSha256;
+    catalogEntry.signature = packed.signature;
+    if (native) catalogEntry.platforms = [process.platform + '-' + process.arch];
+  }
 
   if (options.dryRun) {
     commandPlan.push(
       displayCommand({
         command: 'git',
-        args: ['tag', '-a', tag, '-m', `Release ${tag}`],
+        args: tagArgs,
         cwd: rootPath,
       })
     );
@@ -91,8 +124,8 @@ export async function publish(options: PublishOptions): Promise<PublishResult> {
     };
   }
 
-  await run({ command: 'git', args: ['tag', '-a', tag, '-m', `Release ${tag}`], cwd: rootPath });
-  if (options.noPush)
+  if (options.noPush) {
+    await run({ command: 'git', args: tagArgs, cwd: rootPath });
     return {
       tag,
       releaseAssetPath: packed.archive,
@@ -100,14 +133,7 @@ export async function publish(options: PublishOptions): Promise<PublishResult> {
       catalogEntry,
       commands: commandPlan,
     };
-
-  await run({ command: 'git', args: ['push', 'origin', tag], cwd: rootPath });
-  if (config.releaseAsset)
-    await run({
-      command: 'gh',
-      args: ['release', 'create', tag, packed.archive, '--title', tag],
-      cwd: rootPath,
-    });
+  }
   const providedWorkspace = options.catalogWorkspace;
   const workspace =
     providedWorkspace ?? (await fs.mkdtemp(path.join(os.tmpdir(), 'guyantools-marketplace-')));
@@ -121,6 +147,16 @@ export async function publish(options: PublishOptions): Promise<PublishResult> {
       workspace,
       executor,
       run,
+      async publishPackage() {
+        await run({ command: 'git', args: tagArgs, cwd: rootPath });
+        await run({ command: 'git', args: ['push', 'origin', tag], cwd: rootPath });
+        if (config.releaseAsset)
+          await run({
+            command: 'gh',
+            args: ['release', 'create', tag, packed.archive, '--title', tag],
+            cwd: rootPath,
+          });
+      },
     });
     return {
       tag,
@@ -137,7 +173,8 @@ export async function publish(options: PublishOptions): Promise<PublishResult> {
 
 function isHttpsUrl(value: string): boolean {
   try {
-    return new URL(value).protocol === 'https:';
+    const url = new URL(value);
+    return url.protocol === 'https:' && !url.username && !url.password && !url.search && !url.hash;
   } catch {
     return false;
   }

@@ -12,6 +12,7 @@ import UiCheckbox from '../../components/ui/UiCheckbox.vue';
 import UiSelect from '../../components/ui/UiSelect.vue';
 import UiTextarea from '../../components/ui/UiTextarea.vue';
 import UiButton from '../../components/ui/UiButton.vue';
+import type { InstalledPluginRecord } from '@/contracts/plugin_host';
 
 enableAutoUnmount(afterEach);
 afterEach(() => vi.unstubAllGlobals());
@@ -69,6 +70,36 @@ function fixture() {
   return { api, wrapper, listing, market, button };
 }
 describe('marketplace detail drawer', () => {
+  it('only switches from a local installation after confirmation and resets stale consent', async () => {
+    const { listing, wrapper, button } = fixture();
+    const installed = {
+      manifest: { id: 'demo', version: '1.2.0', runtime: 'worker', trustLevel: 'sandboxed' },
+      installSource: { type: 'local' },
+      updatedAt: 'first',
+    } as InstalledPluginRecord;
+    const release = {
+      ...listing.releases[0],
+      packageUrl: 'https://github.com/example/plugin/releases/download/v2/plugin.zip',
+      runtime: 'worker' as const,
+      trustLevel: 'sandboxed' as const,
+    };
+    await wrapper.setProps({ installed, listing: { ...listing, releases: [release] } });
+    expect(button('切换到市场版').props('disabled')).toBe(true);
+    wrapper
+      .findAllComponents(UiCheckbox)
+      .find((item) => item.text().includes('本地目录'))!
+      .vm.$emit('update:modelValue', true);
+    await flushPromises();
+    expect(button('切换到市场版').props('disabled')).toBe(false);
+    await button('切换到市场版').trigger('click');
+    expect(wrapper.emitted('install')?.[0]?.[2]).toEqual({
+      type: 'local',
+      version: '1.2.0',
+      updatedAt: 'first',
+    });
+    await wrapper.setProps({ installed: { ...installed, updatedAt: 'changed' } });
+    expect(button('切换到市场版').props('disabled')).toBe(true);
+  });
   it('labels provenance and loads screenshots only on request', async () => {
     const { wrapper, button, api } = fixture();
     expect(wrapper.text()).toContain('离线缓存');

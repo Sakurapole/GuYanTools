@@ -6,6 +6,8 @@ import { promisify } from 'node:util';
 import { buildPlugin } from './build.js';
 import { validatePlugin } from './validate.js';
 import { verifyBundledProcessFiles } from './bundled_processes.js';
+import { isNativeManifest, validateNativePlugin } from './native.js';
+import { buildNativePlugin } from './native_cargo.js';
 
 function signPackagePayload(
   pluginId: string,
@@ -18,9 +20,29 @@ function signPackagePayload(
   return crypto.sign(null, Buffer.from(payload), key).toString('base64');
 }
 
-export async function packPlugin(rootPath = process.cwd()) {
+export async function packPlugin(
+  rootPath = process.cwd(),
+  onStaged?: (staging: string) => Promise<void>
+) {
   const root = path.resolve(rootPath);
-  await buildPlugin(root);
+  const input = await validatePlugin(root, { checkEntryFiles: false });
+  const native = isNativeManifest(input);
+  if (native) await buildNativePlugin(root, { release: true });
+  else {
+    await buildPlugin(root);
+    if (input.nativeCore) await validatePlugin(root);
+  }
+  return packPreparedPlugin(root, onStaged);
+}
+
+/** Package an already built production tree, including multi-output splash builds. */
+export async function packPreparedPlugin(
+  rootPath: string,
+  onStaged?: (staging: string) => Promise<void>
+) {
+  const root = path.resolve(rootPath);
+  const input = await validatePlugin(root);
+  const native = isNativeManifest(input);
   const staging = await fs.mkdtemp(path.join(root, '.guyantools-pack-'));
   const copy = async (name: string) => {
     const source = path.join(root, name);
@@ -29,22 +51,50 @@ export async function packPlugin(rootPath = process.cwd()) {
       filter: async (sourcePath) => {
         if ((await fs.lstat(sourcePath)).isSymbolicLink())
           throw new Error(`PLUGIN_PACK_SYMLINK: ${path.relative(root, sourcePath)}`);
-        return !sourcePath.split(path.sep).includes('node_modules') && !sourcePath.endsWith('.map');
+        return (
+          !path.relative(root, sourcePath).split(path.sep).includes('node_modules') &&
+          !sourcePath.endsWith('.map')
+        );
       },
     });
   };
   try {
-    await copy('dist');
-    const sourceManifest = JSON.parse(
-      await fs.readFile(path.join(root, 'guyantools.plugin.json'), 'utf8')
-    ) as Record<string, any>;
-    if (sourceManifest.bundledProcesses) await copy('bin');
-    await fs.copyFile(
-      path.join(staging, 'dist', 'guyantools.plugin.json'),
-      path.join(staging, 'guyantools.plugin.json')
-    );
+    if (native) {
+      const manifest = await validateNativePlugin(root);
+      const { $schema: _schema, ...production } = manifest;
+      await fs.writeFile(
+        path.join(staging, 'guyantools.plugin.json'),
+        JSON.stringify(production, null, 2) + '\n'
+      );
+      for (const entry of new Set(Object.values(manifest.nativeUi.entry))) await copy(entry);
+    } else {
+      await copy('dist');
+      if (input.bundledProcesses) {
+        const tools = Object.values(input.bundledProcesses) as {
+          platforms: Record<string, string>;
+        }[];
+        await verifyBundledProcessFiles(root, input, { requireHashes: true });
+        for (const entry of new Set(tools.flatMap((tool) => Object.values(tool.platforms))))
+          await copy(entry);
+      }
+      if (input.contributes?.splashAnimations?.some((item: { entry?: string }) => item.entry))
+        await copy('splash');
+      if (input.nativeCore) {
+        const artifacts = input.nativeCore.artifacts as Record<string, { path: string }>;
+        for (const entry of new Set(Object.values(artifacts).map((artifact) => artifact.path)))
+          await copy(entry);
+      }
+      await fs.writeFile(
+        path.join(staging, 'guyantools.plugin.json'),
+        JSON.stringify(input, null, 2) + '\n'
+      );
+    }
     const manifest = await validatePlugin(staging);
-    await verifyBundledProcessFiles(staging, manifest, { requireHashes: true });
+    const manifestSha256 = crypto
+      .createHash('sha256')
+      .update(await fs.readFile(path.join(staging, 'guyantools.plugin.json')))
+      .digest('hex');
+    if (!native) await verifyBundledProcessFiles(staging, manifest, { requireHashes: true });
     for (const optional of ['README.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md']) {
       try {
         await fs.access(path.join(root, optional));
@@ -79,7 +129,7 @@ export async function packPlugin(rootPath = process.cwd()) {
           pluginId: manifest.id,
           version: manifest.version,
           packageSha256: hash,
-          algorithm: 'ed25519',
+          algorithm: 'ed25519' as const,
           publicKey: crypto
             .createPublicKey(privateKeyPem)
             .export({ type: 'spki', format: 'pem' })
@@ -101,12 +151,22 @@ export async function packPlugin(rootPath = process.cwd()) {
         {
           id: manifest.id,
           version: manifest.version,
+          manifestSha256,
           hostVersionRange: manifest.hostVersionRange,
+          ...(native
+            ? {
+                name: manifest.displayName,
+                runtime: manifest.runtime,
+                trustLevel: manifest.trustLevel,
+                nativeUi: manifest.nativeUi,
+                pluginApiVersion: manifest.pluginApiVersion,
+              }
+            : {}),
           workerRuntime: manifest.workerRuntime,
           executionApiVersion: manifest.executionApiVersion,
           permissions: manifest.permissions ?? [],
           capabilities: manifest.capabilities ?? [],
-          bundledProcesses: manifest.bundledProcesses ?? {},
+          ...(!native ? { bundledProcesses: manifest.bundledProcesses ?? {} } : {}),
           dependencies: manifest.dependencies ?? [],
           archive: path.basename(archive),
           sha256: hash,
@@ -125,8 +185,24 @@ export async function packPlugin(rootPath = process.cwd()) {
         2
       )}\n`
     );
-    return { archive, sha256: hash, signed: Boolean(signaturePayload) };
+    await onStaged?.(staging);
+    return {
+      archive,
+      sha256: hash,
+      manifestSha256,
+      signed: Boolean(signaturePayload),
+      signature: signaturePayload && {
+        algorithm: signaturePayload.algorithm,
+        publicKey: signaturePayload.publicKey,
+        signature: signaturePayload.signature,
+        signedAt: signaturePayload.signedAt,
+      },
+    };
   } finally {
     await fs.rm(staging, { recursive: true, force: true });
   }
+}
+export async function packNativePlugin(rootPath = process.cwd()) {
+  await validateNativePlugin(rootPath, { checkEntryFiles: false });
+  return packPlugin(rootPath);
 }

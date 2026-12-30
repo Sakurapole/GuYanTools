@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import { createPrivateKey, createPublicKey, sign, verify } from 'node:crypto';
 import path from 'node:path';
 import { displayCommand } from './github_release.js';
 import type {
@@ -17,6 +18,7 @@ interface MarketplaceCatalog {
   name: string;
   plugins: MarketplaceCatalogEntry[];
   generatedAt?: string;
+  signature?: MarketplaceCatalogEntry['signature'];
 }
 
 export interface MarketplaceUpdateOptions {
@@ -27,7 +29,30 @@ export interface MarketplaceUpdateOptions {
   catalogEntry: MarketplaceCatalogEntry;
   workspace: string;
   executor: CommandExecutor;
+  publishPackage?: () => Promise<void>;
   run(command: CommandSpec): Promise<CommandResult>;
+}
+
+/** Merge only one identity. Never retag a version or erase its rollback history. */
+export function mergeRelease(catalog: MarketplaceCatalog, entry: MarketplaceCatalogEntry) {
+  if (
+    !/^[a-z0-9][a-z0-9.-]*$/.test(entry.id) ||
+    !/^\d+\.\d+\.\d+(?:-[a-z0-9.-]+)?(?:\+[a-z0-9.-]+)?$/iu.test(entry.version) ||
+    entry.releases !== undefined
+  )
+    throw new Error('PLUGIN_PUBLISH_IDENTITY_INVALID');
+  const index = catalog.plugins.findIndex((plugin) => plugin.id === entry.id);
+  if (index === -1) {
+    catalog.plugins.push(entry);
+    return;
+  }
+  const { releases = [], ...current } = catalog.plugins[index];
+  if (current.repository !== entry.repository)
+    throw new Error('PLUGIN_PUBLISH_REPOSITORY_MISMATCH: ' + entry.id);
+  if ([current, ...releases].some((release) => release.version === entry.version))
+    throw new Error('PLUGIN_PUBLISH_VERSION_EXISTS: ' + entry.id + '@' + entry.version);
+  if (releases.length >= 100) throw new Error('PLUGIN_PUBLISH_HISTORY_LIMIT: ' + entry.id);
+  catalog.plugins[index] = { ...entry, releases: [current, ...releases] };
 }
 
 export async function updateMarketplaceCatalog(
@@ -64,13 +89,63 @@ export async function updateMarketplaceCatalog(
       );
   }
 
-  const index = catalog.plugins.findIndex((plugin) => plugin.id === options.catalogEntry.id);
-  if (index === -1) catalog.plugins.push(options.catalogEntry);
-  else catalog.plugins[index] = options.catalogEntry;
-  await fs.writeFile(catalogPath, `${JSON.stringify(catalog, null, 2)}\n`);
+  const entry = options.catalogEntry;
+  const { signature, ...original } = catalog;
+  if (signature) {
+    const key = createPublicKey(signature.publicKey);
+    if (
+      signature.algorithm !== 'ed25519' ||
+      key.asymmetricKeyType !== 'ed25519' ||
+      !verify(
+        null,
+        Buffer.from(JSON.stringify(original)),
+        key,
+        Buffer.from(signature.signature, 'base64')
+      )
+    )
+      throw new Error('PLUGIN_PUBLISH_CATALOG_SIGNATURE_INVALID');
+    if (!entry.signature || !entry.packageUrl || !entry.packageSha256)
+      throw new Error(
+        'PLUGIN_PUBLISH_SIGNED_RELEASE_REQUIRED: set GUYANTOOLS_PLUGIN_SIGNING_KEY and releaseAsset'
+      );
+  }
+  mergeRelease(catalog, options.catalogEntry);
+  catalog.generatedAt = new Date().toISOString();
+  const proposal = signature && options.catalogMode === 'pull-request';
+  const files: string[] = [];
+  const write = async (file: string, value: unknown) => {
+    const target = path.join(options.workspace, file);
+    await fs.mkdir(path.dirname(target), { recursive: true });
+    await fs.writeFile(target, JSON.stringify(value, null, 2) + '\n');
+    files.push(file);
+  };
+  if (proposal) {
+    // Only the catalog owner can sign a new index. A PR proposes a single reviewed version.
+    await write('submissions/' + entry.id + '-' + entry.version + '.json', entry);
+  } else {
+    if (signature) {
+      const pem = process.env.GUYANTOOLS_CATALOG_SIGNING_KEY;
+      if (!pem) throw new Error('PLUGIN_PUBLISH_SIGNED_CATALOG_REQUIRES_SIGNER');
+      const key = createPrivateKey(pem);
+      if (!createPublicKey(key).equals(createPublicKey(signature.publicKey)))
+        throw new Error('PLUGIN_PUBLISH_CATALOG_SIGNER_MISMATCH');
+      delete catalog.signature;
+      catalog.signature = {
+        ...signature,
+        signedAt: new Date().toISOString(),
+        signature: sign(null, Buffer.from(JSON.stringify(catalog)), key).toString('base64'),
+      };
+      await write(
+        'plugins/' + entry.id + '.json',
+        catalog.plugins.find((item) => item.id === entry.id)
+      );
+    }
+    await write('catalog.json', catalog);
+  }
+  await options.publishPackage?.();
 
   if (options.catalogMode === 'direct') {
-    await options.run({ command: 'git', args: ['add', 'catalog.json'], cwd: options.workspace });
+    await options.run({ command: 'git', args: ['add', ...files], cwd: options.workspace });
     await options.run({
       command: 'git',
       args: ['commit', '-m', `Publish ${options.catalogEntry.id} ${options.catalogEntry.version}`],
@@ -90,7 +165,7 @@ export async function updateMarketplaceCatalog(
     args: ['checkout', '-b', publishBranch],
     cwd: options.workspace,
   });
-  await options.run({ command: 'git', args: ['add', 'catalog.json'], cwd: options.workspace });
+  await options.run({ command: 'git', args: ['add', ...files], cwd: options.workspace });
   await options.run({
     command: 'git',
     args: ['commit', '-m', `Publish ${options.catalogEntry.id} ${options.catalogEntry.version}`],
@@ -115,7 +190,9 @@ export async function updateMarketplaceCatalog(
       '--title',
       `Publish ${options.catalogEntry.id} ${options.catalogEntry.version}`,
       '--body',
-      `Publish ${options.catalogEntry.id} ${options.catalogEntry.version}.`,
+      proposal
+        ? `Review ${entry.id} ${entry.version} and sign the marketplace index after verification.`
+        : `Publish ${entry.id} ${entry.version}.`,
     ],
     cwd: options.workspace,
   });

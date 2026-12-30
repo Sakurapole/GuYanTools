@@ -10,6 +10,7 @@ import type {
 } from '@/contracts/plugin_marketplace_management';
 import { PluginPermissionManager, HOST_VERSION, PLUGIN_API_VERSION } from './permission_manager';
 import { verifyCatalogSignature } from './plugin_signature';
+import { validatePackageUrl } from './marketplace_package';
 
 // Host-only validation hook. It cannot be supplied by a JSON catalog or IPC caller.
 export const recheckMarketplaceInstall = Symbol('recheckMarketplaceInstall');
@@ -144,6 +145,29 @@ export function validateRelease(entry: CatalogEntry) {
   for (const digest of [entry.packageSha256, entry.manifestSha256])
     if (digest !== undefined && (typeof digest !== 'string' || !/^[a-f0-9]{64}$/i.test(digest)))
       fail();
+  if (entry.packageUrl !== undefined) {
+    validatePackageUrl(entry);
+    if (
+      !['native-ui', 'worker'].includes(entry.runtime ?? '') ||
+      (entry.runtime === 'worker' && entry.trustLevel !== 'sandboxed') ||
+      (entry.workerRuntime !== undefined && entry.workerRuntime !== 'pooled') ||
+      (entry.executionApiVersion !== undefined && entry.executionApiVersion !== 1) ||
+      (entry.runtime === 'native-ui' &&
+        (entry.workerRuntime !== undefined || entry.executionApiVersion !== undefined)) ||
+      !entry.hostVersionRange ||
+      !entry.pluginApiVersion
+    )
+      fail();
+  }
+  if (
+    entry.platforms !== undefined &&
+    (!Array.isArray(entry.platforms) ||
+      !entry.platforms.length ||
+      entry.platforms.some(
+        (platform) => typeof platform !== 'string' || !/^[a-z0-9]+-[a-z0-9]+$/.test(platform)
+      ))
+  )
+    fail();
   if (
     entry.publishedAt !== undefined &&
     (typeof entry.publishedAt !== 'string' || !Number.isFinite(Date.parse(entry.publishedAt)))
@@ -186,6 +210,12 @@ export function releaseInfo(entry: CatalogEntry): MarketplaceRelease {
   } catch {
     status = 'incompatible';
   }
+  if (
+    (entry.platforms && !entry.platforms.includes(process.platform + '-' + process.arch)) ||
+    (entry.runtime && !['worker', 'native-ui'].includes(entry.runtime)) ||
+    (entry.nativeUi && !entry.nativeUi.entry[process.platform])
+  )
+    status = 'incompatible';
   const pre = parts(entry.version)?.[4];
   return {
     ...entry,

@@ -1,3 +1,4 @@
+import { validateNativeUi } from '@guyantools/plugin-sdk';
 import {
   catalogEntries,
   catalogSigner,
@@ -12,6 +13,38 @@ import type {
 } from '@/contracts/plugin_host';
 
 export type MarketplaceFetcher = (url: string, ref: string) => Promise<string>;
+
+const defaultMarketplaceFetcher: MarketplaceFetcher = async (url, ref) => {
+  const source = httpsAddress(url);
+  const github =
+    source.hostname === 'github.com' && source.pathname.match(/^\/([^/]+)\/([^/]+)(?:\/|$)/);
+  const target = github
+    ? `https://raw.githubusercontent.com/${github[1]}/${github[2].replace(/\.git$/, '')}/${encodeURIComponent(ref)}/catalog.json`
+    : url;
+  const response = await fetch(target, {
+    signal: AbortSignal.timeout(30_000),
+    credentials: 'omit',
+  });
+  if (!response.ok || !response.body) {
+    await response.body?.cancel();
+    throw new Error(`PLUGIN_MARKETPLACE_FETCH_FAILED: ${response.status}`);
+  }
+  const reader = response.body.getReader();
+  const parts: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const part = await reader.read();
+      if (part.done) break;
+      total += part.value.byteLength;
+      if (total > 8 * 1024 * 1024) fail('catalog exceeds 8 MiB');
+      parts.push(part.value);
+    }
+  } finally {
+    await reader.cancel().catch((): void => undefined);
+  }
+  return Buffer.concat(parts).toString('utf8');
+};
 
 function sha256(value: string) {
   return crypto.createHash('sha256').update(value).digest('hex');
@@ -68,6 +101,22 @@ export function validateMarketplaceCatalog(value: unknown): asserts value is Mar
     if (!Array.isArray(entry.permissions) || !Array.isArray(entry.capabilities)) {
       fail(`plugin ${entry.id} must declare permission and capability summaries`);
     }
+    const native = entry.runtime === 'native-ui';
+    if (native) {
+      if (entry.trustLevel !== 'trusted' || !entry.permissions.includes('ui.native-window'))
+        fail(`plugin ${entry.id} native metadata is incomplete`);
+      try {
+        validateNativeUi(entry.nativeUi);
+      } catch {
+        fail(`plugin ${entry.id} nativeUi is invalid`);
+      }
+    } else if (
+      entry.nativeUi !== undefined ||
+      entry.trustLevel === 'trusted' ||
+      entry.permissions.includes('ui.native-window')
+    ) {
+      fail(`plugin ${entry.id} requires native runtime metadata`);
+    }
     validateRelease(plugin);
   }
 }
@@ -75,7 +124,7 @@ export function validateMarketplaceCatalog(value: unknown): asserts value is Mar
 export class MarketplaceResolver {
   private readonly cache = new Map<string, MarketplaceCacheRecord>();
 
-  constructor(private readonly fetchCatalog: MarketplaceFetcher) {}
+  constructor(private readonly fetchCatalog: MarketplaceFetcher = defaultMarketplaceFetcher) {}
 
   async refresh(input: { id: string; url: string; ref: string }): Promise<MarketplaceCacheRecord> {
     let parsed: URL;

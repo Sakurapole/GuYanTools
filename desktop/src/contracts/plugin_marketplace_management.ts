@@ -33,6 +33,8 @@ export interface MarketplaceSelection {
 export interface MarketplaceInstallRequest extends MarketplaceSelection {
   approvedPermissions: PluginPermission[];
   confirmDowngrade?: boolean;
+  /** Explicitly replace only the local registration displayed in the confirmation. */
+  switchFrom?: { type: 'local' | 'zip'; version: string; updatedAt: string };
 }
 export interface MarketplaceFeedback extends MarketplaceSelection {
   kind: 'rating' | 'feedback' | 'error';

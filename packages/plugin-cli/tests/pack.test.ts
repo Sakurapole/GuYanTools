@@ -67,6 +67,35 @@ describe('plugin pack', () => {
     expect(await fs.readdir(root)).not.toContain('signature.json');
   });
 
+  it('includes declared native cores in pooled worker packages and checks their hashes', async () => {
+    const root = await createPackFixture();
+    const manifestPath = path.join(root, 'guyantools.plugin.json');
+    const manifest = JSON.parse(await fs.readFile(manifestPath, 'utf8'));
+    const relative = 'native/win32-x64-msvc/core.exe';
+    const artifact = path.join(root, relative);
+    const contents = Buffer.from('test native artifact');
+    await fs.mkdir(path.dirname(artifact), { recursive: true });
+    await fs.writeFile(artifact, contents);
+    manifest.permissions.push('native.execute');
+    manifest.nativeCore = {
+      engine: 'native-process',
+      protocolVersion: 1,
+      methods: ['stats.summary'],
+      artifacts: {
+        'win32-x64-msvc': {
+          path: relative,
+          sha256: crypto.createHash('sha256').update(contents).digest('hex'),
+        },
+      },
+    };
+    await fs.writeFile(manifestPath, JSON.stringify(manifest));
+
+    const { archive } = await packPlugin(root);
+    expect(execFileSync('tar', ['-tf', archive], { encoding: 'utf8' })).toContain(relative);
+    await fs.writeFile(artifact, 'changed artifact');
+    await expect(validatePlugin(root)).rejects.toThrow('PLUGIN_NATIVE_CORE_HASH_MISMATCH');
+  });
+
   it('signs the actual archive hash and publishes the same signature in the catalog', async () => {
     const root = await createPackFixture();
     const { privateKey } = crypto.generateKeyPairSync('ed25519');

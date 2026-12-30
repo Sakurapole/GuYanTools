@@ -160,9 +160,7 @@ export class MarketplaceManagementService implements PluginMarketplaceManagement
     }
     const installed = this.deps.installed();
     for (const listing of listings.values()) {
-      const current = installed.find(
-        (item) => item.manifest.id === listing.pluginId && item.installSource.marketplaceId === id
-      );
+      const current = installed.find((item) => item.manifest.id === listing.pluginId);
       if (current)
         for (const release of listing.releases)
           release.downgrade = compareReleases(release.version, current.manifest.version) < 0;
@@ -174,6 +172,8 @@ export class MarketplaceManagementService implements PluginMarketplaceManagement
       listing.recommended = candidate.version;
       listing.updateAvailable =
         !!current &&
+        current.installSource.type === 'marketplace' &&
+        current.installSource.marketplaceId === id &&
         (!current.installSource.url || current.installSource.url === candidate.repository) &&
         !listing.policy.locked &&
         compareReleases(candidate.version, current.manifest.version) > 0;
@@ -252,17 +252,39 @@ export class MarketplaceManagementService implements PluginMarketplaceManagement
     return { market, listing, release };
   }
 
-  private checkInstall(id: string, release: MarketplaceRelease, confirmDowngrade = false) {
+  private checkInstall(
+    id: string,
+    release: MarketplaceRelease,
+    confirmDowngrade = false,
+    switchFrom?: MarketplaceInstallRequest['switchFrom']
+  ) {
     if (release.compatibility === 'incompatible') fail('INCOMPATIBLE');
     const current = this.deps.installed().find((item) => item.manifest.id === release.id);
-    if (!current) return;
-    if (
-      current.installSource.type !== 'marketplace' ||
-      current.installSource.marketplaceId !== id ||
-      (current.installSource.url && current.installSource.url !== release.repository)
+    if (switchFrom !== undefined) {
+      if (
+        !current ||
+        !switchFrom ||
+        !['local', 'zip'].includes(switchFrom.type) ||
+        current.installSource.type !== switchFrom.type ||
+        current.manifest.version !== switchFrom.version ||
+        current.updatedAt !== switchFrom.updatedAt ||
+        !release.packageUrl ||
+        current.manifest.runtime !== release.runtime ||
+        current.manifest.trustLevel !== release.trustLevel
+      )
+        fail('SOURCE_CONFLICT');
+    } else if (
+      current &&
+      (current.installSource.type !== 'marketplace' ||
+        current.installSource.marketplaceId !== id ||
+        (current.installSource.url && current.installSource.url !== release.repository))
     )
       fail('SOURCE_CONFLICT');
-    if (!confirmDowngrade && compareReleases(release.version, current.manifest.version) < 0)
+    if (
+      current &&
+      !confirmDowngrade &&
+      compareReleases(release.version, current.manifest.version) < 0
+    )
       fail('DOWNGRADE_CONFIRM_REQUIRED');
   }
   // This object goes directly to the host installer. Only plain catalog data is exposed to the UI.
@@ -277,6 +299,8 @@ export class MarketplaceManagementService implements PluginMarketplaceManagement
     const before = current && {
       version: current.manifest.version,
       enabled: current.enabled,
+      updatedAt: current.updatedAt,
+      source: JSON.stringify(current.installSource),
       permissions: [...current.approvedPermissions],
     };
     return {
@@ -298,7 +322,12 @@ export class MarketplaceManagementService implements PluginMarketplaceManagement
         const { policy } = selected.listing;
         if (policy.locked && !matches(release, policy)) fail('VERSION_LOCKED');
         const active = this.deps.installed().find((item) => item.manifest.id === pluginId);
-        if (active?.manifest.version !== before?.version || active?.enabled !== before?.enabled)
+        if (
+          active?.manifest.version !== before?.version ||
+          active?.enabled !== before?.enabled ||
+          active?.updatedAt !== before?.updatedAt ||
+          JSON.stringify(active?.installSource) !== before?.source
+        )
           fail('INSTALLATION_CHANGED');
         if (
           grants.some(
@@ -343,7 +372,12 @@ export class MarketplaceManagementService implements PluginMarketplaceManagement
   private async installSelected(input: MarketplaceInstallRequest, automatic: boolean) {
     const { market, listing, release } = await this.selection(input);
     if (listing.policy.locked && !matches(release, listing.policy)) fail('VERSION_LOCKED');
-    this.checkInstall(input.marketplaceId, release, input.confirmDowngrade === true);
+    this.checkInstall(
+      input.marketplaceId,
+      release,
+      input.confirmDowngrade === true,
+      input.switchFrom
+    );
     if (
       !Array.isArray(input.approvedPermissions) ||
       input.approvedPermissions.some((p) => !release.permissions?.includes(p))

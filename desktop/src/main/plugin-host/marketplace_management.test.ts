@@ -102,6 +102,69 @@ async function setup(catalog: unknown = body) {
 }
 
 describe('marketplace governance', () => {
+  it.each(['local', 'zip'] as const)(
+    'requires a fresh explicit %s switch, never carrying over grants',
+    async (type) => {
+      const entry = {
+        ...latest,
+        repository: 'https://github.com/example/tools',
+        runtime: 'worker',
+        trustLevel: 'sandboxed',
+        manifestSha256: 'f'.repeat(64),
+        packageUrl: 'https://github.com/example/tools/releases/download/v1.0.2/demo.zip',
+      };
+      const { service, selection, current, install } = await setup({ ...body, plugins: [entry] });
+      current.installSource = { type, value: 'C:/plugins/demo' };
+      current.manifest.runtime = 'worker';
+      current.manifest.trustLevel = 'sandboxed';
+      current.updatedAt = '2026-01-01';
+      current.approvedPermissions = ['storage.self'];
+      const switchFrom = { type, version: current.manifest.version, updatedAt: current.updatedAt };
+      const request = { ...selection, approvedPermissions: [] as PluginPermission[] };
+      await expect(service.installMarketplaceRelease(request)).rejects.toThrow('SOURCE_CONFLICT');
+      await expect(
+        service.installMarketplaceRelease({
+          ...request,
+          switchFrom: { ...switchFrom, updatedAt: 'stale' },
+        })
+      ).rejects.toThrow('SOURCE_CONFLICT');
+      expect((await service.getMarketplaceOverview(input.id)).listings[0].updateAvailable).toBe(
+        false
+      );
+      await service.installMarketplaceRelease({ ...request, switchFrom });
+      expect(install).toHaveBeenCalledWith(input.id, expect.objectContaining({ id: entry.id }), []);
+      const recheck = install.mock.calls[0][1][recheckMarketplaceInstall];
+      current.installSource = { type: 'builtin' };
+      await expect(recheck([])).rejects.toThrow('INSTALLATION_CHANGED');
+      await expect(service.installMarketplaceRelease({ ...request, switchFrom })).rejects.toThrow(
+        'SOURCE_CONFLICT'
+      );
+    }
+  );
+
+  it('requires Release URLs to belong to the pinned repository, tag and both digests', () => {
+    const entry = {
+      ...latest,
+      repository: 'https://github.com/example/tools',
+      runtime: 'worker',
+      trustLevel: 'sandboxed',
+      manifestSha256: 'f'.repeat(64),
+      packageUrl: 'https://github.com/example/tools/releases/download/v1.0.2/demo.zip',
+    };
+    for (const patch of [
+      { ref: 'other' },
+      { packageSha256: undefined as string | undefined },
+      { manifestSha256: undefined as string | undefined },
+      { packageUrl: entry.packageUrl + '?download' },
+      { packageUrl: 'http://example.com/demo.zip' },
+      { repository: 'https://github.com/example/another' },
+      { platforms: ['win32'] },
+      { resolvedCommit: 'f'.repeat(8) },
+    ])
+      expect(() =>
+        validateMarketplaceCatalog({ ...body, plugins: [{ ...entry, ...patch }] })
+      ).toThrow('INVALID');
+  });
   it('orders prereleases, groups pinned releases and reports catalog provenance', async () => {
     const { service, network } = await setup();
     const view = await service.getMarketplaceOverview(input.id);

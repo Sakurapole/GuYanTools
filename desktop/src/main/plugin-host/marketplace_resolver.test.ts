@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { MarketplaceResolver, validateMarketplaceCatalog } from './marketplace_resolver';
 import type { PluginCapabilityDeclaration, PluginPermission } from '@/contracts/plugin_host';
 
@@ -22,6 +22,55 @@ const catalog = {
 };
 
 describe('marketplace resolver', () => {
+  it('loads pinned GitHub catalogs and retains the previous cache on an oversized response', async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify(catalog)))
+      .mockResolvedValueOnce(new Response(new Uint8Array(8 * 1024 * 1024 + 1)));
+    vi.stubGlobal('fetch', fetcher);
+    try {
+      const resolver = new MarketplaceResolver();
+      const input = { id: 'official', url: 'https://github.com/example/market.git', ref: 'main' };
+      const first = await resolver.refresh(input);
+      expect(fetcher).toHaveBeenCalledWith(
+        'https://raw.githubusercontent.com/example/market/main/catalog.json',
+        expect.objectContaining({ credentials: 'omit', signal: expect.any(AbortSignal) })
+      );
+      expect(await resolver.refresh(input)).toEqual({ ...first, fromCache: true });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+  it('requires a matching runtime, permission and safe platform metadata for native tools', () => {
+    const test = (patch: Record<string, unknown>) => () =>
+      validateMarketplaceCatalog({
+        ...catalog,
+        plugins: [
+          {
+            ...catalog.plugins[0],
+            runtime: 'native-ui',
+            trustLevel: 'trusted',
+            permissions: ['ui.native-window'],
+            nativeUi: {
+              backend: 'slint',
+              tokensVersion: '1.0.0',
+              protocolVersion: 1,
+              entry: { win32: 'bin/app.exe' },
+              windows: [{ id: 'main', role: 'tool-window' }],
+            },
+            ...patch,
+          },
+        ],
+      });
+    expect(test({})).not.toThrow();
+    for (const invalid of [
+      { runtime: 'worker' },
+      { trustLevel: 'sandboxed' },
+      { nativeUi: {} },
+      { permissions: [] as PluginPermission[] },
+    ])
+      expect(test(invalid)).toThrow('PLUGIN_MARKETPLACE_INVALID');
+  });
   it('validates pinned HTTPS plugin sources', () => {
     expect(() =>
       validateMarketplaceCatalog({
