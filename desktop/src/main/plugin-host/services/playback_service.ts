@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import type { PlaybackRequest, PlaybackSource, PlaybackState } from '@/contracts/plugin_media';
+import type { MusicReplayGain } from '@/contracts/music';
 import {
   SharedPlaybackOutput,
+  type PlaybackAnalysisFrame,
   type PlaybackOutput,
   type PlaybackSample,
   type PlaybackStream,
@@ -18,6 +20,7 @@ export type { PlaybackContext } from './playback_source';
 export const PLAYBACK_STATE_CHANNEL = 'plugin-runtime:media:playback-state';
 export interface PlaybackHooks extends PlaybackSources {
   send(runtimeId: number, channel: typeof PLAYBACK_STATE_CHANNEL, state: PlaybackState): void;
+  analysis?(runtimeId: number, frame: PlaybackAnalysisFrame): void;
   /** Optional if the activation manager uses hasActivePlayback directly. */
   lease?(runtimeId: number, active: boolean): void;
   output?: PlaybackOutput;
@@ -34,6 +37,16 @@ type Player = {
   watchdog?: ReturnType<typeof setTimeout>;
   leased: boolean;
 };
+
+interface HostPlaybackSource {
+  replayGain?: MusicReplayGain;
+  prepared?: AuthorizedAudio;
+  initialPosition?: number;
+}
+
+function initialPosition(value?: number) {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0;
+}
 
 function requireInput(ok: unknown): asserts ok {
   if (!ok) throw new Error('PLAYBACK_INVALID_REQUEST');
@@ -69,6 +82,11 @@ export class PlaybackService {
     return this.output.processId;
   }
 
+  getRuntimeOutputEngine(runtimeId: number) {
+    const focus = this.focus;
+    return focus?.owner.runtimeId === runtimeId ? focus.stream?.engine : undefined;
+  }
+
   hasActivePlayback(pluginId: string) {
     return [...this.players.values()].some((p) => p.owner.pluginId === pluginId && p.leased);
   }
@@ -81,7 +99,50 @@ export class PlaybackService {
     }
   }
 
-  async handle(ctx: PlaybackContext, request: PlaybackRequest): Promise<PlaybackState> {
+  prepareAudio(
+    context: PlaybackContext,
+    source: PlaybackSource,
+    replayGain?: MusicReplayGain,
+    signal?: AbortSignal
+  ): Promise<AuthorizedAudio> {
+    return resolvePlaybackSource(
+      this.hooks,
+      {
+        ...context,
+        assertPermission(permission) {
+          signal?.throwIfAborted();
+          context.assertPermission(permission);
+        },
+      },
+      source,
+      signal
+    ).then((audio) => ({ ...audio, replayGain }));
+  }
+
+  preloadNext(ctx: PlaybackContext, playerId: string, audio: AuthorizedAudio) {
+    const player = this.focus;
+    if (
+      !player ||
+      player.state.playerId !== playerId ||
+      player.owner.runtimeId !== ctx.runtimeId ||
+      player.owner.pluginId !== ctx.pluginId ||
+      player.owner.workspaceId !== ctx.workspaceId
+    )
+      return false;
+    return player.stream?.preloadNext?.(audio) ?? false;
+  }
+
+  pauseOutputs() {
+    for (const player of this.players.values()) {
+      if (player.stream) this.pause(player);
+    }
+  }
+
+  async handle(
+    ctx: PlaybackContext,
+    request: PlaybackRequest,
+    hostSource?: HostPlaybackSource
+  ): Promise<PlaybackState> {
     requireInput(
       !this.closed &&
         request &&
@@ -114,7 +175,7 @@ export class PlaybackService {
           sourceRevision: 1,
           sequence: 0,
           status: 'loading',
-          position: 0,
+          position: initialPosition(hostSource?.initialPosition),
           seekable: false,
           rate: 1,
           volume,
@@ -124,7 +185,7 @@ export class PlaybackService {
       };
       this.players.set(player.state.playerId, player);
       try {
-        return await this.load(player);
+        return await this.load(player, hostSource);
       } catch (error) {
         this.release(player);
         throw error;
@@ -170,11 +231,11 @@ export class PlaybackService {
         this.publish(p, {
           status: 'loading',
           sourceRevision: p.state.sourceRevision + 1,
-          position: 0,
+          position: initialPosition(hostSource?.initialPosition),
           duration: undefined,
           seekable: false,
         });
-        return this.load(p);
+        return this.load(p, hostSource);
       }
       case 'play': {
         if (p.stream) return { ...p.state };
@@ -230,7 +291,7 @@ export class PlaybackService {
     }
   }
 
-  private async load(p: Player) {
+  private async load(p: Player, hostSource?: HostPlaybackSource) {
     if (!this.players.has(p.state.playerId)) throw new Error('PLAYBACK_RUNTIME_LOST');
     p.authorization = new AbortController();
     const { signal } = p.authorization;
@@ -247,7 +308,11 @@ export class PlaybackService {
       // Ignore in-flight network results immediately on cancellation. The network
       // service owns its bounded request and enforces its own timeout.
       const audio = await Promise.race([
-        resolvePlaybackSource(this.hooks, context, p.source),
+        hostSource?.prepared ??
+          resolvePlaybackSource(this.hooks, context, p.source).then((audio) => {
+            if (hostSource?.replayGain) audio.replayGain = hostSource.replayGain;
+            return audio;
+          }),
         new Promise<never>((_, reject) =>
           signal.addEventListener('abort', () => reject(signal.reason), { once: true })
         ),
@@ -273,8 +338,14 @@ export class PlaybackService {
       const ready = this.publish(p, { status: 'ready' });
       if (!current()) throw new Error('PLAYBACK_RUNTIME_LOST');
       return ready;
-    } catch {
+    } catch (error) {
       if (!current()) throw new Error('PLAYBACK_CANCELLED');
+      if (!process.env.VITEST) {
+        const reason = error instanceof Error ? error.message : String(error);
+        console.warn(
+          `[playback] source authorization failed (${p.owner.pluginId}, ${p.source.kind}): ${reason}`
+        );
+      }
       this.fail(p, 'PLAYBACK_SOURCE_DENIED');
       throw new Error('PLAYBACK_SOURCE_DENIED');
     }
@@ -288,6 +359,10 @@ export class PlaybackService {
       return;
     }
     if (sample.type === 'error') return this.fail(p, sample.code);
+    if (sample.type === 'analysis') {
+      this.hooks.analysis?.(p.owner.runtimeId, sample.analysis);
+      return;
+    }
     if (sample.type === 'device-change') return this.pause(p, 'device-change');
     const { position, duration, seekable } = sample;
     if (

@@ -42,7 +42,7 @@ function validatePreviewCredential(source: URL, credential: PluginCredentialRefe
   }
 }
 
-function runProcess(command: 'ffprobe' | 'ffmpeg', args: string[]) {
+function runProcess(command: 'ffprobe' | 'ffmpeg', args: string[], track: (pid: number) => void) {
   return new Promise<string>((resolve, reject) => {
     const child = spawn(command, args, {
       shell: false,
@@ -51,6 +51,7 @@ function runProcess(command: 'ffprobe' | 'ffmpeg', args: string[]) {
     });
     let stdout = '';
     let stderr = '';
+    if (child.pid) track(child.pid);
     child.stdout.on('data', (chunk) => {
       stdout += String(chunk);
     });
@@ -80,10 +81,29 @@ export class MediaService {
 
   constructor(
     private readonly grants: FileGrantService,
-    private readonly run: ProcessRunner = runProcess,
+    private readonly runner?: ProcessRunner,
     private readonly fetcher: PreviewFetcher = globalThis.fetch.bind(globalThis),
     private readonly readSecret: SecretReader = async () => null
   ) {}
+
+  private readonly children = new Map<number, string>();
+
+  listProcesses() {
+    return Array.from(this.children, ([pid, pluginId]) => ({ pluginId, pid }));
+  }
+
+  private async run(pluginId: string, command: 'ffprobe' | 'ffmpeg', args: string[]) {
+    if (this.runner) return this.runner(command, args);
+    let pid: number | undefined;
+    try {
+      return await runProcess(command, args, (id) => {
+        pid = id;
+        this.children.set(id, pluginId);
+      });
+    } finally {
+      if (pid) this.children.delete(pid);
+    }
+  }
 
   async probe(pluginId: string, grantId: string, targetPath: string): Promise<MediaProbe> {
     const input = this.grants.resolve(pluginId, grantId, targetPath, 'read');
@@ -99,7 +119,7 @@ export class MediaService {
     };
     try {
       parsed = JSON.parse(
-        await this.run('ffprobe', [
+        await this.run(pluginId, 'ffprobe', [
           '-v',
           'error',
           '-show_entries',
@@ -166,7 +186,7 @@ export class MediaService {
     if (videoCodec) args.push('-c:v', videoCodec);
     if (audioCodec) args.push('-c:a', audioCodec);
     args.push(output);
-    await this.run('ffmpeg', args);
+    await this.run(pluginId, 'ffmpeg', args);
     return output;
   }
 
@@ -175,7 +195,8 @@ export class MediaService {
     sourceUrl: string,
     mimeType?: string,
     inputHeaders?: Record<string, string>,
-    credential?: PluginCredentialReference
+    credential?: PluginCredentialReference,
+    options?: { expiresAt?: number }
   ) {
     let upstream: URL;
     try {
@@ -200,12 +221,20 @@ export class MediaService {
       headers.set(name, value);
     }
 
+    const now = Date.now();
+    const minExpiresAt = now + 30 * 1000;
+    const maxExpiresAt = now + 60 * 60 * 1000;
+    const requestedExpiresAt = options?.expiresAt;
+    const expiresAt =
+      typeof requestedExpiresAt === 'number' && Number.isFinite(requestedExpiresAt)
+        ? Math.min(maxExpiresAt, Math.max(minExpiresAt, requestedExpiresAt))
+        : now + 10 * 60 * 1000;
     const grant: PreviewGrant = {
       id: crypto.randomUUID(),
       pluginId,
       url: '',
       mimeType,
-      expiresAt: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+      expiresAt: new Date(expiresAt).toISOString(),
     };
     grant.url = `app://plugin-media-preview/${encodeURIComponent(grant.id)}`;
     this.previews.set(grant.id, {
@@ -312,7 +341,7 @@ export class MediaService {
     if (Object.keys(tags).some((key) => !/^[A-Za-z][A-Za-z0-9_-]*$/.test(key)))
       throw new Error('PLUGIN_MEDIA_TAG_INVALID');
     const output = this.grants.resolve(pluginId, inputGrantId, `${inputPath}.tagged`, 'write');
-    await this.run('ffmpeg', [
+    await this.run(pluginId, 'ffmpeg', [
       '-y',
       '-i',
       input,

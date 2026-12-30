@@ -375,7 +375,7 @@ describe('authorized playback sources', () => {
   it('uses the approved network transport and serves only bounded ranges without exposing upstream details', async () => {
     const audio = await resolvePlaybackSource(hooks, owner, preview);
     expect(hooks.network.fetch).toHaveBeenCalledWith(
-      expect.objectContaining({ followRedirects: false, headers: { range: 'bytes=0-524287' } }),
+      expect.objectContaining({ followRedirects: true, headers: { range: 'bytes=0-524287' } }),
       owner.pluginId
     );
     for (const permission of ['network.fetch', 'media.preview', 'secrets.self'])
@@ -441,6 +441,287 @@ describe('authorized playback sources', () => {
     );
     await expect(create(owner, preview)).rejects.toThrow('PLAYBACK_SOURCE_DENIED');
     expect(fetcher).toHaveBeenCalledTimes(3);
+  });
+  it('follows network-policy-approved CDN redirects when reading preview audio', async () => {
+    const sourceUrl = 'https://example.org/private';
+    const deliveryUrl = 'https://cdn.example.org/song.wav';
+    hooks.media = {
+      getPlaybackPreview: () => ({
+        grant: {
+          id: 'preview',
+          pluginId: grant.pluginId,
+          url: 'app://plugin-media-preview/preview',
+          expiresAt: grant.expiresAt,
+        },
+        sourceUrl,
+        headers: new Headers(),
+      }),
+    };
+    const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === sourceUrl)
+        return new Response(null, {
+          status: 302,
+          headers: { location: deliveryUrl },
+        });
+      expect(String(input)).toBe(deliveryUrl);
+      expect(init?.redirect).toBe('manual');
+      expect(new Headers(init?.headers).get('range')).toBe('bytes=0-524287');
+      return new Response(new Uint8Array(wave), {
+        status: 206,
+        headers: {
+          'content-type': 'audio/wav',
+          'content-range': 'bytes 0-19/20',
+          etag: 'song-v1',
+        },
+      });
+    });
+    hooks.network = new NetworkService(async () => null, fetcher);
+
+    const audio = await resolvePlaybackSource(hooks, owner, preview);
+
+    expect(audio.size).toBe(wave.length);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+  it('accepts audio CDN MIME aliases and verified octet-stream payloads across range chunks', async () => {
+    const flac = Buffer.concat([
+      Buffer.from('fLaC\x00\x00\x00\x220123456789'),
+      Buffer.alloc(524288),
+    ]);
+    const m4a = Buffer.from('\x00\x00\x00\x18ftypM4A \x00\x00\x00\x00M4A ', 'latin1');
+    const mp3 = Buffer.from('ID3\x04\x00\x00\x00\x00\x00\x00\xff\xfb\x90\x00', 'latin1');
+    hooks.media = {
+      getPlaybackPreview: () => ({
+        grant: {
+          id: 'preview',
+          pluginId: grant.pluginId,
+          url: 'app://plugin-media-preview/preview',
+          expiresAt: grant.expiresAt,
+        },
+        sourceUrl: 'http://m702.music.126.net/song.flac',
+        headers: new Headers(),
+      }),
+    };
+    const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const offset = new Headers(init?.headers).get('range') === 'bytes=0-524287' ? 0 : 524288;
+      const end = Math.min(offset + 524288, flac.length);
+      return new Response(new Uint8Array(flac.subarray(offset, end)), {
+        status: 206,
+        headers: {
+          'content-type': 'application/octet-stream',
+          'content-range': 'bytes ' + offset + '-' + (end - 1) + '/' + flac.length,
+          etag: '"flac-v1"',
+        },
+      });
+    });
+    hooks.network = new NetworkService(
+      async () => null,
+      fetcher,
+      undefined,
+      async () => [{ address: '198.18.4.30', family: 4 as const }],
+      {
+        allowSyntheticTun: true,
+        isSyntheticTunAllowed: (pluginId) => pluginId === owner.pluginId,
+      }
+    );
+
+    const flacAudio = await resolvePlaybackSource(hooks, owner, preview);
+    expect(flacAudio.mime).toBe('audio/flac');
+    const streamed = audioResponse(
+      flacAudio,
+      new Request('https://platform-audio.invalid/'),
+      new AbortController().signal
+    );
+    expect(streamed.headers.get('content-type')).toBe('audio/flac');
+    expect(Buffer.from(await streamed.arrayBuffer()).equals(flac)).toBe(true);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+
+    const notAudio = Buffer.from('<html>error</html>');
+    hooks.network = {
+      fetch: vi
+        .fn()
+        .mockResolvedValueOnce({
+          status: 206,
+          headers: {
+            'content-type': 'audio/x-m4a; charset=UTF-8',
+            'content-range': `bytes 0-${m4a.length - 1}/${m4a.length}`,
+          },
+          finalUrl: 'http://m702.music.126.net/song.m4a',
+          body: m4a.toString('base64'),
+        })
+        .mockResolvedValueOnce({
+          status: 206,
+          headers: {
+            'content-type': 'audio/mp3',
+            'content-range': `bytes 0-${mp3.length - 1}/${mp3.length}`,
+          },
+          finalUrl: 'http://m702.music.126.net/song.mp3',
+          body: mp3.toString('base64'),
+        })
+        .mockResolvedValueOnce({
+          status: 206,
+          headers: {
+            'content-type': 'application/octet-stream',
+            'content-range': `bytes 0-${notAudio.length - 1}/${notAudio.length}`,
+          },
+          finalUrl: 'http://m702.music.126.net/not-audio',
+          body: notAudio.toString('base64'),
+        })
+        .mockResolvedValueOnce({
+          status: 206,
+          headers: {
+            'content-type': 'text/html',
+            'content-range': `bytes 0-${mp3.length - 1}/${mp3.length}`,
+          },
+          finalUrl: 'http://m702.music.126.net/polyglot',
+          body: mp3.toString('base64'),
+        }),
+    };
+
+    expect((await resolvePlaybackSource(hooks, owner, preview)).mime).toBe('audio/mp4');
+    expect((await resolvePlaybackSource(hooks, owner, preview)).mime).toBe('audio/mpeg');
+    await expect(resolvePlaybackSource(hooks, owner, preview)).rejects.toThrow(
+      'PLAYBACK_SOURCE_DENIED'
+    );
+    await expect(resolvePlaybackSource(hooks, owner, preview)).rejects.toThrow(
+      'PLAYBACK_SOURCE_DENIED'
+    );
+  });
+  it('accepts FLAC payloads served with mislabeled audio MIME, ID3v2 prefix, or short 206 chunks while rejecting HTML', async () => {
+    const rawFlac = Buffer.concat([Buffer.from('fLaC'), Buffer.alloc(600_000, 0x22)]);
+    // Construct a FLAC file preceded by a 5000-byte ID3v2.3 tag (> 4 KiB).
+    const id3PayloadSize = 5000;
+    const id3Header = Buffer.from([
+      0x49,
+      0x44,
+      0x33,
+      0x03,
+      0x00,
+      0x00,
+      (id3PayloadSize >> 21) & 0x7f,
+      (id3PayloadSize >> 14) & 0x7f,
+      (id3PayloadSize >> 7) & 0x7f,
+      id3PayloadSize & 0x7f,
+    ]);
+    const id3Flac = Buffer.concat([
+      id3Header,
+      Buffer.alloc(id3PayloadSize, 0x00),
+      Buffer.from('fLaC'),
+      Buffer.alloc(1024, 0x33),
+    ]);
+    const htmlErr = Buffer.from('<html>403 Forbidden</html>');
+
+    hooks.media = {
+      getPlaybackPreview: () => ({
+        grant: {
+          id: 'preview',
+          pluginId: grant.pluginId,
+          url: 'app://plugin-media-preview/preview',
+          expiresAt: grant.expiresAt,
+        },
+        sourceUrl: 'http://m804.music.126.net/song.flac',
+        headers: new Headers(),
+      }),
+    };
+
+    // 1. NetEase-style .flac served with audio/mpeg;charset=UTF-8 and capped 256 KiB 206 responses.
+    const cappedFetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const rangeHeader = new Headers(init?.headers).get('range') ?? '';
+      const match = /^bytes=(\d+)-(\d+)$/.exec(rangeHeader);
+      const start = Number(match![1]);
+      const requestedEnd = Number(match![2]);
+      const end = Math.min(requestedEnd, start + 262_144 - 1, rawFlac.length - 1);
+      return new Response(new Uint8Array(rawFlac.subarray(start, end + 1)), {
+        status: 206,
+        headers: {
+          'content-type': 'audio/mpeg;charset=UTF-8',
+          'content-range': `bytes ${start}-${end}/${rawFlac.length}`,
+          etag: '"flac-netease-v1"',
+        },
+      });
+    });
+    hooks.network = new NetworkService(
+      async () => null,
+      cappedFetcher,
+      undefined,
+      async () => [{ address: '198.18.4.31', family: 4 as const }],
+      {
+        allowSyntheticTun: true,
+        isSyntheticTunAllowed: (pluginId) => pluginId === owner.pluginId,
+      }
+    );
+
+    const mislabeledFlac = await resolvePlaybackSource(hooks, owner, preview);
+    expect(mislabeledFlac.mime).toBe('audio/flac');
+    expect(mislabeledFlac.size).toBe(rawFlac.length);
+    const fullStream = audioResponse(
+      mislabeledFlac,
+      new Request('https://platform-audio.invalid/'),
+      new AbortController().signal
+    );
+    expect(fullStream.headers.get('content-type')).toBe('audio/flac');
+    expect(Buffer.from(await fullStream.arrayBuffer()).equals(rawFlac)).toBe(true);
+
+    // 2. application/x-flac, ID3v2-prefixed FLAC, and security rejection of HTML / polyglots.
+    const smallFlac = Buffer.concat([Buffer.from('fLaC'), Buffer.alloc(64, 0x11)]);
+    hooks.network = {
+      fetch: vi
+        .fn()
+        .mockResolvedValueOnce({
+          status: 206,
+          headers: {
+            'content-type': 'application/x-flac',
+            'content-range': `bytes 0-${smallFlac.length - 1}/${smallFlac.length}`,
+          },
+          finalUrl: 'http://m701.music.126.net/song.flac',
+          body: smallFlac.toString('base64'),
+        })
+        .mockResolvedValueOnce({
+          status: 206,
+          headers: {
+            'content-type': 'audio/mpeg',
+            'content-range': `bytes 0-${id3Flac.length - 1}/${id3Flac.length}`,
+          },
+          finalUrl: 'http://m701.music.126.net/id3.flac',
+          body: id3Flac.toString('base64'),
+        })
+        .mockResolvedValueOnce({
+          status: 206,
+          headers: {
+            'content-type': 'audio/flac',
+            'content-range': `bytes 0-${id3Flac.length - 1}/${id3Flac.length}`,
+          },
+          finalUrl: 'http://m701.music.126.net/id3.flac',
+          body: id3Flac.toString('base64'),
+        })
+        .mockResolvedValueOnce({
+          status: 206,
+          headers: {
+            'content-type': 'audio/mpeg',
+            'content-range': `bytes 0-${htmlErr.length - 1}/${htmlErr.length}`,
+          },
+          finalUrl: 'http://m701.music.126.net/err',
+          body: htmlErr.toString('base64'),
+        })
+        .mockResolvedValueOnce({
+          status: 206,
+          headers: {
+            'content-type': 'text/html',
+            'content-range': `bytes 0-${smallFlac.length - 1}/${smallFlac.length}`,
+          },
+          finalUrl: 'http://m701.music.126.net/polyglot.flac',
+          body: smallFlac.toString('base64'),
+        }),
+    };
+
+    expect((await resolvePlaybackSource(hooks, owner, preview)).mime).toBe('audio/flac');
+    expect((await resolvePlaybackSource(hooks, owner, preview)).mime).toBe('audio/flac');
+    expect((await resolvePlaybackSource(hooks, owner, preview)).mime).toBe('audio/flac');
+    await expect(resolvePlaybackSource(hooks, owner, preview)).rejects.toThrow(
+      'PLAYBACK_SOURCE_DENIED'
+    );
+    await expect(resolvePlaybackSource(hooks, owner, preview)).rejects.toThrow(
+      'PLAYBACK_SOURCE_DENIED'
+    );
   });
   it('rejects unapproved redirect targets, bad ranges and network errors without exposing secrets', async () => {
     const result = {

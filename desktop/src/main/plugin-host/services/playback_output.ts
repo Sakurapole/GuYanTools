@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { session, WebContentsView } from 'electron';
+import type { MusicAudioEngineMode } from '@/contracts/music';
 import { audioResponse, type AuthorizedAudio } from './playback_source';
 
 export type PlaybackSample =
@@ -9,12 +10,33 @@ export type PlaybackSample =
       duration?: number;
       seekable: boolean;
     }
+  | {
+      type: 'analysis';
+      position: number;
+      duration?: number;
+      seekable: boolean;
+      analysis: PlaybackAnalysisFrame;
+    }
   | { type: 'device-change' }
   | { type: 'error'; code: 'PLAYBACK_OUTPUT_LOST' | 'PLAYBACK_DECODE_ERROR' };
+export interface PlaybackAnalysisFrame {
+  sampledAt: number;
+  power: number;
+  bands: {
+    bass: number;
+    lowMid: number;
+    mid: number;
+    vocal: number;
+    treble: number;
+  };
+  spectrum?: Uint8Array;
+}
 export interface PlaybackStream {
+  readonly engine?: MusicAudioEngineMode;
   activate(volume: number, muted: boolean): void;
   seek(position: number): void;
   close(): void;
+  preloadNext?(audio: AuthorizedAudio): boolean;
 }
 export interface PlaybackOutput {
   start(
@@ -45,6 +67,7 @@ const SCRIPT = `
 const tracks = new Map();
 const context = new AudioContext();
 let sending = Promise.resolve();
+const ANALYSIS_INTERVAL_MS = 50;
 function emit(track, type) {
   if (tracks.get(track.token) !== track) return;
   const a = track.audio;
@@ -53,11 +76,57 @@ function emit(track, type) {
     seekable: !!duration && a.seekable.length === 1 && a.seekable.start(0) === 0 && a.seekable.end(0) >= duration };
   sending = sending.then(() => fetch("/event", {method:"POST", body:JSON.stringify(event)})).catch(shutdown);
 }
+function postAnalysis(track, analysis) {
+  if (tracks.get(track.token) !== track || !track.analysisEnabled) return;
+  const a = track.audio;
+  const duration = Number.isFinite(a.duration) ? a.duration : undefined;
+  const event = { token: track.token, epoch: track.epoch, type: "analysis", position: a.currentTime,
+    duration, seekable: !!duration && a.seekable.length === 1 && a.seekable.start(0) === 0 && a.seekable.end(0) >= duration,
+    analysis };
+  // Analysis is a latest-value stream. It must never queue behind lifecycle events.
+  void fetch("/event", {method:"POST", body:JSON.stringify(event)}).catch(() => {});
+}
+function readAnalysis(track) {
+  if (tracks.get(track.token) !== track || !track.analyser || !track.analysisEnabled) return;
+  const data = new Uint8Array(track.analyser.frequencyBinCount);
+  track.analyser.getByteFrequencyData(data);
+  const binHz = context.sampleRate / track.analyser.fftSize;
+  const band = (minHz, maxHz) => {
+    const start = Math.max(0, Math.floor(minHz / binHz));
+    const end = Math.min(data.length - 1, Math.ceil(maxHz / binHz));
+    if (end < start) return 0;
+    let sum = 0;
+    for (let index = start; index <= end; index += 1) sum += data[index];
+    return Math.pow(sum / ((end - start + 1) * 255), 1.7);
+  };
+  const bass = band(20, 150);
+  const lowMid = band(150, 400);
+  const mid = band(400, 1200);
+  const vocal = band(1000, 3500);
+  const treble = band(3500, 12000);
+  postAnalysis(track, { sampledAt: Date.now(), power: Math.pow((bass + lowMid) / 2, 1.2),
+    bands: { bass, lowMid, mid, vocal, treble }, spectrum: Array.from(data) });
+}
+function startAnalysis(track) {
+  if (track.analysisFrame || !track.analyser || typeof requestAnimationFrame !== "function") return;
+  const tick = (now) => {
+    if (tracks.get(track.token) !== track) return;
+    if (track.analysisEnabled && now - track.lastAnalysis >= ANALYSIS_INTERVAL_MS) {
+      track.lastAnalysis = now;
+      readAnalysis(track);
+    }
+    track.analysisFrame = requestAnimationFrame(tick);
+  };
+  track.analysisFrame = requestAnimationFrame(tick);
+}
 function close(track) {
   tracks.delete(track.token);
+  track.analysisEnabled = false;
+  if (track.analysisFrame) cancelAnimationFrame(track.analysisFrame);
   track.gain.gain.value = 0;
   track.audio.pause();
   track.input.disconnect();
+  track.analyser?.disconnect();
   track.gain.disconnect();
   track.audio.removeAttribute("src");
   track.audio.load();
@@ -70,12 +139,22 @@ function command(c) {
     // Chromium can suspend muted background elements before the first playing event.
     // Keep the element running, but connect it only through a silent gain until focus.
     const input = context.createMediaElementSource(audio);
+    const analyser = typeof context.createAnalyser === "function" ? context.createAnalyser() : null;
+    if (analyser) {
+      analyser.fftSize = 1024;
+      analyser.smoothingTimeConstant = 0.78;
+    }
     const gain = context.createGain();
     gain.gain.value = 0;
-    input.connect(gain);
+    if (analyser) {
+      input.connect(analyser);
+      analyser.connect(gain);
+    } else input.connect(gain);
     gain.connect(context.destination);
-    const item = {audio, input, gain, token:c.token, epoch:c.epoch, last:0};
+    const item = {audio, input, analyser, gain, token:c.token, epoch:c.epoch, last:0, lastAnalysis:0,
+      analysisEnabled:false, analysisFrame:0};
     tracks.set(c.token,item);
+    startAnalysis(item);
     for (const name of ["playing","waiting","ended","error"]) audio.addEventListener(name, () => emit(item,name));
     audio.onseeked = () => emit(item,"time");
     audio.ontimeupdate = () => {
@@ -91,6 +170,7 @@ function command(c) {
     }).catch(() => emit(item,"error"));
   } else if (track && c.type === "activate") {
     track.gain.gain.value = c.muted ? 0 : c.volume;
+    track.analysisEnabled = !c.muted && c.volume > 0;
   } else if (track && c.type === "seek") {
     track.epoch = c.epoch;
     track.audio.currentTime = c.position;
@@ -128,6 +208,7 @@ export class SharedPlaybackOutput implements PlaybackOutput {
     this.tracks.set(token, track);
     this.send({ type: 'start', token, position, epoch: 0 });
     return {
+      engine: 'chromium',
       activate: (volume, muted) => this.send({ type: 'activate', token, volume, muted }),
       seek: (position) => this.send({ type: 'seek', token, position, epoch: ++track.epoch }),
       close: () => {
@@ -204,6 +285,30 @@ export class SharedPlaybackOutput implements PlaybackOutput {
           case 'error':
             track.notify({ type: 'error', code: 'PLAYBACK_DECODE_ERROR' });
             break;
+          case 'analysis': {
+            const analysis = event.analysis;
+            if (!analysis || typeof analysis.power !== 'number' || !analysis.bands) break;
+            track.notify({
+              ...event,
+              analysis: {
+                sampledAt: Number.isFinite(analysis.sampledAt) ? analysis.sampledAt : Date.now(),
+                power: Math.max(0, Math.min(1, analysis.power)),
+                bands: {
+                  bass: Math.max(0, Math.min(1, Number(analysis.bands.bass) || 0)),
+                  lowMid: Math.max(0, Math.min(1, Number(analysis.bands.lowMid) || 0)),
+                  mid: Math.max(0, Math.min(1, Number(analysis.bands.mid) || 0)),
+                  vocal: Math.max(0, Math.min(1, Number(analysis.bands.vocal) || 0)),
+                  treble: Math.max(0, Math.min(1, Number(analysis.bands.treble) || 0)),
+                },
+                spectrum: Array.isArray(analysis.spectrum)
+                  ? Uint8Array.from(analysis.spectrum.slice(0, 128), (value) =>
+                      Math.max(0, Math.min(255, Number(value) || 0))
+                    )
+                  : undefined,
+              },
+            });
+            break;
+          }
           case 'device-change':
           case 'waiting':
           case 'time':
