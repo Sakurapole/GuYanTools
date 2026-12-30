@@ -16,6 +16,7 @@ export struct UiPalette {
 
 export global UiTheme {
     in property <bool> dark;
+    in property <bool> liquid-glass;
     in property <bool> reduced-motion;
     in property <bool> native-color-tools;
     out property <duration> motion-time: reduced-motion ? 0ms : animation-tick();
@@ -85,6 +86,16 @@ export component NativeThemeTransition inherits Rectangle {
     private property <float> displayed-level: level * animated-weight + target * (1 - animated-weight);
     init => { UiTheme.darkness = root.displayed-level; }
     changed displayed-level => { UiTheme.darkness = root.displayed-level; }
+}
+
+// The native compositor supplies the backdrop. Keep this layer below text
+// and controls, and outside the capture/export pixel path.
+export component GlassHighlight inherits Rectangle {
+    in property <bool> dark: UiTheme.dark;
+    background: @linear-gradient(142deg, #ffffff38, #ffffff00 40%, #96deff0a 75%, #c5eeff24);
+    border-width: 1px;
+    border-color: @linear-gradient(142deg, #ffffffed, #ffffff33 36%, #c9efff20 72%, #ddf7ff99);
+    opacity: dark ? 0.5 : 0.84;
 }
 
 export component Surface inherits Rectangle {

@@ -1677,14 +1677,17 @@ impl Overlay {
             Event::Theme(appearance) => {
                 let reduced = appearance.motion_preference.reduced();
                 let dark = appearance.mode == "dark";
-                let acrylic = appearance.surface_mode == "acrylic";
+                let liquid_glass = appearance.surface_mode == "liquid-glass";
+                let acrylic = liquid_glass || appearance.surface_mode == "acrylic";
                 self.pins.set_appearance(pin_menu::PinAppearance {
                     dark,
                     acrylic,
+                    liquid_glass,
                     reduced_motion: reduced,
                 });
                 w.set_animate_appearance(w.window().is_visible() && !reduced);
                 let theme = w.global::<UiTheme>();
+                theme.set_liquid_glass(liquid_glass);
                 theme.set_reduced_motion(reduced);
                 theme.set_dark(dark);
                 let changed = w.get_acrylic() != acrylic;
@@ -1698,6 +1701,7 @@ impl Overlay {
                     let visible = save.window().is_visible();
                     save.set_animate_appearance(visible && !reduced);
                     let theme = save.global::<UiTheme>();
+                    theme.set_liquid_glass(liquid_glass);
                     let material_changed =
                         theme.get_dark() != dark || save.get_acrylic() != acrylic;
                     theme.set_reduced_motion(reduced);

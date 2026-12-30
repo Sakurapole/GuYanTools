@@ -130,7 +130,7 @@ logger.error_with_meta(
 )?;
 ```
 
-原生运行时的 `runtime.host.get-theme` 和 `theme.changed` 同时提供颜色模式 `mode`（`light` / `dark`）与材质 `surfaceMode`（`normal` / `acrylic`）。旧宿主未提供材质时按 `normal` 处理。现有 `AppEvent::Theme(mode)` 继续兼容；使用该事件的插件可在工作线程调用 `app.get_theme()` 取得完整材质。插件需要自行渲染所选材质，并为不支持系统模糊的窗口提供回退。
+原生运行时的 `runtime.host.get-theme` 和 `theme.changed` 同时提供颜色模式 `mode`（`light` / `dark`）与材质 `surfaceMode`（`normal` / `acrylic` / `liquid-glass`）。旧宿主未提供材质时按 `normal` 处理。Rust SDK 分别投递 `AppEvent::Theme(mode)` 和 `AppEvent::SurfaceMode(material)`。也可在工作线程调用 `app.get_theme()` 取得当前材质。内置 Slint 窗口使用系统背景或已有合成层承载液态玻璃，在内容下方绘制定向高光。插件需要自行渲染所选材质，并为不支持系统模糊的窗口提供可读的底色。
 
 | 功能                     | Rust 方法                    | 宿主权限                                               |
 | ------------------------ | ---------------------------- | ------------------------------------------------------ |

@@ -43,9 +43,14 @@ fn handle_event(
 ) -> Result<bool, slint::PlatformError> {
     match event {
         AppEvent::Theme(mode) if ui.get_dark() != (mode == "dark") => theme(ui, mode == "dark"),
-        AppEvent::SurfaceMode(mode) if ui.get_requested_acrylic() != (mode == "acrylic") => {
-            ui.set_requested_acrylic(mode == "acrylic");
-            ui.set_pending_material(true);
+        AppEvent::SurfaceMode(mode) => {
+            let glass = mode == "liquid-glass";
+            let acrylic = glass || mode == "acrylic";
+            ui.global::<UiTheme>().set_liquid_glass(glass);
+            if ui.get_requested_acrylic() != acrylic {
+                ui.set_requested_acrylic(acrylic);
+                ui.set_pending_material(true);
+            }
         }
         AppEvent::Playback(state) => session.playback(state),
         AppEvent::PlaybackUnavailable => session.unavailable(),

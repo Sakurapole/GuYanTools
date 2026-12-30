@@ -1,5 +1,5 @@
 import { UiTheme, NativeButton, NativeInput, NativeText, Surface } from "../../../crates/native-ui-kit-slint/ui/components.slint";
-import { NativeMotion, NativeThemeTransition } from "../../../crates/native-ui-kit-slint/ui/base.slint";
+import { GlassHighlight, NativeMotion, NativeThemeTransition } from "../../../crates/native-ui-kit-slint/ui/base.slint";
 import { NativeWindowChrome, NativeSegmentedControl, NativePageDivider, NativeIconAction } from "../../../crates/native-ui-kit-slint/ui/page.slint";
 import { ScrollView } from "std-widgets.slint";
 import { SavePreviewPane } from "save-preview.slint";
@@ -110,6 +110,7 @@ export component ScreenshotSaveWindow inherits Window {
         background: UiTheme.background.with-alpha(root.native-acrylic ? 1 - 0.82 * root.material : 0.18 * root.material);
         visible: root.native-acrylic || root.material > 0;
     }
+    if UiTheme.liquid-glass: GlassHighlight {}
 
     forward-focus: keys;
     keys := FocusScope {

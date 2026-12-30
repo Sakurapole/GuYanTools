@@ -127,6 +127,10 @@ fn sdk_commands_show_without_requesting_a_file_and_disconnect_ends_the_loop() {
     assert_eq!(surface.as_argb_encoded(), 0xff172632);
     assert!(dispatch(AppEvent::SurfaceMode("acrylic".into())));
     assert!(ui.get_requested_acrylic() && ui.get_pending_material());
+    assert!(dispatch(AppEvent::SurfaceMode("liquid-glass".into())));
+    assert!(ui.get_requested_acrylic() && ui.global::<UiTheme>().get_liquid_glass());
+    assert!(dispatch(AppEvent::SurfaceMode("acrylic".into())));
+    assert!(!ui.global::<UiTheme>().get_liquid_glass());
     assert!(dispatch(AppEvent::Theme("light".into())));
     assert_ne!(surface, ui.global::<UiTheme>().get_surface());
     assert_eq!(

@@ -1,4 +1,4 @@
-import { NativeButton, NativeMotion, NativeText, NativeToolIcon, Surface, UiTheme } from "base.slint";
+import { GlassHighlight, NativeButton, NativeMotion, NativeText, NativeToolIcon, Surface, UiTheme } from "base.slint";
 
 export struct MenuRow {
     index: int, y: length, height: length, label: string, icon: string,
@@ -88,6 +88,7 @@ export component NativeMenu inherits Rectangle {
                     border-color: root.context-border;
                 }
             }
+            if UiTheme.liquid-glass: GlassHighlight { border-radius: parent.border-radius; }
             // Padding, dividers and disabled rows must absorb clicks above other panels.
             TouchArea { clicked => { keys.focus(); } }
             Rectangle {

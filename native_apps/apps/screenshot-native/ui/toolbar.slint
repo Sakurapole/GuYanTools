@@ -1,5 +1,5 @@
 import { UiTheme } from "../../../crates/native-ui-kit-slint/ui/components.slint";
-import { NativeMotion } from "../../../crates/native-ui-kit-slint/ui/base.slint";
+import { GlassHighlight, NativeMotion } from "../../../crates/native-ui-kit-slint/ui/base.slint";
 import { NativeIconAction } from "../../../crates/native-ui-kit-slint/ui/page.slint";
 
 export component CaptureSurface inherits Rectangle {
@@ -22,13 +22,14 @@ export component CaptureSurface inherits Rectangle {
         animate opacity { duration: NativeMotion.theme-time; easing: NativeMotion.ease; }
     }
     Rectangle {
-        background: UiTheme.surface.with-alpha((0.72 + 0.07 * UiTheme.darkness) * self.tint);
+        background: UiTheme.surface.with-alpha(((UiTheme.liquid-glass ? 0.58 : 0.72) + 0.07 * UiTheme.darkness) * self.tint);
         border-radius: parent.border-radius;
         border-color: UiTheme.border;
         border-width: 1px;
         property <float> tint: root.acrylic ? 1 : 0;
         animate tint { duration: NativeMotion.theme-time; easing: NativeMotion.ease; }
     }
+    if UiTheme.liquid-glass: GlassHighlight { border-radius: root.border-radius; }
 }
 
 struct CaptureAction { id: string, icon: string, label: string }

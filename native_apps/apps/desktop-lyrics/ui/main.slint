@@ -1,5 +1,6 @@
 import { UiTheme, Surface, NativeText, NativeButton, NativeIconButton } from "../../../crates/native-ui-kit-slint/ui/components.slint";
 export { UiTheme }
+import { GlassHighlight } from "../../../crates/native-ui-kit-slint/ui/base.slint";
 
 export component LyricsWindow inherits Window {
     title: "桌面歌词 · GuYanTools";
@@ -45,6 +46,7 @@ export component LyricsWindow inherits Window {
             border-radius: root.native-acrylic ? 8px : 20px;
             background: UiTheme.surface.with-alpha(root.native-acrylic ? (root.dark ? 0.74 : 0.66) : 0.95);
             border-color: UiTheme.text.with-alpha(0.16);
+            if UiTheme.liquid-glass : GlassHighlight { border-radius: parent.border-radius; }
             TouchArea {
                 mouse-cursor: move;
                 pointer-event(event) => {

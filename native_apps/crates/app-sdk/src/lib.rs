@@ -259,7 +259,7 @@ fn publish_theme(events: &Events, payload: Value) -> bool {
     let surface = payload
         .get("surfaceMode")
         .and_then(Value::as_str)
-        .filter(|mode| matches!(*mode, "acrylic" | "normal"))
+        .filter(|mode| matches!(*mode, "acrylic" | "liquid-glass" | "normal"))
         .map(|mode| AppEvent::SurfaceMode(mode.to_owned()));
     let Some(event) = theme(payload) else {
         return false;
@@ -538,6 +538,15 @@ mod tests {
         assert_eq!(
             app.try_recv(),
             Some(AppEvent::SurfaceMode("acrylic".into()))
+        );
+        assert!(publish_theme(
+            &app.events,
+            json!({"mode":"light", "surfaceMode":"liquid-glass"})
+        ));
+        assert_eq!(app.try_recv(), Some(AppEvent::Theme("light".into())));
+        assert_eq!(
+            app.try_recv(),
+            Some(AppEvent::SurfaceMode("liquid-glass".into()))
         );
         assert!(publish_theme(&app.events, json!({"mode":"light"})));
         assert_eq!(app.try_recv(), Some(AppEvent::Theme("light".into())));

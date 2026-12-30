@@ -16,6 +16,7 @@ const MENU_INSET: i32 = 5;
 pub(super) struct PinAppearance {
     pub dark: bool,
     pub acrylic: bool,
+    pub liquid_glass: bool,
     pub reduced_motion: bool,
 }
 
@@ -274,6 +275,7 @@ impl PinMenu {
             || self.window.get_main_backdrop().size().width == 0;
         theme.set_reduced_motion(appearance.reduced_motion);
         theme.set_dark(appearance.dark);
+        theme.set_liquid_glass(appearance.liquid_glass);
         self.window.set_acrylic(appearance.acrylic);
         if backdrop_changed && appearance.acrylic {
             self.set_backdrops(appearance.dark);
