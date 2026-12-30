@@ -26,6 +26,7 @@ export type PluginApiErrorCode =
   | 'MEDIA_SOURCE_EXPIRED'
   | 'MEDIA_FOCUS_LOST'
   | 'MEDIA_UNAVAILABLE'
+  | 'VERSION_CONFLICT'
   | 'INTERNAL';
 
 export interface PluginApiErrorPayload {

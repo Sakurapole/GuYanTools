@@ -1,10 +1,20 @@
-const visibility = ['public', 'internal', 'widget', 'context', 'background', 'automation'] as const;
+const visibility = [
+  'public',
+  'internal',
+  'widget',
+  'tray',
+  'main-window',
+  'context',
+  'background',
+  'automation',
+  'browser',
+] as const;
 const modes = ['action', 'view', 'background'] as const;
 const valueTypes = ['string', 'number', 'integer', 'boolean', 'object', 'array'] as const;
 
 export type PluginCommandVisibility = (typeof visibility)[number];
 export type PluginCommandSource =
-  PluginCommandVisibility | 'menu' | 'shortcut' | 'quick-launch' | 'event';
+  PluginCommandVisibility | 'menu' | 'shortcut' | 'quick-launch' | 'event' | 'browser';
 export type PluginCommandResultType = (typeof valueTypes)[number] | 'void';
 
 export interface PluginCommandArgument {
@@ -48,6 +58,8 @@ const publicSources: PluginCommandSource[] = [
   'widget',
   'context',
   'menu',
+  'tray',
+  'main-window',
   'shortcut',
   'quick-launch',
 ];
@@ -61,11 +73,15 @@ export function isCommandAllowed(
     case undefined:
       return publicSources.includes(source) || source === 'background' || source === 'event';
     case 'public':
-      return publicSources.includes(source);
+      return publicSources.includes(source) || source === 'browser';
+    case 'browser':
+      return source === 'browser';
     case 'background':
       return source === 'background' || source === 'event';
     case 'internal':
     case 'widget':
+    case 'tray':
+    case 'main-window':
     case 'context':
     case 'automation':
       return source === command.visibility;
@@ -192,7 +208,8 @@ export function validateCommandPayload(command: PluginCommandContribution, paylo
   const error = 'PLUGIN_COMMAND_ARGUMENT_INVALID: ' + command.id;
   if (payload !== undefined && !isRecord(payload)) throw new Error(error);
   for (const arg of command.arguments) {
-    const value = isRecord(payload) && Object.hasOwn(payload, arg.name) ? payload[arg.name] : undefined;
+    const value =
+      isRecord(payload) && Object.hasOwn(payload, arg.name) ? payload[arg.name] : undefined;
     if (value === undefined && !arg.required) continue;
     if (
       !matches(arg.type, value) ||
