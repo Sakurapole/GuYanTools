@@ -1,0 +1,579 @@
+.download-page {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding: clamp(12px, 2.4vw, 26px);
+  color: var(--ui-text-primary, var(--gt-color-text));
+  background: var(--background-color, var(--gt-color-background, transparent));
+  font-family: var(--ui-font-family, var(--gt-font-family, inherit));
+  font-size: 13px;
+  container-type: inline-size;
+}
+
+.download-header,
+.download-inline,
+.download-filters,
+.download-find,
+.download-toolbar,
+.download-footer,
+.download-feedback {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.download-header,
+.download-filters,
+.download-toolbar,
+.download-footer,
+.download-feedback {
+  justify-content: space-between;
+}
+
+.download-header h1 {
+  margin: 0;
+  font-size: clamp(19px, 2vw, 24px);
+  font-weight: 680;
+  letter-spacing: -0.02em;
+}
+
+.download-inline,
+.download-filters,
+.download-toolbar,
+.download-footer {
+  flex-wrap: wrap;
+}
+
+.download-board {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--gt-color-border);
+  border-radius: var(--gt-radius-lg, 14px);
+  background: var(--ui-surface-panel, var(--gt-color-surface));
+  backdrop-filter: var(--ui-acrylic-filter, none);
+  -webkit-backdrop-filter: var(--ui-acrylic-filter, none);
+}
+
+.download-filters {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--gt-color-border);
+}
+
+.download-filter-tabs {
+  max-width: 100%;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+
+.download-find gt-select {
+  flex: 0 0 110px;
+}
+
+.download-find gt-input {
+  width: min(205px, 100%);
+  min-width: 0;
+}
+
+.download-toolbar,
+.download-footer {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 5px 14px;
+  box-sizing: border-box;
+}
+
+.download-subtle,
+.download-footer,
+.download-file-meta,
+.download-column-progress small,
+.download-column-status small,
+.download-column-transfer small,
+.download-segments small,
+.download-field small,
+.download-settings-content p {
+  color: var(--ui-text-muted, var(--gt-color-text-muted));
+}
+
+.download-columns {
+  display: grid;
+  grid-template-areas: 'select file progress status transfer actions';
+  grid-template-columns:
+    24px minmax(0, 1fr) clamp(110px, 15.5cqi, 196px) clamp(74px, 9.2cqi, 108px)
+    clamp(102px, 11cqi, 144px) clamp(146px, 14cqi, 176px);
+  align-items: center;
+  column-gap: 12px;
+  padding-inline: 16px;
+}
+
+.download-table-head {
+  flex: 0 0 auto;
+  min-height: 38px;
+  color: var(--ui-text-muted, var(--gt-color-text-muted));
+  border-block: 1px solid var(--gt-color-border);
+  background: var(--ui-surface-panel-muted, var(--gt-color-surface-muted));
+  font-size: 12px;
+  font-weight: 620;
+}
+
+.download-table-head .download-column-actions {
+  justify-self: end;
+}
+
+.download-scroll {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+}
+
+.download-row {
+  --download-progress-color: var(--gt-color-primary);
+  --download-progress-track: color-mix(
+    in srgb,
+    var(--ui-text-primary, var(--gt-color-text)) 8%,
+    transparent
+  );
+  box-sizing: border-box;
+  grid-template-areas:
+    'select file progress status transfer actions'
+    '. segments segments segments segments segments';
+  grid-template-rows: minmax(36px, auto) auto;
+  min-height: 74px;
+  row-gap: 6px;
+  padding-block: 10px 8px;
+  border-bottom: 1px solid var(--gt-color-border);
+}
+
+.download-row:is([data-status='Waiting'], [data-status='Canceled']) {
+  --download-progress-color: var(--gt-color-text-muted);
+}
+
+.download-row:is([data-status='Paused'], [data-status='Pausing'], [data-status='Retrying']) {
+  --download-progress-color: var(--ui-state-warning, var(--gt-color-warning, #b45309));
+}
+
+.download-row[data-status='Done'] {
+  --download-progress-color: var(--ui-state-success, var(--gt-color-success, #059669));
+}
+
+.download-row[data-status='Failed'] {
+  --download-progress-color: var(--gt-color-danger);
+}
+
+.download-row:hover {
+  background: color-mix(in srgb, var(--gt-color-primary) 5%, transparent);
+}
+
+.download-row[data-selected='true'] {
+  background: color-mix(in srgb, var(--gt-color-primary) 10%, transparent);
+}
+
+.download-column-select {
+  grid-area: select;
+}
+.download-column-file {
+  grid-area: file;
+}
+.download-column-progress {
+  grid-area: progress;
+}
+.download-column-status {
+  grid-area: status;
+}
+.download-column-transfer {
+  grid-area: transfer;
+}
+.download-column-actions {
+  grid-area: actions;
+}
+
+.download-column-file,
+.download-column-actions {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+}
+
+.download-file-icon {
+  --ui-surface-overlay: transparent;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--ui-radius-sm, var(--gt-radius-sm));
+  background: color-mix(in srgb, var(--gt-color-primary) 16%, transparent);
+}
+
+.download-file-text {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.download-file-name,
+.download-file-meta small,
+.download-directory span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.download-file-name {
+  justify-self: start;
+  max-width: 100%;
+  --ui-control-height-sm: 21px;
+  --ui-control-padding-x-sm: 0px;
+  --gt-button-justify-content: flex-start;
+  --ui-button-ghost-text: var(--ui-text-primary, var(--gt-color-text));
+}
+
+.download-file-meta {
+  display: flex;
+  min-width: 0;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.download-file-meta small {
+  font-size: inherit;
+}
+
+.download-file-meta small + small {
+  padding-left: 8px;
+  border-left: 1px solid var(--gt-color-border);
+}
+
+.download-column-progress,
+.download-column-transfer,
+.download-segments,
+.download-totals {
+  font-variant-numeric: tabular-nums;
+}
+
+.download-column-progress,
+.download-column-status,
+.download-column-transfer {
+  display: grid;
+  min-width: 0;
+  justify-items: start;
+  gap: 2px;
+  line-height: 1.3;
+}
+
+.download-column-progress small,
+.download-column-transfer small {
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.download-column-progress strong,
+.download-column-transfer strong {
+  font-weight: 650;
+}
+
+.download-column-actions {
+  --ui-control-height-sm: 27px;
+  --ui-control-padding-x-sm: 5px;
+  --ui-font-size-sm: 12px;
+  --gt-morph-icon-size: 13px;
+  --gt-space-sm: 5px;
+  flex-wrap: wrap;
+  gap: 4px;
+  justify-content: end;
+}
+
+.download-column-actions svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.download-reveal {
+  --ui-button-ghost-text: var(--gt-color-primary);
+}
+
+.download-segments {
+  grid-area: segments;
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 12px;
+}
+
+.download-segments small {
+  flex: none;
+  font-size: 11px;
+  line-height: 14px;
+  white-space: nowrap;
+}
+
+.download-progress-track {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  gap: 4px;
+}
+
+.download-progress-segment {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 5px;
+  border-radius: 999px;
+  background: linear-gradient(
+    to right,
+    var(--download-progress-color) var(--download-segment-fill),
+    var(--download-progress-track) var(--download-segment-fill)
+  );
+}
+
+.download-footer {
+  border-top: 1px solid var(--gt-color-border);
+}
+
+.download-totals {
+  gap: 12px;
+}
+
+.download-totals strong {
+  color: var(--ui-text-primary, var(--gt-color-text));
+}
+
+.download-empty {
+  display: flex;
+  flex: 1 1 0;
+  min-height: 72px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: var(--ui-text-muted, var(--gt-color-text-muted));
+}
+
+.download-empty h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 560;
+}
+
+.download-feedback {
+  padding: 4px 8px 4px 12px;
+  border: 1px solid var(--gt-color-border);
+  border-radius: var(--gt-radius-md, 8px);
+  background: var(--ui-surface-panel-muted, var(--gt-color-surface-muted));
+}
+
+.download-feedback span,
+.download-error {
+  overflow-wrap: anywhere;
+}
+
+.download-error {
+  color: var(--gt-color-danger);
+}
+
+.download-sr-only {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.download-settings-content {
+  box-sizing: border-box;
+  display: grid;
+  gap: 24px;
+  width: min(840px, 100%);
+  margin-inline: auto;
+  padding: 20px clamp(14px, 3vw, 28px);
+}
+
+.download-settings-content h2 {
+  margin: 0;
+  color: var(--ui-text-primary, var(--gt-color-text));
+  font-size: 15px;
+  font-weight: 680;
+}
+
+.download-settings-content gt-setting-row {
+  padding-block: 3px;
+}
+
+.download-settings-content p {
+  margin: 10px 0 0;
+}
+
+.download-settings-directory {
+  width: clamp(180px, 36vw, 295px);
+}
+
+.download-setting-number,
+.download-setting-time {
+  width: 116px;
+}
+
+.download-settings-footer {
+  justify-content: flex-end;
+}
+
+.download-settings-footer p {
+  flex: 1 1 0;
+}
+
+.download-dialog-heading,
+.download-dialog-body,
+.download-dialog-actions {
+  padding-inline: clamp(16px, 4vw, 22px);
+}
+
+.download-dialog-heading {
+  padding-block: 15px 13px;
+}
+
+.download-dialog-title {
+  margin: 0;
+  color: var(--ui-text-primary, var(--gt-color-text));
+  font-size: 17px;
+  font-weight: 680;
+  line-height: 1.35;
+}
+
+.download-dialog-body,
+.download-field {
+  display: grid;
+  min-width: 0;
+}
+
+.download-dialog-body {
+  gap: 14px;
+  padding-block: 16px;
+  max-height: max(0px, calc(100dvh - 170px));
+  overflow-y: auto;
+}
+
+.download-field {
+  gap: 6px;
+}
+
+.download-dialog-description,
+.download-dialog-error {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.download-dialog-description {
+  color: var(--ui-text-secondary, var(--gt-color-text));
+}
+
+.download-dialog-error {
+  padding: 8px 10px;
+  border-radius: var(--gt-radius-sm, 6px);
+  color: var(--ui-state-error, var(--gt-color-danger));
+  background: color-mix(in srgb, var(--gt-color-danger) 9%, transparent);
+}
+
+.download-dialog-body .download-directory {
+  flex-wrap: wrap;
+}
+
+.download-dialog-body .download-directory span {
+  flex-basis: 120px;
+}
+
+.download-field-heading,
+.download-directory,
+.download-dialog-actions {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.download-field-heading {
+  justify-content: space-between;
+}
+
+.download-directory span {
+  flex: 1 1 0;
+  padding: 6px 8px;
+  border: 1px solid var(--gt-color-border);
+  border-radius: var(--gt-radius-sm, 6px);
+  background: var(--ui-surface-panel-muted, var(--gt-color-surface-muted));
+  font-size: 12px;
+}
+
+.download-dialog-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  padding-block: 10px;
+}
+
+.download-dialog-actions gt-button {
+  min-width: 72px;
+}
+
+.download-advanced {
+  padding-block: 6px 4px;
+}
+
+@container (max-width: 700px) {
+  .download-row {
+    grid-template-columns: 21px minmax(0, 1fr) auto;
+    grid-template-areas:
+      'select file status'
+      '. progress transfer'
+      '. actions actions'
+      '. segments segments';
+    grid-template-rows: auto;
+    gap: 6px 8px;
+  }
+  .download-row .download-column-actions {
+    justify-content: flex-start;
+  }
+  .download-table-head {
+    grid-template-columns: 21px 1fr;
+    grid-template-areas: 'select file';
+  }
+  .download-table-head .download-column-progress,
+  .download-table-head .download-column-status,
+  .download-table-head .download-column-transfer,
+  .download-table-head .download-column-actions {
+    display: none;
+  }
+  .download-find {
+    flex: 1 1 270px;
+  }
+  .download-find gt-input {
+    flex: 1 1 135px;
+  }
+}
+
+@container (max-width: 460px) {
+  .download-settings-directory {
+    width: 144px;
+    flex-wrap: wrap;
+  }
+  .download-settings-directory span {
+    flex-basis: 100%;
+  }
+  .download-selection-actions {
+    gap: 4px;
+  }
+}

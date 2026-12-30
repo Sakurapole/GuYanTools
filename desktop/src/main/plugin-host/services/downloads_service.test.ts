@@ -33,10 +33,12 @@ describe('DownloadsService', () => {
     });
     await grants.write('plugin.one', grant.id, 'fixture.bin', Buffer.from('hello'));
     let request: { headers?: Record<string, string> } | undefined;
+    let requester: string | undefined;
     const service = new DownloadsService(
       {
-        fetch: async (input) => {
+        fetch: async (input, pluginId) => {
           request = input;
+          requester = pluginId;
           return {
             status: 206,
             headers: {},
@@ -57,6 +59,7 @@ describe('DownloadsService', () => {
       sha256: 'b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9',
     });
     expect(request?.headers).toEqual({ Range: 'bytes=5-' });
+    expect(requester).toBe('plugin.one');
     await expect(fs.readFile(path.join(root, 'fixture.bin'), 'utf8')).resolves.toBe('hello world');
   });
 

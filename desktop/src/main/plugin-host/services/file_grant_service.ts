@@ -1,12 +1,25 @@
 import { watch as watchDirectory } from 'node:fs';
+import { open } from 'node:fs/promises';
+import type { RemoteFileSelection } from '@guyantools/plugin-sdk';
 import { emitPluginDomainEvent } from '../domain_events';
 import crypto from 'node:crypto';
 import fs from 'fs-extra';
 import path from 'node:path';
 import type { FileGrant } from '@/contracts/plugin_media';
 
+const selectionLimit = 16;
+const selectionBytes = 16 * 1024 * 1024;
+interface SelectedFile {
+  path: string;
+  name: string;
+  size: number;
+  dev: bigint;
+  ino: bigint;
+}
+
 export class FileGrantService {
   private readonly grants = new Map<string, FileGrant>();
+  private readonly selectedFiles = new Map<string, SelectedFile>();
   private readonly watches = new Map<
     string,
     { runtimeId: number; pluginId: string; stop: () => void }
@@ -23,14 +36,14 @@ export class FileGrantService {
 
   getPlaybackGrant(pluginId: string, id: string): FileGrant {
     const grant = this.require(pluginId, id);
-    if (grant.purpose !== 'plugin-input' || grant.accessMode !== 'read')
+    if (this.selectedFiles.has(id) || grant.purpose !== 'plugin-input' || grant.accessMode !== 'read')
       throw new Error('PLUGIN_FILE_ACCESS_DENIED');
     return { ...grant };
   }
 
   watchGrant(runtimeId: number, pluginId: string, grantId: string) {
     const grant = this.require(pluginId, grantId);
-    if (grant.purpose !== 'plugin-input' || grant.accessMode !== 'read')
+    if (this.selectedFiles.has(grantId) || grant.purpose !== 'plugin-input' || grant.accessMode !== 'read')
       throw new Error('PLUGIN_FILE_ACCESS_DENIED');
     const key = runtimeId + ':' + grant.id;
     if (this.watches.has(key)) return;
@@ -86,8 +99,54 @@ export class FileGrantService {
     return grant;
   }
 
+  async grantSelectedFiles(
+    pluginId: string,
+    paths: string[],
+    authorize: () => Promise<unknown>
+  ): Promise<RemoteFileSelection[]> {
+    if (paths.length > selectionLimit) throw new Error('PLUGIN_FILE_SELECTION_LIMIT');
+    const files = await Promise.all([...new Set(paths)].map(async (selected) => {
+      const actual = await fs.realpath(selected);
+      const stats = await fs.stat(actual, { bigint: true });
+      if (!stats.isFile() || stats.size > BigInt(selectionBytes))
+        throw new Error('PLUGIN_FILE_SIZE_DENIED');
+      return {
+        path: actual,
+        name: path.basename(selected),
+        size: Number(stats.size),
+        dev: stats.dev,
+        ino: stats.ino,
+      };
+    }));
+    await authorize();
+    let active = 0;
+    for (const id of this.selectedFiles.keys()) {
+      const grant = this.grants.get(id)!;
+      if (grant.revoked || Date.parse(grant.expiresAt) <= Date.now()) {
+        this.selectedFiles.delete(id);
+        this.grants.delete(id);
+      } else if (grant.pluginId === pluginId) active++;
+    }
+    if (active + files.length > 64) throw new Error('PLUGIN_FILE_SELECTION_LIMIT');
+    return files.map((file) => {
+      const grant = this.create(pluginId, {
+        purpose: 'plugin-input',
+        rootPath: path.dirname(file.path),
+        accessMode: 'read',
+        expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+        maxBytes: selectionBytes,
+      });
+      this.selectedFiles.set(grant.id, file);
+      return { grantId: grant.id, name: file.name, size: file.size };
+    });
+  }
+
   getAccessMode(pluginId: string, grantId: string) {
     return this.require(pluginId, grantId).accessMode;
+  }
+
+  isSelectedFileGrant(grantId: string) {
+    return this.selectedFiles.has(grantId);
   }
 
   revoke(pluginId: string, grantId: string) {
@@ -112,6 +171,7 @@ export class FileGrantService {
     mode: 'read' | 'write' | 'read-write'
   ) {
     const grant = this.require(pluginId, grantId);
+    if (this.selectedFiles.has(grantId)) throw new Error('PLUGIN_FILE_PATH_DENIED');
     if (grant.accessMode !== 'read-write' && grant.accessMode !== mode)
       throw new Error('PLUGIN_FILE_ACCESS_DENIED');
     if (!targetPath || path.isAbsolute(targetPath)) throw new Error('PLUGIN_FILE_PATH_DENIED');
@@ -145,6 +205,31 @@ export class FileGrantService {
   }
 
   async read(pluginId: string, grantId: string, targetPath: string) {
+    const selected = this.selectedFiles.get(grantId);
+    if (selected) {
+      const grant = this.require(pluginId, grantId);
+      if (targetPath !== selected.name) throw new Error('PLUGIN_FILE_PATH_DENIED');
+      const handle = await open(selected.path, 'r');
+      try {
+        const stats = await handle.stat({ bigint: true });
+        if (!stats.isFile() || stats.dev !== selected.dev || stats.ino !== selected.ino)
+          throw new Error('PLUGIN_FILE_PATH_DENIED');
+        if (stats.size > BigInt(grant.maxBytes)) throw new Error('PLUGIN_FILE_SIZE_DENIED');
+        const bytes = Buffer.alloc(Number(stats.size) + 1);
+        let length = 0;
+        while (length < bytes.length) {
+          const { bytesRead } = await handle.read(bytes, length, bytes.length - length, length);
+          if (!bytesRead) break;
+          length += bytesRead;
+        }
+        if (length === bytes.length) throw new Error('PLUGIN_FILE_CHANGED');
+        this.require(pluginId, grantId);
+        this.notify(grant, 'files.imported');
+        return bytes.subarray(0, length);
+      } finally {
+        await handle.close();
+      }
+    }
     const resolved = this.resolve(pluginId, grantId, targetPath, 'read');
     const grant = this.require(pluginId, grantId);
     const stat = await fs.stat(resolved);

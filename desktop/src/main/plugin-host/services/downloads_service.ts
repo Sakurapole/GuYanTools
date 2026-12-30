@@ -52,16 +52,19 @@ export class DownloadsService {
     );
     if (invalidHeader) throw new Error(`PLUGIN_DOWNLOAD_HEADER_DENIED: ${invalidHeader}`);
     const resumeFrom = Math.max(0, source.resumeFrom ?? 0);
-    const response = await this.network.fetch({
-      url: source.url,
-      headers: {
-        ...source.headers,
-        ...(resumeFrom > 0 ? { Range: `bytes=${resumeFrom}-` } : {}),
+    const response = await this.network.fetch(
+      {
+        url: source.url,
+        headers: {
+          ...source.headers,
+          ...(resumeFrom > 0 ? { Range: `bytes=${resumeFrom}-` } : {}),
+        },
+        responseType: 'bytes',
+        followRedirects: true,
+        maxBytes: 512 * 1024 * 1024,
       },
-      responseType: 'bytes',
-      followRedirects: true,
-      maxBytes: 512 * 1024 * 1024,
-    });
+      pluginId
+    );
     if (signal?.aborted) throw new Error('PLUGIN_DOWNLOAD_CANCELLED');
     if (response.status < 200 || response.status >= 300) {
       const host = new URL(response.finalUrl || source.url).hostname;

@@ -1,0 +1,26 @@
+[package]
+name = "guyantools-download-manager-core"
+version = "0.2.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[[bin]]
+name = "download-runner"
+path = "src/runner.rs"
+
+[workspace]
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+guyantools-runtime-sdk = { path = "../../../native_apps/crates/runtime-sdk" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1.48", features = ["rt", "macros", "net", "sync", "rt-multi-thread", "time"] }
+reqwest = { version = "0.12.28", default-features = false, features = ["rustls-tls-native-roots", "stream"] }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+url = "2.5"
+percent-encoding = "2.3"
+sha2 = "0.10"
+tempfile = "3.27"
+uuid = { version = "1", features = ["v4", "serde"] }

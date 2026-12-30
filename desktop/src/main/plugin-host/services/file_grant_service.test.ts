@@ -1,7 +1,34 @@
 import { describe, expect, it, vi } from 'vitest';
+import { mkdtemp, rm, rename, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { FileGrantService } from './file_grant_service';
 
 describe('FileGrantService', () => {
+  it('grants the selected file alone and checks the same file at read time', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'guyantools-file-selection-'));
+    try {
+      const selected = path.join(directory, 'selected.txt');
+      await writeFile(selected, 'chosen');
+      await writeFile(path.join(directory, 'neighbour.txt'), 'private');
+      const service = new FileGrantService();
+      const authorize = vi.fn(async () => {});
+      const [file] = await service.grantSelectedFiles('plugin.one', [selected], authorize);
+      expect(authorize).toHaveBeenCalledOnce();
+      expect(file).toEqual({ grantId: expect.any(String), name: 'selected.txt', size: 6 });
+      await expect(service.read('plugin.one', file.grantId, file.name)).resolves.toEqual(Buffer.from('chosen'));
+      await expect(service.read('plugin.one', file.grantId, 'neighbour.txt')).rejects.toThrow('PATH_DENIED');
+      await expect(service.read('plugin.two', file.grantId, file.name)).rejects.toThrow('GRANT_INVALID');
+      expect(() => service.getPlaybackGrant('plugin.one', file.grantId)).toThrow('ACCESS_DENIED');
+      await rename(selected, path.join(directory, 'moved.txt'));
+      await writeFile(selected, 'replacement');
+      await expect(service.read('plugin.one', file.grantId, file.name)).rejects.toThrow('PATH_DENIED');
+      service.revoke('plugin.one', file.grantId);
+      await expect(service.read('plugin.one', file.grantId, file.name)).rejects.toThrow('GRANT_INVALID');
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
   it('enforces plugin ownership, expiry, and path boundaries', () => {
     const service = new FileGrantService();
     const grant = service.create('plugin.one', {

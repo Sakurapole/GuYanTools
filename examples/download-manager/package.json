@@ -1,0 +1,23 @@
+{
+  "name": "guyantools-download-manager",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "guyantools-plugin dev",
+    "validate": "node scripts/run-plugin-cli.mjs validate",
+    "build": "node scripts/build-native-core.mjs && node scripts/run-plugin-cli.mjs build",
+    "pack": "node scripts/build-native-core.mjs && node scripts/run-plugin-cli.mjs pack",
+    "test": "node --test tests/worker.test.mjs"
+  },
+  "dependencies": {
+    "@guyantools/ui-core": "workspace:*",
+    "@guyantools/ui-vue": "workspace:*",
+    "vue": "^3.5.13"
+  },
+  "devDependencies": {
+    "@guyantools/plugin-cli": "workspace:*",
+    "@guyantools/plugin-sdk": "workspace:*",
+    "typescript": "^5.8.3"
+  }
+}

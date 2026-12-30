@@ -1,0 +1,111 @@
+{
+  "schemaVersion": "1.1",
+  "id": "guyantools.download-manager",
+  "name": "guyantools-download-manager",
+  "displayName": "并发下载器",
+  "version": "0.2.0",
+  "description": "Web 页面与 Rust 原生核心组合的并发下载器。",
+  "pluginApiVersion": "1.0.0",
+  "uiApiVersion": "1.0.0",
+  "hostVersionRange": ">=1.2.0",
+  "trustLevel": "sandboxed",
+  "runtime": "worker",
+  "workerRuntime": "pooled",
+  "executionApiVersion": 1,
+  "ui": {
+    "theme": "guyantools",
+    "components": "@guyantools/plugin-ui"
+  },
+  "entry": {
+    "worker": "dist/worker.js"
+  },
+  "permissions": [
+    "ui.contribute",
+    "navigation.open",
+    "storage.self",
+    "system.dialog",
+    "system.notifications",
+    "system.clipboard",
+    "files.write",
+    "commands.execute",
+    "jobs.manage",
+    "browser.link.read",
+    "browser.downloads.read",
+    "browser.downloads.takeover",
+    "native.execute",
+    "network.unrestricted",
+    "observability.logs"
+  ],
+  "capabilities": [],
+  "nativeCore": {
+    "engine": "native-process",
+    "protocolVersion": 1,
+    "methods": [
+      "download.queue.get",
+      "download.task.add",
+      "download.task.start",
+      "download.task.pause",
+      "download.task.resume",
+      "download.task.cancel",
+      "download.task.prioritize",
+      "download.task.remove",
+      "download.task.reveal",
+      "download.queue.hold",
+      "download.settings.update"
+    ],
+    "artifacts": {
+      "win32-x64-msvc": {
+        "path": "native/win32-x64-msvc/21288652876b4e37ba863a45fe4d6bf688735730bd075c6b351ce5aa34d91f42/download-runner.exe",
+        "sha256": "21288652876b4e37ba863a45fe4d6bf688735730bd075c6b351ce5aa34d91f42"
+      }
+    }
+  },
+  "contributes": {
+    "pages": [
+      {
+        "id": "main",
+        "title": "并发下载器",
+        "routePath": "/plugins/runtime/guyantools.download-manager/main",
+        "openMode": "main"
+      }
+    ],
+    "commands": [
+      {
+        "id": "guyantools.download-manager.open",
+        "title": "打开并发下载器",
+        "visibility": "public"
+      },
+      {
+        "id": "guyantools.download-manager.browser",
+        "title": "接收浏览器下载",
+        "visibility": "browser"
+      }
+    ],
+    "browser": [
+      {
+        "id": "add.link",
+        "title": "添加到并发下载器",
+        "trigger": "contextMenu.link",
+        "mode": "action",
+        "commandId": "guyantools.download-manager.browser",
+        "fields": [
+          "linkUrl"
+        ]
+      },
+      {
+        "id": "takeover.download",
+        "title": "接管浏览器下载",
+        "trigger": "downloads.created",
+        "mode": "takeover",
+        "commandId": "guyantools.download-manager.browser",
+        "fields": [
+          "downloadUrl",
+          "finalUrl",
+          "filename",
+          "mime",
+          "totalBytes"
+        ]
+      }
+    ]
+  }
+}
