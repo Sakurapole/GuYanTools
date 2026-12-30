@@ -60,6 +60,8 @@ class RuntimeHandle implements NativeRuntimeHandle {
   private state: NativeRuntimeState = 'starting';
   private detachExit: (() => void) | null = null;
   private detachMessage: (() => void) | null = null;
+  private stopping?: Promise<void>;
+  private finishExitWait?: () => void;
   private readonly pending = new Map<string, {
     resolve: (value: unknown) => void;
     reject: (error: Error) => void;
@@ -74,6 +76,7 @@ class RuntimeHandle implements NativeRuntimeHandle {
     private readonly process: NativeRuntimeProcess
   ) {
     this.detachExit = process.onExit((code) => {
+      this.finishExitWait?.();
       this.rejectPending(new Error(`NATIVE_RUNTIME_UNAVAILABLE: ${code ?? 'terminated'}`));
       // Closing the last tool window normally ends its process. Session overlays still need recovery.
       const closedWindow =
@@ -130,11 +133,40 @@ class RuntimeHandle implements NativeRuntimeHandle {
     });
   }
 
-  async stop(_reason: string) {
+  stop(_reason: string) {
+    return this.stopping ??= this.stopProcess();
+  }
+
+  private async stopProcess() {
     if (this.state === 'stopped' || this.state === 'crashed') return;
-    if (this.state !== 'draining') this.transition('draining');
-    this.process.kill();
-    this.transition('stopped');
+    // Floating, always-on-top widgets do not bind to the desktop shell.
+    const closeDesktop =
+      this.manifest.windows.some(({ role, alwaysOnTop }) => role === 'desktop-widget' && !alwaysOnTop) &&
+      ['ready', 'visible', 'hidden'].includes(this.state);
+    this.transition('draining');
+    if (closeDesktop) {
+      // The SDK acknowledges queueing a close request before the UI thread
+      // saves state and releases its windows. Wait for the process to exit.
+      try {
+        const reply = await this.invoke('runtime.window.action', { action: 'close' }, 500);
+        if ((reply as { accepted?: boolean } | null)?.accepted && this.state === 'draining') {
+          await new Promise<void>((resolve) => {
+            const timer = setTimeout(resolve, 1500);
+            this.finishExitWait = () => {
+              clearTimeout(timer);
+              resolve();
+            };
+          });
+        }
+      } catch {
+        // A dead or unresponsive transport still needs bounded cleanup.
+      }
+      this.finishExitWait = undefined;
+    }
+    if (this.state === 'draining') {
+      this.process.kill();
+      this.transition('stopped');
+    }
     this.rejectPending(new Error('NATIVE_RUNTIME_STOPPED'));
     this.detachExit?.();
     this.detachExit = null;
@@ -145,7 +177,12 @@ class RuntimeHandle implements NativeRuntimeHandle {
   async prepare() {
     this.transition('handshaking');
     this.detachMessage = this.process.onMessage((message) => {
-      if (this.manager.get(this.pluginId) === this && this.state !== 'draining') this.handleMessage(message);
+      if (this.manager.get(this.pluginId) !== this) return;
+      if (this.state === 'draining' && message.type !== 'response') {
+        if (message.type !== 'request' ||
+          !['storage.set', 'storage.delete', 'shortcuts.unregister'].includes(message.channel ?? '')) return;
+      }
+      this.handleMessage(message);
     });
     await this.process.waitForReady?.();
     this.transition('ready');

@@ -215,6 +215,51 @@ describe('NativeRuntimeManager', () => {
 });
 
 describe('native process lifecycle', () => {
+  it('lets desktop windows finish authorized storage writes before exit and coalesces stops', async () => {
+    const child = fakeProcess();
+    const requests: string[] = [];
+    let killed = false;
+    let closes = 0;
+    const manager = new NativeRuntimeManager({
+      createProcess: async () => ({
+        ...child.process,
+        send(message) {
+          if (message.channel === 'runtime.window.action') {
+            ++closes;
+            expect(message.payload).toEqual({ action: 'close' });
+            child.emit({ version: 1, type: 'response', id: message.id, ok: true, payload: { accepted: true } });
+          }
+        },
+        kill() { killed = true; },
+      }),
+      onRequest: async (_, message) => { requests.push(message.channel!); },
+    });
+    const handle = await manager.start('demo.cards', manifest, 1);
+    const stops = [manager.stop('demo.cards', 'user-request'), manager.stop('demo.cards', 'app-quit')];
+    await Promise.resolve();
+    expect(handle.summary().state).toBe('draining');
+    child.emit({ version: 1, type: 'request', id: '1:write', channel: 'storage.set' });
+    child.emit({ version: 1, type: 'request', id: '1:read', channel: 'files.open' });
+    expect(requests).toEqual(['storage.set']);
+    child.exit(0);
+    await Promise.all(stops);
+    expect(closes).toBe(1);
+    expect(killed).toBe(false);
+    expect(manager.list()).toHaveLength(0);
+  });
+
+  it('keeps immediate shutdown for ordinary windows, overlays and floating widgets', async () => {
+    for (const role of ['tool-window', 'overlay', 'desktop-widget'] as const) {
+      const child = fakeProcess();
+      const manager = new NativeRuntimeManager({ createProcess: async () => child.process });
+      await manager.start('demo.tool', {
+        ...manifest, windows: [{ id: 'main', role, alwaysOnTop: role === 'desktop-widget' }],
+      }, 1);
+      await manager.stopAll('app-quit');
+      expect(child.sent).toEqual([]);
+    }
+  });
+
   it('treats code zero as a normal user close and detaches old events',async()=>{
     const child=fakeProcess();
     const crashes:string[]=[];

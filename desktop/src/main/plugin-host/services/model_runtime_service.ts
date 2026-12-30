@@ -15,6 +15,7 @@ import { Readable } from 'node:stream';
 import type { JobService } from './job_service';
 import { ModelEnvironmentService, profileIsCompatible } from './model_environment_service';
 import { modelProcessEnv, runModelCommand } from './model_process';
+import type { PluginProcessLogSink } from '../runtime_logs';
 
 type FileKind = ModelFileHandle['kind'];
 type Picker = (kind: FileKind) => Promise<string | null>;
@@ -185,7 +186,8 @@ export class ModelRuntimeService {
     private readonly getRecord: (pluginId: string) => InstalledPluginRecord | undefined,
     private readonly jobs: () => JobService,
     private readonly picker: Picker,
-    pickEnvironment: () => Promise<string | null> = async () => null
+    pickEnvironment: () => Promise<string | null> = async () => null,
+    private readonly onOutput?: PluginProcessLogSink
   ) {
     this.environments = new ModelEnvironmentService(
       root,
@@ -193,7 +195,9 @@ export class ModelRuntimeService {
       jobs,
       (id) => this.discoverBasePython(id),
       pickEnvironment,
-      (id) => this.reservations.has(id) || [...this.pending.values()].includes(id)
+      (id) => this.reservations.has(id) || [...this.pending.values()].includes(id),
+      undefined,
+      onOutput
     );
   }
 
@@ -628,6 +632,13 @@ export class ModelRuntimeService {
 
   private readonly cancelled = new Set<string>();
 
+  listProcesses() {
+    const jobs = [...this.active.values()].flatMap(({ pluginId, child }) =>
+      child.pid && child.exitCode === null && !child.killed ? [{ pluginId, pid: child.pid }] : []
+    );
+    return [...jobs, ...this.environments.listProcesses()];
+  }
+
   private async runTracked(
     pluginId: string,
     jobId: string,
@@ -645,6 +656,7 @@ export class ModelRuntimeService {
         input: stdin,
         timeoutMs: 1_200_000,
         cwd,
+        log: this.onOutput && ((level, message) => this.onOutput?.(pluginId, level, message)),
         onStart: (child) => this.active.set(jobId, { pluginId, child }),
       });
     } finally {

@@ -15,6 +15,7 @@ import type {
 import type { JobRecord } from '@/contracts/plugin_media';
 import type { JobService } from './job_service';
 import { runModelCommand, redactModelOutput, type ModelCommandExecutor } from './model_process';
+import type { PluginProcessLogSink } from '../runtime_logs';
 import { inspectModelFramework } from './model_framework_probe';
 
 type EnvironmentState = { environments: ModelPythonEnvironment[]; activeId?: string };
@@ -86,7 +87,10 @@ export class ModelEnvironmentService {
   private readonly snapshots = new Map<string, ModelEnvironmentSnapshot>();
   private readonly discovering = new Map<string, Promise<ModelEnvironmentSnapshot>>();
   private readonly busy = new Set<string>();
-  private readonly operations = new Map<string, { pluginId: string; abort: AbortController }>();
+  private readonly operations = new Map<
+    string,
+    { pluginId: string; abort: AbortController; pid?: number }
+  >();
   private readonly tasks = new Set<Promise<void>>();
 
   constructor(
@@ -96,7 +100,8 @@ export class ModelEnvironmentService {
     private readonly discoverBase: (pluginId: string) => Promise<ModelPythonEnvironment[]>,
     private readonly pickDirectory: () => Promise<string | null> = async () => null,
     private readonly externalBusy: (pluginId: string) => boolean = () => false,
-    private readonly run: ModelCommandExecutor = runModelCommand
+    private readonly run: ModelCommandExecutor = runModelCommand,
+    private readonly onOutput?: PluginProcessLogSink
   ) {}
 
   private directory(pluginId: string) {
@@ -165,7 +170,9 @@ export class ModelEnvironmentService {
     // Managed environments discovered on disk without a current state entry are
     // leftovers from the retired plugin contract. Do not adopt or migrate them.
     const registeredManaged = new Set(
-      state.environments.filter((item) => item.managed || item.kind === 'managed').map((item) => item.id)
+      state.environments
+        .filter((item) => item.managed || item.kind === 'managed')
+        .map((item) => item.id)
     );
     const environments = new Map<string, ModelPythonEnvironment>(
       bases
@@ -370,7 +377,7 @@ export class ModelEnvironmentService {
                     : input.pythonVersion,
                   prefix,
                 ];
-        await this.run(manager, args, this.commandOptions(signal, output));
+        await this.run(manager, args, this.commandOptions(pluginId, signal, output));
         if (signal.aborted) throw new Error('MODEL_JOB_CANCELLED');
         const python = input.manager === 'conda' ? condaPython(prefix) : executableFor(prefix);
         const probe = await this.probe(python);
@@ -430,7 +437,7 @@ export class ModelEnvironmentService {
         await this.run(
           environment.condaPath,
           ['env', 'remove', '-y', '-p', environment.prefix!],
-          this.commandOptions(signal, output)
+          this.commandOptions(pluginId, signal, output)
         );
       if (environment.managed) await fs.rm(environment.prefix!, { recursive: true, force: true });
       state.environments = state.environments.filter((item) => item.id !== id);
@@ -522,7 +529,7 @@ export class ModelEnvironmentService {
             ...packages,
           ];
     return this.submit(pluginId, 'model-packages', input, async (signal, output) => {
-      await this.run(tool.command, args, this.commandOptions(signal, output));
+      await this.run(tool.command, args, this.commandOptions(pluginId, signal, output));
       return { packages };
     });
   }
@@ -563,10 +570,26 @@ export class ModelEnvironmentService {
       { timeoutMs: 30_000 }
     );
   }
-  private commandOptions(signal: AbortSignal, onOutput: (text: string) => void) {
+  listProcesses() {
+    return [...this.operations.values()].flatMap(({ pluginId, pid }) =>
+      pid ? [{ pluginId, pid }] : []
+    );
+  }
+
+  private commandOptions(pluginId: string, signal: AbortSignal, onOutput: (text: string) => void) {
     return {
       signal,
       onOutput,
+      log: this.onOutput && ((level: import('@/contracts/plugin_runtime_logs').PluginLogLevel, message: string) =>
+        this.onOutput?.(pluginId, level, message)),
+      onStart: (child: import('node:child_process').ChildProcess) => {
+        const job = [...this.operations.values()].find((entry) => entry.abort.signal === signal);
+        if (!job || !child.pid) return;
+        job.pid = child.pid;
+        child.once('exit', () => {
+          if (job.pid === child.pid) job.pid = undefined;
+        });
+      },
       timeoutMs: 1_200_000,
       env: {
         UV_CACHE_DIR: path.join(this.root, 'cache', 'uv'),

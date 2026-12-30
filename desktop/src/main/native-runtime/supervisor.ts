@@ -4,10 +4,12 @@ import path from 'node:path';
 import type { NativeRuntimeManifest } from '@/contracts/native_runtime';
 import { LocalEndpoint } from './local_endpoint';
 import type { NativeRuntimeLaunchContext, NativeRuntimeProcess } from './manager';
+import { capturePluginOutput, type PluginLogSink } from '../plugin-host/runtime_logs';
 
 export interface NativeRuntimeSupervisorContext extends NativeRuntimeLaunchContext {
   rootPath: string;
   resolvedEntryPath?: string;
+  log?: PluginLogSink;
 }
 
 export async function spawnNativeRuntimeProcess(
@@ -63,7 +65,18 @@ export async function spawnNativeRuntimeProcess(
     const value = process.env[key];
     if (value) env[key] = value;
   }
-  child = spawn(entryPath, [], { cwd: rootPath, env, stdio: ['pipe', 'ignore', 'pipe'], windowsHide: true });
+  // Installed artifacts with digest directories can exceed the Windows path limit.
+  const executable = process.platform === 'win32' ? path.toNamespacedPath(entryPath) : entryPath;
+  child = spawn(executable, [], {
+    cwd: rootPath,
+    env,
+    stdio: ['pipe', context.log ? 'pipe' : 'ignore', 'pipe'],
+    windowsHide: true,
+  });
+  if (context.log) {
+    capturePluginOutput(child.stdout, 'info', context.log);
+    capturePluginOutput(child.stderr, 'error', context.log);
+  }
   child.stdin?.end(JSON.stringify({
     version: 1,
     pluginId: context.pluginId,
@@ -73,12 +86,14 @@ export async function spawnNativeRuntimeProcess(
     sessionToken: started.sessionToken,
   }));
   child.once('error', (error) => {
+    context.log?.('error', error.message);
     rejectReady(error);
     void endpoint.close();
   });
   let stderr = '';
   child.stderr?.on('data', (chunk) => { stderr = (stderr + chunk.toString()).slice(-4000); });
-  child.once('exit', (code) => {
+  child.once('exit', (code, signal) => {
+    if (code !== 0 && signal === null) context.log?.('error', `进程退出（代码 ${code}）`);
     if (stderr) {
       console.error('[native-runtime] process stderr', {
         pluginId: context.pluginId,

@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { NativeRuntimeManifest } from '@/contracts/native_runtime';
 import { spawnNativeRuntimeProcess } from './supervisor';
 
@@ -17,12 +17,14 @@ describe('NativeRuntimeSupervisor', () => {
       entry: { win32: 'guyantools-fake-native-runtime.exe' },
       windows: [{ id: 'fake', role: 'tool-window' }],
     };
+    const log = vi.fn();
     const process = await spawnNativeRuntimeProcess({
       pluginId: 'guyantools.native-test',
       generation: 9,
       manifest,
       rootPath: fakeRoot,
       resolvedEntryPath: fakeExecutable,
+      log,
     });
     let unsubscribe: () => void = () => {};
     let clearReadyTimeout: () => void = () => {};
@@ -49,6 +51,10 @@ describe('NativeRuntimeSupervisor', () => {
         channel: 'runtime.fake.ready',
         sequence: 1,
       }));
+      await vi.waitFor(() => {
+        expect(log).toHaveBeenCalledWith('info', 'native runtime stdout');
+        expect(log).toHaveBeenCalledWith('error', 'native runtime stderr');
+      });
     } finally {
       clearReadyTimeout();
       process.kill();

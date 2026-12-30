@@ -185,7 +185,10 @@ export class PluginBackupService implements PluginStateManagementApi {
   constructor(
     private readonly storage: StorageService,
     private readonly getManifest: (pluginId: string) => Identity | undefined | null,
-    private readonly uninstall: (pluginId: string) => Promise<unknown>,
+    private readonly uninstall: (
+      pluginId: string,
+      retention: PluginStateRetention
+    ) => Promise<unknown>,
     private readonly files = nativeBackupFiles
   ) {}
 
@@ -285,7 +288,9 @@ export class PluginBackupService implements PluginStateManagementApi {
   async uninstallPluginWithState(pluginId: string, retention: PluginStateRetention) {
     this.identity(pluginId);
     if (retention !== 'keep' && retention !== 'remove') invalid();
-    await this.uninstall(pluginId);
+    // Persist the choice before removing the registration that distinguishes an upgrade from a reinstall.
+    if (retention === 'keep') await this.storage.retainPluginState(pluginId);
+    await this.uninstall(pluginId, retention);
     if (retention === 'remove') await this.storage.removePluginState(pluginId);
   }
 }

@@ -32,6 +32,9 @@ const permissions = {
   'jobs.get': ['jobs.manage'],
   'jobs.cancel': ['jobs.manage'],
   'media.get-state': ['media.preview'],
+  'media.get-artwork': ['media.preview'],
+  'logger.info': ['observability.logs'],
+  'logger.error': ['observability.logs'],
 } satisfies Record<string, PluginPermission[]>;
 
 type Channel = keyof typeof permissions;
@@ -168,6 +171,10 @@ export class NativeServices {
     this.playback = new NativePlayback(emit);
   }
 
+  get mediaReaderPid() {
+    return this.playback.readerPid;
+  }
+
   async request(
     record: InstalledPluginRecord,
     generation: number,
@@ -217,11 +224,16 @@ export class NativeServices {
       }
       case 'files.open': {
         const kind = key(object(payload, ['kind']).kind);
-        if (kind !== 'text' && kind !== 'image' && kind !== 'lyrics') invalid();
-        const result = await dialog.showOpenDialog({
-          properties: ['openFile'],
-          filters: [filters[kind], { name: '所有文件', extensions: ['*'] }],
-        });
+        if (kind !== 'text' && kind !== 'image' && kind !== 'lyrics' && kind !== 'folder')
+          invalid();
+        const result = await dialog.showOpenDialog(
+          kind === 'folder'
+            ? { properties: ['openDirectory'] }
+            : {
+                properties: ['openFile'],
+                filters: [filters[kind], { name: '所有文件', extensions: ['*'] }],
+              }
+        );
         assertCurrent();
         const selected = result.filePaths[0];
         return result.canceled || !selected
@@ -246,8 +258,13 @@ export class NativeServices {
       case 'clipboard.write':
         await clipboard.writeText(text(object(payload, ['text']).text));
         return null;
-      case 'network.fetch':
-        return this.services.network.fetch(networkRequest(payload), pluginId);
+      case 'network.fetch': {
+        const input = networkRequest(payload);
+        const endpoints = record.manifest.nativeUi?.publicHttpsEndpoints;
+        return endpoints
+          ? this.services.network.fetch(input, pluginId, endpoints)
+          : this.services.network.fetch(input, pluginId);
+      }
       case 'notifications.show': {
         const data = object(payload, ['title', 'message']);
         await this.services.system.showNotification({
@@ -256,6 +273,23 @@ export class NativeServices {
           title: key(data.title),
           message: text(data.message),
         });
+        return null;
+      }
+      case 'logger.info':
+      case 'logger.error': {
+        const data = object(payload, ['message', 'meta']);
+        const message = text(data.message);
+        if (!message || message.length > 4096) invalid();
+        if (!this.services.quota.allowLog(pluginId)) {
+          throw new PluginApiError('QUOTA_EXCEEDED', 'PLUGIN_LOG_QUOTA');
+        }
+        this.services.logs.append(
+          pluginId,
+          'native',
+          channel === 'logger.error' ? 'error' : 'info',
+          message,
+          data.meta
+        );
         return null;
       }
       case 'commands.execute': {
@@ -288,6 +322,9 @@ export class NativeServices {
       case 'media.get-state':
         object(payload, []);
         return this.playback.subscribe(pluginId, generation);
+      case 'media.get-artwork':
+        object(payload, []);
+        return this.playback.artwork(pluginId, generation);
       case 'shortcuts.register':
       case 'shortcuts.unregister': {
         const register = channel === 'shortcuts.register';

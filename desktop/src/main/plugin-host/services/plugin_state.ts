@@ -39,6 +39,7 @@ export interface PluginStateDocument {
 
 // The native key is plugin.<owner>.<key>. Underscores cannot occur in a manifest ID.
 const OWNER = '__plugin_state_v3__';
+const RETENTION_OWNER = '__plugin_state_retention__';
 const queues = new WeakMap<PluginStateDatabase, Map<string, Promise<unknown>>>();
 
 function parseMap(raw: string): Values {
@@ -157,7 +158,10 @@ function snapshot(value: unknown) {
 
 export class StorageService {
   private readonly store: PluginStateStore;
-  constructor(getDatabase: () => PluginStateDatabase, maxBytes?: number) {
+  constructor(
+    private readonly getDatabase: () => PluginStateDatabase,
+    maxBytes?: number
+  ) {
     this.store = new PluginStateStore(getDatabase, 'kv', maxBytes);
   }
 
@@ -174,15 +178,25 @@ export class StorageService {
     return this.store.transaction(pluginId, write, apply);
   }
 
-  async removePluginState(pluginId: string) {
-    const db = await this.stateTransaction(pluginId, true, (doc, db) => {
+  async retainPluginState(pluginId: string) {
+    await this.getDatabase().setPluginStateValue(RETENTION_OWNER, pluginId, 'true');
+  }
+
+  async removePluginState(pluginId: string, options?: { preserveRetained: boolean }) {
+    const db = await this.stateTransaction(pluginId, true, async (doc, db) => {
+      if (
+        options?.preserveRetained &&
+        (await db.getPluginStateValue(RETENTION_OWNER, pluginId)) === 'true'
+      ) {
+        return;
+      }
       doc.kv = {};
       doc.settings = {};
       return db;
     });
     // Leave the empty v3 document as a tombstone, even if old-row cleanup is interrupted.
-    if (!db.deletePluginStateValue) return;
-    for (const owner of ['__plugin_kv_v2__', '__plugin_settings_v2__'])
+    if (!db?.deletePluginStateValue) return;
+    for (const owner of [RETENTION_OWNER, '__plugin_kv_v2__', '__plugin_settings_v2__'])
       await db.deletePluginStateValue(owner, pluginId);
     const prefix = 'plugin.' + pluginId + '.';
     for (const row of await db.listSettings()) {

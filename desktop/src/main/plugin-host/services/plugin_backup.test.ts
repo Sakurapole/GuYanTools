@@ -229,10 +229,12 @@ describe('PluginBackupService', () => {
     await db.setPluginStateValue('demo', 'count', '4');
     await db.setPluginStateValue('demo.other', 'keep', 'true');
     await service.uninstallPluginWithState('demo', 'keep');
+    expect(uninstall).toHaveBeenLastCalledWith('demo', 'keep');
     uninstall.mockRejectedValueOnce(new Error('uninstall failed'));
     await expect(service.uninstallPluginWithState('demo', 'remove')).rejects.toThrow();
     expect(await storage.getPluginState('demo', 'count')).toBe(4);
     await service.uninstallPluginWithState('demo', 'remove');
+    expect(uninstall).toHaveBeenLastCalledWith('demo', 'remove');
     expect(await db.getPluginStateValue('demo', 'count')).toBeNull();
     expect(await new StorageService(() => db).listPluginStateKeys('demo')).toEqual([]);
     expect(await storage.getPluginState('demo.other', 'keep')).toBe(true);
@@ -274,17 +276,29 @@ it.skipIf(!hasBinding)(
     await db.setPluginStateValue('demo', 'legacy', '32');
     await settings.set('demo', schema, 'count', 4, scope);
     await storage.setPluginState('demo', 'cache.image', 'preview');
-    expect(await service.exportPluginState('demo')).toEqual({ entries: 2, excluded: 1 });
+    const sources = [{ id: 'custom', title: 'Custom RSS', url: 'https://example.com/feed.xml' }];
+    await storage.setPluginState('demo', 'feed.sources.v1', sources);
+    expect(await service.exportPluginState('demo')).toEqual({ entries: 3, excluded: 1 });
     await service.resetPluginState('demo', 'storage');
     await service.resetPluginState('demo', 'settings');
     expect(await settings.get('demo', schema, 'count', scope)).toBe(0);
     await service.importPluginState('demo');
     expect(await settings.get('demo', schema, 'count', scope)).toBe(4);
     await service.uninstallPluginWithState('demo', 'keep');
-    expect(await new StorageService(getDatabase).getPluginState('demo', 'legacy')).toBe(32);
+    const reinstalledStorage = new StorageService(getDatabase);
+    await reinstalledStorage.removePluginState('demo', { preserveRetained: true });
+    expect(await reinstalledStorage.getPluginState('demo', 'feed.sources.v1')).toEqual(sources);
+    expect(await reinstalledStorage.getPluginState('demo', 'legacy')).toBe(32);
+    expect(await settings.get('demo', schema, 'count', scope)).toBe(4);
     await service.uninstallPluginWithState('demo', 'remove');
-    expect(await new StorageService(getDatabase).listPluginStateKeys('demo')).toEqual([]);
+    await reinstalledStorage.removePluginState('demo', { preserveRetained: true });
+    expect(await reinstalledStorage.listPluginStateKeys('demo')).toEqual([]);
+    expect(await settings.get('demo', schema, 'count', scope)).toBe(0);
     expect(await db.getPluginStateValue('demo', 'legacy')).toBeNull();
+
+    await db.setPluginStateValue('__plugin_kv_v2__', 'retired', JSON.stringify({ obsolete: true }));
+    await reinstalledStorage.removePluginState('retired', { preserveRetained: true });
+    expect(await reinstalledStorage.listPluginStateKeys('retired')).toEqual([]);
   }
 );
 

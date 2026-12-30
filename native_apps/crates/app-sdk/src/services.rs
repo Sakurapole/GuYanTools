@@ -10,6 +10,8 @@ pub struct HostContext {
     pub plugin_id: String,
     pub runtime: String,
     pub backend: String,
+    #[serde(default)]
+    pub permissions: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -18,6 +20,8 @@ pub struct ThemeDescriptor {
     pub mode: String,
     pub tokens_version: String,
     pub token_snapshot_id: Option<String>,
+    /// Host window material, omitted by runtimes predating acrylic support.
+    pub surface_mode: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -26,6 +30,16 @@ pub enum FileKind {
     Text,
     Image,
     Lyrics,
+    Folder,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaArtwork {
+    pub title: String,
+    pub artist: String,
+    pub source_app_id: String,
+    pub base64: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -208,5 +222,9 @@ impl GuyanApp {
     /// None means there is no active system playback session.
     pub fn media_get_state(&self) -> Result<Option<PlaybackState>, AppError> {
         self.service("media.get-state", json!({}))
+    }
+    /// Bounded thumbnail for the current playback subscription, requested once per track.
+    pub fn media_get_artwork(&self) -> Result<Option<MediaArtwork>, AppError> {
+        self.service("media.get-artwork", json!({}))
     }
 }

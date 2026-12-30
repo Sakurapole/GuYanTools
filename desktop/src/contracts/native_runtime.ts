@@ -1,4 +1,14 @@
+import type { AppMotionPreference, AppSurfaceMode } from './app_config';
+import type { PluginThemeDescriptor } from './plugin_host';
+
 export const NATIVE_RUNTIME_PROTOCOL_VERSION = 1 as const;
+/** Native core request with a null payload and a boolean response for its owner's grant. */
+export const NATIVE_CORE_NETWORK_ACCESS_CHANNEL = 'runtime.host.network.is-unrestricted';
+
+export interface NativeRuntimeThemeDescriptor extends PluginThemeDescriptor {
+  surfaceMode: AppSurfaceMode;
+  motionPreference: AppMotionPreference;
+}
 
 export type NativeWindowAction = 'show' | 'hide' | 'focus' | 'close';
 
@@ -60,6 +70,7 @@ export interface NativeRuntimeManifest {
 
 export interface NativeRuntimeHandleSummary {
   pluginId: string;
+  startedOnStartup?: boolean;
   generation: number;
   backend: NativeRuntimeManifest['backend'];
   state: NativeRuntimeState;

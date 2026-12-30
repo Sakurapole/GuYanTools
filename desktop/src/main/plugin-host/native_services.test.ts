@@ -30,6 +30,7 @@ const permissions: PluginPermission[] = [
   'jobs.manage',
   'network.fetch',
   'media.preview',
+  'observability.logs',
 ];
 function record(declared = permissions, approved = permissions): InstalledPluginRecord {
   return {
@@ -45,6 +46,8 @@ function setup() {
   const services = {
     commands: { execute: vi.fn(async () => true) },
     system: { showNotification: vi.fn() },
+    logs: { append: vi.fn() },
+    quota: { allowLog: vi.fn(() => true) },
     network: {
       fetch: vi.fn(async (_input: { maxBytes: number }) => ({ status: 200, body: 'ok' })),
     },
@@ -76,6 +79,32 @@ beforeEach(() => {
 });
 
 describe('NativeServices', () => {
+  it('uses only manifest endpoints for the trusted native app', async () => {
+    const { host, network } = setup();
+    const local = record();
+    local.manifest.id = 'guyantools.lyric-island';
+    local.manifest.trustLevel = 'trusted';
+    local.manifest.nativeUi = {
+      backend: 'slint',
+      protocolVersion: 1,
+      tokensVersion: '1.0.0',
+      entry: { win32: 'bin/lyric-island.exe' },
+      windows: [{ id: 'island', role: 'desktop-widget' }],
+      publicHttpsEndpoints: ['https://music.163.com/api/search/get'],
+    };
+    local.installSource = { type: 'local', value: 'fixture' };
+    const url = 'https://music.163.com/api/search/get';
+    await host.request(local, 1, 'network.fetch', { url });
+    expect(network.fetch).toHaveBeenCalledWith(
+      expect.objectContaining({ url }),
+      local.manifest.id,
+      expect.arrayContaining([url])
+    );
+    await expect(
+      host.request(local, 1, 'network.fetch', { url, publicHttpsEndpoints: [url] })
+    ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+  });
+
   it.each([
     ['storage.get', 'storage.self'],
     ['clipboard.read', 'system.clipboard'],
@@ -88,6 +117,7 @@ describe('NativeServices', () => {
     ['notifications.show', 'system.notifications'],
     ['jobs.cancel', 'jobs.manage'],
     ['media.get-state', 'media.preview'],
+    ['media.get-artwork', 'media.preview'],
     ['shortcuts.register', 'system.shortcuts'],
   ])('requires declaration and approval on %s for %s', async (channel, permission) => {
     const { host } = setup();
@@ -125,6 +155,7 @@ describe('NativeServices', () => {
     ['jobs.create', { kind: ' ' }],
     ['shortcuts.register', { accelerator: '', commandId: id + '.open' }],
     ['media.get-state', { pluginId: 'other' }],
+    ['media.get-artwork', { pluginId: 'other' }],
   ])('rejects malformed %s', async (channel, data) => {
     await expect(setup().request(channel, data)).rejects.toMatchObject({ code: 'INVALID_INPUT' });
     expect(dialog.showSaveDialog).not.toHaveBeenCalled();
@@ -137,6 +168,21 @@ describe('NativeServices', () => {
     expect(storage.getPluginState).toHaveBeenCalledWith(id, 'x');
     await request('storage.delete', { key: 'x' });
     expect(storage.deletePluginState).toHaveBeenCalledWith(id, 'x');
+  });
+  it('only lets the user select a folder and rejects caller-supplied paths', async () => {
+    const { request } = setup();
+    vi.mocked(dialog.showOpenDialog).mockResolvedValueOnce({
+      canceled: false,
+      filePaths: ['D:/文档/项目'],
+    });
+    await expect(request('files.open', { kind: 'folder' })).resolves.toEqual({
+      name: '项目',
+      path: 'D:/文档/项目',
+    });
+    expect(dialog.showOpenDialog).toHaveBeenCalledWith({ properties: ['openDirectory'] });
+    await expect(request('files.open', { kind: 'folder', path: 'D:/' })).rejects.toMatchObject({
+      code: 'INVALID_INPUT',
+    });
   });
   it('uses only user-selected paths, handles cancellation and writes UTF-8', async () => {
     const { request } = setup();
@@ -185,6 +231,38 @@ describe('NativeServices', () => {
     expect(network.fetch).toHaveBeenCalledWith(data, id);
     await request('network.fetch', { url: data.url, maxBytes: 8000000 });
     expect(network.fetch.mock.calls[1][0].maxBytes).toBeLessThan(1024 * 1024);
+  });
+  it('collects native plugin logs after the observability grant is approved', async () => {
+    const { request, logs, host, quota } = setup();
+    await expect(
+      request('logger.info', { message: '原生插件已启动', meta: { accessToken: 'secret' } })
+    ).resolves.toBeNull();
+    expect(logs.append).toHaveBeenCalledWith(id, 'native', 'info', '原生插件已启动', {
+      accessToken: 'secret',
+    });
+    await expect(
+      host.request(
+        record(
+          permissions,
+          permissions.filter((value) => value !== 'observability.logs')
+        ),
+        1,
+        'logger.error',
+        { message: 'failed' }
+      )
+    ).rejects.toMatchObject({ code: 'PERMISSION_DENIED' });
+    await expect(
+      host.request(
+        record(permissions.filter((value) => value !== 'observability.logs')),
+        1,
+        'logger.info',
+        { message: 'undeclared' }
+      )
+    ).rejects.toMatchObject({ code: 'PERMISSION_DENIED' });
+    vi.mocked(quota.allowLog).mockReturnValue(false);
+    await expect(request('logger.error', { message: 'over quota' })).rejects.toMatchObject({
+      code: 'QUOTA_EXCEEDED',
+    });
   });
   it('rejects oversized escaped JSON before the runtime drops a response', async () => {
     const { request, network } = setup();

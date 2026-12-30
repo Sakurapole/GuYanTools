@@ -1,9 +1,11 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { capturePluginOutput, type PluginLogSink } from '../runtime_logs';
 
 export interface ModelCommandOptions {
   timeoutMs?: number;
   signal?: AbortSignal;
   onOutput?: (text: string) => void;
+  log?: PluginLogSink;
   env?: NodeJS.ProcessEnv;
   cwd?: string;
   input?: string;
@@ -65,6 +67,11 @@ export const runModelCommand: ModelCommandExecutor = (command, args, options = {
       env: modelProcessEnv(options.env),
       cwd: options.cwd,
     });
+    if (options.log) {
+      const log = options.log;
+      capturePluginOutput(child.stdout, 'info', (level, line) => log(level, redactModelOutput(line)));
+      capturePluginOutput(child.stderr, 'error', (level, line) => log(level, redactModelOutput(line)));
+    }
     options.onStart?.(child);
     child.stdin.end(options.input ?? '');
     let stdout = '',

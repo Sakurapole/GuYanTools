@@ -62,7 +62,7 @@ export class PluginPermissionManager {
     }
     if (
       manifest.trustLevel === 'sandboxed' &&
-      (manifest.runtime === 'native-ui' || manifest.runtime === 'native-hybrid')
+      manifest.runtime === 'native-ui'
     ) {
       throw new Error(`Sandboxed plugin ${manifest.id} cannot use native UI runtime`);
     }
