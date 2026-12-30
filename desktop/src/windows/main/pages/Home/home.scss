@@ -13,6 +13,18 @@
   background: var(--background-color);
 }
 
+.home-shell .comp-area {
+  transition: opacity 300ms var(--ui-motion-ease-standard, ease);
+}
+.home-shell--pointer-outside .comp-area {
+  opacity: 0.45;
+}
+@container style(--gt-motion-preference: reduce) {
+  .home-shell .comp-area {
+    transition: none;
+  }
+}
+
 .home-container {
   position: relative;
   z-index: 1;
@@ -36,6 +48,10 @@
 }
 
 .sidebar-panel {
+  --gt-card-background: var(--ui-menu-bg);
+  --gt-card-shadow: none;
+  backdrop-filter: var(--ui-acrylic-filter);
+  -webkit-backdrop-filter: var(--ui-acrylic-filter);
   width: 100%;
   height: 100%;
   display: flex;
@@ -48,6 +64,10 @@
   overflow: hidden;
 
   // Glassmorphism inner border
+  background: var(--ui-acrylic-inset);
+  backdrop-filter: var(--ui-acrylic-filter);
+  -webkit-backdrop-filter: var(--ui-acrylic-filter);
+
   &::after {
     content: '';
     position: absolute;
@@ -146,6 +166,8 @@
 }
 
 .category-scroll-btn {
+  --ui-icon-button-hover-bg: var(--ui-button-ghost-hover-bg);
+  --ui-icon-button-border-color: var(--ui-border-subtle);
   position: absolute;
   left: 2px;
   right: 2px;
@@ -224,6 +246,9 @@
 /* ─── Category Item — Refined with tactile feedback ─── */
 
 .category-item {
+  --ui-button-ghost-bg: var(--home-sidebar-item-bg-color);
+  --ui-button-ghost-hover-bg: var(--home-sidebar-item-hover-bg-color);
+  --ui-button-ghost-hover-text: var(--ui-text-primary);
   appearance: none;
   position: relative;
   z-index: 1;
@@ -452,7 +477,7 @@
   --gt-state-card-gap: 10px;
   --gt-state-card-padding: 32px 34px;
   --gt-state-card-radius: var(--ui-radius-lg);
-  --gt-state-card-background: var(--home-state-card-bg-color);
+  --gt-state-card-background: var(--ui-acrylic-inset);
   --gt-state-card-border-color: var(--home-panel-border-color);
   --gt-state-card-shadow: none;
   --gt-state-card-title-color: var(--ui-text-primary);
@@ -462,6 +487,10 @@
 }
 
 /* ─── Comp Area Container ─── */
+
+.comp-area-stage--wallpaper .comp-area-container {
+  background: transparent;
+}
 
 .comp-area-container {
   position: absolute;
@@ -531,6 +560,7 @@
 }
 
 .dialog-header {
+  --ui-icon-button-hover-bg: var(--ui-button-ghost-hover-bg);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -592,6 +622,7 @@
 /* ─── Icon Pick Trigger ─── */
 
 .icon-pick-trigger {
+  --ui-select-hover-border: var(--ui-border-accent);
   display: flex;
   align-items: center;
   width: 100%;
@@ -656,12 +687,76 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
+@container style(--gt-motion-preference: reduce) {
   .category-slider,
   .category-item,
   .comp-area-container,
   .dialog-container {
     animation: none !important;
     transition: none !important;
+  }
+}
+
+/* Snapshot the clicked tile and morph it into the route content surface. */
+html[data-home-card-transition] {
+  .ui-page-transition-enter-active,
+  .ui-page-transition-leave-active {
+    transition: none !important;
+  }
+  .ui-page-transition-enter-from {
+    opacity: 1;
+    transform: none;
+  }
+  .ui-page-transition-leave-active {
+    visibility: hidden;
+  }
+
+  &::view-transition-group(home-card-page) {
+    z-index: 2;
+    animation-duration: 430ms;
+    animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  &::view-transition-image-pair(home-card-page) {
+    overflow: hidden;
+    isolation: isolate;
+  }
+
+  &::view-transition-old(home-card-page),
+  &::view-transition-new(home-card-page) {
+    height: 100%;
+    object-fit: fill;
+    mix-blend-mode: normal;
+  }
+  &::view-transition-old(home-card-page) {
+    object-fit: cover;
+    animation: home-card-exit 225ms ease-out both;
+  }
+  &::view-transition-new(home-card-page) {
+    animation: home-page-reveal 240ms cubic-bezier(0.22, 0.72, 0.22, 1) both;
+  }
+  &::view-transition-old(root) {
+    z-index: 1;
+  }
+  &::view-transition-new(root) {
+    z-index: 0;
+  }
+}
+
+@keyframes home-card-exit {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes home-page-reveal {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
   }
 }

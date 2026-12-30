@@ -2,7 +2,7 @@
 
 > 版本：1.0
 > 日期：2026-03-25
-> 文档状态：草案
+> 本文记录首期规划。桌面端布局更新于 2026-12-29，当前交互和验收条件见 [首页小组件需求](./requirements.md)。
 
 ---
 
@@ -22,8 +22,9 @@
 
 ### 2.1 不破坏现有布局能力
 
-- 继续复用 `CompArea` 的网格布局、碰撞检测、拖拽与 reflow
-- 新增能力尽量放在“组件注册 + 创建流程 + 渲染分发”层
+- 通过 `components/CompArea/homeLayouts.ts` 注册画布、导航方式和卡片间距。默认使用 `InfiniteWall.vue` 与分类圆环，旧网格和侧栏留在 `grid` 布局中。
+- `HomeWidgetArea.vue` 共用创建、编辑、打开、删除、背景和响应尺寸。布局引擎只处理卡片位置、显示尺寸、拖动及画布边界。
+- 卡片在注册表中声明可选的 `focusSize`，渲染器按显示尺寸调整内容。临时避让和选中状态不写入数据库。
 
 ### 2.2 业务渲染与通用卡片分层
 
@@ -62,8 +63,8 @@
   - 从通用卡片渲染切换为“外壳 + 内容分发”
 - `desktop/src/renderer/components/CompArea/WidgetEditor.vue`
   - 根据 `widgetType` 显示不同配置区
-- `desktop/src/renderer/components/CompArea/CompArea.vue`
-  - 创建逻辑从“传 colSpan,rowSpan”升级为“传完整 widget draft”
+- `desktop/src/windows/main/components/CompArea/HomeWidgetArea.vue`
+  - 创建逻辑接收完整卡片配置，由画布的 `positionFor` 计算初始坐标
 - `desktop/src/renderer/pages/Home/Home.vue`
   - 创建、持久化、编辑入口适配新字段
 - `desktop/src/renderer/composables/useGridPersistence.ts`
@@ -297,7 +298,13 @@ type BuiltinWidgetDefinition = {
 ### 8.3 手工验证
 
 - 不同尺寸创建后布局位置正确
-- 尺寸切换后 reflow 正常
+- 切换窗口档位和选中放大时没有重叠，收起后恢复原位。重新加载后保留手动留出的空隙
+- 验证四向无限平移、负数和零坐标落位、空白处就近创建及一键返回卡片。按 Esc 撤销拖动，原位置和保存数据不变
+- 在当前分类建立大小不同且分散的卡片组。用 `wallLocation.ts` 扫描完整可见的平移范围，按最大重叠数选取卡片组。检查顶栏定位和「回到卡片」结果一致、隐藏卡片不参与计数、重复定位不改变已保存的布局
+- 将分类按钮拖至内容区四角，验证顶栏边界、窗口缩放、按配置文件保存和 Esc 取消。检查「Wallpaper Engine 壁纸」菜单项的图标和文本对齐
+- 验证分类圆环在旋转中与按钮同心、可翻页、支持键盘及添加类别。在展开中途和完全展开后分别收起，检查圆环能否沿原路径反向旋转缩回按钮。切换分类后检查插件卡片输入与释放
+- 鼠标在主窗口内部移动时保持卡片透明度，移出后淡化。验证卡片跳转的起始坐标、结束尺寸、导航失败和减少动效
+- 在独立的 Windows 测试配置中验证 Wallpaper Engine 壁纸选择、播放列表自动切换、恢复自定义背景以及窗口关闭后的资源释放。验证过程中不改动用户系统壁纸。
 - 天气失败态展示稳定
 - 多个番茄钟实例同时运行不明显卡顿
 - 路由切换后番茄钟时间自动校正

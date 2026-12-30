@@ -26,7 +26,7 @@
 | [gt-date-picker](../../packages/ui-core/src/components/gt-date-picker/) |P1 建议|面板有上下进入，月份变化方向不明显|前后月网格沿相反方向移动 8px 到原位，140ms，标题先更新|连翻覆盖旧月，验证跨年、禁用日期和焦点|
 | [gt-time-picker](../../packages/ui-core/src/components/gt-time-picker/) |P1 建议|分钟步长变化后选中位置需可追踪|时分文本直接变化，选中色带 90ms 跟随，不滚动整页|跨小时回绕直接定位，测 5 分钟步长与边界|
 | [gt-date-time-picker](../../packages/ui-core/src/components/gt-date-time-picker/) |P1 建议|组合输入可能重复播放两个面板动画|日期确认后将焦点线在 140ms 内转给时间部分，仅公共容器入场|Esc 取消后无过期焦点移动，单日期模式跳过转场|
-| [gt-tabs](../../packages/ui-core/src/components/gt-tabs/) |P0 测|旧指示器动画同时改变 width 和位置|line 用 1px 基准＋translate3d 和 scaleX，180ms。segmented 保留宽度过渡与圆角|快速反向和变宽标签落位误差小于 1px，跳过禁用项|
+| [gt-tabs](../../packages/ui-core/src/components/gt-tabs/) |P0 测|旧指示器动画同时改变 width 和位置|line 以标签栏全宽为基准，用 translate3d 和 scaleX 在 180ms 内对齐选中标签。segmented 保留宽度过渡与圆角|快速反向和变宽标签落位误差小于 1px，跳过禁用项。分数缩放下检查蓝条实际绘制的左右边缘|
 | [gt-menu](../../packages/ui-core/src/components/gt-menu/) |P0 建议|定位后面板可能在边缘翻转|先算最终锚点，再从相应方向偏移 3px、透明至可见，120ms|重定位更新坐标不重复进入，右下角打开后首帧可点|
 | [gt-menu-item](../../packages/ui-core/src/components/gt-menu-item/) |P0 改|原背景与颜色 150ms，快速滑过有残影风险|保留局部色彩过渡，减少动效时直接高亮，危险项保持图标与文案|划过十项后只留当前项，禁用不触发|
 | [gt-menu-divider](../../packages/ui-core/src/components/gt-menu-divider/) |P2 静|分隔线不承载独立状态|0ms，随菜单整体显示，固定线宽|滚动与重新定位时无单独闪烁，测两侧行距|

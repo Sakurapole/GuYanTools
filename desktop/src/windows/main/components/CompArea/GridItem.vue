@@ -1,15 +1,15 @@
 <script lang="ts" setup>
-import { computed, ref } from 'vue';
-import type { GridItem, WidgetEditPayload } from '../../types/grid';
+import { computed } from 'vue';
+import { isWidgetControl } from './widgetPointer';
+import type { GridItem, WidgetSpan } from '../../types/grid';
 import { useContextMenu, type ContextMenuItem } from '../../composables/useContextMenu';
-import WidgetEditor from './WidgetEditor.vue';
 import HomeWidgetRenderer from '../../widgets/home/HomeWidgetRenderer.vue';
 import UiScrollbar from '../ui/UiScrollbar.vue';
 import OpenIcon from '../svgs/icons/OpenIcon.vue';
 import EditIcon from '../svgs/icons/EditIcon.vue';
 import DeleteIcon from '../svgs/icons/DeleteIcon.vue';
 import { findPluginWidget, usePluginWidgets } from '../../widgets/home/plugin_widgets';
-import { getHomeWidgetDefinition } from '../../widgets/home/registry';
+import { getHomeWidgetDefinition, getWidgetFocusSize } from '../../widgets/home/registry';
 import { buildBackgroundTextVars } from '../../utils/backgroundTextColor';
 import { useAppConfigStore } from '../../stores/app_config_store';
 import { resolveThemeBackground } from '@/contracts/background';
@@ -17,6 +17,9 @@ import { resolveThemeBackground } from '@/contracts/background';
 const props = defineProps<{
   item: GridItem;
   isDragging: boolean;
+  preview?: boolean;
+  wall?: boolean;
+  focusSize?: WidgetSpan;
   style: Record<string, string | number>;
 }>();
 
@@ -27,31 +30,35 @@ const emit = defineEmits<{
   pointercancel: [event: PointerEvent];
   pointerleave: [event: PointerEvent];
   open: [item: GridItem];
+  select: [item: GridItem];
   delete: [item: GridItem];
-  updateWidget: [item: GridItem, payload: WidgetEditPayload];
+  edit: [item: GridItem];
 }>();
 
-const showWidgetEditor = ref(false);
 const contextMenu = useContextMenu();
 const appConfigStore = useAppConfigStore();
 
-function parseStyleSize(value: string | number | undefined, fallback: number) {
-  if (typeof value === 'number' && Number.isFinite(value)) {
-    return value;
-  }
+const expandable = computed(() =>
+  Boolean(props.wall && !props.preview && getWidgetFocusSize(props.item))
+);
 
-  if (typeof value === 'string') {
-    const parsed = Number.parseFloat(value);
-    if (Number.isFinite(parsed)) {
-      return parsed;
-    }
-  }
+function handleSelect(event: MouseEvent) {
+  if (!props.wall || event.detail > 1 || isWidgetControl(event)) return;
+  emit('select', props.item);
+}
 
-  return fallback;
+function handleKey(event: KeyboardEvent) {
+  if (!props.wall || (event.key !== 'Enter' && event.key !== ' ')) return;
+  event.preventDefault();
+  if (event.repeat) return;
+  if (event.key === 'Enter' && hasOpenAction.value) emit('open', props.item);
+  else if (expandable.value) emit('select', props.item);
 }
 
 const itemClass = computed(() => ({
   'grid-item': true,
+  'grid-item--wall': props.wall || props.preview,
+  'grid-item--focused': Boolean(props.focusSize),
   'is-dragging': props.isDragging,
   'grid-item--shortcut': props.item.widgetType === 'shortcut',
   'grid-item--builtin': props.item.sourceType === 'builtin' && props.item.widgetType !== 'shortcut',
@@ -61,10 +68,21 @@ const itemClass = computed(() => ({
     Boolean(activeItemBackground.value.image) || Boolean(activeItemBackground.value.video),
 }));
 
-const itemWidth = computed(() => parseStyleSize(props.style.width, 72));
-const itemHeight = computed(() => parseStyleSize(props.style.height, 72));
-const usesInternalScroll = computed(() => props.item.widgetType === 'webview_keepalive');
+const usesInternalScroll = computed(() =>
+  ['webview_keepalive', 'running_plugins', 'music', 'music_queue'].includes(props.item.widgetType)
+);
 const pluginWidgets = usePluginWidgets();
+// Keep live timers, weather and playback mounted during movement. Inert content
+// blocks input without switching these renderers into their creation preview.
+const rendererInteractive = computed(
+  () => !props.preview && (!props.isDragging || (props.wall && props.item.sourceType === 'builtin'))
+);
+const staticPreview = computed(() => {
+  if (!props.preview || props.item.widgetType !== 'plugin') return false;
+  const render = findPluginWidget(pluginWidgets.value, props.item.widgetConfig)?.contribution
+    .render;
+  return render === 'remote' || render === 'custom';
+});
 const hasOpenAction = computed(() => {
   if (props.item.widgetType === 'plugin') {
     const contribution = findPluginWidget(
@@ -218,7 +236,7 @@ function handleContextMenu(event: MouseEvent) {
       icon: EditIcon,
       divided: hasOpenAction.value,
       action: () => {
-        showWidgetEditor.value = true;
+        emit('edit', props.item);
       },
     },
     {
@@ -259,29 +277,32 @@ function handleContextMenu(event: MouseEvent) {
           config.widgetId === widget.widgetId)),
   });
 }
-
-function handleWidgetEditorClose() {
-  showWidgetEditor.value = false;
-}
-
-function handleWidgetEditorConfirm(payload: WidgetEditPayload) {
-  emit('updateWidget', props.item, payload);
-}
 </script>
 
 <template>
   <div
     :class="itemClass"
     :style="itemStyle"
+    :data-widget-id="wall ? item.id : undefined"
+    :tabindex="wall && (expandable || hasOpenAction) ? 0 : undefined"
+    :aria-label="wall ? item.label : undefined"
+    :aria-expanded="expandable ? Boolean(focusSize) : undefined"
+    @keydown.self="handleKey"
+    @click="handleSelect"
     @pointerdown="emit('pointerdown', $event)"
     @pointermove="emit('pointermove', $event)"
     @pointerup="emit('pointerup', $event)"
     @pointercancel="emit('pointercancel', $event)"
     @pointerleave="emit('pointerleave', $event)"
     @contextmenu="handleContextMenu"
-    @dblclick="emit('open', props.item)"
+    @dblclick="!isWidgetControl($event) && emit('open', props.item)"
   >
-    <div class="grid-item__background" v-memo="[backgroundMemoKey]" :style="backgroundLayerStyle">
+    <div
+      v-if="item.widgetType !== 'music'"
+      class="grid-item__background"
+      v-memo="[backgroundMemoKey]"
+      :style="backgroundLayerStyle"
+    >
       <img
         v-if="useImgTag"
         class="grid-item__background-image"
@@ -303,9 +324,13 @@ function handleWidgetEditorConfirm(payload: WidgetEditPayload) {
       />
     </div>
 
-    <div class="grid-item__content">
+    <div class="grid-item__content" :inert="isDragging">
+      <div v-if="staticPreview" class="grid-item__static-preview">
+        <strong>{{ item.label }}</strong>
+        <span>创建后加载插件内容</span>
+      </div>
       <UiScrollbar
-        v-if="
+        v-else-if="
           props.item.sourceType === 'builtin' &&
           props.item.widgetType !== 'shortcut' &&
           !usesInternalScroll
@@ -321,7 +346,10 @@ function handleWidgetEditorConfirm(payload: WidgetEditPayload) {
       >
         <HomeWidgetRenderer
           :item="props.item"
-          :interactive="!props.isDragging"
+          :wall="wall || preview"
+          :focus-size="focusSize"
+          :openable="hasOpenAction"
+          :interactive="rendererInteractive"
           @open="emit('open', props.item)"
           @menu="handleContextMenu"
         />
@@ -329,20 +357,43 @@ function handleWidgetEditorConfirm(payload: WidgetEditPayload) {
       <HomeWidgetRenderer
         v-else
         :item="props.item"
-        :interactive="!props.isDragging"
+        :wall="wall || preview"
+        :focus-size="focusSize"
+        :openable="hasOpenAction"
+        :interactive="rendererInteractive"
         @open="emit('open', props.item)"
         @menu="handleContextMenu"
       />
     </div>
 
-    <WidgetEditor
-      :visible="showWidgetEditor"
-      :item="props.item"
-      :previewWidth="itemWidth"
-      :previewHeight="itemHeight"
-      @close="handleWidgetEditorClose"
-      @confirm="handleWidgetEditorConfirm"
-    />
+    <!-- Cards with a primary click action can request a separate focus button. -->
+    <button
+      v-if="expandable && getHomeWidgetDefinition(item.widgetType).focusButton"
+      class="grid-item__focus-toggle"
+      type="button"
+      :aria-label="(focusSize ? '收起' : '放大') + item.label + '卡片'"
+      :title="(focusSize ? '收起' : '放大') + item.label + '卡片'"
+      @click.stop="emit('select', item)"
+      @dblclick.stop
+    >
+      <svg
+        width="16"
+        height="16"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        aria-hidden="true"
+      >
+        <path
+          :d="
+            focusSize
+              ? 'M9 3v6H3m12 12v-6h6M3 9l6-6m6 18 6-6'
+              : 'M4 10V4h6m10 10v6h-6M4 4l6 6m10 10-6-6'
+          "
+        />
+      </svg>
+    </button>
   </div>
 </template>
 
@@ -381,6 +432,69 @@ function handleWidgetEditorConfirm(payload: WidgetEditPayload) {
   }
 }
 
+.grid-item--wall {
+  box-sizing: border-box;
+  border: none;
+  border-radius: 0;
+  touch-action: none;
+  box-shadow: none;
+  transition:
+    transform var(--gt-motion-normal, 240ms) cubic-bezier(0.22, 1, 0.36, 1),
+    width var(--gt-motion-normal, 240ms) cubic-bezier(0.22, 1, 0.36, 1),
+    height var(--gt-motion-normal, 240ms) cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow var(--gt-motion-normal, 240ms) ease;
+
+  &:hover:not(.is-dragging),
+  &.grid-item--shortcut:hover:not(.is-dragging) {
+    box-shadow: var(--ui-shadow-sm);
+  }
+
+  &.grid-item--focused,
+  &:focus-visible {
+    outline: 2px solid var(--ui-button-primary-bg);
+    outline-offset: 0;
+    box-shadow: var(--ui-shadow-md);
+  }
+
+  &.is-dragging {
+    z-index: 3;
+    transition: none;
+    cursor: grabbing;
+    box-shadow: var(--ui-shadow-xl);
+  }
+}
+
+.grid-item__focus-toggle {
+  position: absolute;
+  z-index: 3;
+  top: 6px;
+  left: 6px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: var(--ui-menu-bg);
+  color: var(--ui-text-primary);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--gt-motion-fast, 140ms) ease;
+}
+
+.grid-item:hover .grid-item__focus-toggle,
+.grid-item:focus-within .grid-item__focus-toggle {
+  opacity: 1;
+}
+
+@container style(--gt-motion-preference: reduce) {
+  .grid-item--wall,
+  .grid-item__focus-toggle {
+    transition: none;
+  }
+}
+
 .grid-item__content {
   position: relative;
   z-index: 2;
@@ -388,6 +502,21 @@ function handleWidgetEditorConfirm(payload: WidgetEditPayload) {
   height: 100%;
   overflow: hidden;
   color: var(--widget-text-primary, inherit);
+}
+
+.grid-item__static-preview {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  height: 100%;
+  gap: 6px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  color: var(--widget-text-primary, var(--ui-text-inverse));
+}
+
+.grid-item--wall .grid-item__scrollbar::part(content) {
+  height: 100%;
 }
 
 .grid-item__scrollbar {

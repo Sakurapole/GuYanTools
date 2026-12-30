@@ -7,6 +7,8 @@ export type WebpageOpenMode = 'main_window' | 'new_window';
 
 export type HomeWidgetSourceType = 'builtin' | 'shortcut' | 'plugin';
 export type HomeWidgetType =
+  | 'music'
+  | 'music_queue'
   | 'shortcut'
   | 'pomodoro'
   | 'date'
@@ -18,6 +20,7 @@ export type HomeWidgetType =
   | 'terminal_profile'
   | 'connection_layout'
   | 'webview_keepalive'
+  | 'running_plugins'
   | 'plugin';
 export type WidgetSizePreset = '2x2' | '4x2' | '4x3' | 'custom';
 

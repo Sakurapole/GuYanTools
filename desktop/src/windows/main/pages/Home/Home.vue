@@ -2,7 +2,6 @@
 import PluginExtensionHost from '@/windows/shared/PluginExtensionHost.vue';
 import {
   computed,
-  defineAsyncComponent,
   nextTick,
   onActivated,
   onDeactivated,
@@ -12,14 +11,23 @@ import {
   ref,
   watch,
 } from 'vue';
-import CompArea from '../../components/CompArea/CompArea.vue';
+import HomeWidgetArea from '../../components/CompArea/HomeWidgetArea.vue';
+import { resolveHomeLayout } from '../../components/CompArea/homeLayouts';
+import CategoryRing from './CategoryRing.vue';
+import UiButton from '../../components/ui/UiButton.vue';
+import HomeWallpaperSurface from './HomeWallpaperSurface.vue';
+import HomeWallpaperDialog from './HomeWallpaperDialog.vue';
+import type { HomeWallpaperSelection } from '@/contracts/home_wallpaper';
 import UiPersonalizationConfig from '../../components/ui/UiPersonalizationConfig.vue';
 import IconPicker from '../../components/ui/IconPicker.vue';
-import IconRenderer from '../../components/ui/IconRenderer.vue';
+import HomeIcon from '../../widgets/home/HomeIcon.vue';
 import { notifyError } from '../../composables/useInAppNotification';
+import AddIconComponent from '../../components/svgs/icons/AddIcon.vue';
+import ChevronIconComponent from '../../components/svgs/icons/ChevronIcon.vue';
 import EditIcon from '../../components/svgs/icons/EditIcon.vue';
 import { provideWidgetOverlay } from '../../widgets/home/plugin_widget_viewport';
 import { persistWidgetCreation, providePluginWidgets } from '../../widgets/home/plugin_widgets';
+import { saveWidgetSettings, type WidgetSettingChanges } from '../../widgets/home/widget_settings';
 import { useGridPersistence } from '../../composables/useGridPersistence';
 import { useContextMenu, type ContextMenuItem } from '../../composables/useContextMenu';
 import { useHomeProfileStore } from '../../stores/home_profile_store';
@@ -37,9 +45,14 @@ import { defineCustomElements } from '@guyantools/ui-core';
 
 defineCustomElements();
 
-const GRID_GAP = 8;
+const homeLayout = resolveHomeLayout();
+const useSidebar = homeLayout.navigation === 'sidebar';
+const ringOpen = ref(false);
+const ringDragging = ref(false);
+const GRID_GAP = homeLayout.gap;
 const MIN_UNIT_SIZE = 1;
-const FIXED_UNIT_SIZE = 72;
+// Keep the original 80px grid pitch when the gap changes.
+const FIXED_UNIT_SIZE = 80 - GRID_GAP;
 const STORAGE_KEY = 'comp-area-grid-items';
 const GRID_PADDING = GRID_GAP / 2;
 const HOLD_DELAY_MS = 200;
@@ -59,14 +72,34 @@ const gridConfig: GridConfig = {
   MIN_VIEWPORT_HEIGHT,
 };
 
-const AddIconComponent = defineAsyncComponent(
-  () => import('../../components/svgs/icons/AddIcon.vue')
-);
-const ChevronIconComponent = defineAsyncComponent(
-  () => import('../../components/svgs/icons/ChevronIcon.vue')
-);
-
 const homeShellRef = ref<HTMLElement | null>(null);
+const pointerOutside = ref(false);
+
+function trackWindowPointer(event: MouseEvent) {
+  // Watch the entire document, including title bar and overlays. Moving from the
+  // card area to another part of the main window must not reveal the wallpaper.
+  pointerOutside.value =
+    event.type === 'mouseleave' ||
+    event.clientX < 0 ||
+    event.clientY < 0 ||
+    event.clientX >= window.innerWidth ||
+    event.clientY >= window.innerHeight;
+}
+
+function watchWindowPointer() {
+  const root = document.documentElement;
+  pointerOutside.value = !root.matches(':hover');
+  root.addEventListener('mouseenter', trackWindowPointer);
+  root.addEventListener('mouseleave', trackWindowPointer);
+  window.addEventListener('mousemove', trackWindowPointer, true);
+}
+
+function unwatchWindowPointer() {
+  const root = document.documentElement;
+  root.removeEventListener('mouseenter', trackWindowPointer);
+  root.removeEventListener('mouseleave', trackWindowPointer);
+  window.removeEventListener('mousemove', trackWindowPointer, true);
+}
 const compAreaWrapper = ref<HTMLElement | null>(null);
 const compAreaStageRef = ref<HTMLElement | null>(null);
 const categoryListRef = ref<HTMLElement | null>(null);
@@ -144,6 +177,11 @@ let categorySwitchRequest = 0;
 let layoutGeneration = 0;
 
 const showCategoryBgPicker = ref(false);
+const showWallpaperDialog = ref(false);
+const wallpaperAvailable = Boolean(window.homeWallpaperApi);
+const wallpaperReady = ref(false);
+const wallpaper = computed(() => activeCategoryBackground.value.backgroundStyle.wallpaper);
+const wallpaperVisible = computed(() => !!wallpaper.value && wallpaperReady.value);
 const contextMenu = useContextMenu();
 providePluginWidgets();
 provideWidgetOverlay();
@@ -177,7 +215,9 @@ const categoryBgPreviewSize = computed(() =>
   getMeasuredSize(compAreaStageRef.value ?? compAreaWrapper.value, { width: 800, height: 500 })
 );
 const sidebarBgPreviewSize = computed(() =>
-  getMeasuredSize(sidebarPanelRef.value, { width: 200, height: 600 })
+  useSidebar
+    ? getMeasuredSize(sidebarPanelRef.value, { width: 200, height: 600 })
+    : { width: 316, height: 316 }
 );
 
 function toObjectFit(backgroundSizeValue?: string): 'contain' | 'cover' | 'fill' | 'none' {
@@ -216,8 +256,11 @@ const showSidebarBgPicker = ref(false);
 const widgetsActive = computed(
   () =>
     !isLoading.value &&
+    !ringOpen.value &&
+    !ringDragging.value &&
     !isTransitioning.value &&
     !showCategoryBgPicker.value &&
+    !showWallpaperDialog.value &&
     !showAddCategoryDialog.value &&
     !showCategoryIconPicker.value &&
     !showSidebarBgPicker.value
@@ -271,7 +314,7 @@ function handleSidebarContextMenu(e: MouseEvent) {
     },
     {
       id: 'sidebar-bg',
-      label: '侧边栏个性化配置',
+      label: useSidebar ? '侧边栏个性化配置' : '分类圆环个性化配置',
       icon: EditIcon,
       action: () => {
         showSidebarBgPicker.value = true;
@@ -331,7 +374,13 @@ function handleSidebarBgConfirm(payload: BackgroundConfirmPayload) {
   }
 }
 
+let transitionTimer: ReturnType<typeof setTimeout> | undefined;
+
 function resetCategorySelection(hasCategories: boolean) {
+  clearTimeout(transitionTimer);
+  showWallpaperDialog.value = false;
+  wallpaperReady.value = false;
+  ringOpen.value = false;
   activeCategoryIndex.value = 0;
   slotAIndex.value = hasCategories ? 0 : -1;
   slotBIndex.value = -1;
@@ -479,6 +528,7 @@ async function loadWorkspaceBackgrounds() {
 }
 
 async function initializeHomeLayout(options: { resetActive?: boolean } = {}) {
+  ringOpen.value = false;
   isLoading.value = true;
   loadError.value = '';
   reportHomeInit('start');
@@ -543,11 +593,12 @@ async function switchCategory(index: number) {
   activeCategoryIndex.value = index;
   isTransitioning.value = true;
 
-  setTimeout(() => {
+  clearTimeout(transitionTimer);
+  transitionTimer = setTimeout(() => {
     // 动画结束：直接交换角色，视频元素不会被销毁
     activeSlot.value = activeSlot.value === 'A' ? 'B' : 'A';
     isTransitioning.value = false;
-  }, 550);
+  }, 220);
 }
 
 function getSlotClasses(slot: 'A' | 'B') {
@@ -583,7 +634,10 @@ function handleAddCategoryDialogChange(event: Event) {
 }
 
 function handleCategoryLabelKeydown(event: KeyboardEvent) {
-  if (event.key === 'Enter') {
+  if (event.key === 'Enter' && !event.isComposing) {
+    // Closing the dialog restores focus to the ring trigger before the default click.
+    event.preventDefault();
+    event.stopPropagation();
     confirmAddCategory();
   }
 }
@@ -687,7 +741,12 @@ function handleItemDeleted(_categoryId: string, itemId: string) {
   });
 }
 
-function handleItemCreated(categoryId: string, item: GridItem, onPersisted?: () => void) {
+function handleItemCreated(
+  categoryId: string,
+  item: GridItem,
+  onPersisted?: () => void,
+  pluginSettings?: WidgetSettingChanges
+) {
   const generation = layoutGeneration;
   const profile = homeProfileStore.activeProfileKey;
   const isCurrent = () =>
@@ -717,8 +776,42 @@ function handleItemCreated(categoryId: string, item: GridItem, onPersisted?: () 
       backgroundStyle: item.backgroundStyle ? { ...item.backgroundStyle } : undefined,
       hidden: item.hidden,
     };
-    await persistWidgetCreation(() => createWidget(payload), isCurrent, onPersisted);
+    await persistWidgetCreation(
+      async () => {
+        await createWidget(payload);
+        // 实例落库后才能通过宿主归属校验，首次挂载前写入这张卡片的设置。
+        const config = payload.widgetConfig;
+        if (
+          pluginSettings &&
+          config &&
+          'pluginId' in config &&
+          typeof config.pluginId === 'string'
+        ) {
+          try {
+            await saveWidgetSettings(config.pluginId, item.id, pluginSettings, isCurrent);
+          } catch (error) {
+            notifyError(error, '卡片已创建，部分设置保存失败，请在编辑组件中重试');
+          }
+        }
+      },
+      isCurrent,
+      onPersisted
+    );
   });
+}
+
+function openWallpaperDialog() {
+  showCategoryBgPicker.value = false;
+  showWallpaperDialog.value = true;
+}
+
+function applyWallpaper(selection?: HomeWallpaperSelection) {
+  const current = activeCategoryBackground.value;
+  const backgroundStyle = { ...current.backgroundStyle };
+  if (selection) backgroundStyle.wallpaper = selection;
+  else delete backgroundStyle.wallpaper;
+  handleCategoryBgConfirm({ ...current, backgroundStyle });
+  showWallpaperDialog.value = false;
 }
 
 function openCategoryBgPicker() {
@@ -768,6 +861,7 @@ function handleCategoryBgConfirm(payload: BackgroundConfirmPayload) {
 
 // ─── 首次挂载：仅初始化数据 ───
 onMounted(() => {
+  watchWindowPointer();
   void (async () => {
     try {
       await homeProfileStore.loadProfiles();
@@ -783,6 +877,7 @@ onMounted(() => {
 
 // ─── 辅助函数：绑定/解绑事件监听 ───
 function attachEventListeners() {
+  if (!useSidebar) return;
   if (!sidebarResizeObserver) {
     sidebarResizeObserver = new ResizeObserver(() => {
       updateCategoryScrollState();
@@ -828,6 +923,7 @@ function pauseAllVideos() {
 }
 
 onActivated(() => {
+  watchWindowPointer();
   attachEventListeners();
   // 恢复所有背景视频播放
   void nextTick(() => resumeAllVideos());
@@ -836,6 +932,7 @@ onActivated(() => {
 });
 
 onDeactivated(() => {
+  unwatchWindowPointer();
   detachEventListeners();
   // 暂停所有背景视频以节省资源
   pauseAllVideos();
@@ -843,6 +940,8 @@ onDeactivated(() => {
 
 // ─── 最终销毁时兜底清理 ───
 onUnmounted(() => {
+  unwatchWindowPointer();
+  clearTimeout(transitionTimer);
   detachEventListeners();
   sidebarResizeObserver = null;
 });
@@ -875,12 +974,30 @@ watch(
 </script>
 
 <template>
-  <div class="home-shell" ref="homeShellRef">
+  <div
+    class="home-shell"
+    :class="{ 'home-shell--pointer-outside': pointerOutside }"
+    ref="homeShellRef"
+  >
     <div class="home-container">
-      <aside class="category-sidebar" @contextmenu="handleSidebarContextMenu">
+      <CategoryRing
+        v-if="!useSidebar"
+        v-model:open="ringOpen"
+        v-model:dragging="ringDragging"
+        :profile-key="homeProfileStore.activeProfileKey"
+        :categories="categories"
+        :active-index="activeCategoryIndex"
+        :background="sidebarBgStyle"
+        :video="activeSidebarBg.video"
+        :video-style="sidebarBgVideoStyle"
+        @select="switchCategory"
+        @add="openAddCategoryDialog"
+        @settings="handleSidebarContextMenu"
+      />
+      <aside class="category-sidebar" v-else @contextmenu="handleSidebarContextMenu">
         <gt-card
           ref="sidebarPanelRef"
-          class="sidebar-panel"
+          class="sidebar-panel ui-acrylic-surface"
           variant="elevated"
           :bordered="false"
           padding="none"
@@ -937,7 +1054,7 @@ watch(
                 @gt-click="switchCategory(index)"
               >
                 <div class="category-icon">
-                  <IconRenderer :icon="category.icon" :size="26" />
+                  <HomeIcon :icon="category.icon" :label="category.label" :size="26" />
                 </div>
                 <div class="category-label">{{ category.label }}</div>
               </gt-button>
@@ -986,27 +1103,42 @@ watch(
                 :description="
                   loadError
                     ? '请稍后重试，或检查布局数据。'
-                    : '从左侧添加一个类别，开始组织你的工具。'
+                    : '点击分类按钮添加类别，开始组织你的工具。'
                 "
               />
             </div>
 
-            <div v-else ref="compAreaStageRef" class="comp-area-stage">
+            <div
+              v-else
+              ref="compAreaStageRef"
+              class="comp-area-stage"
+              :class="{ 'comp-area-stage--wallpaper': wallpaperVisible }"
+            >
+              <HomeWallpaperSurface
+                v-if="wallpaper"
+                :source="wallpaper"
+                :opacity="activeCategoryBackground.backgroundStyle.opacity"
+                @ready="wallpaperReady = $event"
+                @configure="openWallpaperDialog"
+              />
               <!-- Slot A -->
               <div
                 class="comp-area-container"
                 :class="getSlotClasses('A')"
                 :style="getSlotStyle('A')"
               >
-                <CompArea
+                <HomeWidgetArea
                   v-if="slotACategory"
                   :category="slotACategory"
                   :widgets-active="widgetsActive && activeSlot === 'A'"
+                  :layout="homeLayout"
+                  :wallpaper-active="wallpaperVisible"
                   :config="gridConfig"
                   @layout-change="handleLayoutChange"
                   @item-deleted="handleItemDeleted"
                   @item-created="handleItemCreated"
                   @change-background="openCategoryBgPicker"
+                  @choose-wallpaper="openWallpaperDialog"
                 />
               </div>
 
@@ -1016,15 +1148,18 @@ watch(
                 :class="getSlotClasses('B')"
                 :style="getSlotStyle('B')"
               >
-                <CompArea
+                <HomeWidgetArea
                   v-if="slotBCategory"
                   :category="slotBCategory"
                   :widgets-active="widgetsActive && activeSlot === 'B'"
+                  :layout="homeLayout"
+                  :wallpaper-active="wallpaperVisible"
                   :config="gridConfig"
                   @layout-change="handleLayoutChange"
                   @item-deleted="handleItemDeleted"
                   @item-created="handleItemCreated"
                   @change-background="openCategoryBgPicker"
+                  @choose-wallpaper="openWallpaperDialog"
                 />
               </div>
             </div>
@@ -1069,11 +1204,7 @@ watch(
         <gt-field label="图标" for="category-icon">
           <div class="icon-pick-trigger" @click="showCategoryIconPicker = true">
             <div v-if="newCategoryForm.icon" class="icon-pick-trigger__preview">
-              <IconRenderer
-                :icon="newCategoryForm.icon"
-                :size="20"
-                color="var(--ui-text-primary)"
-              />
+              <HomeIcon :icon="newCategoryForm.icon" :label="newCategoryForm.label" :size="20" />
               <span class="icon-pick-trigger__label">更换图标</span>
             </div>
             <span v-else class="icon-pick-trigger__placeholder">点击选择图标</span>
@@ -1110,6 +1241,16 @@ watch(
       :preview-height="categoryBgPreviewSize.height"
       @close="closeCategoryBgPicker"
       @confirm="handleCategoryBgConfirm"
+    >
+      <template v-if="wallpaperAvailable" #additional-action>
+        <UiButton size="sm" variant="ghost" @click="openWallpaperDialog">Wallpaper Engine</UiButton>
+      </template>
+    </UiPersonalizationConfig>
+    <HomeWallpaperDialog
+      v-if="showWallpaperDialog"
+      :current="wallpaper"
+      @close="showWallpaperDialog = false"
+      @confirm="applyWallpaper"
     />
 
     <!-- 侧边栏个性化配置 -->

@@ -1,8 +1,9 @@
 <script lang="ts" setup>
-import { computed, ref, watch } from 'vue';
-import { isCommandAllowed } from '@guyantools/plugin-sdk';
-import UiCheckbox from '../ui/UiCheckbox.vue';
-import { useWidgetSettings } from '../../widgets/home/widget_settings';
+import { computed, defineAsyncComponent, ref, shallowRef, watch, type Ref } from 'vue';
+import PluginWidgetFields from '../../widgets/home/PluginWidgetFields.vue';
+import ShortcutActionFields from '../../widgets/home/ShortcutActionFields.vue';
+import { useShortcutAction } from '../../widgets/home/shortcut_action';
+import { usePluginWidgetSettings } from '../../widgets/home/widget_settings';
 import {
   constrainWidgetSpan,
   pluginWidgetSizes,
@@ -16,11 +17,7 @@ import type {
   ResponsiveWidgetBreakpoint,
   ResponsiveWidgetSizes,
   BackgroundStyleConfig,
-  WidgetAction,
-  WidgetActionType,
-  WebpageOpenMode,
 } from '../../types/grid';
-import type { InstalledPluginRecord, PluginPageDescriptor } from '@/contracts/plugin_host';
 import type { CompressQuality } from '@/contracts/media';
 import { useAppConfigStore } from '../../stores/app_config_store';
 import { resolveThemeBackground, withThemeBackground } from '@/contracts/background';
@@ -43,7 +40,7 @@ import {
   normalizeWidgetConfig,
 } from '../../widgets/home/registry';
 import { buildBackgroundTextVars } from '../../utils/backgroundTextColor';
-import { notifyWarning } from '../../composables/useInAppNotification';
+import { notifyError, notifyWarning } from '../../composables/useInAppNotification';
 import { normalizeWidgetSpan } from '../../widgets/home/widget_size';
 import {
   normalizeResponsiveWidgetSizes,
@@ -54,7 +51,11 @@ import {
   isInlineVideoWithinLimit,
   MAX_INLINE_VIDEO_BYTES,
   saveHomeLayoutMediaDataUrl,
+  saveHomeLayoutMediaFile,
 } from '../../utils/inlineMedia';
+
+const ImageCropper = defineAsyncComponent(() => import('./ImageCropper.vue'));
+const VideoCropper = defineAsyncComponent(() => import('../ui/VideoCropper.vue'));
 
 const props = withDefaults(
   defineProps<{
@@ -84,18 +85,7 @@ const editorTabOrder: EditorTab[] = ['basic', 'size', 'background'];
 const editLabel = ref('');
 const editIcon = ref('');
 
-// ─── 动作配置 ───
-const editActionType = ref<WidgetActionType>('none');
-const editActionTarget = ref('');
-const editActionPluginId = ref('');
-const editActionPageId = ref('');
-const editActionCommandId = ref('');
-const editActionUrl = ref('');
-const editActionOpenMode = ref<WebpageOpenMode>('main_window');
-
-// ─── 插件数据（用于选择器） ───
-const pluginList = ref<InstalledPluginRecord[]>([]);
-const pluginPageList = ref<PluginPageDescriptor[]>([]);
+const shortcut = useShortcutAction();
 
 // ─── 尺寸 ───
 const editColSpan = ref(1);
@@ -120,8 +110,10 @@ const selectedVideo = ref('');
 const bgSize = ref('cover');
 const bgPosition = ref('center');
 const bgRepeat = ref('no-repeat');
+const bgFitMode = ref<'crop' | 'style'>('crop');
 const bgOpacity = ref(1);
 const selectedTextColor = ref('');
+const backgroundFileSave = shallowRef<ReturnType<typeof saveHomeLayoutMediaFile> | null>(null);
 
 const imageInput = ref<InstanceType<typeof UiFileInput> | null>(null);
 const videoInput = ref<InstanceType<typeof UiFileInput> | null>(null);
@@ -179,11 +171,16 @@ const qualityOptions = [
   { label: '低质量', value: 'low' },
 ];
 
-const editorTabs = [
+const bgFitModeOptions = [
+  { key: 'crop', label: '裁剪模式' },
+  { key: 'style', label: '填充模式' },
+];
+
+const editorTabs = computed(() => [
   { key: 'basic', label: '基础信息' },
   { key: 'size', label: '尺寸配置' },
-  { key: 'background', label: '个性化配置' },
-];
+  ...(props.item.widgetType === 'music' ? [] : [{ key: 'background', label: '个性化配置' }]),
+]);
 
 const backgroundSubTabs = [
   { key: 'color', label: '颜色' },
@@ -212,51 +209,14 @@ const pluginWidget = computed(() =>
     ? findPluginWidget(pluginWidgets.value, props.item.widgetConfig)
     : undefined
 );
-const pluginOpenModeOptions = computed(() => {
-  const policy = pluginWidget.value?.contribution.openMode ?? 'main';
-  if (policy === 'both')
-    return [
-      { label: '跟随插件设置', value: 'inherit' },
-      { label: '主窗口', value: 'main' },
-      { label: '独立窗口', value: 'window' },
-    ];
-  return [{ label: policy === 'window' ? '独立窗口' : '主窗口', value: policy }];
-});
-const pluginOpenMode = computed({
-  get: () => {
-    const value = editWidgetConfig.value;
-    return value &&
-      typeof value === 'object' &&
-      'openMode' in value &&
-      ['inherit', 'main', 'window'].includes(String(value.openMode))
-      ? String(value.openMode)
-      : 'inherit';
-  },
-  set: (value: string | number) => {
-    const current =
-      editWidgetConfig.value && typeof editWidgetConfig.value === 'object'
-        ? editWidgetConfig.value
-        : {};
-    editWidgetConfig.value = { ...current, openMode: String(value) };
-  },
-});
 const limits = computed(() => ({
   min: pluginWidget.value?.contribution.minSize ?? { colSpan: 1, rowSpan: 1 },
   max: pluginWidget.value?.contribution.maxSize ?? { colSpan: 12, rowSpan: 12 },
 }));
-const settings = useWidgetSettings(() => {
-  const current = pluginWidget.value;
-  if (!current || !props.visible) return;
-  const record = pluginList.value.find(
-    (plugin) => plugin.enabled && plugin.manifest.id === current.pluginId
-  );
-  if (record?.manifest.settings)
-    return {
-      pluginId: current.pluginId,
-      instanceId: props.item.id,
-      schema: record.manifest.settings,
-    };
-});
+const settings = usePluginWidgetSettings(
+  () => (props.visible ? pluginWidget.value : undefined),
+  () => props.item.id
+);
 const fixedSize = computed(() => {
   if (props.item.widgetType !== 'plugin') return false;
   if (pluginWidget.value) return pluginWidget.value.contribution.layout === 'fixed';
@@ -267,7 +227,10 @@ const hasWidgetConfig = computed(
   () =>
     props.item.widgetType !== 'plugin' &&
     !isShortcutWidget.value &&
-    props.item.widgetType !== 'webview_keepalive'
+    props.item.widgetType !== 'music' &&
+    props.item.widgetType !== 'music_queue' &&
+    props.item.widgetType !== 'webview_keepalive' &&
+    props.item.widgetType !== 'running_plugins'
 );
 const sizePresetOptions = computed(() => widgetDefinition.value.supportedSizes);
 const responsiveBreakpointOptions = [
@@ -276,71 +239,6 @@ const responsiveBreakpointOptions = [
   { key: 'wide', label: '宽窗 ≥1600' },
 ] satisfies Array<{ key: ResponsiveWidgetBreakpoint; label: string }>;
 
-const actionTypeOptions = [
-  { label: '无动作', value: 'none' },
-  { label: '打开外部应用', value: 'external_app' },
-  { label: '打开内部功能', value: 'internal_route' },
-  { label: '打开网页', value: 'open_webpage' },
-  { label: '打开插件页面', value: 'plugin_page' },
-  { label: '执行插件命令', value: 'plugin_command' },
-];
-
-const openModeOptions = [
-  { label: '主窗口内打开', value: 'main_window' },
-  { label: '新窗口打开', value: 'new_window' },
-];
-
-const internalRouteOptions = [
-  { label: '插件平台', value: '/plugins' },
-  { label: 'Todo', value: '/todo' },
-];
-
-const pluginSelectOptions = computed(() =>
-  pluginList.value
-    .filter((p) => p.enabled)
-    .map((p) => ({ label: p.manifest.displayName || p.manifest.name, value: p.manifest.id }))
-);
-
-const pluginPageSelectOptions = computed(() =>
-  pluginPageList.value
-    .filter((p) => p.pluginId === editActionPluginId.value)
-    .map((p) => ({ label: p.title, value: p.pageId }))
-);
-
-const pluginCommandSelectOptions = computed(() => {
-  const plugin = pluginList.value.find((p) => p.manifest.id === editActionPluginId.value);
-  if (!plugin?.enabled || plugin.status !== 'enabled') return [];
-  return (plugin.manifest.contributes.commands ?? [])
-    .filter((command) => isCommandAllowed(command, 'public'))
-    .map((command) => ({ label: command.title, value: command.id }));
-});
-const invalidPluginCommand = computed(
-  () =>
-    isShortcutWidget.value &&
-    editActionType.value === 'plugin_command' &&
-    !pluginCommandSelectOptions.value.some((option) => option.value === editActionCommandId.value)
-);
-
-async function loadPluginData() {
-  try {
-    pluginList.value = await window.pluginHostApi.listPlugins();
-    pluginPageList.value = await window.pluginHostApi.listPages();
-  } catch {
-    pluginList.value = [];
-    pluginPageList.value = [];
-  }
-}
-
-// 同步重置，避免打开编辑器时覆盖随后回填的页面和命令。
-watch(
-  editActionPluginId,
-  () => {
-    editActionPageId.value = '';
-    editActionCommandId.value = '';
-  },
-  { flush: 'sync' }
-);
-
 watch([editColSpan, editRowSpan], ([colSpan, rowSpan]) => {
   editSizePreset.value = findWidgetSizePreset(props.item.widgetType, colSpan, rowSpan);
   editResponsiveSizes.value = {
@@ -348,19 +246,6 @@ watch([editColSpan, editRowSpan], ([colSpan, rowSpan]) => {
     [activeResponsiveBreakpoint.value]: normalizeWidgetSpan(colSpan, rowSpan),
   };
 });
-
-async function handleBrowseExecutable() {
-  const filePath = await window.shellApi.selectFile({
-    title: '选择应用程序',
-    filters: [
-      { name: '可执行文件', extensions: ['exe', 'bat', 'cmd', 'lnk'] },
-      { name: '所有文件', extensions: ['*'] },
-    ],
-  });
-  if (filePath) {
-    editActionTarget.value = filePath;
-  }
-}
 
 function handleResponsiveBreakpointChange(value: string | number) {
   const breakpoint = String(value) as ResponsiveWidgetBreakpoint;
@@ -455,8 +340,14 @@ const presetColors = [
   '#f8b500',
 ];
 
-// ─── 尺寸预览 ───
 // ─── 背景预览 ───
+const backgroundMediaStyle = computed(() => ({
+  backgroundSize: bgFitMode.value === 'crop' ? 'cover' : bgSize.value,
+  backgroundPosition: bgFitMode.value === 'crop' ? 'center' : bgPosition.value,
+  backgroundRepeat:
+    bgFitMode.value === 'crop' || bgTab.value === 'video' ? 'no-repeat' : bgRepeat.value,
+}));
+
 const bgPreviewBoxStyle = computed(() => {
   const maxW = 500;
   const maxH = 140;
@@ -485,9 +376,7 @@ const bgPreviewBoxStyle = computed(() => {
     if (bgOpacity.value < 1) base.opacity = String(bgOpacity.value);
   } else if (bgTab.value === 'image' && selectedImage.value) {
     base.backgroundImage = `url(${selectedImage.value})`;
-    base.backgroundSize = bgSize.value;
-    base.backgroundPosition = bgPosition.value;
-    base.backgroundRepeat = bgRepeat.value;
+    Object.assign(base, backgroundMediaStyle.value);
     if (bgOpacity.value < 1) base.opacity = String(bgOpacity.value);
   } else if (bgTab.value === 'video') {
     base.background = '#1a1a2e';
@@ -499,18 +388,58 @@ const bgPreviewBoxStyle = computed(() => {
   return base;
 });
 
+function toObjectFit(backgroundSizeValue: string): 'contain' | 'cover' | 'fill' | 'none' {
+  switch (backgroundSizeValue) {
+    case 'contain':
+      return 'contain';
+    case '100% 100%':
+      return 'fill';
+    case 'auto':
+      return 'none';
+    default:
+      return 'cover';
+  }
+}
+
+const bgPreviewVideoStyle = computed(() => ({
+  objectFit: toObjectFit(backgroundMediaStyle.value.backgroundSize),
+  objectPosition: backgroundMediaStyle.value.backgroundPosition,
+}));
+
+async function saveBackgroundFile(file: File, selectedMedia: Ref<string>) {
+  const save = saveHomeLayoutMediaFile(file);
+  backgroundFileSave.value = save;
+
+  try {
+    const result = await save;
+    if (backgroundFileSave.value !== save) return;
+    if (!result?.url) throw new Error('无法保存所选文件');
+    selectedMedia.value = result.url;
+  } catch (error) {
+    if (backgroundFileSave.value === save) notifyError(error, '卡片背景保存失败');
+  } finally {
+    if (backgroundFileSave.value === save) backgroundFileSave.value = null;
+  }
+}
+
 // ─── 图片处理 ───
 function handleImageSelect() {
   imageInput.value?.click();
 }
 
-function handleImageChange(event: Event) {
+async function handleImageChange(event: Event) {
   const target = event.target as HTMLInputElement;
   const file = target.files?.[0];
   if (!file) return;
 
+  if (bgFitMode.value === 'style') {
+    target.value = '';
+    await saveBackgroundFile(file, selectedImage);
+    return;
+  }
+
   const reader = new FileReader();
-  reader.onload = async (e) => {
+  reader.onload = (e) => {
     originalImage.value = e.target?.result as string;
     showCropper.value = true;
   };
@@ -540,10 +469,24 @@ function handleVideoSelect() {
   videoInput.value?.click();
 }
 
-function handleVideoChange(event: Event) {
+async function handleVideoChange(event: Event) {
   const target = event.target as HTMLInputElement;
   const file = target.files?.[0];
   if (!file) return;
+
+  if (bgFitMode.value === 'style') {
+    target.value = '';
+    if (file.size > MAX_INLINE_VIDEO_BYTES) {
+      notifyWarning(
+        `视频文件为 ${formatMediaBytes(file.size)}，首页媒体不能超过 ${formatMediaBytes(MAX_INLINE_VIDEO_BYTES)}。`,
+        '视频文件过大'
+      );
+      return;
+    }
+
+    await saveBackgroundFile(file, selectedVideo);
+    return;
+  }
 
   const url = URL.createObjectURL(file);
   originalVideoUrl.value = url;
@@ -592,29 +535,10 @@ function handleClearVideo() {
 }
 
 // ─── 确认 / 关闭 ───
-function buildAction(): WidgetAction | undefined {
-  if (editActionType.value === 'none') return undefined;
-
-  const action: WidgetAction = { type: editActionType.value };
-
-  if (editActionType.value === 'external_app' || editActionType.value === 'internal_route') {
-    action.target = editActionTarget.value || undefined;
-  } else if (editActionType.value === 'open_webpage') {
-    action.url = editActionUrl.value || undefined;
-    action.openMode = editActionOpenMode.value;
-  } else if (editActionType.value === 'plugin_page') {
-    action.pluginId = editActionPluginId.value || undefined;
-    action.pageId = editActionPageId.value || undefined;
-  } else if (editActionType.value === 'plugin_command') {
-    action.pluginId = editActionPluginId.value || undefined;
-    action.commandId = editActionCommandId.value || undefined;
-  }
-
-  return action;
-}
 
 async function handleConfirm() {
-  if (invalidPluginCommand.value) return;
+  if (backgroundFileSave.value) return;
+  if (isShortcutWidget.value && !shortcut.valid.value) return;
   if (bgTab.value === 'video' && !isInlineVideoWithinLimit(selectedVideo.value)) {
     notifyWarning(
       `视频超过 ${formatMediaBytes(MAX_INLINE_VIDEO_BYTES)}，未保存到组件配置。`,
@@ -624,9 +548,8 @@ async function handleConfirm() {
   }
   const textColor = selectedTextColor.value.trim() || undefined;
   const backgroundStyle: BackgroundStyleConfig = {
-    backgroundSize: bgSize.value,
-    backgroundPosition: bgPosition.value,
-    backgroundRepeat: bgRepeat.value,
+    ...backgroundMediaStyle.value,
+    fitMode: bgFitMode.value,
     opacity: bgOpacity.value,
     textColor,
   };
@@ -680,7 +603,7 @@ async function handleConfirm() {
   const payload: WidgetEditPayload = {
     label: editLabel.value,
     icon: isShortcutWidget.value ? editIcon.value || undefined : props.item.icon,
-    action: isShortcutWidget.value ? buildAction() : props.item.action,
+    action: isShortcutWidget.value ? shortcut.result.value : props.item.action,
     colSpan: activeSize.colSpan,
     rowSpan: activeSize.rowSpan,
     responsiveSizes,
@@ -716,15 +639,8 @@ watch(
       editLabel.value = props.item.label || '';
       editIcon.value = props.item.icon || '';
 
-      // 动作
-      const action = props.item.action;
-      editActionType.value = action?.type || 'none';
-      editActionTarget.value = action?.target || '';
-      editActionPluginId.value = action?.pluginId || '';
-      editActionPageId.value = action?.pageId || '';
-      editActionCommandId.value = action?.commandId || '';
-      editActionUrl.value = action?.url || '';
-      editActionOpenMode.value = action?.openMode || 'main_window';
+      shortcut.action.value =
+        isShortcutWidget.value && props.item.action ? { ...props.item.action } : undefined;
 
       // 尺寸
       editResponsiveSizes.value = pluginWidget.value
@@ -749,6 +665,11 @@ watch(
       bgSize.value = background.backgroundStyle?.backgroundSize || 'cover';
       bgPosition.value = background.backgroundStyle?.backgroundPosition || 'center';
       bgRepeat.value = background.backgroundStyle?.backgroundRepeat || 'no-repeat';
+      bgFitMode.value =
+        background.backgroundStyle?.fitMode ??
+        (bgSize.value !== 'cover' || bgPosition.value !== 'center' || bgRepeat.value !== 'no-repeat'
+          ? 'style'
+          : 'crop');
       bgOpacity.value = background.backgroundStyle?.opacity ?? 1;
       selectedTextColor.value = background.backgroundStyle?.textColor || '';
 
@@ -759,9 +680,9 @@ watch(
       } else {
         bgTab.value = 'color';
       }
-
-      // 加载插件数据（用于插件相关动作类型的选择器）
-      void loadPluginData();
+    } else {
+      backgroundFileSave.value = null;
+      shortcut.action.value = undefined;
     }
   }
 );
@@ -829,42 +750,10 @@ watch(
             </div>
           </div>
 
-          <template v-if="settings.fields.value.length">
-            <div class="widget-editor__builtin-hint">以下设置仅应用于这张卡片</div>
-            <UiField v-for="[key, field] in settings.fields.value" :key="key" :label="field.title">
-              <UiCheckbox
-                v-if="field.type === 'boolean'"
-                :model-value="Boolean(settings.value(key))"
-                :disabled="settings.busy.value"
-                @update:model-value="settings.edit(key, $event)"
-              />
-              <UiSelect
-                v-else-if="field.type === 'select'"
-                :model-value="settings.value(key) as string | number"
-                :options="field.options ?? []"
-                :disabled="settings.busy.value"
-                @update:model-value="settings.edit(key, $event)"
-              />
-              <UiInput
-                v-else
-                :model-value="String(settings.value(key) ?? '')"
-                :type="field.type === 'number' ? 'number' : 'text'"
-                :min="field.minimum"
-                :max="field.maximum"
-                :disabled="settings.busy.value"
-                @update:model-value="settings.edit(key, $event)"
-              />
-            </UiField>
-            <div v-if="settings.error.value || settings.invalid.value" role="alert">
-              {{ settings.error.value || '请检查卡片设置的取值范围' }}
-            </div>
-          </template>
-          <UiField
-            v-if="props.item.widgetType === 'plugin' && pluginOpenModeOptions.length > 1"
-            label="卡片打开方式"
-          >
-            <UiSelect v-model="pluginOpenMode" :options="pluginOpenModeOptions" size="md" />
-          </UiField>
+          <div v-if="settings.fields.value.length" class="widget-editor__builtin-hint">
+            以下设置仅应用于这张卡片
+          </div>
+          <PluginWidgetFields v-if="pluginWidget" v-model="editWidgetConfig" :settings="settings" />
 
           <HomeWidgetConfigFields
             v-if="hasWidgetConfig"
@@ -872,87 +761,7 @@ watch(
             :widget-type="props.item.widgetType"
           />
 
-          <UiField v-if="isShortcutWidget" label="动作类型">
-            <UiSelect v-model="editActionType" :options="actionTypeOptions" size="md" />
-          </UiField>
-
-          <!-- 外部应用 -->
-          <UiField
-            v-if="isShortcutWidget && editActionType === 'external_app'"
-            label="应用程序路径"
-          >
-            <div class="widget-editor__file-row">
-              <UiInput v-model="editActionTarget" placeholder="选择可执行文件路径" size="md" />
-              <UiButton variant="secondary" size="md" @click="handleBrowseExecutable"
-                >浏览</UiButton
-              >
-            </div>
-          </UiField>
-
-          <!-- 内部路由 -->
-          <UiField v-if="isShortcutWidget && editActionType === 'internal_route'" label="选择功能">
-            <UiSelect
-              v-model="editActionTarget"
-              :options="internalRouteOptions"
-              size="md"
-              placeholder="请选择内部功能"
-            />
-          </UiField>
-
-          <!-- 插件页面 -->
-          <template v-if="isShortcutWidget && editActionType === 'plugin_page'">
-            <UiField label="选择插件">
-              <UiSelect
-                v-model="editActionPluginId"
-                :options="pluginSelectOptions"
-                size="md"
-                placeholder="请选择插件"
-              />
-            </UiField>
-            <UiField v-if="editActionPluginId" label="选择页面">
-              <UiSelect
-                v-model="editActionPageId"
-                :options="pluginPageSelectOptions"
-                size="md"
-                placeholder="请选择页面"
-              />
-            </UiField>
-          </template>
-
-          <!-- 插件命令 -->
-          <template v-if="isShortcutWidget && editActionType === 'plugin_command'">
-            <UiField label="选择插件">
-              <UiSelect
-                v-model="editActionPluginId"
-                :options="pluginSelectOptions"
-                size="md"
-                placeholder="请选择插件"
-              />
-            </UiField>
-            <UiField v-if="editActionPluginId" label="选择命令">
-              <UiSelect
-                :model-value="invalidPluginCommand ? '' : editActionCommandId"
-                @update:model-value="editActionCommandId = String($event)"
-                :options="pluginCommandSelectOptions"
-                size="md"
-                placeholder="请选择命令"
-              />
-            </UiField>
-          </template>
-
-          <!-- 打开网页 -->
-          <template v-if="isShortcutWidget && editActionType === 'open_webpage'">
-            <UiField label="网页地址">
-              <UiInput
-                v-model="editActionUrl"
-                placeholder="输入网页 URL，如 https://github.com"
-                size="md"
-              />
-            </UiField>
-            <UiField label="打开方式">
-              <UiSelect v-model="editActionOpenMode" :options="openModeOptions" size="md" />
-            </UiField>
-          </template>
+          <ShortcutActionFields v-if="isShortcutWidget" :shortcut="shortcut" />
         </div>
 
         <!-- ═══ 尺寸配置 ═══ -->
@@ -977,6 +786,7 @@ watch(
               type="button"
               variant="ghost"
               class="widget-editor__size-preset"
+              :aria-pressed="editSizePreset === size.preset"
               :class="{ 'widget-editor__size-preset--active': editSizePreset === size.preset }"
               @click="editSizePreset = size.preset"
             >
@@ -985,7 +795,7 @@ watch(
             </UiButton>
           </div>
 
-          <div v-if="!fixedSize" class="widget-editor__size-fields">
+          <div v-if="!fixedSize && !widgetDefinition.presetOnly" class="widget-editor__size-fields">
             <UiField :label="'宽度 (列数，' + limits.min.colSpan + '–' + limits.max.colSpan + ')'">
               <UiInput
                 :model-value="String(editColSpan)"
@@ -1062,6 +872,7 @@ watch(
                   loop
                   muted
                   playsinline
+                  :style="bgPreviewVideoStyle"
                 />
                 <span v-else class="widget-editor__bg-preview-text">预览</span>
               </div>
@@ -1102,27 +913,44 @@ watch(
 
             <!-- 图片选择 -->
             <div v-else-if="bgTab === 'image'" class="widget-editor__image-section">
+              <div class="widget-editor__fit-panel">
+                <div class="widget-editor__section-title">适配方式</div>
+                <UiTabs
+                  v-model="bgFitMode"
+                  :items="bgFitModeOptions"
+                  variant="segmented"
+                  size="sm"
+                  stretch
+                />
+              </div>
+
               <div class="widget-editor__image-actions">
                 <UiFileInput ref="imageInput" accept="image/*" @change="handleImageChange" />
                 <UiButton
                   class="widget-editor__upload-btn"
                   variant="secondary"
                   size="md"
+                  :disabled="!!backgroundFileSave"
                   @click="handleImageSelect"
                 >
                   <span class="upload-icon">📁</span>
                   <span>选择图片</span>
                 </UiButton>
-                <UiButton v-if="selectedImage" variant="danger" size="md" @click="handleClearImage"
+                <UiButton
+                  v-if="selectedImage"
+                  variant="danger"
+                  size="md"
+                  :disabled="!!backgroundFileSave"
+                  @click="handleClearImage"
                   >清除</UiButton
                 >
               </div>
 
-              <div v-if="selectedImage" class="widget-editor__style-panel">
+              <div v-if="selectedImage && bgFitMode === 'style'" class="widget-editor__style-panel">
                 <div class="widget-editor__section-title">背景样式</div>
                 <div class="widget-editor__style-grid">
                   <div class="widget-editor__style-field">
-                    <label>填充模式</label>
+                    <label>缩放方式</label>
                     <UiSelect v-model="bgSize" :options="bgSizeOptions" size="sm" />
                   </div>
                   <div class="widget-editor__style-field">
@@ -1151,7 +979,7 @@ watch(
 
               <p class="widget-editor__hint">支持 JPG, PNG, GIF, WebP 格式</p>
 
-              <div class="widget-editor__process-options">
+              <div v-if="bgFitMode === 'crop'" class="widget-editor__process-options">
                 <div class="widget-editor__section-title">处理方式</div>
                 <div class="widget-editor__style-grid">
                   <div class="widget-editor__style-field">
@@ -1171,24 +999,68 @@ watch(
 
             <!-- 视频选择 -->
             <div v-else class="widget-editor__video-section">
+              <div class="widget-editor__fit-panel">
+                <div class="widget-editor__section-title">适配方式</div>
+                <UiTabs
+                  v-model="bgFitMode"
+                  :items="bgFitModeOptions"
+                  variant="segmented"
+                  size="sm"
+                  stretch
+                />
+              </div>
+
               <div class="widget-editor__image-actions">
                 <UiFileInput ref="videoInput" accept="video/*" @change="handleVideoChange" />
                 <UiButton
                   class="widget-editor__upload-btn"
                   variant="secondary"
                   size="md"
+                  :disabled="!!backgroundFileSave"
                   @click="handleVideoSelect"
                 >
                   <span class="upload-icon">🎬</span>
                   <span>选择视频</span>
                 </UiButton>
-                <UiButton v-if="selectedVideo" variant="danger" size="md" @click="handleClearVideo"
+                <UiButton
+                  v-if="selectedVideo"
+                  variant="danger"
+                  size="md"
+                  :disabled="!!backgroundFileSave"
+                  @click="handleClearVideo"
                   >清除</UiButton
                 >
               </div>
               <p class="widget-editor__hint">支持 MP4, WebM, MOV 格式</p>
 
-              <div class="widget-editor__process-options">
+              <div v-if="selectedVideo && bgFitMode === 'style'" class="widget-editor__style-panel">
+                <div class="widget-editor__section-title">背景样式</div>
+                <div class="widget-editor__style-grid">
+                  <div class="widget-editor__style-field">
+                    <label>缩放方式</label>
+                    <UiSelect v-model="bgSize" :options="bgSizeOptions" size="sm" />
+                  </div>
+                </div>
+
+                <div class="widget-editor__section-title">定位</div>
+                <div class="widget-editor__position-grid">
+                  <UiButton
+                    v-for="pos in positionGrid"
+                    :key="pos.value"
+                    class="widget-editor__pos-cell"
+                    variant="ghost"
+                    size="sm"
+                    type="button"
+                    :class="{ 'widget-editor__pos-cell--active': bgPosition === pos.value }"
+                    :title="pos.value"
+                    @click="bgPosition = pos.value"
+                  >
+                    {{ pos.label }}
+                  </UiButton>
+                </div>
+              </div>
+
+              <div v-if="bgFitMode === 'crop'" class="widget-editor__process-options">
                 <div class="widget-editor__section-title">处理方式</div>
                 <div class="widget-editor__style-grid">
                   <div class="widget-editor__style-field">
@@ -1259,7 +1131,8 @@ watch(
           variant="primary"
           :disabled="
             !editLabel.trim() ||
-            invalidPluginCommand ||
+            !!backgroundFileSave ||
+            (isShortcutWidget && !shortcut.valid.value) ||
             settings.busy.value ||
             settings.invalid.value
           "
@@ -1299,24 +1172,8 @@ watch(
   </UiDialog>
 </template>
 
-<script lang="ts">
-import { defineAsyncComponent } from 'vue';
-const ImageCropper = defineAsyncComponent(() => import('./ImageCropper.vue'));
-const VideoCropper = defineAsyncComponent(() => import('../ui/VideoCropper.vue'));
-
-export default {
-  components: { ImageCropper, VideoCropper },
-};
-</script>
-
 <style lang="scss" scoped>
 @use '../../assets/scroll' as *;
-
-.widget-editor {
-  max-height: 80vh;
-  display: flex;
-  flex-direction: column;
-}
 
 .widget-editor__header {
   display: flex;
@@ -1366,16 +1223,6 @@ export default {
   color: var(--ui-text-secondary);
   font-size: 12px;
   line-height: 1.5;
-}
-
-.widget-editor__file-row {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-
-  :is(gt-input) {
-    flex: 1;
-  }
 }
 
 .widget-editor__section-title {
@@ -1440,7 +1287,7 @@ export default {
   width: 100%;
 }
 
-.widget-editor__size-preset--active {
+gt-button.widget-editor__size-preset--active {
   border-color: var(--ui-button-primary-border);
   box-shadow: var(--ui-shadow-sm);
 }
@@ -1606,6 +1453,13 @@ export default {
   background: var(--ui-surface-overlay);
 }
 
+.widget-editor__fit-panel {
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-surface-overlay);
+}
+
 .widget-editor__style-panel {
   margin-top: 4px;
   padding: 14px;
@@ -1763,9 +1617,7 @@ export default {
 
 :is(gt-range).widget-editor__opacity-slider {
   flex: 1;
-  --gt-range-track-background: var(--ui-border-subtle);
   --gt-range-thumb-size: 18px;
-  --gt-range-thumb-border-color: var(--ui-text-inverse);
   --gt-range-thumb-shadow: var(--ui-shadow-sm);
 }
 
