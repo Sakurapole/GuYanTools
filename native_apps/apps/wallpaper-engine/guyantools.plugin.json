@@ -1,0 +1,77 @@
+{
+  "schemaVersion": "1.1",
+  "id": "guyantools.wallpaper-engine",
+  "name": "guyantools.wallpaper-engine",
+  "version": "0.1.0",
+  "displayName": "动态壁纸控制器",
+  "description": "在桌面卡片中控制已运行的 Wallpaper Engine。请在播放器中先设置播放列表，下一张会作用于所有屏幕。",
+  "pluginApiVersion": "1.0.0",
+  "hostVersionRange": ">=1.1.0",
+  "trustLevel": "trusted",
+  "runtime": "native-ui",
+  "entry": {},
+  "permissions": [
+    "ui.native-window",
+    "ui.contribute",
+    "commands.execute"
+  ],
+  "capabilities": [],
+  "contributes": {
+    "commands": [
+      {
+        "id": "guyantools.wallpaper-engine.control",
+        "title": "控制动态壁纸",
+        "visibility": "widget",
+        "resultType": "object",
+        "timeoutMs": 4500
+      }
+    ],
+    "desktopWidgets": [
+      {
+        "id": "controls",
+        "title": "动态壁纸",
+        "description": "控制运行中的 Wallpaper Engine，切换所有屏幕的播放列表。",
+        "render": "card",
+        "windowId": "controls",
+        "size": {
+          "colSpan": 4,
+          "rowSpan": 2
+        },
+        "card": {
+          "initial": {
+            "message": "Wallpaper Engine · 当前播放列表"
+          },
+          "actions": [
+            {
+              "id": "wallpaper-pause",
+              "label": "暂停"
+            },
+            {
+              "id": "wallpaper-play",
+              "label": "播放"
+            },
+            {
+              "id": "wallpaper-next",
+              "label": "下一张"
+            }
+          ]
+        },
+        "actionId": "guyantools.wallpaper-engine.control"
+      }
+    ]
+  },
+  "nativeUi": {
+    "backend": "slint",
+    "protocolVersion": 1,
+    "tokensVersion": "1.0.0",
+    "entry": {
+      "win32": "bin/wallpaper-engine.exe"
+    },
+    "windows": [
+      {
+        "id": "controls",
+        "role": "desktop-widget"
+      }
+    ]
+  }
+}

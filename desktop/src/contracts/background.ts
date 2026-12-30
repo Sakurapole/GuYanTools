@@ -1,3 +1,5 @@
+import type { HomeWallpaperSelection } from './home_wallpaper';
+
 export type BackgroundTheme = 'light' | 'dark';
 export type BackgroundType = 'color' | 'image' | 'video';
 
@@ -9,6 +11,8 @@ export type BackgroundBaseStyleConfig = {
   blur?: number;
   fitMode?: 'crop' | 'style';
   textColor?: string;
+  /** Only interpreted by the home category background. */
+  wallpaper?: HomeWallpaperSelection;
 };
 
 export type BackgroundValueConfig = {
@@ -50,6 +54,8 @@ export function stripBackgroundThemeVariants(
   if (!style) return {};
   const baseStyle = { ...style };
   delete baseStyle.themeVariants;
+  // Nested values can be Vue proxies when read from the active category.
+  if (baseStyle.wallpaper) baseStyle.wallpaper = { ...baseStyle.wallpaper };
   return clonePlain(baseStyle);
 }
 

@@ -1,5 +1,13 @@
 <script lang="ts" setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import {
+  computed,
+  defineAsyncComponent,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  watch,
+} from 'vue';
 import type { BackgroundConfirmPayload, BackgroundStyleConfig } from '../../types/grid';
 import type { CompressQuality } from '@/contracts/media';
 import { useAppConfigStore } from '../../stores/app_config_store';
@@ -1088,7 +1096,15 @@ watch(
               <!-- 透明度滑杆 -->
               <div class="bg-picker__alpha-wrapper">
                 <label class="bg-picker__alpha-label">不透明度</label>
-                <UiRange class="bg-picker__alpha-range" :model-value="Math.round(customAlpha * 100)" :min="0" :max="100" :step="1" aria-label="不透明度" @update:model-value="handleAlphaInput" />
+                <UiRange
+                  class="bg-picker__alpha-range"
+                  :model-value="Math.round(customAlpha * 100)"
+                  :min="0"
+                  :max="100"
+                  :step="1"
+                  aria-label="不透明度"
+                  @update:model-value="handleAlphaInput"
+                />
                 <span class="bg-picker__alpha-val">{{ Math.round(customAlpha * 100) }}%</span>
               </div>
 
@@ -1152,7 +1168,6 @@ watch(
           <div class="bg-picker__image-actions">
             <UiFileInput
               ref="imageInput"
-
               accept="image/*"
               style="display: none"
               @change="handleImageChange"
@@ -1239,7 +1254,6 @@ watch(
           <div class="bg-picker__image-actions">
             <UiFileInput
               ref="videoInput"
-
               accept="video/*"
               style="display: none"
               @change="handleVideoChange"
@@ -1306,7 +1320,15 @@ watch(
       <div v-if="canUseOpacity" class="bg-picker__opacity-panel">
         <div class="bg-picker__section-title">透明度</div>
         <div class="bg-picker__opacity-row">
-          <UiRange class="bg-picker__opacity-slider" :model-value="Math.round(bgOpacity * 100)" :min="0" :max="100" :step="1" aria-label="背景透明度" @update:model-value="bgOpacity = $event / 100" />
+          <UiRange
+            class="bg-picker__opacity-slider"
+            :model-value="Math.round(bgOpacity * 100)"
+            :min="0"
+            :max="100"
+            :step="1"
+            aria-label="背景透明度"
+            @update:model-value="bgOpacity = $event / 100"
+          />
           <span class="bg-picker__opacity-value">{{ Math.round(bgOpacity * 100) }}%</span>
         </div>
       </div>
@@ -1314,7 +1336,15 @@ watch(
       <div v-if="canUseBlur" class="bg-picker__blur-panel">
         <div class="bg-picker__section-title">模糊</div>
         <div class="bg-picker__blur-row">
-          <UiRange class="bg-picker__blur-slider" :model-value="Math.round(bgBlur)" :min="0" :max="40" :step="1" aria-label="背景模糊" @update:model-value="bgBlur = $event" />
+          <UiRange
+            class="bg-picker__blur-slider"
+            :model-value="Math.round(bgBlur)"
+            :min="0"
+            :max="40"
+            :step="1"
+            aria-label="背景模糊"
+            @update:model-value="bgBlur = $event"
+          />
           <span class="bg-picker__blur-value">{{ Math.round(bgBlur) }}px</span>
         </div>
       </div>
@@ -1333,6 +1363,7 @@ watch(
 
     <template #footer>
       <div class="bg-picker__footer">
+        <slot name="additional-action" />
         <UiIconButton
           v-if="showReset"
           class="bg-picker__reset-btn"
@@ -1383,7 +1414,6 @@ watch(
 
 <script lang="ts">
 // 懒加载子组件
-import { defineAsyncComponent } from 'vue';
 const ImageCropper = defineAsyncComponent(() => import('../CompArea/ImageCropper.vue'));
 const VideoCropper = defineAsyncComponent(() => import('./VideoCropper.vue'));
 
@@ -1507,7 +1537,7 @@ export default {
 
 @media (max-height: 560px) {
   .bg-picker--fill-viewport,
-.bg-picker--fill-viewport:is(gt-card).bg-picker {
+  .bg-picker--fill-viewport:is(gt-card).bg-picker {
     min-height: calc(100vh - 32px);
   }
 }
