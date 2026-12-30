@@ -4133,6 +4133,10 @@ onBeforeUnmount(() => {
       height var(--ui-motion-duration-slow) var(--ui-motion-ease-emphasized),
       border-color var(--ui-motion-duration-fast) var(--ui-motion-ease-standard);
 
+    &:not(.terminal-card--expanded) {
+      border-radius: var(--ui-card-board-radius);
+    }
+
     &[inert] {
       visibility: hidden;
     }
@@ -4811,7 +4815,8 @@ body.terminal-pane-dragging-active .terminal-pane-tab {
 }
 
 // Let the native acrylic show through the terminal shell.
-.surface-acrylic {
+.surface-acrylic,
+.surface-liquid-glass {
   .terminal-page,
   .terminal-main,
   .terminal-stage,
@@ -4828,7 +4833,8 @@ body.terminal-pane-dragging-active .terminal-pane-tab {
   }
 }
 
-.light.surface-acrylic {
+.light.surface-acrylic,
+.light.surface-liquid-glass {
   .terminal-pane__header {
     background: var(--ui-surface-glass-strong);
   }
@@ -4847,7 +4853,8 @@ body.terminal-pane-dragging-active .terminal-pane-tab {
   }
 }
 
-.dark.surface-acrylic {
+.dark.surface-acrylic,
+.dark.surface-liquid-glass {
   .terminal-pane {
     background: color-mix(in srgb, var(--ui-surface-panel) 38%, rgba(15, 23, 42, 0.72));
   }

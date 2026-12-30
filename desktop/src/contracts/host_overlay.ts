@@ -2,7 +2,7 @@ import type { AppAppearanceConfig, AppTheme } from './app_config';
 
 export type HostOverlayAppearance = Pick<
   AppAppearanceConfig,
-  'theme' | 'surfaceMode' | 'fontFamily' | 'codeFontFamily' | 'baseFontSize'
+  'theme' | 'surfaceMode' | 'cardRadius' | 'fontFamily' | 'codeFontFamily' | 'baseFontSize'
 >;
 
 export interface HostOverlayTab {

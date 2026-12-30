@@ -563,7 +563,7 @@ function handleProgressClick(event: MouseEvent) {
   width: 100%;
   height: 100%;
   border: none;
-  border-radius: 0;
+  border-radius: var(--ui-layout-card-radius, 0px);
   color: var(--music-focus-ink, #ffffff);
   box-sizing: border-box;
   pointer-events: auto;
@@ -577,6 +577,7 @@ function handleProgressClick(event: MouseEvent) {
 .focus-elevation {
   position: absolute;
   inset: 0;
+  border-radius: inherit;
   z-index: 0;
   pointer-events: none;
   box-shadow: var(--music-focus-elevation, 0 22px 54px rgba(0, 0, 0, 0.48));
@@ -594,6 +595,7 @@ function handleProgressClick(event: MouseEvent) {
 
 .focus-flipper {
   position: relative;
+  border-radius: inherit;
   width: 100%;
   height: 100%;
 }
@@ -608,7 +610,7 @@ function handleProgressClick(event: MouseEvent) {
   inset: 0;
   overflow: hidden;
   border: none;
-  border-radius: 0;
+  border-radius: inherit;
   background: var(--music-bg-page, #0d121a);
   contain: layout paint style;
   isolation: isolate;

@@ -2266,7 +2266,7 @@ onBeforeUnmount(() => {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  border-radius: 0;
+  border-radius: var(--ui-layout-card-radius, 0px);
   background: var(
     --music-surface-panel-muted,
     color-mix(in srgb, var(--theme-surface) 38%, transparent)
@@ -2286,7 +2286,6 @@ onBeforeUnmount(() => {
 .bento-card--skeleton {
   cursor: default;
   border: none;
-  border-radius: 0;
   background: var(
     --music-surface-base-muted,
     color-mix(in srgb, var(--theme-surface) 22%, transparent)
@@ -2296,7 +2295,6 @@ onBeforeUnmount(() => {
 .bento-card--empty {
   cursor: default;
   border: none;
-  border-radius: 0;
   background: var(
     --music-surface-base-muted,
     color-mix(in srgb, var(--theme-surface) 22%, transparent)
@@ -2414,7 +2412,7 @@ onBeforeUnmount(() => {
   gap: 10px;
   padding: 28px 22px;
   text-align: center;
-  border-radius: 0;
+  border-radius: var(--ui-layout-card-radius, 0px);
   background: var(--music-pillar-bg);
   color: var(--music-ink, var(--ui-text-primary));
   box-shadow: var(--music-panel-shadow, var(--ui-panel-shadow));

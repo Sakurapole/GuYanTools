@@ -1889,16 +1889,18 @@ describe('Music and topbar style selector hygiene', () => {
     const cardRule = homeSource.match(/^\.bento-card\s*\{[^}]*\}/m);
     expect(cardRule).not.toBeNull();
     expect(cardRule![0]).toContain('border: none');
-    expect(cardRule![0]).toContain('border-radius: 0');
+    const layoutRadius = 'border-radius: var(--ui-layout-card-radius, 0px)';
+    expect(cardRule![0]).toContain(layoutRadius);
 
     const skeletonRule = homeSource.match(/^\.bento-card--skeleton\s*\{[^}]*\}/m);
     expect(skeletonRule).not.toBeNull();
     expect(skeletonRule![0]).toContain('border: none');
+    expect(skeletonRule![0]).not.toContain('border-radius:');
 
     const emptyCardRule = homeSource.match(/^\.empty-wall-card\s*\{[^}]*\}/m);
     expect(emptyCardRule).not.toBeNull();
     expect(emptyCardRule![0]).not.toMatch(/border\s*:/);
-    expect(emptyCardRule![0]).toContain('border-radius: 0');
+    expect(emptyCardRule![0]).toContain(layoutRadius);
 
     const badgeRule = homeSource.match(/^\.card-badge\s*\{[^}]*\}/m);
     expect(badgeRule).not.toBeNull();
@@ -1918,11 +1920,12 @@ describe('Music and topbar style selector hygiene', () => {
     const focusRule = focusCardSource.match(/^\.song-focus-card\s*\{[^}]*\}/m);
     expect(focusRule).not.toBeNull();
     expect(focusRule![0]).toContain('border: none');
-    expect(focusRule![0]).toContain('border-radius: 0');
+    expect(focusRule![0]).toContain(layoutRadius);
     expect(focusRule![0]).not.toContain('perspective:');
     const faceRule = focusCardSource.match(/^\.focus-face\s*\{[^}]*\}/m);
     expect(faceRule).not.toBeNull();
     expect(faceRule![0]).toContain('contain: layout paint style');
+    expect(faceRule![0]).toContain('border-radius: inherit');
     expect(faceRule![0]).not.toContain('box-shadow:');
     expect(faceRule![0]).not.toContain('backface-visibility:');
     expect(focusCardSource).toContain(':size="420"');

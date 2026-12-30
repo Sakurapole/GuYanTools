@@ -235,7 +235,7 @@
   flex-direction: column;
   overflow: hidden;
   border: 1px solid var(--ui-border-subtle);
-  border-radius: var(--ui-radius-sm);
+  border-radius: var(--ui-layout-card-radius, var(--ui-radius-sm));
   background: var(--ui-surface-panel);
   color: var(--ui-text-primary);
   text-align: left;
@@ -619,7 +619,7 @@
 
 .task-switcher__rail .task-switcher__card {
   flex: 0 0 auto;
-  border-radius: var(--ui-radius-xs);
+  border-radius: var(--ui-layout-card-radius, var(--ui-radius-xs));
   pointer-events: auto;
   transform: rotateY(var(--task-rail-tilt)) translateZ(var(--task-depth, 0px))
     translateX(var(--task-shift, 0px));

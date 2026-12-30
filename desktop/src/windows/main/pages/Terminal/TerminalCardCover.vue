@@ -136,6 +136,7 @@ const kind = computed(() => (props.ssh ? 'SSH' : '本地'));
 .terminal-cover {
   position: absolute;
   inset: 0;
+  border-radius: inherit;
   z-index: 1;
   container-type: size;
   touch-action: none;
@@ -157,6 +158,7 @@ const kind = computed(() => (props.ssh ? 'SSH' : '本地'));
   height: 100%;
   padding: 0;
   border: none;
+  border-radius: inherit;
   background: transparent;
   font: inherit;
   text-align: left;
@@ -189,6 +191,8 @@ const kind = computed(() => (props.ssh ? 'SSH' : '本地'));
 
   .terminal-cover__open {
     height: var(--terminal-card-header);
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
     pointer-events: auto;
   }
 
@@ -209,6 +213,11 @@ const kind = computed(() => (props.ssh ? 'SSH' : '本地'));
   gap: 8px;
   font-size: var(--ui-font-size-xs);
   color: var(--ui-text-secondary);
+}
+
+.terminal-cover__heading,
+.terminal-cover__launcher {
+  border-radius: inherit;
 }
 
 .terminal-cover__heading {
@@ -340,6 +349,9 @@ const kind = computed(() => (props.ssh ? 'SSH' : '本地'));
   &[data-edge='sw'],
   &[data-edge='nw'],
   &[data-edge='se'] {
+    // A quarter circle meets its diagonal about 0.293 radii from the corner.
+    // Keep the grip and its hit target inside that arc on rounded sessions.
+    --corner-inset: max(0px, calc(var(--ui-card-board-radius) * 0.3 - 2px));
     width: 12px;
     height: 12px;
     cursor: nwse-resize;
@@ -350,16 +362,16 @@ const kind = computed(() => (props.ssh ? 'SSH' : '本地'));
     cursor: nesw-resize;
   }
   &[data-edge^='n'] {
-    top: 0;
+    top: var(--corner-inset, 0px);
   }
   &[data-edge^='s'] {
-    bottom: 0;
+    bottom: var(--corner-inset, 0px);
   }
   &[data-edge$='e'] {
-    right: 0;
+    right: var(--corner-inset, 0px);
   }
   &[data-edge$='w'] {
-    left: 0;
+    left: var(--corner-inset, 0px);
   }
 
   &[data-edge='se']::after {

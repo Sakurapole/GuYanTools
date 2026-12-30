@@ -501,7 +501,7 @@
   padding: 15px 15px 0;
   box-sizing: border-box;
   border: 1px solid var(--plugins-border);
-  border-radius: var(--ui-radius-md);
+  border-radius: var(--ui-layout-card-radius, var(--ui-radius-md));
   background: var(--plugins-surface);
   box-shadow: var(--plugins-card-shadow);
   transition:
@@ -643,7 +643,8 @@
   margin: auto -15px 0;
   padding: 5px 12px 5px 14px;
   border-top: 1px solid var(--plugins-border);
-  border-radius: 0 0 var(--ui-radius-md) var(--ui-radius-md);
+  border-bottom-left-radius: inherit;
+  border-bottom-right-radius: inherit;
   background: var(--plugins-surface-muted);
 }
 
@@ -1041,7 +1042,7 @@
   padding: 15px 15px 0;
   box-sizing: border-box;
   border: 1px solid var(--plugins-border);
-  border-radius: var(--ui-radius-md);
+  border-radius: var(--ui-layout-card-radius, var(--ui-radius-md));
   background: var(--plugins-surface);
   box-shadow: var(--plugins-card-shadow);
   transition:
@@ -1114,7 +1115,8 @@
   margin: auto -15px 0;
   padding: 6px 12px 6px 14px;
   border-top: 1px solid var(--plugins-border);
-  border-radius: 0 0 var(--ui-radius-md) var(--ui-radius-md);
+  border-bottom-left-radius: inherit;
+  border-bottom-right-radius: inherit;
   background: var(--plugins-surface-muted);
   color: var(--ui-text-muted);
   font-size: var(--ui-font-size-xs);

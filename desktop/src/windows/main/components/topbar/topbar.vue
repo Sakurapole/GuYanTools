@@ -89,9 +89,9 @@ function createTaskSnapshot(): HostOverlayTaskSnapshot {
 }
 
 function createOverlayAppearance() {
-  const { theme, surfaceMode, fontFamily, codeFontFamily, baseFontSize } =
+  const { theme, surfaceMode, cardRadius, fontFamily, codeFontFamily, baseFontSize } =
     appConfigStore.config.appearance;
-  return { theme, surfaceMode, fontFamily, codeFontFamily, baseFontSize };
+  return { theme, surfaceMode, cardRadius, fontFamily, codeFontFamily, baseFontSize };
 }
 
 function publishTaskSnapshot() {
@@ -466,6 +466,7 @@ watch(
     () => route.fullPath,
     () => appConfigStore.config.appearance.theme,
     () => appConfigStore.config.appearance.surfaceMode,
+    () => appConfigStore.config.appearance.cardRadius,
   ],
   () => {
     if (currentHostOverlayKind.value === 'task-switcher') publishTaskSnapshot();

@@ -400,7 +400,7 @@ function handleContextMenu(event: MouseEvent) {
 <style lang="scss" scoped>
 .grid-item {
   position: absolute;
-  border-radius: var(--ui-radius-sm);
+  border-radius: var(--ui-layout-card-radius, var(--ui-radius-sm));
   cursor: pointer;
   user-select: none;
   overflow: hidden;
@@ -435,7 +435,7 @@ function handleContextMenu(event: MouseEvent) {
 .grid-item--wall {
   box-sizing: border-box;
   border: none;
-  border-radius: 0;
+  border-radius: var(--ui-card-board-radius);
   touch-action: none;
   box-shadow: none;
   transition:

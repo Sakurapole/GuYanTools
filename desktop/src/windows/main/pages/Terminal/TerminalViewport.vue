@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { Terminal } from '@xterm/xterm';
+import type { AppSurfaceMode } from '@/contracts/app_config';
 import type { ILink, ILinkProvider } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { SearchAddon } from '@xterm/addon-search';
@@ -43,7 +44,7 @@ const props = withDefaults(
     enableBell: boolean;
     enableSixel: boolean;
     colorSchemeId: string;
-    surfaceMode?: 'normal' | 'acrylic';
+    surfaceMode?: AppSurfaceMode;
     /** Viewport background type */
     bgType?: 'color' | 'image' | 'video';
     /** Color / gradient CSS value */
@@ -231,7 +232,7 @@ const viewportInlineStyle = computed(() => {
 
   if (!hasCustomBg.value) {
     style.backgroundColor =
-      props.surfaceMode === 'acrylic' ? 'var(--terminal-acrylic-bg)' : schemeBackground;
+      props.surfaceMode !== 'normal' ? 'var(--terminal-acrylic-bg)' : schemeBackground;
   }
 
   return style;

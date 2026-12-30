@@ -150,7 +150,7 @@
   min-height: 150px;
   padding: 14px;
   border: var(--ui-border-width-thin) solid var(--ui-border-subtle);
-  border-radius: var(--ui-radius-md);
+  border-radius: var(--ui-layout-card-radius, var(--ui-radius-md));
   background: var(--ui-surface-bg-muted);
   transition:
     background-color 160ms ease,
