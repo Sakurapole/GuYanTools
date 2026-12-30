@@ -1,0 +1,146 @@
+import { NativeText, NativeSwitch, UiTheme, Surface } from "../../../crates/native-ui-kit-slint/ui/components.slint";
+import { Slider, ComboBox as FluentComboBox, SpinBox as FluentSpinBox } from "std-widgets.slint";
+
+export component ComboBox inherits FluentComboBox {
+    opacity: self.enabled ? (self.has-focus ? 1 : 0.96) : 0.65;
+    animate opacity { duration: UiTheme.reduced-motion ? 0ms : 150ms; }
+}
+
+export component SpinBox inherits FluentSpinBox {
+    opacity: self.enabled ? 1 : 0.68;
+    animate opacity { duration: UiTheme.reduced-motion ? 0ms : 150ms; }
+}
+
+export component ActionArea inherits FocusScope {
+    in property <string> label;
+    out property <bool> hover: area.has-hover;
+    out property <bool> pressed: area.pressed;
+    callback trigger();
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.trigger(); }
+    key-pressed(event) => {
+        if event.text == Key.Return || event.text == " " {
+            if !event.repeat { root.trigger(); }
+            return accept;
+        }
+        return reject;
+    }
+    area := TouchArea { mouse-cursor: pointer; clicked => { root.focus(); root.trigger(); } }
+}
+
+export component Tab inherits Rectangle {
+    in property <bool> active;
+    in property <string> label;
+    in property <string> vector;
+    callback clicked();
+    height: 44px;
+    background: hit.pressed ? UiTheme.primary.with-alpha(0.16) : active ? UiTheme.surface : hit.hover ? UiTheme.primary.with-alpha(0.08) : transparent;
+    border-radius: 9px;
+    border-width: hit.has-focus ? 1px : 0px;
+    border-color: UiTheme.primary;
+    animate background, border-color, border-width { duration: UiTheme.reduced-motion ? 0ms : 150ms; easing: ease-out; }
+    Path {
+        x: 17px; y: 12px; width: 20px; height: 20px;
+        viewbox-width: 24; viewbox-height: 24;
+        commands: root.vector; stroke: root.active ? UiTheme.primary : UiTheme.text-muted; stroke-width: 1.6px;
+        stroke-line-cap: round;
+        animate stroke { duration: UiTheme.reduced-motion ? 0ms : 150ms; }
+    }
+    NativeText {
+        x: 49px; width: parent.width - 54px;
+        text: root.label; font-size: 15px; font-weight: root.active ? 600 : 400;
+        color: root.active || hit.hover ? UiTheme.text : UiTheme.text-muted;
+        animate color { duration: UiTheme.reduced-motion ? 0ms : 150ms; }
+    }
+    hit := ActionArea { label: root.label; trigger => { root.clicked(); } }
+}
+
+export component Toggle inherits Rectangle {
+    in property <string> label;
+    in property <bool> value;
+    callback change(bool);
+    width: 48px; height: 26px;
+    NativeSwitch {
+        aria-label: root.label; checked: root.value; focused: button.has-focus;
+        transition-duration: 150ms;
+        opacity: button.pressed ? 0.72 : 1;
+        animate opacity { duration: UiTheme.reduced-motion ? 0ms : 90ms; }
+    }
+    button := ActionArea {
+        label: root.label + (root.value ? "，已开启" : "，已关闭");
+        trigger => { root.change(!root.value); }
+    }
+}
+
+export component Row inherits Surface {
+    in property <string> heading;
+    in property <string> detail;
+    in property <length> span: 48px;
+    height: 70px;
+    border-radius: 10px;
+    background: hover.has-hover ? UiTheme.surface.mix(UiTheme.primary, 96%) : UiTheme.surface;
+    border-color: hover.has-hover ? UiTheme.primary.with-alpha(0.44) : UiTheme.border;
+    animate background, border-color { duration: UiTheme.reduced-motion ? 0ms : 150ms; easing: ease-out; }
+    hover := TouchArea { width: parent.width; height: parent.height; }
+    NativeText {
+        x: 18px; y: root.detail == "" ? 0px : 11px;
+        height: root.detail == "" ? parent.height : 24px;
+        width: parent.width - root.span - 52px;
+        text: root.heading; font-size: 15px; font-weight: 600;
+        animate color { duration: UiTheme.reduced-motion ? 0ms : 150ms; }
+    }
+    NativeText {
+        x: 18px; y: 35px; width: parent.width - root.span - 52px; height: 22px;
+        text: root.detail; font-size: 12px; tone: "muted";
+        animate color { duration: UiTheme.reduced-motion ? 0ms : 150ms; }
+    }
+    Rectangle {
+        width: root.span; height: 34px;
+        x: parent.width - self.width - 18px; y: (parent.height - self.height) / 2;
+        @children
+    }
+}
+
+export component ToggleRow inherits Row {
+    in property <bool> value;
+    callback change(bool);
+    Toggle { y: 4px; value: root.value; label: root.heading; change(next) => { root.change(next); } }
+}
+
+export component AmountRow inherits Row {
+    in property <int> amount;
+    in property <int> low: 0;
+    in property <int> high: 100;
+    callback change(int);
+    span: 260px;
+    NativeText {
+        x: 0px; text: root.amount + "%"; width: 50px; horizontal-alignment: right;
+        color: range.has-focus ? UiTheme.primary : UiTheme.text;
+        animate color { duration: UiTheme.reduced-motion ? 0ms : 150ms; }
+    }
+    range := Slider {
+        x: 66px; width: 194px;
+        minimum: root.low; maximum: root.high; step: 1;
+        value: root.amount;
+        changed(v) => { root.change(round(v)); }
+    }
+}
+
+export component Swatch inherits Rectangle {
+    in property <string> label;
+    in property <color> ink;
+    callback change();
+    border-width: 1px; border-radius: 6px;
+    background: hit.pressed ? UiTheme.border : hit.hover ? UiTheme.surface-muted : UiTheme.surface;
+    border-color: hit.has-focus ? UiTheme.primary : UiTheme.border;
+    animate background, border-color { duration: UiTheme.reduced-motion ? 0ms : 150ms; }
+    Rectangle {
+        x: 10px; y: (parent.height - self.height) / 2; width: 16px; height: 16px;
+        border-radius: 8px; border-color: UiTheme.border; border-width: 1px;
+        background: root.ink;
+        animate background, border-color { duration: UiTheme.reduced-motion ? 0ms : 150ms; }
+    }
+    NativeText { x: 32px; text: root.label; font-size: 13px; animate color { duration: UiTheme.reduced-motion ? 0ms : 150ms; } }
+    hit := ActionArea { label: "选择" + root.label + "颜色"; trigger => { root.change(); } }
+}

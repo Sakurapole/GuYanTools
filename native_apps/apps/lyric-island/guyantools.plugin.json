@@ -1,0 +1,181 @@
+{
+  "schemaVersion": "1.1",
+  "id": "guyantools.lyric-island",
+  "name": "guyantools.lyric-island",
+  "version": "0.1.0",
+  "displayName": "灵动词岛",
+  "description": "跟随 Windows 正在播放的音乐，自动匹配同步歌词。在屏幕顶部或自由拖动的小岛上显示，支持逐词高亮和设备延迟补偿。",
+  "pluginApiVersion": "1.0.0",
+  "hostVersionRange": ">=1.1.0",
+  "trustLevel": "trusted",
+  "runtime": "native-ui",
+  "activationEvents": ["onStartup"],
+  "entry": {},
+  "permissions": [
+    "ui.native-window",
+    "ui.contribute",
+    "ui.tray",
+    "commands.execute",
+    "media.preview",
+    "observability.logs",
+    "network.fetch",
+    "storage.self",
+    "system.shortcuts",
+    "system.dialog",
+    "files.read"
+  ],
+  "capabilities": [],
+  "contributes": {
+    "commands": [
+      { "id": "guyantools.lyric-island.open", "title": "打开灵动词岛设置" },
+      { "id": "guyantools.lyric-island.toggle", "title": "显示或隐藏灵动词岛" },
+      {
+        "id": "guyantools.lyric-island.quick-settings",
+        "title": "读取常用设置",
+        "visibility": "tray",
+        "resultType": "object",
+        "idempotent": true
+      },
+      {
+        "id": "guyantools.lyric-island.set-quick-setting",
+        "title": "修改常用设置",
+        "visibility": "tray",
+        "resultType": "object",
+        "writes": true
+      }
+    ],
+    "tray": {
+      "items": [
+        {
+          "kind": "submenu",
+          "id": "lyric-island",
+          "label": "灵动词岛",
+          "icon": "music",
+          "defaultExpanded": true,
+          "style": {
+            "accent": "#008C83"
+          },
+          "items": [
+            {
+              "kind": "card",
+              "id": "quick-settings",
+              "title": "常用设置",
+              "icon": "sliders",
+              "collapsible": true,
+              "defaultExpanded": false,
+              "stateCommandId": "guyantools.lyric-island.quick-settings",
+              "style": {
+                "tone": "accent",
+                "density": "compact",
+                "width": "wide"
+              },
+              "controls": [
+                {
+                  "kind": "toggle",
+                  "id": "enabled",
+                  "label": "显示灵动词岛",
+                  "commandId": "guyantools.lyric-island.set-quick-setting",
+                  "payload": {
+                    "key": "enabled"
+                  }
+                },
+                {
+                  "kind": "toggle",
+                  "id": "two-lines",
+                  "label": "双行歌词",
+                  "commandId": "guyantools.lyric-island.set-quick-setting",
+                  "payload": {
+                    "key": "two-lines"
+                  }
+                },
+                {
+                  "kind": "toggle",
+                  "id": "karaoke",
+                  "label": "逐词高亮",
+                  "commandId": "guyantools.lyric-island.set-quick-setting",
+                  "payload": {
+                    "key": "karaoke"
+                  }
+                },
+                {
+                  "kind": "select",
+                  "id": "docked",
+                  "label": "窗口位置",
+                  "commandId": "guyantools.lyric-island.set-quick-setting",
+                  "payload": {
+                    "key": "docked"
+                  },
+                  "options": [
+                    {
+                      "value": "top",
+                      "label": "顶部停靠"
+                    },
+                    {
+                      "value": "free",
+                      "label": "自由拖动"
+                    }
+                  ]
+                },
+                {
+                  "kind": "slider",
+                  "id": "opacity",
+                  "label": "不透明度",
+                  "commandId": "guyantools.lyric-island.set-quick-setting",
+                  "payload": {
+                    "key": "opacity"
+                  },
+                  "min": 10,
+                  "max": 100,
+                  "unit": "%"
+                }
+              ]
+            },
+            {
+              "kind": "item",
+              "id": "open-settings",
+              "label": "打开完整设置",
+              "icon": "settings",
+              "commandId": "guyantools.lyric-island.open"
+            }
+          ]
+        }
+      ]
+    },
+    "widgets": [
+      {
+        "id": "settings",
+        "title": "灵动词岛",
+        "description": "快速打开灵动词岛设置，调整显示方式、歌词匹配和外观。",
+        "target": "home",
+        "render": "declarative",
+        "layout": "responsive",
+        "size": { "colSpan": 4, "rowSpan": 2 },
+        "actionId": "guyantools.lyric-island.open",
+        "actionLabel": "打开设置"
+      }
+    ]
+  },
+  "nativeUi": {
+    "backend": "slint",
+    "protocolVersion": 1,
+    "tokensVersion": "1.0.0",
+    "entry": { "win32": "bin/lyric-island.exe" },
+    "publicHttpsEndpoints": [
+      "https://music.163.com/api/search/get",
+      "https://music.163.com/api/song/lyric",
+      "https://c.y.qq.com/soso/fcgi-bin/client_search_cp",
+      "https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg",
+      "https://lrclib.net/api/search"
+    ],
+    "windows": [
+      { "id": "settings", "role": "tool-window" },
+      {
+        "id": "island",
+        "role": "desktop-widget",
+        "alwaysOnTop": true,
+        "frameless": true,
+        "transparent": true
+      }
+    ]
+  }
+}

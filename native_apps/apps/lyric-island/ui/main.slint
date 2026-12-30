@@ -1,0 +1,382 @@
+import { IslandWindow, IslandBody, Verse, Look, Wave } from "island.slint";
+export { IslandWindow, Verse, Look }
+import { UiTheme, NativeText, NativeButton } from "../../../crates/native-ui-kit-slint/ui/components.slint";
+import { ScrollView, Palette } from "std-widgets.slint";
+import { Tab, Toggle, Row, AmountRow, Swatch, ToggleRow, ComboBox, SpinBox } from "controls.slint";
+export { UiTheme }
+
+export struct Options {
+    enabled: bool, auto-hide: bool, fullscreen: bool, fullscreen-lyrics: bool,
+    online: bool, two-lines: bool, hide-translation: bool, info-only: bool,
+    karaoke: bool, shortcut: bool, font: string, preset: int,
+    default-delay: int, animation-mode: int,
+}
+
+export struct DeviceRow {
+    name: string, active: bool, custom: bool, delay: int,
+}
+
+component Preview inherits Rectangle {
+    in property <Look> look;
+    in property <Verse> verse;
+    in property <image> cover;
+    in property <string> status;
+    in property <string> hint;
+    in property <bool> playing;
+    height: 134px;
+    clip: true;
+    border-radius: 14px;
+    private property <color> shade: UiTheme.dark ? #122739 : #183452;
+    private property <color> ocean: UiTheme.dark ? #18415b : #245e80;
+    private property <color> edge: UiTheme.dark ? #265e6f : #428e9f;
+    animate shade, ocean, edge { duration: UiTheme.reduced-motion ? 0ms : 220ms; }
+    background: @linear-gradient(110deg, shade 0%, ocean 55%, edge 100%);
+    // Contours behind the transparent island keep the alpha controls legible.
+    for wave[i] in [0, 1, 2, 3, 4, 5, 6, 7, 8] : Path {
+        x: 0px; y: 54px + i * 6px; width: parent.width; height: 72px;
+        viewbox-width: 660; viewbox-height: 70;
+        commands: "M0 32 C110 12 178 74 304 55 C438 35 477 -32 660 25";
+        stroke: #adf4ff24; stroke-width: 1px;
+    }
+    bar := IslandBody {
+        look: root.look; verse: root.verse; cover: root.cover;
+        zoom: min(1.0, root.look.scale * 0.8);
+        reduced-motion: UiTheme.reduced-motion;
+        limit: parent.width - 28px;
+        width: self.ideal-width; height: self.ideal-height;
+        x: (parent.width - self.width) / 2;
+        y: root.look.docked ? 0px : (parent.height - self.height - 30px) / 2;
+        animate width, height, y { duration: UiTheme.reduced-motion ? 0ms : 220ms; easing: ease-out; }
+    }
+    Rectangle {
+        x: 18px; y: parent.height - 25px; width: 7px; height: 7px;
+        background: root.playing ? #91f3d9 : #d3e5f3; border-radius: 4px;
+        animate background { duration: UiTheme.reduced-motion ? 0ms : 150ms; }
+    }
+    NativeText {
+        x: 32px; y: parent.height - 36px; height: 28px; width: parent.width - 176px;
+        font-size: 12px; color: #e4f5ff; text: root.status;
+    }
+    NativeText {
+        x: parent.width - 152px; y: parent.height - 36px; width: 134px; height: 28px;
+        horizontal-alignment: right; font-size: 12px; color: #e4f5ff; text: root.hint;
+    }
+}
+
+export component SettingsWindow inherits Window {
+    title: "灵动词岛设置 · GuYanTools";
+    background: UiTheme.background;
+    animate background { duration: UiTheme.reduced-motion ? 0ms : 180ms; }
+    min-width: 820px; preferred-width: 920px;
+    min-height: 540px; preferred-height: 694px;
+    in property <Look> look;
+    in property <Options> prefs;
+    in property <Verse> verse;
+    in property <image> cover;
+    in property <[string]> screens;
+    in property <int> screen-index;
+    in property <[DeviceRow]> devices;
+    in property <string> device-status;
+    in property <bool> refreshing;
+    in property <bool> busy;
+    in property <bool> preview;
+    in property <bool> playing;
+    in property <string> player;
+    in property <string> track;
+    in property <string> status;
+    in property <string> hint;
+    in property <string> notice;
+    in-out property <int> page: 0;
+    callback adjust(string, int);
+    callback action(string);
+    callback device(int, int);
+    private property <[string]> headings: ["显示方式", "歌词与同步", "外观", "设备延迟"];
+    private property <[string]> sides: ["声纹", "专辑封面", "播放时间", "无"];
+    // One short reveal covers the heading and the entire page, including device rows.
+    // Stop reading the animation clock as soon as the transition has settled.
+    private property <duration> started;
+    private property <float> remaining: transition.running && !UiTheme.reduced-motion
+        ? clamp(1 - (animation-tick() - root.started) / 220ms, 0, 1) : 0;
+    private property <float> offset: remaining * remaining * remaining;
+    transition := Timer {
+        running: false; interval: 220ms;
+        triggered => { self.running = false; }
+    }
+    public function reveal-page() {
+        root.started = UiTheme.motion-time;
+        transition.running = false;
+        transition.running = !UiTheme.reduced-motion;
+    }
+    function switch-page(index: int) {
+        if root.page == index { return; }
+        root.page = index;
+        scroll.content-y = 0px;
+        root.reveal-page();
+    }
+    changed page => { if root.page == 3 { root.action("refresh"); } }
+    private property <bool> dark: UiTheme.dark;
+    changed dark => { Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light; }
+    init => { Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light; }
+    forward-focus: keys;
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape { root.action("dismiss"); return accept; }
+            if event.modifiers.control && (event.text == "o" || event.text == "O") {
+                if !event.repeat && !root.busy { root.action("file"); }
+                return accept;
+            }
+            if event.modifiers.control && event.text == Key.Tab {
+                root.switch-page(mod(root.page + (event.modifiers.shift ? 3 : 1), 4));
+                return accept;
+            }
+            return reject;
+        }
+        rail := Rectangle {
+            x: 0px; width: 196px; height: parent.height;
+            background: UiTheme.surface-muted;
+            animate background { duration: UiTheme.reduced-motion ? 0ms : 180ms; }
+            Rectangle {
+                x: parent.width - 1px; width: 1px; background: UiTheme.border;
+                animate background { duration: UiTheme.reduced-motion ? 0ms : 150ms; }
+            }
+            Rectangle {
+                x: 20px; y: 24px; width: 40px; height: 40px;
+                border-radius: 12px; background: @linear-gradient(135deg, #21769c, #15446e);
+                Wave { x: 7px; y: 6px; width: 26px; height: 28px; ink: #9af3fb; }
+            }
+            NativeText { x: 71px; y: 20px; height: 28px; text: "灵动词岛"; font-size: 18px; font-weight: 700; }
+            NativeText { x: 72px; y: 45px; height: 21px; text: "GuYanTools"; color: UiTheme.text-muted; font-size: 12px; }
+            for item[i] in root.headings : Tab {
+                y: 104px + i * 51px; x: 12px; width: parent.width - 24px;
+                label: item; active: root.page == i;
+                vector: i == 0 ? "M5 4 H19 Q22 4 22 7 V17 Q22 20 19 20 H5 Q2 20 2 17 V7 Q2 4 5 4 Z M8 8 H16"
+                      : i == 1 ? "M9 17 V5 L21 2 V15 M9 17 A3.5 3.5 0 1 0 9 17.1 M21 15 A3.5 3.5 0 1 0 21 15.1 M9 9 L21 6"
+                      : i == 2 ? "M12 3 A9 9 0 1 0 12.1 3 Z M12 3 V21 M16 7 V17"
+                      : "M3 9 H7 L12 5 V19 L7 15 H3 Z M15 8 Q19 12 15 16 M18 5 Q25 12 18 19";
+                clicked => { root.switch-page(i); }
+            }
+            Rectangle {
+                x: 13px; y: 116px + root.page * 51px;
+                width: 3px; height: 20px; border-radius: 1.5px; background: UiTheme.primary;
+                animate y, background { duration: UiTheme.reduced-motion ? 0ms : 220ms; easing: ease-out; }
+            }
+            Rectangle {
+                x: 20px; y: parent.height - 114px; width: parent.width - 40px; height: 1px; background: UiTheme.border;
+            }
+            NativeText { x: 22px; y: parent.height - 101px; height: 23px; text: root.preview ? "独立预览" : "Windows  ·  SMTC"; font-size: 12px; tone: "muted"; }
+            NativeText { x: 22px; y: parent.height - 77px; height: 26px; width: parent.width - 40px; text: root.player; font-size: 15px; font-weight: 600; }
+            NativeText { x: 22px; y: parent.height - 50px; height: 22px; width: parent.width - 40px; text: root.track; font-size: 12px; tone: "muted"; }
+        }
+        panel := Rectangle {
+            x: rail.width + 28px; width: parent.width - self.x - 28px;
+            NativeText {
+                x: 0px; y: 16px + root.offset * 6px; height: 42px; text: root.headings[root.page]; font-size: 24px; font-weight: 700;
+                opacity: 1 - root.offset;
+                animate color { duration: UiTheme.reduced-motion ? 0ms : 150ms; }
+            }
+            NativeText { x: parent.width - 138px; y: 22px; height: 30px; width: 78px; text: "显示词岛"; horizontal-alignment: right; }
+            Toggle {
+                x: parent.width - self.width; y: 24px; label: "显示词岛"; value: root.prefs.enabled;
+                change(v) => { root.adjust("enabled", v ? 1 : 0); }
+            }
+            preview-bar := Preview {
+                y: 73px; width: parent.width;
+                look: root.look; verse: root.verse; cover: root.cover;
+                status: root.status; hint: root.hint; playing: root.playing;
+            }
+            NativeText {
+                y: 210px; height: 28px; text: root.notice; tone: "danger"; font-size: 13px;
+                opacity: root.notice == "" ? 0 : 1;
+                animate opacity { duration: UiTheme.reduced-motion ? 0ms : 150ms; }
+            }
+            scroll := ScrollView {
+                private property <length> top: root.notice == "" ? 224px : 244px;
+                animate top { duration: UiTheme.reduced-motion ? 0ms : 150ms; easing: ease-out; }
+                x: 0px; y: self.top + root.offset * 8px; width: parent.width + 18px; height: parent.height - self.y - 16px;
+                opacity: 1 - root.offset;
+                horizontal-scrollbar-policy: always-off;
+                content-width: panel.width;
+                content-height: items.preferred-height;
+                items := VerticalLayout {
+                    width: panel.width; height: self.preferred-height; spacing: 8px;
+                    if root.page == 0 : VerticalLayout {
+                        spacing: 8px;
+                        ToggleRow {
+                            heading: "灵动大陆模式";
+                            detail: root.look.docked ? "贴合屏幕顶部。鼠标移入时临时隐藏，移开后恢复。" : "拖动词岛可更改位置，拖至顶边吸附。右键打开菜单。";
+                            value: root.look.docked; change(v) => { root.adjust("docked", v ? 1 : 0); }
+                        }
+                        Row {
+                            heading: "显示屏"; detail: "切换后将词岛移至所选屏幕"; span: 256px;
+                            ComboBox {
+                                model: root.screens; current-index: root.screen-index;
+                                selected(_) => { root.adjust("screen", self.current-index); }
+                            }
+                        }
+                        ToggleRow {
+                            heading: "自动隐藏"; detail: "没有正在播放的音乐或音乐暂停时隐藏词岛";
+                            value: root.prefs.auto-hide; change(v) => { root.adjust("auto-hide", v ? 1 : 0); }
+                        }
+                        ToggleRow {
+                            heading: "全屏游戏隐藏"; detail: "同一显示屏上的游戏进入独占全屏或无边框全屏时隐藏";
+                            value: root.prefs.fullscreen; change(v) => { root.adjust("fullscreen", v ? 1 : 0); }
+                        }
+                        ToggleRow {
+                            heading: "歌词全屏时隐藏"; detail: "同屏全屏窗口标题含「歌词」或「Lyrics」时隐藏";
+                            value: root.prefs.fullscreen-lyrics; change(v) => { root.adjust("fullscreen-lyrics", v ? 1 : 0); }
+                        }
+                        if !root.preview : ToggleRow {
+                            heading: "全局快捷键"; detail: "按 Ctrl + Alt + L 显示或隐藏词岛";
+                            value: root.prefs.shortcut; change(v) => { root.adjust("shortcut", v ? 1 : 0); }
+                        }
+                    }
+                    if root.page == 1 : VerticalLayout {
+                        spacing: 8px;
+                        if !root.preview : ToggleRow {
+                            heading: "自动匹配在线歌词"; detail: "用歌名、艺人向网易云、QQ 音乐和 LRCLIB 查询";
+                            value: root.prefs.online; change(v) => { root.adjust("online", v ? 1 : 0); }
+                        }
+                        Row {
+                            heading: "当前歌曲"; detail: "手动选择的 UTF-8 歌词优先，切歌后清除"; span: root.preview ? 106px : 206px;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                if !root.preview : NativeButton {
+                                    variant: "ghost"; label: "重新匹配"; disabled: !root.prefs.online || root.busy;
+                                    clicked => { root.action("retry"); }
+                                }
+                                NativeButton {
+                                    disabled: root.busy; label: root.busy ? "载入中…" : "载入 LRC"; width: 106px;
+                                    clicked => { root.action("file"); }
+                                }
+                            }
+                        }
+                        ToggleRow {
+                            heading: "总是显示两行"; detail: "没有翻译或音译时，在第二行预告下一句";
+                            value: root.prefs.two-lines; change(v) => { root.adjust("two-lines", v ? 1 : 0); }
+                        }
+                        ToggleRow {
+                            heading: "隐藏翻译和音译"; detail: "只使用原文歌词";
+                            value: root.prefs.hide-translation; change(v) => { root.adjust("hide-translation", v ? 1 : 0); }
+                        }
+                        ToggleRow {
+                            heading: "仅显示歌曲信息"; detail: "以歌名和艺人代替同步歌词";
+                            value: root.prefs.info-only; change(v) => { root.adjust("info-only", v ? 1 : 0); }
+                        }
+                        ToggleRow {
+                            heading: "卡拉 OK 模式"; detail: "随音乐高亮歌词，无逐词时间时按行推进";
+                            value: root.prefs.karaoke; change(v) => { root.adjust("karaoke", v ? 1 : 0); }
+                        }
+                        Rectangle {
+                            height: root.prefs.karaoke ? 70px : 0px;
+                            clip: true;
+                            animate height { duration: UiTheme.reduced-motion ? 0ms : 180ms; easing: ease-out; }
+                            ToggleRow {
+                                y: 0px; opacity: parent.height / 70px; visible: parent.height > 0px;
+                                heading: "高亮发光"; detail: "为唱过的文字增加柔光";
+                                value: root.look.glow; change(v) => { root.adjust("glow", v ? 1 : 0); }
+                            }
+                        }
+                    }
+                    if root.page == 2 : VerticalLayout {
+                        spacing: 8px;
+                        ToggleRow {
+                            heading: "粗体文本"; detail: "加粗主歌词和第二行";
+                            value: root.look.bold; change(v) => { root.adjust("bold", v ? 1 : 0); }
+                        }
+                        Row {
+                            heading: "字体家族"; detail: root.prefs.font == "" ? "默认字体" : root.prefs.font; span: 182px;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                NativeButton { label: "恢复"; variant: "ghost"; clicked => { root.adjust("font-reset", 0); } }
+                                NativeButton { label: "自定义"; width: 90px; clicked => { root.action("font"); } }
+                            }
+                        }
+                        AmountRow {
+                            heading: "不透明度"; detail: "调整整个词岛"; low: 10;
+                            amount: round(root.look.opacity * 100); change(v) => { root.adjust("opacity", v); }
+                        }
+                        AmountRow {
+                            heading: "背景不透明度"; detail: "保留文字与封面的清晰度";
+                            amount: round(root.look.tint * 100); change(v) => { root.adjust("background-opacity", v); }
+                        }
+                        Row {
+                            heading: "颜色"; span: 316px;
+                            HorizontalLayout {
+                                spacing: 6px;
+                                Swatch { label: "文字"; ink: root.look.foreground; change => { root.action("foreground"); } }
+                                Swatch { label: "高亮"; ink: root.look.highlight; change => { root.action("highlight"); } }
+                                Swatch { label: "背景"; ink: root.look.background; change => { root.action("background"); } }
+                                NativeButton { width: 64px; label: "重置"; variant: "ghost"; clicked => { root.adjust("reset-colors", 0); } }
+                            }
+                        }
+                        AmountRow {
+                            heading: "缩放比例"; detail: "同时调整文字、封面与间距"; low: 60; high: 180;
+                            amount: round(root.look.scale * 100); change(v) => { root.adjust("scale", v); }
+                        }
+                        AmountRow {
+                            heading: "边缘弧度"; detail: "从直角到全圆角，贴顶时保留平直顶边";
+                            amount: round(root.look.corner-radius * 100); change(v) => { root.adjust("corner-radius", v); }
+                        }
+                        Row {
+                            heading: "过渡动画"; detail: "控制词岛显隐、尺寸变化和设置页动效"; span: 182px;
+                            ComboBox {
+                                model: ["开启", "跟随 Windows", "关闭"]; current-index: root.prefs.animation-mode;
+                                selected(_) => { root.adjust("animation-mode", self.current-index); }
+                            }
+                        }
+                        Row {
+                            heading: "两侧内容"; detail: "可选预设，也可以单独设置左右两侧"; span: 182px;
+                            ComboBox {
+                                model: ["默认", "左右互换", "纯歌词", "自定义"]; current-index: root.prefs.preset;
+                                selected(_) => { root.adjust("preset", self.current-index); }
+                            }
+                        }
+                        Row {
+                            heading: "左侧 / 右侧"; span: 340px;
+                            HorizontalLayout {
+                                spacing: 10px;
+                                ComboBox { model: root.sides; current-index: root.look.left; selected(_) => { root.adjust("left", self.current-index); } }
+                                ComboBox { model: root.sides; current-index: root.look.right; selected(_) => { root.adjust("right", self.current-index); } }
+                            }
+                        }
+                    }
+                    if root.page == 3 : VerticalLayout {
+                        spacing: 8px;
+                        Row {
+                            heading: "默认延迟"; detail: "补偿蓝牙等输出延迟，单位为毫秒"; span: 136px;
+                            SpinBox {
+                                minimum: 0; maximum: 10000; step-size: 10; value: root.prefs.default-delay;
+                                edited(v) => { root.adjust("default-delay", v); }
+                            }
+                        }
+                        Rectangle {
+                            height: 56px;
+                            NativeText { x: 0px; width: parent.width - 120px; text: root.device-status; font-weight: 600; }
+                            NativeButton {
+                                x: parent.width - self.width; y: 10px; width: 110px; label: root.refreshing ? "刷新中…" : "刷新设备";
+                                variant: "ghost"; disabled: root.refreshing; clicked => { root.action("refresh"); }
+                            }
+                        }
+                        for device[i] in root.devices : Row {
+                            heading: device.name;
+                            detail: (device.active ? "当前输出  ·  " : "") + (device.custom ? "独立延迟" : "跟随默认") + "  ·  " + device.delay + " 毫秒";
+                            span: 222px;
+                            HorizontalLayout {
+                                spacing: 10px;
+                                NativeButton {
+                                    label: device.custom ? "用默认" : "自定义"; variant: "ghost"; width: 92px;
+                                    clicked => { root.device(i, device.custom ? -1 : device.delay); }
+                                }
+                                SpinBox {
+                                    minimum: 0; maximum: 10000; step-size: 10;
+                                    enabled: device.custom; value: device.delay;
+                                    edited(v) => { root.device(i, v); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

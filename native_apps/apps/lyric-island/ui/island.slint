@@ -1,0 +1,223 @@
+export struct Look {
+    docked: bool,
+    font-name: string,
+    bold: bool,
+    glow: bool,
+    foreground: color,
+    highlight: color,
+    background: color,
+    opacity: float,
+    tint: float,
+    scale: float,
+    corner-radius: float,
+    left: int,
+    right: int,
+}
+
+export struct Verse {
+    main: string,
+    subtitle: string,
+    two: bool,
+    karaoke: bool,
+    before: string,
+    through: string,
+    progress: float,
+    time: string,
+}
+
+export component Wave inherits Rectangle {
+    in property <color> ink: #69deff;
+    for peak[i] in [0.27, 0.58, 0.91, 0.47, 0.68, 0.31]: Rectangle {
+        width: parent.width * 0.113;
+        height: parent.height * peak;
+        x: parent.width * (0.03 + i * 0.165);
+        y: (parent.height - self.height) / 2;
+        border-radius: self.width / 2;
+        background: root.ink.with-alpha(i == 0 || i == 5 ? 0.70 : 1.0);
+    }
+}
+
+component Side inherits Rectangle {
+    in property <int> kind;
+    in property <float> zoom;
+    in property <image> cover;
+    in property <string> time;
+    in property <color> ink;
+    width: (kind == 3 ? 0px : kind == 2 ? 64px : 36px) * zoom;
+    height: 36px * zoom;
+    if kind == 0 : Wave { ink: #52d8ff; }
+    if kind == 1 : Rectangle {
+        border-radius: 6px * root.zoom;
+        clip: true;
+        // Keep the whole SMTC artwork visible. `cover` would crop the edges of
+        // non-square album art because this slot is always square.
+        if root.cover.width > 0 : Rectangle {
+            background: #101820;
+            Image {
+                source: root.cover;
+                width: parent.width;
+                height: parent.height;
+                image-fit: ImageFit.contain;
+            }
+        }
+        if root.cover.width == 0 : Rectangle {
+            background: @linear-gradient(145deg, #6388bf, #193355 84%);
+            Rectangle {
+                width: parent.width * 0.78; height: self.width;
+                x: (parent.width - self.width) / 2; y: self.x;
+                border-radius: self.width/2;
+                background: #13263c;
+                border-width: 1px; border-color: #ffffff50;
+                Rectangle {
+                    width: parent.width * 0.43; height: self.width;
+                    x: (parent.width - self.width)/2; y: self.x;
+                    border-radius: self.width / 2;
+                    background: #8ce5ec; border-width: 2px; border-color: #244b61;
+                }
+            }
+        }
+    }
+    if kind == 2 : Text {
+        text: root.time; font-size: 17px * root.zoom; color: root.ink;
+        horizontal-alignment: center; vertical-alignment: center;
+    }
+}
+
+component LyricText inherits Text {
+    in property <Look> look;
+    in property <float> zoom;
+    font-family: look.font-name;
+    font-size: 28px * zoom;
+    font-weight: look.bold ? 700 : 400;
+    height: 40px * zoom;
+    width: self.preferred-width + 2px;
+    vertical-alignment: center;
+    wrap: no-wrap;
+}
+
+// Both the preview and the desktop window use these exact glyph measurements.
+export component IslandBody inherits Rectangle {
+    in property <Look> look;
+    in property <Verse> verse;
+    in property <float> zoom: look.scale;
+    in property <bool> reduced-motion;
+    in property <image> cover;
+    in property <length> limit: 1050px;
+    private property <length> edge: (look.docked ? 32px : 22px) * zoom;
+    private property <length> left-gap: look.left == 3 ? 0px : 18px * zoom;
+    private property <length> right-gap: look.right == 3 ? 0px : 18px * zoom;
+    // Match the original silhouette at 100% at any DPI and line count.
+    private property <float> rounding: look.corner-radius;
+    private property <float> free: look.docked ? 0 : 1;
+    private property <length> radius: self.height * rounding * (1 - free * 0.5);
+    out property <length> ideal-width: min(limit, 1030px * zoom,
+        max(200px * zoom, 2 * edge + leading.width + trailing.width + left-gap + right-gap
+            + max(base-line.preferred-width, verse.two ? sub.preferred-width : 0px) + 6px));
+    out property <length> ideal-height: (verse.two ? 84px : 62px) * zoom;
+    opacity: look.opacity;
+    background: look.background.with-alpha(look.tint);
+    border-top-left-radius: self.height / 2 * rounding * free;
+    border-top-right-radius: self.border-top-left-radius;
+    border-bottom-left-radius: radius;
+    border-bottom-right-radius: radius;
+    animate rounding, free, opacity, background {
+        duration: root.reduced-motion ? 0ms : 150ms;
+        easing: ease-out;
+    }
+    leading := Side {
+        kind: root.look.left; zoom: root.zoom; cover: root.cover; time: root.verse.time; ink: root.look.foreground;
+        x: root.edge; y: (parent.height - self.height) / 2;
+    }
+    trailing := Side {
+        kind: root.look.right; zoom: root.zoom; cover: root.cover; time: root.verse.time; ink: root.look.foreground;
+        x: parent.width - root.edge - self.width; y: (parent.height - self.height) / 2;
+    }
+    words := Rectangle {
+        x: root.edge + leading.width + root.left-gap;
+        width: max(1px, trailing.x - root.right-gap - self.x);
+        height: parent.height;
+        clip: true;
+        private property <length> line-y: (self.height - base-line.height - (root.verse.two ? 24px * root.zoom : 0px)) / 2;
+        private property <length> line-x: base-line.width <= self.width
+            ? (self.width - base-line.width) / 2
+            : -clamp(self.filled - self.width * 0.55, 0px, base-line.width - self.width);
+        private property <length> filled: before.preferred-width
+            + (through.preferred-width - before.preferred-width) * root.verse.progress;
+        before := LyricText { look: root.look; zoom: root.zoom; text: root.verse.before; visible: false; }
+        through := LyricText { look: root.look; zoom: root.zoom; text: root.verse.through; visible: false; }
+        LyricText {
+            x: words.line-x; y: words.line-y + 1px * root.zoom;
+            look: root.look; zoom: root.zoom; text: root.verse.main;
+            color: #00000072;
+        }
+        base-line := LyricText {
+            x: words.line-x; y: words.line-y;
+            look: root.look; zoom: root.zoom; text: root.verse.main;
+            color: root.look.foreground;
+        }
+        if root.verse.karaoke : Rectangle {
+            x: words.line-x; y: words.line-y;
+            width: max(0px, words.filled); height: base-line.height;
+            clip: true;
+            if root.look.glow : LyricText {
+                x: 0px; y: 0px;
+                look: root.look; zoom: root.zoom; text: root.verse.main;
+                stroke: root.look.highlight.with-alpha(0.24); stroke-width: 3px * root.zoom;
+                color: root.look.highlight.with-alpha(0.22);
+            }
+            LyricText {
+                x: 0px; y: 0px;
+                look: root.look; zoom: root.zoom; text: root.verse.main; color: root.look.highlight;
+            }
+        }
+        sub := Text {
+            text: root.verse.subtitle;
+            visible: root.verse.two;
+            color: root.look.foreground.with-alpha(0.92);
+            y: base-line.y + base-line.height - 2px * root.zoom; height: 26px * root.zoom;
+            font-size: 17px * root.zoom; font-family: root.look.font-name;
+            font-weight: root.look.bold ? 600 : 400;
+            horizontal-alignment: center; vertical-alignment: center;
+            width: parent.width; overflow: elide;
+        }
+    }
+}
+
+export component IslandWindow inherits Window {
+    title: "灵动词岛";
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    in property <Look> look;
+    in property <Verse> verse;
+    in property <image> cover;
+    in property <float> reveal: 0;
+    in property <bool> reduced-motion;
+    in property <float> max-width-px: 1050;
+    out property <float> desired-width: body.ideal-width / 1px;
+    out property <float> desired-height: body.ideal-height / 1px;
+    callback start-drag();
+    callback context-menu();
+    // The controller animates physical window bounds. A fixed size binding
+    // would force Winit to jump straight to the final size on content changes.
+    preferred-width: 240px;
+    preferred-height: 50px;
+    Rectangle {
+        opacity: root.reveal;
+        y: (root.look.docked ? -10px : 6px) * (1 - root.reveal) * root.look.scale;
+        height: root.height;
+        body := IslandBody {
+            look: root.look; verse: root.verse; cover: root.cover; zoom: root.look.scale * 0.8;
+            reduced-motion: root.reduced-motion;
+            limit: root.max-width-px * 1px; width: parent.width; height: parent.height;
+        }
+    }
+    TouchArea {
+        enabled: !root.look.docked;
+        mouse-cursor: move;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.left { root.start-drag(); }
+            if event.kind == PointerEventKind.up && event.button == PointerEventButton.right { root.context-menu(); }
+        }
+    }
+}
