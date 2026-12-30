@@ -1,0 +1,299 @@
+{
+  "snapshot": {
+    "start": "2026-12-20",
+    "end": "2026-12-21",
+    "timezone": "Asia/Singapore",
+    "base": "32f76e1",
+    "includesUncommittedChanges": true,
+    "os": "Windows 10.0.26300 x64",
+    "cpu": "AMD Ryzen 9 9950X",
+    "logicalProcessors": 32,
+    "memoryGiB": 47.1,
+    "node": "24.17.0",
+    "pnpm": "10.33.0",
+    "electron": "45.7.0",
+    "forgeVite": "8.1.1",
+    "vite": "7.3.1",
+    "stencil": "4.43.5",
+    "typescript": "5.9.2",
+    "eslint": "8.57.1",
+    "vitest": "4.1.10",
+    "cargo": "1.100.0",
+    "napiCli": "3.5.1",
+    "sccache": "0.21.0",
+    "flutter": "3.38.0"
+  },
+  "variants": {
+    "vite": "8.4.4",
+    "reactPlugin": "6.3.1",
+    "cssMinify": "esbuild",
+    "typescript": "7.1.2"
+  },
+  "devMilestonesSeconds": {
+    "defaultFirst": {
+      "ui": 5.219,
+      "native": 14.968,
+      "forge": 131.285,
+      "electron": 138.834,
+      "mainLoad": 139.866,
+      "rendererReady": 141.719
+    },
+    "defaultRepeatA": {
+      "ui": 5.358,
+      "native": 15.679,
+      "forge": 49.573,
+      "electron": 55.677,
+      "mainLoad": 56.377,
+      "rendererReady": 57.911
+    },
+    "defaultRepeatB": {
+      "ui": 4.754,
+      "native": 13.743,
+      "forge": 45.249,
+      "electron": 54.582,
+      "mainLoad": 55.291,
+      "rendererReady": 56.911
+    },
+    "incrementalA": {
+      "electron": 15.552,
+      "mainLoad": 16.37,
+      "rendererReady": 17.974
+    },
+    "incrementalB": {
+      "electron": 15.581,
+      "mainLoad": 16.254,
+      "rendererReady": 17.839
+    },
+    "uiHashA": {
+      "electron": 6.044,
+      "mainLoad": 6.681,
+      "rendererReady": 8.128
+    },
+    "uiHashB": {
+      "electron": 6.332,
+      "mainLoad": 6.956,
+      "rendererReady": 8.568
+    },
+    "externalViteCacheCold": {
+      "electron": 6.244,
+      "mainLoad": 6.842,
+      "rendererReady": 8.396
+    },
+    "externalViteCacheA": {
+      "electron": 5.934,
+      "mainLoad": 6.545,
+      "rendererReady": 8.037
+    },
+    "externalViteCacheB": {
+      "electron": 5.899,
+      "mainLoad": 6.504,
+      "rendererReady": 8.085
+    },
+    "directForge8": {
+      "electron": 3.259,
+      "mainLoad": 4.001,
+      "rendererReady": 5.467,
+      "variant": "Vite 8 with prebuilt plugins, no prestart"
+    },
+    "directForge7": {
+      "rendererReady": 7.965,
+      "variant": "Vite 7 with prebuilt plugins, no prestart"
+    }
+  },
+  "hmrVueTemplateMs": [ 32.35, 23.92, 27.83, 24.2, 30.74, 23.72 ],
+  "prepOnlySeconds": {
+    "incrementalWithoutStateEmptyNativeAppsWarmCore": [ 213.343 ],
+    "unchanged": [ 9.753, 9.419 ],
+    "contentHashFirst": [ 9.47 ],
+    "contentHashHit": [ 0.5, 0.528 ]
+  },
+  "appBuildSeconds": {
+    "baseline": [ 45.426, 46.194, 45.76 ],
+    "serialDeduplicated": [ 35.671, 36.134 ],
+    "parallelVite7": [ 25.191, 24.635 ],
+    "parallelVite8RendererOnly": [ 10.784, 10.646 ],
+    "emptyOutputsBaseline": [ 48.01 ],
+    "emptyOutputsParallelVite7": [ 24.923 ],
+    "emptyOutputsParallelDesktopVite8": [ 10.307, 10.331 ],
+    "rendererOnlyVite7": [ 16.502, 17.24 ],
+    "rendererOnlyVite8CssEsbuild": [ 2.199, 2.133 ]
+  },
+  "baselineAppMilestonesSeconds": [
+    {
+      "main": 14.758,
+      "secondSdk": 17.889,
+      "pluginPreload": 19.418,
+      "secondUi": 19.988,
+      "renderer": 28.643,
+      "end": 45.426
+    },
+    {
+      "main": 15.107,
+      "secondSdk": 18.25,
+      "pluginPreload": 19.775,
+      "secondUi": 20.343,
+      "renderer": 29.226,
+      "end": 46.194
+    },
+    {
+      "main": 14.542,
+      "secondSdk": 17.755,
+      "pluginPreload": 19.329,
+      "secondUi": 19.93,
+      "renderer": 29.081,
+      "end": 45.76
+    }
+  ],
+  "nativeSeconds": {
+    "debugRepeat": [ 22.58, 23.682, 30.399 ],
+    "releaseFirst": [ 182.53 ],
+    "releaseRepeat": [ 139.447 ],
+    "nativeAppsDebugFirst": 180.022,
+    "nativeAppsDebugRepeat": [ 3.272 ],
+    "nativeAppsFirstCargoReported": [ 40.66, 51.2, 60, 27.26 ],
+    "brokerCargoReportedBefore": [ 7.9, 6.15, 6.2 ],
+    "brokerCargoReportedAfter": [ 0.35, 0.36 ],
+    "napiCargoReportedAfter": [ 17.03, 17.78 ],
+    "releaseCargoReported": [ 141, 39.38 ],
+    "repeatReleaseCargoReported": [ 117, 20.52 ]
+  },
+  "isolatedChecks": [
+    { "id": "frozen", "seconds": 0.47, "exit": 1 },
+    { "id": "lock", "seconds": 3.711, "exit": 0 },
+    { "id": "frozenfixed", "seconds": 0.501, "exit": 0 },
+    { "id": "offlineinstall", "seconds": 22.291, "exit": 0 },
+    { "id": "offlinewarm", "seconds": 2.112, "exit": 0 },
+    { "id": "distwin", "seconds": 9.81, "exit": 1 },
+    { "id": "image", "seconds": 0.6, "exit": 1 },
+    { "id": "imgfix", "seconds": 1.693, "exit": 0 },
+    { "id": "knowledge", "seconds": 6.669, "exit": 0 },
+    { "id": "lint", "seconds": 16.946, "exit": 1 },
+    { "id": "lint1", "seconds": 17.395, "exit": 1 },
+    { "id": "lint2", "seconds": 1.651, "exit": 1 },
+    { "id": "lint3", "seconds": 1.668, "exit": 1 },
+    { "id": "ts", "seconds": 5.929, "exit": 2 },
+    { "id": "tsinc1", "seconds": 6.163, "exit": 2 },
+    { "id": "tsinc2", "seconds": 2.29, "exit": 1 },
+    { "id": "tsinc3", "seconds": 2.257, "exit": 1 },
+    { "id": "ts7", "seconds": 0.316, "exit": 2 },
+    { "id": "config5.1", "seconds": 5.495, "exit": 2 },
+    { "id": "config5.2", "seconds": 5.149, "exit": 2 },
+    { "id": "config7.1", "seconds": 0.491, "exit": 2 },
+    { "id": "config7.2", "seconds": 0.466, "exit": 2 },
+    { "id": "config7.3", "seconds": 0.511, "exit": 2 },
+    { "id": "lintdesign", "seconds": 0.552, "exit": 1 },
+    { "id": "verifyFeatures", "seconds": 1.077, "exit": 1 },
+    { "id": "mainTests", "seconds": 4.317, "exit": 1 },
+    { "id": "mainModules", "seconds": 3.812, "exit": 1 },
+    { "id": "mainFixture", "seconds": 3.994, "exit": 0 },
+    { "id": "rendererTests", "seconds": 6.561, "exit": 1 },
+    { "id": "testnode", "seconds": 0.667, "exit": 0 },
+    { "id": "testpackages", "seconds": 13.516, "exit": 1 },
+    { "id": "testexamples", "seconds": 2.584, "exit": 0 },
+    { "id": "testui", "seconds": 1.566, "exit": 0 },
+    { "id": "testvue", "seconds": 2.215, "exit": 0 },
+    { "id": "rustmain", "seconds": 15.489, "exit": 0 },
+    { "id": "rustwarm", "seconds": 6.336, "exit": 0 },
+    { "id": "rustsync", "seconds": 41.968, "exit": 0 },
+    { "id": "rustsyncwarm", "seconds": 0.53, "exit": 0 },
+    { "id": "pub", "seconds": 2.416, "exit": 0 },
+    { "id": "analyze1", "seconds": 4.608, "exit": 0 },
+    { "id": "analyze2", "seconds": 2.719, "exit": 0 },
+    { "id": "mobile1", "seconds": 9.309, "exit": 0 },
+    { "id": "mobile2", "seconds": 4.103, "exit": 0 },
+    { "id": "plain", "seconds": 30.399, "exit": 0 },
+    { "id": "onlylib", "seconds": 27.003, "exit": 0 },
+    { "id": "trigger", "seconds": 25.769, "exit": 0 },
+    { "id": "stable1", "seconds": 19.254, "exit": 0 },
+    { "id": "stable2", "seconds": 20.021, "exit": 0 }
+  ],
+  "manifestDigests": {
+    "before": {
+      "files": 743,
+      "sha256": "b7c6fc07e7f65c43c337e363ce488ed8df91224e593354709cdde95dbb1fac6c",
+      "rendererFiles": 310,
+      "rendererBytes": 13665587,
+      "rendererSha256": "3b0bef5fa535077e428ae27533afbc0dbe2278cb84399de7720c14b65b528bfc"
+    },
+    "before2": {
+      "files": 743,
+      "sha256": "0962cf4dccdc8a2f941389289345b2d2ec8d926de0b6ce5c9be713a11be0cfbd",
+      "rendererFiles": 310,
+      "rendererBytes": 13665587,
+      "rendererSha256": "719520ad5b6d0742e891031a8d48740180b18ec74841de2882f8430660347ea0"
+    },
+    "dag1": {
+      "files": 743,
+      "sha256": "b7c6fc07e7f65c43c337e363ce488ed8df91224e593354709cdde95dbb1fac6c",
+      "rendererFiles": 310,
+      "rendererBytes": 13665587,
+      "rendererSha256": "3b0bef5fa535077e428ae27533afbc0dbe2278cb84399de7720c14b65b528bfc"
+    },
+    "dag2": {
+      "files": 743,
+      "sha256": "b7c6fc07e7f65c43c337e363ce488ed8df91224e593354709cdde95dbb1fac6c",
+      "rendererFiles": 310,
+      "rendererBytes": 13665587,
+      "rendererSha256": "3b0bef5fa535077e428ae27533afbc0dbe2278cb84399de7720c14b65b528bfc"
+    },
+    "empty7": {
+      "files": 741,
+      "sha256": "39cda8f3c077c42ecaaed81d5ef7ec3e4390a2857793972d647efc51a7b5da29",
+      "rendererFiles": 310,
+      "rendererBytes": 13665587,
+      "rendererSha256": "719520ad5b6d0742e891031a8d48740180b18ec74841de2882f8430660347ea0"
+    },
+    "emptyDAG": {
+      "files": 741,
+      "sha256": "c4125425695bdfcf36307e10327893d2df2d9a7cf42ff6e08eb93c1532aeea7f",
+      "rendererFiles": 310,
+      "rendererBytes": 13665587,
+      "rendererSha256": "3b0bef5fa535077e428ae27533afbc0dbe2278cb84399de7720c14b65b528bfc"
+    },
+    "combined": {
+      "files": 770,
+      "sha256": "f0da7f96d8cd150521b7fdc43e27107881979f7e466a4abf56048564d7179b83",
+      "rendererFiles": 337,
+      "rendererBytes": 13545032,
+      "rendererSha256": "cb209a29b9db39baa260b5339f566ffa186c5e14323ac63b5b6d59fb9eea8bab"
+    },
+    "combined2": {
+      "files": 770,
+      "sha256": "f0da7f96d8cd150521b7fdc43e27107881979f7e466a4abf56048564d7179b83",
+      "rendererFiles": 337,
+      "rendererBytes": 13545032,
+      "rendererSha256": "cb209a29b9db39baa260b5339f566ffa186c5e14323ac63b5b6d59fb9eea8bab"
+    },
+    "empty8": {
+      "files": 768,
+      "sha256": "e2c16bd785c9e8ad4a8b0852291b996a955661d1ec729c90dcd53d1eaacd3c6f",
+      "rendererFiles": 337,
+      "rendererBytes": 13545032,
+      "rendererSha256": "cb209a29b9db39baa260b5339f566ffa186c5e14323ac63b5b6d59fb9eea8bab"
+    },
+    "empty8b": {
+      "files": 768,
+      "sha256": "e2c16bd785c9e8ad4a8b0852291b996a955661d1ec729c90dcd53d1eaacd3c6f",
+      "rendererFiles": 337,
+      "rendererBytes": 13545032,
+      "rendererSha256": "cb209a29b9db39baa260b5339f566ffa186c5e14323ac63b5b6d59fb9eea8bab"
+    }
+  },
+  "productionElectronCommandToRendererReadySeconds": {
+    "vite7": 1.405,
+    "vite8Renderer": 1.317,
+    "vite8Desktop": 1.385
+  },
+  "resultsCheck": {
+    "version8LocalHtmlReferences": 227,
+    "version8UniqueLocalHtmlReferences": 85,
+    "version8MissingLocalHtmlReferences": 0,
+    "version8HtmlEntries": 15,
+    "uiFingerprintInputFiles": 368,
+    "mtimeOnlyChanges": [
+      "packages/ui-vue/src/generated/stencil-proxies.ts",
+      "packages/plugin-ui/src/generated/react/components.ts",
+      "packages/plugin-ui/src/generated/vue.ts"
+    ]
+  }
+}

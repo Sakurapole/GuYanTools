@@ -1,0 +1,502 @@
+{
+  "date": "2026-12-21",
+  "baseCommit": "32f76e1",
+  "includesUncommittedChanges": true,
+  "platform": "win32-x64",
+  "node": "v24.17.0",
+  "pnpm": "10.33.0",
+  "vite": "8.4.4",
+  "publicPackagesVite": "7.3.1",
+  "typescript": [
+    "5.9.2",
+    "7.1.2"
+  ],
+  "launch": [
+    {
+      "command": "pnpm run desktop:start",
+      "rendererReadySeconds": 6.672,
+      "detached": [
+        {
+          "route": "#/terminal?detached=terminal",
+          "shell": true,
+          "found": true,
+          "api": true
+        },
+        {
+          "route": "#/knowledge?detached=knowledge",
+          "shell": true,
+          "found": true,
+          "api": true
+        }
+      ]
+    },
+    {
+      "command": "pnpm run desktop:start",
+      "rendererReadySeconds": 6.406,
+      "detached": []
+    },
+    {
+      "command": "pnpm --dir desktop exec electron .",
+      "rendererReadySeconds": 1.838,
+      "detached": [
+        {
+          "route": "#/terminal?detached=terminal",
+          "shell": true,
+          "found": true,
+          "api": true
+        },
+        {
+          "route": "#/knowledge?detached=knowledge",
+          "shell": true,
+          "found": true,
+          "api": true
+        }
+      ]
+    }
+  ],
+  "preparation": {
+    "ensure": {
+      "command": "pnpm run desktop:start --no-start",
+      "seconds": 0.804,
+      "exit": 0
+    },
+    "mtime": {
+      "command": "pnpm run desktop:start --no-start",
+      "seconds": 0.716,
+      "exit": 0
+    },
+    "repair": {
+      "command": "pnpm run desktop:start --no-start",
+      "seconds": 5.995,
+      "exit": 0,
+      "built": [
+        "ui-core"
+      ]
+    },
+    "repaired": {
+      "command": "pnpm run desktop:start --no-start",
+      "seconds": 0.813,
+      "exit": 0
+    },
+    "changecli": {
+      "command": "pnpm run desktop:start --no-start",
+      "seconds": 1.983,
+      "exit": 0,
+      "built": [
+        "plugin-cli"
+      ]
+    },
+    "restorecli": {
+      "command": "pnpm run desktop:start --no-start",
+      "seconds": 2.017,
+      "exit": 0,
+      "built": [
+        "plugin-cli"
+      ]
+    },
+    "lyrics": {
+      "command": "pnpm run desktop:start --no-start",
+      "seconds": 4.893,
+      "exit": 0,
+      "built": [
+        "native-desktop-lyrics"
+      ]
+    },
+    "restorelyrics": {
+      "command": "pnpm run desktop:start --no-start",
+      "seconds": 5.361,
+      "exit": 0,
+      "built": [
+        "native-desktop-lyrics"
+      ]
+    },
+    "force": {
+      "command": "pnpm run desktop:start --no-start --force",
+      "seconds": 26.22,
+      "exit": 0,
+      "built": [
+        "ui-core",
+        "plugin-sdk",
+        "native-core",
+        "plugin-vite",
+        "plugin-cli",
+        "plugin-ui",
+        "ui-vue",
+        "native-screenshot-native",
+        "native-desktop-lyrics",
+        "native-text-editor",
+        "native-image-viewer"
+      ]
+    },
+    "forcehit": {
+      "command": "pnpm run desktop:start --no-start",
+      "seconds": 0.74,
+      "exit": 0
+    },
+    "hitnormal": {
+      "command": "pnpm run desktop:start --no-start",
+      "seconds": 0.712,
+      "exit": 0
+    },
+    "hitnew": {
+      "command": "pnpm run desktop:start --no-start --with-plugin-builds",
+      "seconds": 0.738,
+      "exit": 0
+    },
+    "coldnew": {
+      "command": "pnpm run desktop:start --no-start --with-plugin-builds",
+      "seconds": 25.684,
+      "exit": 0,
+      "built": [
+        "native-core",
+        "native-screenshot-native",
+        "native-desktop-lyrics",
+        "native-text-editor",
+        "native-image-viewer"
+      ]
+    }
+  },
+  "frontend": {
+    "app7": {
+      "command": "pnpm --dir desktop run build:app",
+      "seconds": 30.014,
+      "exit": 0,
+      "built": [
+        "ui-core",
+        "plugin-sdk",
+        "plugin-vite",
+        "plugin-cli",
+        "plugin-ui",
+        "ui-vue",
+        "demo",
+        "main",
+        "sync-worker",
+        "plugin-worker",
+        "preload",
+        "preload-plugin",
+        "renderer"
+      ]
+    },
+    "app8c": {
+      "command": "pnpm --dir desktop run build:app",
+      "seconds": 10.289,
+      "exit": 0,
+      "built": [
+        "ui-core",
+        "plugin-sdk",
+        "plugin-vite",
+        "plugin-cli",
+        "plugin-ui",
+        "ui-vue",
+        "demo",
+        "main",
+        "sync-worker",
+        "plugin-worker",
+        "preload",
+        "preload-plugin",
+        "renderer"
+      ]
+    },
+    "appfinal1": {
+      "command": "pnpm --dir desktop run build:app",
+      "seconds": 12.282,
+      "exit": 0,
+      "built": [
+        "ui-core",
+        "plugin-sdk",
+        "plugin-vite",
+        "plugin-cli",
+        "plugin-ui",
+        "ui-vue",
+        "demo",
+        "main",
+        "sync-worker",
+        "plugin-worker",
+        "preload",
+        "preload-plugin",
+        "renderer"
+      ]
+    },
+    "appfinal2": {
+      "command": "pnpm --dir desktop run build:app",
+      "seconds": 11.599,
+      "exit": 0,
+      "built": [
+        "ui-core",
+        "plugin-sdk",
+        "plugin-vite",
+        "plugin-cli",
+        "plugin-ui",
+        "ui-vue",
+        "demo",
+        "main",
+        "sync-worker",
+        "plugin-worker",
+        "preload",
+        "preload-plugin",
+        "renderer"
+      ]
+    },
+    "rebuildprod": {
+      "command": "pnpm --dir desktop run build:app",
+      "seconds": 11.409,
+      "exit": 0,
+      "built": [
+        "ui-core",
+        "plugin-sdk",
+        "plugin-vite",
+        "plugin-cli",
+        "plugin-ui",
+        "ui-vue",
+        "demo",
+        "main",
+        "sync-worker",
+        "plugin-worker",
+        "preload",
+        "preload-plugin",
+        "renderer"
+      ]
+    }
+  },
+  "native": {
+    "native1": {
+      "command": "pnpm --dir desktop run build:native-apps:debug",
+      "seconds": 138.77,
+      "exit": 0
+    },
+    "appsrelease": {
+      "command": "pnpm --dir desktop run build:native-apps:release",
+      "seconds": 221.439,
+      "exit": 0
+    },
+    "releasedone": {
+      "command": "pnpm run native:build",
+      "seconds": 149.043,
+      "exit": 0,
+      "built": [
+        "native-core"
+      ]
+    },
+    "relhit": {
+      "command": "pnpm run native:build",
+      "seconds": 0.595,
+      "exit": 0
+    },
+    "stagedHit": {
+      "command": "pnpm run native:build",
+      "seconds": 0.592,
+      "exit": 0
+    },
+    "slintA": {
+      "command": "cargo build --locked --manifest-path native_apps/apps/screenshot-native/Cargo.toml --target-dir .measure/slint",
+      "seconds": 35.379,
+      "exit": 0
+    },
+    "slintB": {
+      "command": "cargo build --locked --manifest-path native_apps/apps/desktop-lyrics/Cargo.toml --target-dir .measure/slint",
+      "seconds": 47.108,
+      "exit": 0
+    },
+    "slintA2": {
+      "command": "cargo build --locked --manifest-path native_apps/apps/screenshot-native/Cargo.toml --target-dir .measure/slint",
+      "seconds": 0.699,
+      "exit": 0
+    },
+    "coretest": {
+      "command": "cargo test --manifest-path multi_platform_core/Cargo.toml --features desktop-native",
+      "seconds": 20.73,
+      "exit": 0
+    }
+  },
+  "packaging": {
+    "stagedDist": {
+      "command": "pnpm run desktop:dist:win",
+      "seconds": 184.426,
+      "exit": 0,
+      "built": [
+        "ui-core",
+        "plugin-sdk",
+        "native-core",
+        "plugin-vite",
+        "plugin-cli",
+        "plugin-ui",
+        "ui-vue",
+        "image",
+        "knowledge",
+        "demo",
+        "main",
+        "sync-worker",
+        "plugin-worker",
+        "preload",
+        "preload-plugin",
+        "renderer"
+      ]
+    },
+    "distwarmfinal": {
+      "command": "pnpm run desktop:dist:win",
+      "seconds": 62.803,
+      "exit": 0,
+      "built": [
+        "ui-core",
+        "plugin-sdk",
+        "plugin-vite",
+        "plugin-cli",
+        "plugin-ui",
+        "ui-vue",
+        "image",
+        "knowledge",
+        "demo",
+        "main",
+        "sync-worker",
+        "plugin-worker",
+        "preload",
+        "preload-plugin",
+        "renderer"
+      ]
+    }
+  },
+  "checks": {
+    "lintnew": {
+      "command": "pnpm --dir desktop run lint:ci",
+      "seconds": 20.827,
+      "exit": 0
+    },
+    "eslintwarm2": {
+      "command": "pnpm --dir desktop run lint",
+      "seconds": 2.044,
+      "exit": 0
+    },
+    "checknew": {
+      "command": "pnpm --dir desktop run typecheck:ci",
+      "seconds": 6.59,
+      "exit": 0
+    },
+    "tswarm2": {
+      "command": "pnpm --dir desktop run typecheck",
+      "seconds": 2.703,
+      "exit": 0
+    },
+    "typenew": {
+      "command": "pnpm --dir desktop run typecheck:next",
+      "seconds": 1.33,
+      "exit": 0
+    },
+    "repoCheck5": {
+      "command": "pnpm --dir desktop run typecheck:ci",
+      "seconds": 7.439,
+      "exit": 0
+    },
+    "repoCheck7": {
+      "command": "pnpm --dir desktop run typecheck:next",
+      "seconds": 1.378,
+      "exit": 0
+    },
+    "repoFeat": {
+      "command": "pnpm --dir desktop run verify:features",
+      "seconds": 5.008,
+      "exit": 0
+    },
+    "repoDesign": {
+      "command": "pnpm --dir desktop run lint:design-system",
+      "seconds": 0.608,
+      "exit": 0
+    },
+    "repoLint": {
+      "command": "pnpm --dir desktop run lint:ci",
+      "seconds": 19.465,
+      "exit": 0
+    },
+    "featuresnew": {
+      "command": "pnpm --dir desktop run verify:features",
+      "seconds": 4.654,
+      "exit": 0
+    },
+    "designernew": {
+      "command": "pnpm --dir desktop run lint:design-system",
+      "seconds": 0.607,
+      "exit": 0
+    },
+    "allnew": {
+      "command": "pnpm run test:portable",
+      "seconds": 35.323,
+      "exit": 0
+    },
+    "renderernew": {
+      "command": "pnpm --dir desktop run test:renderer",
+      "seconds": 8.259,
+      "exit": 0
+    },
+    "nativechecks": {
+      "command": "pnpm run test:native-app",
+      "seconds": 0.862,
+      "exit": 0
+    },
+    "testandroid": {
+      "command": "pnpm run test:android-tools",
+      "seconds": 1.518,
+      "exit": 0
+    },
+    "android5": {
+      "command": "pnpm run verify:android-tools",
+      "seconds": 0.846,
+      "exit": 0
+    },
+    "vplatform": {
+      "command": "pnpm --dir desktop run verify:plugin-platform",
+      "seconds": 0.794,
+      "exit": 0
+    },
+    "framework2": {
+      "command": "pnpm --dir desktop run verify:plugin-framework",
+      "seconds": 47.351,
+      "exit": 0,
+      "built": [
+        "ui-core",
+        "plugin-sdk",
+        "plugin-vite",
+        "plugin-cli",
+        "plugin-ui",
+        "ui-vue",
+        "image"
+      ]
+    },
+    "sandboxFinal": {
+      "command": "node desktop/scripts/verify-plugin-sandbox-electron.cjs",
+      "seconds": 0.483,
+      "exit": 0
+    },
+    "devtoolsFinal": {
+      "command": "node desktop/scripts/verify-plugin-devtools-electron.cjs",
+      "seconds": 1.368,
+      "exit": 0
+    },
+    "uitest": {
+      "command": "pnpm --dir desktop run verify:ui-components",
+      "seconds": 2.617,
+      "exit": 0
+    },
+    "finalDesktopUI": {
+      "command": "pnpm --dir desktop run verify:ui-app",
+      "seconds": 24.121,
+      "exit": 0
+    }
+  },
+  "distribution": {
+    "file": "output/toolchain-2026-12-21/GuYanTools-0.1.0-setup-x64.exe",
+    "bytes": 199051609,
+    "sha256": "c51e772349ee47ed21493aa1c29c3fcdd31f39f9ba745df7dc39723b1c4397dc",
+    "verifiedHtml": 15,
+    "localReferences": 227,
+    "broken": 0,
+    "coreNativeExports": 19,
+    "verifiedNativeAppHashes": 4,
+    "published": false
+  },
+  "oxlintTrial": {
+    "version": "1.98.0",
+    "seconds": 0.184,
+    "warnings": 79,
+    "scope": "desktop/src",
+    "adopted": false
+  }
+}
