@@ -71,7 +71,114 @@ function setup(fields = schema) {
 }
 
 describe('plugin settings panel', () => {
-  it.each([{ standaloneWindow: true }, { startupPage: '潮汐音乐' }])(
+  const editor = {
+    id: pluginId + '.intro',
+    title: '白描回彩',
+    description: '调整画面素材和标题',
+    editable: true,
+    editorPageId: 'studio',
+    entry: 'splash/index.html',
+  };
+  const approved = ['ui.contribute', 'storage.self'];
+
+  it('opens only editors owned by this plugin without changing global playback', async () => {
+    const { wrapper, api, config } = setup({});
+    config.config.appearance.splashAnimationMode = 'random';
+    config.config.appearance.splashAnimationId = 'builtin.orbit';
+    await wrapper.setProps({
+      enabled: true,
+      approvedPermissions: approved,
+      splashAnimations: [
+        editor,
+        { ...editor, id: pluginId + '.other', title: '其他画面', editorPageId: 'other-studio' },
+        { ...editor, id: pluginId + '.static', editable: false },
+        { ...editor, id: 'foreign.intro' },
+      ],
+    });
+    const buttons = wrapper.findAll('[data-splash-editor] gt-button');
+    expect(buttons).toHaveLength(2);
+    expect(wrapper.text()).toContain(editor.description);
+    expect(wrapper.text()).toContain('当前随机播放');
+    expect(wrapper.text()).not.toContain('当前插件没有可配置的设置');
+    await buttons[1].trigger('click');
+    await flushPromises();
+    expect(wrapper.emitted('openEditor')).toEqual([['other-studio']]);
+    expect(config.config.appearance.splashAnimationMode).toBe('random');
+    expect(config.config.appearance.splashAnimationId).toBe('builtin.orbit');
+    expect(api.setPluginSetting).not.toHaveBeenCalled();
+    config.config.appearance.splashAnimationMode = 'specific';
+    config.config.appearance.splashAnimationId = editor.id;
+    await flushPromises();
+    const rows = wrapper.findAll('[data-splash-editor]');
+    expect(rows[0].text()).not.toContain('当前选用了其他启动动画');
+    expect(rows[1].text()).toContain('保存作品不会切换启动动画');
+  });
+
+  it('gates editor actions on plugin activation and both approved permissions', async () => {
+    const { wrapper } = setup({});
+    await wrapper.setProps({
+      splashAnimations: [editor],
+      enabled: false,
+      approvedPermissions: approved,
+    });
+    const click = () => wrapper.get('[data-splash-editor] gt-button').trigger('click');
+    expect(wrapper.text()).toContain('启用插件后');
+    await click();
+    for (const grant of approved) {
+      await wrapper.setProps({ enabled: true, approvedPermissions: [grant] });
+      expect(wrapper.text()).toContain('插件权限');
+      await click();
+    }
+    expect(wrapper.emitted('openEditor')).toBeUndefined();
+    await wrapper.setProps({ approvedPermissions: approved });
+    await click();
+    expect(wrapper.emitted('openEditor')).toEqual([['studio']]);
+    await wrapper.setProps({ splashAnimations: [{ ...editor, editable: false }] });
+    expect(wrapper.find('[data-splash-editor]').exists()).toBe(false);
+    expect(wrapper.text()).toContain('当前插件没有可配置的设置');
+  });
+
+  it('offers an upgrade for a legacy editable package with no remote page', async () => {
+    const { wrapper } = setup({});
+    await wrapper.setProps({
+      splashAnimations: [{ ...editor, editorPageId: undefined }],
+      enabled: true,
+      approvedPermissions: approved,
+    });
+    const button = wrapper.get('[data-splash-editor] gt-button');
+    await button.trigger('click');
+    expect(wrapper.text()).toContain('请更新插件以使用共享编辑器');
+    expect(wrapper.emitted('openEditor')).toBeUndefined();
+  });
+
+  it('gates the per-entry visibility switches independently of permission and startup state',async()=>{
+    const {wrapper,config,api}=setup({});
+    const updateConfig=vi.fn().mockImplementation(async patch=>({
+      ...config.config,plugins:{...config.config.plugins,...patch.plugins},
+    }));
+    vi.stubGlobal('appConfigApi',{updateConfig});
+    config.config.plugins.items[pluginId]={runOnStartup:true,hiddenMainWindowItems:['other']};
+    const action={location:'main.floating' as const,title:'截图',id:'capture',commandId:pluginId+'.capture'};
+    await wrapper.setProps({extensions:[action,{...action,id:'other',title:'其他'},{...action,id:'skip',title:'托盘入口',location:'tray'}],approvedPermissions:['ui.contribute','commands.execute']});
+    expect(wrapper.text()).not.toContain('托盘入口');
+    expect(wrapper.text()).toContain('请先');
+    expect(wrapper.findAllComponents(UiSwitch)).toHaveLength(2);
+    expect(wrapper.getComponent(UiSwitch).props('disabled')).toBe(true);
+    await wrapper.setProps({approvedPermissions:['ui.contribute','commands.execute','ui.main-window']});
+    const toggles=wrapper.findAllComponents(UiSwitch);
+    expect(toggles.map(t=>t.props('modelValue'))).toEqual([true,false]);
+    toggles[0].vm.$emit('update:modelValue',false);
+    await flushPromises();
+    expect(updateConfig).toHaveBeenCalledWith({plugins:{items:{[pluginId]:{
+      runOnStartup:true,hiddenMainWindowItems:['other','capture'],
+    }}}});
+    expect(toggles.map(t=>t.props('modelValue'))).toEqual([false,false]);
+    toggles[1].vm.$emit('update:modelValue',true);
+    await flushPromises();
+    expect(toggles.map(t=>t.props('modelValue'))).toEqual([false,true]);
+    expect(api.setPluginSetting).not.toHaveBeenCalled();
+  });
+  it.each([{ standaloneWindow: true }, { startupPage: '插件页面' }])(
     'persists a host-controlled window preference for %o',
     async (target) => {
       const { wrapper, api, config } = setup({});
@@ -83,7 +190,7 @@ describe('plugin settings panel', () => {
       }));
       vi.stubGlobal('appConfigApi', { updateConfig });
       await wrapper.setProps(target);
-      if (target.startupPage) expect(wrapper.text()).toContain('「潮汐音乐」标签页');
+      if (target.startupPage) expect(wrapper.text()).toContain('「插件页面」标签页');
       const toggle = wrapper.getComponent(UiSwitch);
       expect(toggle.props('modelValue')).toBe(false);
       for (const enabled of [true, false]) {
@@ -97,6 +204,24 @@ describe('plugin settings panel', () => {
       expect(api.setPluginSetting).not.toHaveBeenCalled();
     }
   );
+
+  it('persists runtime startup separately from opening a settings window', async () => {
+    const { wrapper, config } = setup({});
+    config.config.plugins.items[pluginId] = { existing: 42 };
+    const updateConfig = vi.fn().mockImplementation(async (patch) => ({
+      ...config.config,
+      plugins: { ...config.config.plugins, ...patch.plugins },
+    }));
+    vi.stubGlobal('appConfigApi', { updateConfig });
+    await wrapper.setProps({ runtimeStartup: true });
+    const toggle = wrapper.getComponent(UiSwitch);
+    toggle.vm.$emit('update:modelValue', true);
+    await flushPromises();
+    expect(updateConfig).toHaveBeenLastCalledWith({
+      plugins: { items: { [pluginId]: { existing: 42, runOnStartup: true } } },
+    });
+    expect(wrapper.text()).toContain('不打开设置窗口');
+  });
 
   it('shows the valid example defaults, descriptions and effective values', async () => {
     validatePluginSettings(manifest.settings);

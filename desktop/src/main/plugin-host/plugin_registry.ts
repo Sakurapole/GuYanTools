@@ -42,6 +42,13 @@ function deserializeRecord(json: string): InstalledPluginRecord | null {
     if (!isInstalledPluginRecord(parsed)) {
       return null;
     }
+    if (
+      (parsed.installSource?.type === 'zip' || parsed.installSource?.type === 'marketplace') &&
+      parsed.installSource.archive
+    ) {
+      const { sha256, signatureVerified, signatureWarning } = parsed.installSource.archive;
+      return { ...parsed, packageSha256: sha256, signatureVerified, signatureWarning };
+    }
     return parsed;
   } catch {
     return null;
@@ -101,8 +108,8 @@ export class PluginRegistry {
 
   async upsert(record: InstalledPluginRecord) {
     const next: InstalledPluginRecord = { ...record, updatedAt: nowIso() };
-    this.records.set(next.manifest.id, next);
     await this.persistRecord(next);
+    this.records.set(next.manifest.id, next);
     return next;
   }
 

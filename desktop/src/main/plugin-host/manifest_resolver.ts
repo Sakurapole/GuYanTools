@@ -11,6 +11,11 @@ import {
   validateCommandBindings,
   validatePluginSettings,
   validateRemoteWidgetRuntime,
+  validateNativeUi,
+  validateNativeCoreDeclaration,
+  validateBrowserContributions,
+  validateStartupAnimationContributions,
+  validateDesktopWidgetContributions,
 } from '@guyantools/plugin-sdk';
 import fs from 'fs-extra';
 import path from 'path';
@@ -18,6 +23,7 @@ import type {
   PluginManifest,
   PluginBackgroundTaskContribution,
   PluginKnowledgeEditorCapability,
+  PluginKnowledgeEditorFormatCapability,
   PluginKnowledgeEditorContribution,
   PluginPermission,
   PluginRuntimeKind,
@@ -47,22 +53,32 @@ const VALID_PERMISSIONS = new Set<PluginPermission>([
   'data.user.read',
   'data.project.read',
   'data.project.write',
+  'knowledge.read',
+  'knowledge.write',
+  'todo.read',
+  'todo.write',
   'data.settings.read',
   'data.settings.write',
   'storage.self',
   'navigation.open',
   'ui.contribute',
+  'ui.tray',
+  'ui.main-window',
   'ui.native-window',
   'process.execute',
+  'native.execute',
   'commands.execute',
   'system.dialog',
   'system.clipboard',
   'system.notifications',
+  'system.metrics.read',
+  'desktop.instances.manage',
   'system.shortcuts',
   'background.resident',
   'settings.self',
   'background.run',
   'network.fetch',
+  'network.unrestricted',
   'downloads.manage',
   'jobs.manage',
   'files.read',
@@ -82,6 +98,11 @@ const VALID_PERMISSIONS = new Set<PluginPermission>([
   'android.otg.control',
   'android.fastboot.read',
   'android.fastboot.reboot',
+  'browser.page.read',
+  'browser.selection.read',
+  'browser.link.read',
+  'browser.downloads.read',
+  'browser.downloads.takeover',
 ]);
 
 const VALID_KNOWLEDGE_EDITOR_CAPABILITIES = new Set<PluginKnowledgeEditorCapability>([
@@ -90,6 +111,12 @@ const VALID_KNOWLEDGE_EDITOR_CAPABILITIES = new Set<PluginKnowledgeEditorCapabil
   'save',
   'export',
   'derive',
+]);
+const VALID_KNOWLEDGE_EDITOR_FORMAT_CAPABILITIES = new Set<PluginKnowledgeEditorFormatCapability>([
+  'open',
+  'preview',
+  'import',
+  'export',
 ]);
 
 function fail(code: string, message: string): never {
@@ -154,7 +181,14 @@ function validateKnowledgeEditors(
         ) ||
         (format.mimeTypes !== undefined &&
           (!Array.isArray(format.mimeTypes) ||
-            format.mimeTypes.some((mime) => typeof mime !== 'string' || mime.trim().length === 0)))
+            format.mimeTypes.some((mime) => typeof mime !== 'string' || mime.trim().length === 0))) ||
+        (format.capabilities !== undefined &&
+          (!Array.isArray(format.capabilities) ||
+            format.capabilities.length === 0 ||
+            new Set(format.capabilities).size !== format.capabilities.length ||
+            format.capabilities.some(
+              (capability) => !VALID_KNOWLEDGE_EDITOR_FORMAT_CAPABILITIES.has(capability)
+            )))
       )
         fail('PLUGIN_KNOWLEDGE_EDITOR_INVALID', 'invalid format declaration');
       formatIds.add(format.id);
@@ -199,6 +233,7 @@ export function validatePluginManifest(
       'pages',
       'windows',
       'widgets',
+      'desktopWidgets',
       'commands',
       'menus',
       'shortcuts',
@@ -206,8 +241,10 @@ export function validatePluginManifest(
       'events',
       'quickLaunch',
       'extensions',
-      'aiTools',
       'knowledgeEditors',
+      'tray',
+      'browser',
+      'splashAnimations',
     ]);
     for (const key of Object.keys(contributions)) {
       if (!allowed.has(key))
@@ -232,7 +269,31 @@ export function validatePluginManifest(
       commandIds.add(command.id);
     }
     validateCommandBindings(manifest.id, manifest.permissions, contributions);
+    if (
+      manifest.workerRuntime !== 'pooled' &&
+      contributions.splashAnimations?.some((item) => item.editorPageId !== undefined)
+    )
+      fail('PLUGIN_CONTRIBUTION_INVALID', 'splash editors require a pooled Remote UI page');
+    validateStartupAnimationContributions(
+      contributions.splashAnimations,
+      manifest.id,
+      manifest.permissions ?? [],
+      contributions.pages
+    );
+    validateBrowserContributions(
+      contributions.browser,
+      manifest.id,
+      manifest.permissions ?? [],
+      commandIds
+    );
     validatePageOpenModes(contributions);
+    validateDesktopWidgetContributions(
+      contributions.desktopWidgets,
+      manifest.permissions,
+      manifest.nativeUi?.windows,
+      manifest.id,
+      contributions.commands
+    );
     for (const field of ['menus', 'shortcuts', 'backgroundTasks'] as const) {
       const entries = contributions[field] ?? [];
       if (!Array.isArray(entries))
@@ -278,12 +339,12 @@ export function validatePluginManifest(
     fail('PLUGIN_MANIFEST_INVALID', 'id must contain lowercase letters, numbers, dots, or hyphens');
   }
 
-  const isNativeRuntime = manifest.runtime === 'native-ui' || manifest.runtime === 'native-hybrid';
+  const isNativeRuntime = manifest.runtime === 'native-ui';
   if (
     isNativeRuntime &&
     (manifest.trustLevel !== 'trusted' || options.allowTrustedNative !== true)
   ) {
-    fail('PLUGIN_NATIVE_UI_INVALID', 'native UI requires explicit trusted built-in authorization');
+    fail('PLUGIN_NATIVE_UI_INVALID', 'native UI requires trusted runtime authorization');
   }
   if (!isNativeRuntime && manifest.trustLevel !== 'sandboxed') {
     fail('PLUGIN_TRUST_UNSUPPORTED', 'market plugins must use sandboxed trust level');
@@ -296,7 +357,7 @@ export function validatePluginManifest(
     fail('PLUGIN_MANIFEST_INVALID', 'schemaVersion and version are required');
   }
 
-  for (const field of ['dev', 'devServer', 'uiUrl', 'workerUrl']) {
+  for (const field of ['dev', 'devServer', 'uiUrl', 'workerUrl', 'sessionToken', 'nativeEntry']) {
     if (field in manifest) {
       fail('PLUGIN_MANIFEST_DEV_FIELD', `${field} is only valid for local development sessions`);
     }
@@ -328,6 +389,17 @@ export function validatePluginManifest(
   }
 
   validateBundledProcesses(manifest);
+  if (manifest.nativeCore !== undefined) {
+    validateNativeCoreDeclaration(manifest.nativeCore);
+    if (manifest.runtime !== 'worker' || manifest.workerRuntime !== 'pooled') {
+      fail('PLUGIN_NATIVE_CORE_RUNTIME_INVALID', 'nativeCore requires pooled worker runtime');
+    }
+    if (!manifest.permissions.includes('native.execute')) {
+      fail('PLUGIN_PERMISSION_INVALID', 'nativeCore requires native.execute');
+    }
+  } else if (manifest.permissions.includes('native.execute')) {
+    fail('PLUGIN_NATIVE_CORE_INVALID', 'native.execute requires nativeCore');
+  }
   if (!Array.isArray(manifest.capabilities)) {
     fail(
       'PLUGIN_CAPABILITIES_REQUIRED',
@@ -483,10 +555,7 @@ export function validatePluginManifest(
   if (manifest.runtime === 'ui' && typeof entry.ui !== 'string') {
     fail('PLUGIN_ENTRY_INVALID', 'ui runtime requires entry.ui');
   }
-  if (
-    (manifest.runtime === 'worker' || manifest.runtime === 'native-hybrid') &&
-    typeof entry.worker !== 'string'
-  ) {
+  if (manifest.runtime === 'worker' && typeof entry.worker !== 'string') {
     fail('PLUGIN_ENTRY_INVALID', 'worker runtime requires entry.worker');
   }
   if (
@@ -502,71 +571,17 @@ export function validatePluginManifest(
   ) {
     fail('PLUGIN_RUNTIME_INVALID', 'contributes.windows requires a UI-capable plugin runtime');
   }
-  if (!['ui', 'worker', 'hybrid', 'native-ui', 'native-hybrid'].includes(manifest.runtime ?? '')) {
-    fail(
-      'PLUGIN_RUNTIME_INVALID',
-      'runtime must be ui, worker, hybrid, native-ui, or native-hybrid'
-    );
+  if (!['ui', 'worker', 'hybrid', 'native-ui'].includes(manifest.runtime ?? '')) {
+    fail('PLUGIN_RUNTIME_INVALID', 'runtime must be ui, worker, hybrid, or native-ui');
   }
-  if (manifest.runtime === 'native-ui' || manifest.runtime === 'native-hybrid') {
+  if (manifest.runtime === 'native-ui') {
     const nativeUi = manifest.nativeUi;
-    const tokenMajor =
-      typeof nativeUi?.tokensVersion === 'string'
-        ? Number(nativeUi.tokensVersion.split('.')[0])
-        : NaN;
-    const supportedTokenMajor = Number(PLUGIN_UI_TOKENS_VERSION.split('.')[0]);
-    if (
-      !nativeUi ||
-      !['slint', 'wgpu', 'gpui'].includes(nativeUi.backend) ||
-      nativeUi.protocolVersion !== 1 ||
-      !/^\d+\.\d+\.\d+$/.test(nativeUi.tokensVersion) ||
-      tokenMajor !== supportedTokenMajor ||
-      !nativeUi.entry ||
-      typeof nativeUi.entry !== 'object' ||
-      Object.keys(nativeUi.entry).length === 0 ||
-      Object.keys(nativeUi.entry).some(
-        (platform) => !['win32', 'linux', 'darwin'].includes(platform)
-      ) ||
-      Object.values(nativeUi.entry).some(
-        (entry) =>
-          typeof entry !== 'string' ||
-          path.isAbsolute(entry) ||
-          path.win32.isAbsolute(entry) ||
-          entry.split(/[\\/]/).includes('..') ||
-          /^[a-z][a-z\d+.-]*:/i.test(entry)
-      )
-    ) {
-      fail(
-        'PLUGIN_NATIVE_UI_INVALID',
-        'nativeUi must declare a safe backend, protocolVersion 1 and relative platform entries'
-      );
-    }
-    if (
-      !Array.isArray(nativeUi.windows) ||
-      nativeUi.windows.length === 0 ||
-      new Set(nativeUi.windows.map((window) => window?.id)).size !== nativeUi.windows.length ||
-      nativeUi.windows.some(
-        (window) =>
-          !window ||
-          typeof window.id !== 'string' ||
-          !/^[a-z0-9][a-z0-9.-]*$/.test(window.id) ||
-          !['desktop-widget', 'overlay', 'tool-window'].includes(window.role) ||
-          Object.entries(window).some(
-            ([key, value]) =>
-              ['alwaysOnTop', 'frameless', 'transparent', 'clickThrough', 'persistBounds'].includes(
-                key
-              ) && typeof value !== 'boolean'
-          ) ||
-          Object.values(window).some((value) => typeof value === 'string' && value.includes('..'))
-      )
-    ) {
-      fail('PLUGIN_NATIVE_UI_INVALID', 'nativeUi.windows is invalid');
-    }
+    validateNativeUi(nativeUi, PLUGIN_UI_TOKENS_VERSION);
     if (!manifest.permissions?.includes('ui.native-window')) {
       fail('PLUGIN_PERMISSION_INVALID', 'native runtimes require ui.native-window');
     }
   } else if (manifest.nativeUi !== undefined) {
-    fail('PLUGIN_NATIVE_UI_INVALID', 'nativeUi requires native-ui or native-hybrid runtime');
+    fail('PLUGIN_NATIVE_UI_INVALID', 'nativeUi requires native-ui runtime');
   }
   if (!pooled && typeof entry.worker === 'string' && !/\.html?$/i.test(entry.worker)) {
     fail('PLUGIN_ENTRY_INVALID', 'entry.worker must be a sandboxed HTML document');
@@ -622,16 +637,16 @@ export function validatePluginManifest(
   }
 
   // All sandboxed JavaScript plugins now use one execution contract. Legacy UI/HTML
-  // workers and host-owned knowledge editors are intentionally not compatible.
-  const nativeRuntime = manifest.runtime === 'native-ui' || manifest.runtime === 'native-hybrid';
+  // workers remain incompatible. Knowledge editor contributions are valid when they
+  // are backed by this pooled worker contract and mounted through Remote UI.
+  const nativeRuntime = manifest.runtime === 'native-ui';
   if (
     !nativeRuntime &&
     (manifest.runtime !== 'worker' ||
       manifest.workerRuntime !== 'pooled' ||
       manifest.executionApiVersion !== 1 ||
       !manifest.entry?.worker ||
-      Object.keys(manifest.entry).some((key) => key !== 'worker') ||
-      (manifest.contributes?.knowledgeEditors?.length ?? 0) > 0)
+      Object.keys(manifest.entry).some((key) => key !== 'worker'))
   ) {
     fail('PLUGIN_RUNTIME_INCOMPATIBLE', 'JavaScript plugins must use pooled Worker and Remote UI');
   }
@@ -688,6 +703,7 @@ function toManifestShape(
     ...(input.modelRuntime ? { modelRuntime: input.modelRuntime } : {}),
     ...(input.bundledProcesses !== undefined ? { bundledProcesses: input.bundledProcesses } : {}),
     ...(input.nativeUi ? { nativeUi: input.nativeUi } : {}),
+    ...(input.nativeCore ? { nativeCore: input.nativeCore } : {}),
     ...(input.dependencies ? { dependencies: input.dependencies } : {}),
   };
 }
@@ -736,6 +752,12 @@ export class PluginManifestResolver {
       for (const field of ['dev', 'devServer', 'workerUrl', 'uiUrl', 'isolation']) {
         if (field in manifestSource)
           fail('PLUGIN_RUNTIME_INVALID', 'pooled cannot declare ' + field);
+      }
+    }
+    if (manifestSource.runtime === 'native-ui') {
+      for (const key of ['dev', 'devServer', 'uiUrl', 'workerUrl', 'sessionToken', 'nativeEntry']) {
+        if (key in manifestSource)
+          fail('PLUGIN_MANIFEST_DEV_FIELD', key + ' is only valid for development sessions');
       }
     }
     const manifest = toManifestShape(manifestSource, packageJson);
@@ -794,6 +816,17 @@ export class PluginManifestResolver {
       if (entry)
         resolvedEntryPaths[kind as 'ui' | 'worker'] = await checkEntry('entry.' + kind, entry);
     }
+    const splashAnimations = manifest.contributes.splashAnimations ?? [];
+    if (splashAnimations.length) {
+      resolvedEntryPaths.splashAnimations = {};
+      for (const contribution of splashAnimations) {
+        if (!contribution.entry) continue;
+        resolvedEntryPaths.splashAnimations[contribution.id] = await checkEntry(
+          'contributes.splashAnimations.' + contribution.id,
+          contribution.entry
+        );
+      }
+    }
     if (manifest.workerRuntime === 'pooled') {
       const worker = await fs.readFile(resolvedEntryPaths.worker!);
       const source = worker.toString('utf8');
@@ -814,8 +847,27 @@ export class PluginManifestResolver {
               for await (const chunk of fs.createReadStream(file)) hash.update(chunk);
             }
             return hash.digest('hex');
-          }
+          },
+          manifest.contributes?.desktopWidgets
         );
+      }
+      if (manifest.nativeCore) {
+        const platform =
+          process.platform === 'win32'
+            ? `win32-${process.arch}-msvc`
+            : `${process.platform}-${process.arch}`;
+        const artifact =
+          manifest.nativeCore.artifacts[platform] ??
+          manifest.nativeCore.artifacts[process.platform];
+        if (!artifact) fail('PLUGIN_NATIVE_CORE_PLATFORM_UNSUPPORTED', platform);
+        const resolvedEntryPath = await checkEntry('nativeCore', artifact.path);
+        const digest = createHash('sha256')
+          .update(await fs.readFile(resolvedEntryPath))
+          .digest('hex');
+        if (digest.toLowerCase() !== artifact.sha256.toLowerCase()) {
+          fail('PLUGIN_NATIVE_CORE_HASH_MISMATCH', platform);
+        }
+        resolvedEntryPaths.nativeCore = { [platform]: resolvedEntryPath };
       }
       return resolvedEntryPaths;
     }
@@ -823,6 +875,10 @@ export class PluginManifestResolver {
     for (const widget of manifest.contributes?.widgets ?? []) {
       if (widget.render === 'remote' || widget.render === 'custom')
         await checkEntry('widgets.' + widget.id + '.entry', widget.entry);
+    }
+    for (const widget of manifest.contributes?.desktopWidgets ?? []) {
+      if (widget.render === 'remote')
+        await checkEntry('desktopWidgets.' + widget.id + '.entry', widget.entry!);
     }
     if (manifest.nativeUi) {
       const nativeEntries: Record<string, string> = {};
@@ -871,7 +927,7 @@ export class PluginManifestResolver {
     return path.dirname(inputPath);
   }
 
-  async resolveFromPath(inputPath: string) {
-    return this.resolveFromDirectory(await this.resolveDirectory(inputPath));
+  async resolveFromPath(inputPath: string, options: { allowTrustedNative?: boolean } = {}) {
+    return this.resolveFromDirectory(await this.resolveDirectory(inputPath), options);
   }
 }

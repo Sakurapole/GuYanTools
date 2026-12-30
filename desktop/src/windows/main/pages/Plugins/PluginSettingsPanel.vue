@@ -3,9 +3,13 @@ import { computed, onActivated, onBeforeUnmount, onDeactivated, ref, watch } fro
 import {
   isPluginSettingValue,
   type PluginSettingSchema,
+  type PluginStartupAnimationContribution,
+  type PluginExtensionContribution,
+  pluginExtensionPermissions,
   type PluginSettingScope,
 } from '@guyantools/plugin-sdk';
 import { useAppConfigStore } from '../../stores/app_config_store';
+import { hiddenMainWindowItems, runtimeStartupEnabled } from '@/contracts/plugin_host';
 import { useHomeProfileStore } from '../../stores/home_profile_store';
 import PluginStoragePanel from './PluginStoragePanel.vue';
 import UiButton from '../../components/ui/UiButton.vue';
@@ -16,13 +20,69 @@ import UiTabs from '../../components/ui/UiTabs.vue';
 
 const props = defineProps<{
   pluginId: string;
+  enabled?: boolean;
+  splashAnimations?: PluginStartupAnimationContribution[];
+  extensions?: PluginExtensionContribution[];
+  approvedPermissions?: string[];
   schema?: Record<string, PluginSettingSchema>;
   standaloneWindow?: boolean;
   startupPage?: string;
+  runtimeStartup?: boolean;
   pageOpenModes?: Array<{ pageId: string; title: string; policy: 'main' | 'window' | 'both' }>;
 }>();
+const emit = defineEmits<{ openEditor: [pageId: string] }>();
 const appConfig = useAppConfigStore();
 const windowSettings = computed(() => appConfig.config.plugins.items[props.pluginId]);
+const splashEditors = computed(() =>
+  (props.splashAnimations ?? []).filter(
+    (item) => item.editable && item.entry && item.id.startsWith(props.pluginId + '.')
+  )
+);
+const splashUnavailable = computed(() => {
+  if (!props.enabled) return '启用插件后即可编辑启动动画。';
+  if (
+    !['ui.contribute', 'storage.self'].every((grant) => props.approvedPermissions?.includes(grant))
+  )
+    return '请在「插件权限」中批准界面贡献和插件私有存储。';
+  return '';
+});
+const mainWindowItems = computed(
+  () => props.extensions?.filter((item) => item.location === 'main.floating') ?? []
+);
+const canDisplay = computed(() =>
+  pluginExtensionPermissions('main.floating').every((grant) =>
+    props.approvedPermissions?.includes(grant)
+  )
+);
+const hiddenItems = computed(() => new Set(hiddenMainWindowItems(windowSettings.value)));
+const savingItem = ref(false);
+const itemError = ref('');
+async function setItemVisible(id: string, visible: boolean) {
+  if (
+    savingItem.value ||
+    !canDisplay.value ||
+    !mainWindowItems.value.some((item) => item.id === id)
+  )
+    return;
+  const hidden = new Set(hiddenItems.value);
+  if (visible) hidden.delete(id);
+  else hidden.add(id);
+  savingItem.value = true;
+  itemError.value = '';
+  try {
+    await appConfig.updateConfig({
+      plugins: {
+        items: {
+          [props.pluginId]: { ...windowSettings.value, hiddenMainWindowItems: [...hidden] },
+        },
+      },
+    });
+  } catch {
+    itemError.value = '显示设置保存失败，请重试。';
+  } finally {
+    savingItem.value = false;
+  }
+}
 const savingStartup = ref(false);
 const startupError = ref('');
 const savingOpenMode = ref('');
@@ -60,15 +120,22 @@ async function setPageOpenMode(pageId: string, value: string | number) {
 }
 
 // Only the host can write this preference. Plugin settings and backups cannot opt into auto-open.
-async function setWindowStartup(openWindowOnStartup: boolean) {
-  if ((!props.standaloneWindow && !props.startupPage) || savingStartup.value) return;
+async function setStartup(enabled: boolean) {
+  if (
+    (!props.runtimeStartup && !props.standaloneWindow && !props.startupPage) ||
+    savingStartup.value
+  )
+    return;
   savingStartup.value = true;
   startupError.value = '';
   try {
+    const settings = { ...windowSettings.value };
+    if (props.runtimeStartup) {
+      settings.runOnStartup = enabled;
+      delete settings.openWindowOnStartup;
+    } else settings.openWindowOnStartup = enabled;
     await appConfig.updateConfig({
-      plugins: {
-        items: { [props.pluginId]: { ...windowSettings.value, openWindowOnStartup } },
-      },
+      plugins: { items: { [props.pluginId]: settings } },
     });
   } catch {
     startupError.value = '启动设置保存失败，请重试。';
@@ -76,6 +143,10 @@ async function setWindowStartup(openWindowOnStartup: boolean) {
     savingStartup.value = false;
   }
 }
+
+const startupLabel = computed(() =>
+  props.runtimeStartup ? '随应用启动运行插件' : '随应用启动打开窗口'
+);
 const storagePanel = ref<InstanceType<typeof PluginStoragePanel>>();
 function reloadManagedSettings() {
   drafts.value = {};
@@ -292,19 +363,73 @@ async function commit(key: string, reset = false) {
 
 <template>
   <section class="plugin-settings" aria-label="插件设置">
-    <div v-if="standaloneWindow || startupPage" class="plugin-settings__field">
+    <div
+      v-for="editor in splashEditors"
+      :key="editor.id"
+      class="plugin-settings__field"
+      :data-splash-editor="editor.id"
+    >
       <div class="plugin-settings__heading">
-        <strong>随应用启动打开窗口</strong>
+        <strong>{{ editor.title }}</strong>
+        <UiButton
+          variant="secondary"
+          size="sm"
+          :disabled="!editor.editorPageId || !!splashUnavailable"
+          :aria-label="'编辑启动动画 · ' + editor.title"
+          @click="editor.editorPageId && !splashUnavailable && emit('openEditor', editor.editorPageId)"
+        >
+          编辑启动动画
+        </UiButton>
+      </div>
+      <p v-if="splashUnavailable">{{ splashUnavailable }}</p>
+      <p v-else-if="!editor.editorPageId">请更新插件以使用共享编辑器。已保存的启动动画可继续播放。</p>
+      <template v-else>
+        <p v-if="editor.description">{{ editor.description }}</p>
+        <p v-if="appConfig.config.appearance.splashAnimationMode === 'random'">
+          当前随机播放，保存的作品会在下次选中此动画时显示。
+        </p>
+        <p v-else-if="appConfig.config.appearance.splashAnimationId !== editor.id">
+          当前选用了其他启动动画。保存作品不会切换启动动画。
+        </p>
+      </template>
+    </div>
+    <div v-if="runtimeStartup || standaloneWindow || startupPage" class="plugin-settings__field">
+      <div class="plugin-settings__heading">
+        <strong>{{ startupLabel }}</strong>
         <UiSwitch
-          aria-label="随应用启动打开窗口"
-          :model-value="windowSettings?.openWindowOnStartup === true"
+          :aria-label="startupLabel"
+          :model-value="
+            runtimeStartup
+              ? runtimeStartupEnabled(windowSettings)
+              : windowSettings?.openWindowOnStartup === true
+          "
           :disabled="savingStartup"
-          @update:model-value="setWindowStartup"
+          @update:model-value="setStartup"
         />
       </div>
-      <p v-if="startupPage">插件已启用时，应用启动后会在主窗口打开「{{ startupPage }}」标签页。</p>
+      <p v-if="runtimeStartup">
+        插件已启用时，下次启动应用会按已保存的设置运行插件，不打开设置窗口。
+      </p>
+      <p v-else-if="startupPage">
+        插件已启用时，应用启动后会在主窗口打开「{{ startupPage }}」标签页。
+      </p>
       <p v-else>仅在插件已启用时生效。关闭后仍可在「详情说明」中手动打开窗口。</p>
       <p v-if="startupError" class="plugin-settings__error" role="alert">{{ startupError }}</p>
+    </div>
+    <div v-if="mainWindowItems.length" class="plugin-settings__field">
+      <strong>主窗口交互内容</strong>
+      <p v-if="canDisplay">插件启用后，所选内容会显示在主窗口右下角。隐藏入口不会停用插件。</p>
+      <p v-else>请先在「插件权限」中批准“在主窗口显示交互内容”、界面贡献和命令执行权限。</p>
+      <div v-for="item in mainWindowItems" :key="item.id" class="plugin-settings__heading">
+        <span>{{ item.title }}</span>
+        <UiSwitch
+          :aria-label="'在主窗口显示' + item.title"
+          :model-value="canDisplay && !hiddenItems.has(item.id)"
+          :disabled="!canDisplay || savingItem"
+          @update:model-value="setItemVisible(item.id, $event)"
+        />
+      </div>
+      <p v-if="itemError" class="plugin-settings__error" role="alert">{{ itemError }}</p>
     </div>
     <div v-if="pageOpenModeOptions.length" class="plugin-settings__field">
       <div class="plugin-settings__heading">
@@ -327,7 +452,18 @@ async function commit(key: string, reset = false) {
       </div>
       <p v-if="openModeError" class="plugin-settings__error" role="alert">{{ openModeError }}</p>
     </div>
-    <p v-if="!fields.length && !standaloneWindow && !startupPage">当前插件没有可配置的设置。</p>
+    <p
+      v-if="
+        !fields.length &&
+        !splashEditors.length &&
+        !mainWindowItems.length &&
+        !standaloneWindow &&
+        !startupPage &&
+        !runtimeStartup
+      "
+    >
+      当前插件没有可配置的设置。
+    </p>
     <template v-if="fields.length">
       <UiTabs
         :model-value="kind"

@@ -28,10 +28,23 @@ const PERMISSION_META: Array<{
     description: '在应用内注册页面、组件或命令入口',
   },
   {
+    permission: 'ui.main-window',
+    tier: 'elevated',
+    title: '在主窗口显示交互内容',
+    description:
+      '允许插件在主窗口右下角显示按钮或控件，并接收你在这些控件上的操作。可在插件设置中逐项隐藏。',
+  },
+  {
+    permission: 'ui.tray',
+    tier: 'default',
+    title: '托盘菜单贡献',
+    description: '在系统托盘菜单中注册受限的菜单、子菜单和设置卡片',
+  },
+  {
     permission: 'ui.native-window',
-    tier: 'builtin',
+    tier: 'elevated',
     title: '运行原生窗口',
-    description: '仅内置插件可使用',
+    description: '允许插件以当前用户身份运行原生程序，程序可以访问系统资源',
   },
   {
     permission: 'process.execute',
@@ -52,10 +65,28 @@ const PERMISSION_META: Array<{
     description: '发起受限制的 HTTP(S) 请求，禁止访问本机与内网地址',
   },
   {
+    permission: 'network.unrestricted',
+    tier: 'elevated',
+    title: '允许所有网络连接',
+    description: '允许连接任意 HTTP(S) 地址，包括本机、局域网和代理合成地址，无需配置白名单',
+  },
+  {
     permission: 'navigation.open',
     tier: 'default',
     title: '打开应用页面',
     description: '打开应用内的指定页面',
+  },
+  {
+    permission: 'desktop.instances.manage',
+    tier: 'elevated',
+    title: '管理自己的桌面组件',
+    description: '允许插件在当前工作区固定、移动、调整或移除自己的桌面组件',
+  },
+  {
+    permission: 'system.metrics.read',
+    tier: 'elevated',
+    title: '读取系统资源用量',
+    description: '读取整机 CPU 和内存使用率，不含进程列表、应用名称或设备信息',
   },
   {
     permission: 'system.notifications',
@@ -232,7 +263,19 @@ export function getRemoteInstallPermissions(
 ): PluginPermission[] {
   return declared.filter((permission) => {
     const tier = getPermissionTier(permission);
-    return tier === 'default' || (tier === 'elevated' && permission !== 'process.execute');
+    return (
+      tier === 'default' ||
+      (tier === 'elevated' &&
+        permission !== 'system.metrics.read' &&
+        permission !== 'desktop.instances.manage' &&
+        permission !== 'network.unrestricted' &&
+        permission !== 'process.execute' &&
+        permission !== 'native.execute' &&
+        permission !== 'background.resident' &&
+        permission !== 'media.playback' &&
+        permission !== 'ui.native-window' &&
+        permission !== 'ui.main-window')
+    );
   });
 }
 
@@ -252,6 +295,16 @@ export function getDefaultApprovedSuggestions(
   declared: readonly PluginPermission[]
 ): PluginPermission[] {
   return declared.filter(
-    (permission) => getPermissionTier(permission) !== 'builtin' && permission !== 'process.execute'
+    (permission) =>
+      getPermissionTier(permission) !== 'builtin' &&
+      permission !== 'system.metrics.read' &&
+      permission !== 'desktop.instances.manage' &&
+      permission !== 'network.unrestricted' &&
+      permission !== 'process.execute' &&
+      permission !== 'native.execute' &&
+      permission !== 'background.resident' &&
+      permission !== 'media.playback' &&
+      permission !== 'ui.native-window' &&
+      permission !== 'ui.main-window'
   );
 }

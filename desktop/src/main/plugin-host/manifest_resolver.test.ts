@@ -4,11 +4,8 @@ import fs from 'fs-extra';
 import os from 'node:os';
 import path from 'node:path';
 import { PluginPermissionManager } from './permission_manager';
-import { PluginLifecycleManager, validateMarketplaceSummary } from './lifecycle_manager';
-import { GitPluginInstaller } from './git_installer';
-import type { PluginRegistry } from './plugin_registry';
-import type PluginManager from '../../core/plugin_core/plugin_manager';
-import type { InstalledPluginRecord, MarketplacePluginSummary } from '@/contracts/plugin_host';
+import { validateMarketplaceSummary } from './lifecycle_manager';
+import type { MarketplacePluginSummary } from '@/contracts/plugin_host';
 import { PluginManifestResolver, validatePluginManifest } from './manifest_resolver';
 
 type ManifestInput = Record<string, unknown>;
@@ -38,6 +35,124 @@ function manifest(overrides: ManifestInput = {}): ManifestInput {
 }
 
 describe('plugin manifest validation', () => {
+  it('rejects invalid desktop widget identities, package entries and missing permissions', () => {
+    const row = { id: 'meter', title: 'Meter', render: 'remote', entry: 'dist/meter.js' };
+    const check = (rows: unknown[], permissions = ['ui.contribute']) =>
+      validatePluginManifest(manifest({ permissions, contributes: { desktopWidgets: rows } }));
+    expect(() => check([row])).not.toThrow();
+    expect(() => check([row], [])).toThrow('PLUGIN_PERMISSION_INVALID');
+    expect(() => check([row, row])).toThrow('PLUGIN_CONTRIBUTION_INVALID');
+    expect(() => check([{ ...row, entry: 'dist/../escape.js' }])).toThrow('PLUGIN_ENTRY_INVALID');
+    expect(() => check([{ ...row, maxSize: null }])).toThrow('PLUGIN_CONTRIBUTION_INVALID');
+    expect(() => check([{ ...row, render: 'native', windowId: 'meter' }])).toThrow(
+      'PLUGIN_PERMISSION_INVALID'
+    );
+  });
+
+  it('checks the desktop map against the shipped worker before activation', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'guyan-desktop-bundle-'));
+    const worker = 'export async function activate() {}';
+    const row = { id: 'meter', title: 'Meter', render: 'remote', entry: 'dist/worker.js' };
+    const file = path.join(root, 'guyantools.plugin.json');
+    const install = (entry: string) =>
+      fs.writeJSON(
+        file,
+        manifest({
+          permissions: ['ui.contribute'],
+          activationEvents: ['onWidgetVisible:meter'],
+          contributes: { desktopWidgets: [{ ...row, entry }] },
+        })
+      );
+    const resolve = () => new PluginManifestResolver().resolveFromDirectory(root);
+    try {
+      await fs.outputFile(path.join(root, 'dist/worker.js'), worker);
+      const index = {
+        executionApiVersion: 1,
+        workerSha256: createHash('sha256').update(worker).digest('hex'),
+        widgets: {},
+        assets: {},
+      };
+      const bundle = path.join(root, 'dist/worker.bundle.json');
+      await fs.writeJSON(bundle, index);
+      await install(row.entry);
+      expect((await resolve()).manifest.activationEvents).toEqual(['onWidgetVisible:meter']);
+      await fs.writeJSON(bundle, { ...index, desktopWidgets: { meter: row.entry } });
+      expect((await resolve()).resolvedEntryPaths.worker).toBe(path.join(root, 'dist/worker.js'));
+      await install('dist/other.js');
+      await expect(resolve()).rejects.toThrow('PLUGIN_BUNDLE_INVALID');
+    } finally {
+      await fs.remove(root);
+    }
+  });
+
+  it('allows optional splash editing only with private storage', () => {
+    const check = (editable: unknown, permissions: string[]) =>
+      validatePluginManifest(
+        manifest({
+          permissions,
+          contributes: {
+            splashAnimations: [
+              { id: 'guyantools.example.custom', title: 'Custom', entry: 'splash.html', editable },
+            ],
+          },
+        })
+      );
+    expect(() => check(false, ['ui.contribute'])).not.toThrow();
+    expect(() => check(true, ['ui.contribute', 'storage.self'])).not.toThrow();
+    expect(() => check(true, ['ui.contribute'])).toThrow('storage.self');
+    expect(() => check(1, ['ui.contribute', 'storage.self'])).toThrow('editable');
+  });
+
+  it('requires a unique main-window page for the splash editor', () => {
+    const check = (pageId: string, openMode: string) =>
+      validatePluginManifest(
+        manifest({
+          permissions: ['ui.contribute', 'storage.self'],
+          contributes: {
+            pages: [{ id: pageId, title: 'Studio', openMode }],
+            splashAnimations: [
+              {
+                id: 'guyantools.example.custom',
+                title: 'Custom',
+                entry: 'splash.html',
+                editable: true,
+                editorPageId: 'studio',
+              },
+            ],
+          },
+        })
+      );
+    expect(() => check('studio', 'main')).not.toThrow();
+    expect(() => check('missing', 'main')).toThrow(/editorPageId/);
+    expect(() => check('studio', 'window')).toThrow();
+  });
+
+  it('validates declarative startup animation contributions and their UI permission', () => {
+    expect(() =>
+      validatePluginManifest(
+        manifest({
+          permissions: ['ui.contribute'],
+          contributes: {
+            splashAnimations: [
+              { id: 'guyantools.example.orbit', title: 'Orbit', entry: 'dist/splash.html', effect: 'orbit' },
+            ],
+          },
+        })
+      )
+    ).not.toThrow();
+    expect(() =>
+      validatePluginManifest(
+        manifest({
+          contributes: {
+            splashAnimations: [
+              { id: 'guyantools.example.orbit', title: 'Orbit', entry: 'dist/splash.html', effect: 'orbit' },
+            ],
+          },
+        })
+      )
+    ).toThrow('PLUGIN_PERMISSION_INVALID');
+  });
+
   it('rejects legacy HTML workers before any package registration', async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'guyan-remote-'));
     try {
@@ -53,6 +168,43 @@ describe('plugin manifest validation', () => {
       await expect(new PluginManifestResolver().resolveFromDirectory(root)).rejects.toThrow(
         'PLUGIN_RUNTIME_INCOMPATIBLE'
       );
+    } finally {
+      await fs.remove(root);
+    }
+  });
+
+  it('rejects the removed native-hybrid runtime before registration', () => {
+    expect(() => validatePluginManifest(manifest({ runtime: 'native-hybrid' }))).toThrow(
+      'PLUGIN_RUNTIME_INVALID'
+    );
+  });
+
+  it('resolves and hashes a native core artifact for a pooled worker', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'guyan-native-core-'));
+    try {
+      const bytes = Buffer.from('native core test');
+      const digest = createHash('sha256').update(bytes).digest('hex');
+      const manifestValue = manifest({
+        runtime: 'worker',
+        workerRuntime: 'pooled',
+        permissions: ['native.execute'],
+        nativeCore: {
+          engine: 'native-process',
+          protocolVersion: 1,
+          methods: ['stats.summary'],
+          artifacts: {
+            'win32-x64-msvc': {
+              path: 'native/win32-x64-msvc/core.exe',
+              sha256: digest,
+            },
+          },
+        },
+      });
+      await fs.outputFile(path.join(root, 'dist/worker.js'), 'export function activate() {}');
+      await fs.outputFile(path.join(root, 'native/win32-x64-msvc/core.exe'), bytes);
+      await fs.writeJSON(path.join(root, 'guyantools.plugin.json'), manifestValue);
+      const result = await new PluginManifestResolver().resolveFromDirectory(root);
+      expect(result.resolvedEntryPaths.nativeCore?.['win32-x64-msvc']).toContain('core.exe');
     } finally {
       await fs.remove(root);
     }
@@ -79,19 +231,29 @@ describe('plugin manifest validation', () => {
     }
   });
 
-  it('rejects knowledge editor contributions because the current standard uses Remote UI pages', async () => {
+  it('accepts pooled Remote UI knowledge editor contributions', async () => {
     const editor = {
-      id: 'legacy',
-      title: 'Legacy',
+      id: 'text',
+      title: 'Text editor',
       pageId: 'editor',
-      workerRequired: false,
+      workerRequired: true,
       formats: [{ id: 'text', displayName: 'Text', extensions: ['.txt'] }],
       capabilities: ['open'],
     };
     expect(() =>
       validatePluginManifest(
         manifest({
-          permissions: ['files.read', 'files.write'],
+          permissions: ['ui.contribute', 'files.read', 'files.write'],
+          contributes: { pages: [{ id: 'editor', title: 'Editor' }], knowledgeEditors: [editor] },
+        })
+      )
+    ).not.toThrow();
+    expect(() =>
+      validatePluginManifest(
+        manifest({
+          workerRuntime: 'browser',
+          entry: { worker: 'dist/worker.html' },
+          permissions: ['ui.contribute', 'files.read', 'files.write'],
           contributes: { pages: [{ id: 'editor', title: 'Editor' }], knowledgeEditors: [editor] },
         })
       )
@@ -285,7 +447,7 @@ describe('plugin manifest validation', () => {
       ).toThrow('PLUGIN_PROCESS_INVALID');
   });
 
-  it('allows native UI only through explicit trusted built-in validation', async () => {
+  it('allows native UI only through explicit trusted native validation', async () => {
     const { validatePluginManifest } = await import('./manifest_resolver');
     const nativeUi = {
       backend: 'slint',
@@ -372,6 +534,40 @@ describe('plugin manifest validation', () => {
         })
       )
     ).toThrow('PLUGIN_CONTRIBUTION_INVALID');
+  });
+
+  it('accepts browser contributions and validates takeover permission', () => {
+    const browser = [
+      {
+        id: 'takeover.download',
+        title: 'Take over download',
+        trigger: 'downloads.created',
+        mode: 'takeover',
+        commandId: 'guyantools.example.browser',
+        fields: ['downloadUrl'],
+      },
+    ];
+    const command = {
+      id: 'guyantools.example.browser',
+      title: 'Browser action',
+      visibility: 'browser',
+    };
+    expect(() =>
+      validatePluginManifest(
+        manifest({
+          permissions: ['commands.execute', 'browser.downloads.read', 'browser.downloads.takeover'],
+          contributes: { commands: [structuredClone(command)], browser: structuredClone(browser) },
+        })
+      )
+    ).not.toThrow();
+    expect(() =>
+      validatePluginManifest(
+        manifest({
+          permissions: ['commands.execute', 'browser.downloads.read'],
+          contributes: { commands: [structuredClone(command)], browser: structuredClone(browser) },
+        })
+      )
+    ).toThrow('browser.downloads.takeover');
   });
 
   it('accepts the UI contract fields introduced by manifest 1.1', async () => {

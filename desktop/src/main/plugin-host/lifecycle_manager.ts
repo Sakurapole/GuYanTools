@@ -1,9 +1,14 @@
 import fs from 'fs-extra';
 import path from 'path';
+import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
+import type { ProcessPlatform } from '@guyantools/plugin-sdk';
+import type { PluginStateRetention } from '@/contracts/plugin_state_management';
 import type {
   InstalledPluginRecord,
   MarketplacePluginSummary,
   PluginManifest,
+  PluginInstallSource,
   PluginInstallProgress,
   PluginPermission,
 } from '@/contracts/plugin_host';
@@ -13,7 +18,10 @@ import { PluginPermissionManager } from './permission_manager';
 import { PluginRegistry } from './plugin_registry';
 import { GitPluginInstaller } from './git_installer';
 import { recheckMarketplaceInstall } from './marketplace_releases';
+import { downloadMarketplacePackage } from './marketplace_package';
 import { PluginPaths } from './plugin_paths';
+import { isPluginZipPathSegment, unpackPluginZip } from './zip_installer';
+import { resolveBundledProcessExecutable } from './services/process_service';
 import { diffPermissionSets } from './permission_matrix';
 import {
   evaluatePackageSignaturePolicy,
@@ -27,13 +35,29 @@ function nowIso() {
 
 export type PluginInstallProgressReporter = (progress: PluginInstallProgress) => void;
 export type PluginContractChangedHandler = (
-  previous: InstalledPluginRecord,
+  previous: InstalledPluginRecord | undefined,
   next: PluginManifest
 ) => Promise<void>;
 
 type MarketplaceInstallSummary = Pick<
   MarketplacePluginSummary,
-  'id' | 'version' | 'resolvedCommit' | 'permissions' | 'capabilities' | 'packageSha256'
+  | 'id'
+  | 'version'
+  | 'resolvedCommit'
+  | 'permissions'
+  | 'capabilities'
+  | 'packageSha256'
+  | 'packageUrl'
+  | 'manifestSha256'
+  | 'pluginApiVersion'
+  | 'uiApiVersion'
+  | 'hostVersionRange'
+  | 'signature'
+  | 'workerRuntime'
+  | 'executionApiVersion'
+  | 'runtime'
+  | 'trustLevel'
+  | 'nativeUi'
 > & { [recheckMarketplaceInstall]?: (grants: readonly PluginPermission[]) => Promise<void> };
 
 export interface GitPluginInstallInput {
@@ -94,7 +118,19 @@ export function validateMarketplaceSummary(
     expected &&
     (expected.id !== manifest.id ||
       expected.version !== manifest.version ||
-      expected.resolvedCommit !== resolvedCommit)
+      expected.resolvedCommit !== resolvedCommit ||
+      (expected.runtime !== undefined && expected.runtime !== manifest.runtime) ||
+      (expected.workerRuntime !== undefined && expected.workerRuntime !== manifest.workerRuntime) ||
+      (expected.executionApiVersion !== undefined &&
+        expected.executionApiVersion !== manifest.executionApiVersion) ||
+      (expected.trustLevel !== undefined && expected.trustLevel !== manifest.trustLevel) ||
+      (expected.pluginApiVersion !== undefined &&
+        expected.pluginApiVersion !== manifest.pluginApiVersion) ||
+      (expected.uiApiVersion !== undefined && expected.uiApiVersion !== manifest.uiApiVersion) ||
+      (expected.hostVersionRange !== undefined &&
+        expected.hostVersionRange !== manifest.hostVersionRange) ||
+      (expected.nativeUi !== undefined &&
+        stableSerialize(expected.nativeUi) !== stableSerialize(manifest.nativeUi)))
   ) {
     throw new Error(
       'PLUGIN_CATALOG_MISMATCH: catalog summary does not match plugin manifest or commit'
@@ -123,6 +159,13 @@ export function validateMarketplaceSummary(
  * Callers must pass an explicit approved list (possibly empty pending user confirmation).
  */
 export class PluginLifecycleManager {
+  private readonly installing = new Set<string>();
+  private readonly downloads = new AbortController();
+
+  cancelDownloads() {
+    this.downloads.abort();
+  }
+
   constructor(
     private readonly registry: PluginRegistry,
     private readonly manifestResolver: PluginManifestResolver,
@@ -132,7 +175,16 @@ export class PluginLifecycleManager {
     private readonly pluginPaths = new PluginPaths(path.dirname(pluginBaseDir)),
     private readonly gitInstaller = new GitPluginInstaller(),
     private readonly signaturePolicy: () => SignaturePolicy = () => 'warn',
-    private readonly onContractChanged?: PluginContractChangedHandler
+    private readonly onContractChanged?: PluginContractChangedHandler,
+    private readonly beforeRuntimeReplacement?: (
+      pluginId: string,
+      source?: PluginInstallSource
+    ) => Promise<void>,
+    private readonly chooseWorker?: (
+      manifest: PluginManifest,
+      source: PluginInstallSource,
+      worker?: string
+    ) => Promise<void>
   ) {}
 
   private async handleContractChange(
@@ -141,8 +193,7 @@ export class PluginLifecycleManager {
   ) {
     if (previous?.installSource.type === 'builtin') return;
     if (previous && !hasPluginContractChanged(previous.manifest, next)) return;
-    // A new install may be replacing a retired registry entry. Clear any
-    // orphaned v2/legacy state instead of letting PluginStateStore revive it.
+    // A missing registration can come from either an uninstall or a retired runtime.
     await this.onContractChanged?.(previous, next);
   }
 
@@ -153,20 +204,27 @@ export class PluginLifecycleManager {
     await this.pluginManager.install([packageName], { isDev: false });
 
     const packageDir = path.join(this.pluginBaseDir, 'node_modules', packageName);
-    const { manifest, resolvedEntryPaths } =
-      await this.manifestResolver.resolveFromDirectory(packageDir);
+    const { manifest, resolvedEntryPaths } = await this.manifestResolver.resolveFromDirectory(
+      packageDir,
+      { allowTrustedNative: true }
+    );
     this.permissionManager.validateManifest(manifest);
     this.permissionManager.validateCompatibility(manifest);
     const approvedPermissions = input.approvedPermissions ?? [];
     this.permissionManager.validateApprovedPermissions(manifest, approvedPermissions);
 
-    await this.handleContractChange(this.registry.get(manifest.id), manifest);
+    const previous = this.registry.get(manifest.id);
+    const installSource: PluginInstallSource = { type: 'npm', value: packageName };
+    await this.chooseWorker?.(manifest, installSource, resolvedEntryPaths.worker);
+    if (this.registry.get(manifest.id) !== previous) throw new Error('PLUGIN_UPDATE_INSTALLATION_CHANGED');
+    if (previous) await this.beforeRuntimeReplacement?.(manifest.id);
+    await this.handleContractChange(previous, manifest);
 
     const record: InstalledPluginRecord = {
       manifest,
       enabled: false,
       status: 'resolved',
-      installSource: { type: 'npm', value: packageName },
+      installSource,
       resolvedEntryPaths,
       approvedPermissions,
       packageName,
@@ -186,19 +244,28 @@ export class PluginLifecycleManager {
       throw new Error(`Plugin path not found: ${normalizedPath}`);
     }
 
-    const { manifest, resolvedEntryPaths } =
-      await this.manifestResolver.resolveFromPath(normalizedPath);
+    const { manifest, resolvedEntryPaths } = await this.manifestResolver.resolveFromPath(
+      normalizedPath,
+      {
+        allowTrustedNative: true,
+      }
+    );
     this.permissionManager.validateManifest(manifest);
     this.permissionManager.validateCompatibility(manifest);
     const approvedPermissions = input.approvedPermissions ?? [];
     this.permissionManager.validateApprovedPermissions(manifest, approvedPermissions);
-    await this.handleContractChange(this.registry.get(manifest.id), manifest);
+    const previous = this.registry.get(manifest.id);
+    const installSource: PluginInstallSource = { type: 'local', value: normalizedPath };
+    await this.chooseWorker?.(manifest, installSource, resolvedEntryPaths.worker);
+    if (this.registry.get(manifest.id) !== previous) throw new Error('PLUGIN_UPDATE_INSTALLATION_CHANGED');
+    if (previous) await this.beforeRuntimeReplacement?.(manifest.id);
+    await this.handleContractChange(previous, manifest);
 
     const record: InstalledPluginRecord = {
       manifest,
       enabled: false,
       status: 'resolved',
-      installSource: { type: 'local', value: normalizedPath },
+      installSource,
       resolvedEntryPaths,
       approvedPermissions,
       localPath: normalizedPath,
@@ -207,6 +274,197 @@ export class PluginLifecycleManager {
     };
 
     return this.registry.upsert(record);
+  }
+
+  async updateLocal(
+    pluginId: string,
+    approvedPermissions?: PluginPermission[]
+  ): Promise<InstalledPluginRecord> {
+    const current = this.registry.get(pluginId);
+    if (!current || current.installSource.type !== 'local') {
+      throw new Error('Plugin ' + pluginId + ' is not a local directory installation');
+    }
+    const sourcePath = current.localPath ?? current.installSource.value;
+    if (!sourcePath) throw new Error('Plugin ' + pluginId + ' has no local source path');
+    const normalizedPath = path.resolve(sourcePath);
+    if (!(await fs.pathExists(normalizedPath))) {
+      throw new Error('Plugin path not found: ' + normalizedPath);
+    }
+
+    const { manifest, resolvedEntryPaths } = await this.manifestResolver.resolveFromPath(
+      normalizedPath,
+      { allowTrustedNative: true }
+    );
+    if (manifest.id !== pluginId) throw new Error('PLUGIN_UPDATE_ID_MISMATCH');
+    this.permissionManager.validateManifest(manifest);
+    this.permissionManager.validateCompatibility(manifest);
+    const nextPermissions =
+      approvedPermissions ??
+      current.approvedPermissions.filter((permission) => manifest.permissions.includes(permission));
+    this.permissionManager.validateApprovedPermissions(manifest, nextPermissions);
+    const installSource: PluginInstallSource = {
+      ...current.installSource,
+      value: normalizedPath,
+    };
+    await this.chooseWorker?.(manifest, installSource, resolvedEntryPaths.worker);
+    if (this.registry.get(pluginId) !== current) throw new Error('PLUGIN_UPDATE_INSTALLATION_CHANGED');
+    await this.beforeRuntimeReplacement?.(pluginId);
+    await this.handleContractChange(current, manifest);
+
+    return this.registry.upsert({
+      ...current,
+      manifest,
+      installSource,
+      resolvedEntryPaths,
+      approvedPermissions: nextPermissions,
+      localPath: normalizedPath,
+      enabled: current.enabled,
+      status: current.enabled ? 'resolved' : current.status,
+      error: undefined,
+    });
+  }
+
+  async inspectLocalPlugin(record: InstalledPluginRecord) {
+    const sourcePath = record.localPath ?? record.installSource.value;
+    if (!sourcePath) throw new Error('Plugin ' + record.manifest.id + ' has no local source path');
+    const normalizedPath = path.resolve(sourcePath);
+    const { manifest, resolvedEntryPaths } = await this.manifestResolver.resolveFromPath(
+      normalizedPath,
+      { allowTrustedNative: true }
+    );
+    this.permissionManager.validateManifest(manifest);
+    this.permissionManager.validateCompatibility(manifest);
+    return {
+      sourcePath: normalizedPath,
+      manifest,
+      resolvedEntryPaths,
+      changed:
+        !isDeepStrictEqual(record.manifest, manifest) ||
+        !isDeepStrictEqual(record.resolvedEntryPaths, resolvedEntryPaths),
+    };
+  }
+
+  private async verifyPackagedPrograms(root: string, manifest: PluginManifest) {
+    for (const [id, tool] of Object.entries(manifest.bundledProcesses ?? {})) {
+      for (const [platform, entry] of Object.entries(tool.platforms ?? {})) {
+        const hash = tool.sha256?.[platform as ProcessPlatform];
+        if (
+          !hash ||
+          !(await resolveBundledProcessExecutable(root, entry, hash, platform === 'node-service'))
+        )
+          throw new Error(`PLUGIN_ZIP_EXECUTABLE_INVALID: 插件包内程序校验失败 (${id})`);
+      }
+    }
+  }
+
+  async installFromZip(inputPath: string, reportProgress?: PluginInstallProgressReporter) {
+    if (typeof inputPath !== 'string' || !path.isAbsolute(inputPath))
+      throw new Error('PLUGIN_ZIP_FILE_REQUIRED: 请选择本地 ZIP 文件');
+    const source = path.normalize(inputPath);
+    await this.pluginPaths.initialize();
+    const staging = await fs.mkdtemp(path.join(this.pluginPaths.packages, '.zip-install-'));
+    try {
+      reportProgress?.({ phase: 'extracting', progress: 0.15 });
+      const { root, sha256 } = await unpackPluginZip(source, staging);
+      reportProgress?.({ phase: 'validating', progress: 0.5 });
+      const { manifest } = await this.manifestResolver.resolveFromDirectory(root, {
+        allowTrustedNative: true,
+      });
+      this.permissionManager.validateManifest(manifest);
+      this.permissionManager.validateCompatibility(manifest);
+      if (!isPluginZipPathSegment(manifest.id))
+        throw new Error('PLUGIN_ZIP_INVALID_ID: 插件 ID 不能用作安装目录');
+
+      await this.verifyPackagedPrograms(root, manifest);
+
+      const detached = await readPackageSignature(path.dirname(source));
+      const signature =
+        detached?.pluginId === manifest.id && detached.version === manifest.version
+          ? detached
+          : null;
+      const { verified, warning } = evaluatePackageSignaturePolicy(
+        this.signaturePolicy(),
+        signature,
+        sha256
+      );
+      return await this.commitZipInstall(
+        manifest,
+        root,
+        source,
+        { sha256, signatureVerified: verified, signatureWarning: warning },
+        reportProgress
+      );
+    } finally {
+      await fs.remove(staging).catch((error: unknown) => {
+        console.warn('[plugin-host] ZIP staging cleanup failed', error);
+      });
+    }
+  }
+
+  private async commitZipInstall(
+    manifest: PluginManifest,
+    extracted: string,
+    source: string,
+    archive: NonNullable<PluginInstallSource['archive']>,
+    reportProgress?: PluginInstallProgressReporter
+  ) {
+    const id = manifest.id;
+    if (this.installing.has(id)) throw new Error('PLUGIN_INSTALL_IN_PROGRESS');
+    const previous = this.registry.get(id);
+    if (previous?.installSource.type === 'marketplace' || previous?.installSource.type === 'builtin')
+      throw new Error('PLUGIN_INSTALL_SOURCE_CONFLICT: 请从现有插件的来源更新');
+
+    this.installing.add(id);
+    const destination = this.pluginPaths.packageVersion(id, 'zip-' + randomUUID());
+    let moved = false;
+    let installed = false;
+    try {
+      const installSource: PluginInstallSource = { type: 'zip', value: source, archive };
+      const worker = manifest.entry.worker && path.resolve(extracted, manifest.entry.worker);
+      await this.chooseWorker?.(manifest, installSource, worker);
+      if (this.registry.get(id) !== previous) throw new Error('PLUGIN_UPDATE_INSTALLATION_CHANGED');
+      await fs.ensureDir(path.dirname(destination));
+      await fs.rename(extracted, destination);
+      moved = true;
+      const resolvedEntryPaths = await this.manifestResolver.resolveEntryPaths(destination, manifest);
+      if (previous) await this.beforeRuntimeReplacement?.(id);
+      await this.handleContractChange(previous, manifest);
+      if (this.registry.get(id) !== previous) throw new Error('PLUGIN_UPDATE_INSTALLATION_CHANGED');
+      reportProgress?.({ phase: 'registering', progress: 0.9, pluginId: id });
+      const timestamp = nowIso();
+      const record = await this.registry.upsert({
+        manifest,
+        enabled: false,
+        status: 'resolved',
+        installSource,
+        resolvedEntryPaths,
+        approvedPermissions: [],
+        localPath: destination,
+        packageSha256: archive.sha256,
+        signatureVerified: archive.signatureVerified,
+        signatureWarning: archive.signatureWarning,
+        installedAt: previous?.installedAt ?? timestamp,
+        updatedAt: timestamp,
+      });
+      installed = true;
+      const old = previous?.installSource.type === 'zip' ? previous.localPath : undefined;
+      if (
+        old &&
+        path.dirname(old) === path.dirname(destination) &&
+        /^zip-[a-f0-9-]+$/.test(path.basename(old))
+      )
+        await fs.remove(old).catch((error: unknown) => {
+          console.warn('[plugin-host] ZIP version cleanup failed', error);
+        });
+      reportProgress?.({ phase: 'completed', progress: 1, pluginId: id });
+      return record;
+    } finally {
+      if (moved && !installed)
+        await fs.remove(destination).catch((error: unknown) => {
+          console.warn('[plugin-host] ZIP version cleanup failed', error);
+        });
+      this.installing.delete(id);
+    }
   }
 
   async restoreWorkerEntry(record: InstalledPluginRecord): Promise<InstalledPluginRecord> {
@@ -222,7 +480,7 @@ export class PluginLifecycleManager {
       if (!name) throw new Error(`PLUGIN_INSTALL_SOURCE_INVALID: ${manifest.id}`);
       root = path.join(this.pluginBaseDir, 'node_modules', name);
     } else {
-      const source = record.localPath ?? installSource.value;
+      const source = record.localPath ?? (installSource.type === 'zip' ? undefined : installSource.value);
       if (!source || !path.isAbsolute(source)) {
         throw new Error(`PLUGIN_INSTALL_SOURCE_INVALID: ${manifest.id}`);
       }
@@ -262,21 +520,55 @@ export class PluginLifecycleManager {
   ): Promise<InstalledPluginRecord> {
     const expected = input.expected;
     const requested = input.approvedPermissions?.slice();
-    const tempDir = await this.pluginPaths.createTemp('guyantools-plugin-git-');
+    if (
+      expected?.packageUrl !== undefined &&
+      (!input.marketplaceId || !expected[recheckMarketplaceInstall])
+    )
+      throw new Error('PLUGIN_MARKETPLACE_SOURCE_CONFLICT');
+    const tempDir = await this.pluginPaths.createTemp('guyantools-plugin-install-');
+    let installingId: string | undefined;
     try {
-      reportProgress?.({ phase: 'cloning', progress: 0.2 });
-      const result = await this.gitInstaller.install({
-        url: input.url,
-        ref: input.ref,
-        refType: input.refType,
-        destination: tempDir,
-      });
+      const download = expected?.packageUrl !== undefined;
+      reportProgress?.({ phase: download ? 'downloading' : 'cloning', progress: 0.1 });
+      const result = download
+        ? await downloadMarketplacePackage(
+            { ...expected, repository: input.url, ref: input.ref, refType: input.refType },
+            tempDir,
+            (fraction) =>
+              reportProgress?.({
+                phase: fraction === 1 ? 'extracting' : 'downloading',
+                progress: 0.1 + fraction * 0.32,
+                pluginId: expected.id,
+              }),
+            this.downloads.signal
+          )
+        : {
+            root: tempDir,
+            ...(await this.gitInstaller.install({
+              url: input.url,
+              ref: input.ref,
+              refType: input.refType,
+              destination: tempDir,
+            })),
+          };
       reportProgress?.({ phase: 'validating', progress: 0.5 });
-      const { manifest } = await this.manifestResolver.resolveFromDirectory(tempDir);
+      const { manifest, resolvedEntryPaths } = await this.manifestResolver.resolveFromDirectory(
+        result.root,
+        {
+          allowTrustedNative: true,
+        }
+      );
       this.permissionManager.validateManifest(manifest);
       this.permissionManager.validateCompatibility(manifest);
       validateMarketplaceSummary(manifest, result.resolvedCommit, expected, result.packageSha256);
+      if (!isPluginZipPathSegment(manifest.id)) throw new Error('PLUGIN_INSTALL_INVALID_ID');
+      if (download) await this.verifyPackagedPrograms(result.root, manifest);
+      if (this.installing.has(manifest.id)) throw new Error('PLUGIN_INSTALL_IN_PROGRESS');
+      installingId = manifest.id;
+      this.installing.add(installingId);
       const existing = this.registry.get(manifest.id);
+      if (existing?.installSource.type === 'builtin')
+        throw new Error('PLUGIN_INSTALL_SOURCE_CONFLICT');
       if (
         existing?.installSource.type === 'marketplace' &&
         (!expected?.[recheckMarketplaceInstall] ||
@@ -286,7 +578,16 @@ export class PluginLifecycleManager {
       }
       if (input.marketplaceId && !expected)
         throw new Error('PLUGIN_CATALOG_MISMATCH: missing marketplace pin');
-      const signature = await readPackageSignature(tempDir);
+      const signature = download
+        ? expected.signature
+          ? {
+              ...expected.signature,
+              pluginId: manifest.id,
+              version: manifest.version,
+              packageSha256: result.packageSha256,
+            }
+          : null
+        : await readPackageSignature(result.root);
       const signatureResult = evaluatePackageSignaturePolicy(
         this.signaturePolicy(),
         signature,
@@ -302,58 +603,70 @@ export class PluginLifecycleManager {
         ) ??
         [];
       this.permissionManager.validateApprovedPermissions(manifest, approvedPermissions);
-      const versionPath = this.pluginPaths.packageVersion(manifest.id, result.resolvedCommit);
-      await fs.ensureDir(path.dirname(versionPath));
-      if (!(await fs.pathExists(versionPath))) {
-        await fs.copy(tempDir, versionPath, { dereference: true });
+      const installSource: PluginInstallSource = {
+        type: input.marketplaceId ? 'marketplace' : 'git',
+        ...(input.marketplaceId && { marketplaceId: input.marketplaceId, pluginId: manifest.id }),
+        url: input.url,
+        ref: input.ref,
+        refType: input.refType,
+        resolvedCommit: result.resolvedCommit,
+        ...(download && {
+          archive: {
+            sha256: result.packageSha256,
+            signatureVerified: signatureResult.verified,
+            signatureWarning: signatureResult.warning,
+          },
+        }),
+      };
+      await this.chooseWorker?.(manifest, installSource, resolvedEntryPaths.worker);
+      if (!download) {
+        const versionPath = this.pluginPaths.packageVersion(manifest.id, result.resolvedCommit);
+        await fs.ensureDir(path.dirname(versionPath));
+        if (!(await fs.pathExists(versionPath))) {
+          await fs.copy(result.root, versionPath, { dereference: true });
+        }
       }
       await expected?.[recheckMarketplaceInstall]?.(approvedPermissions);
       if (updating && this.registry.get(manifest.id) !== updating)
         throw new Error('PLUGIN_UPDATE_INSTALLATION_CHANGED');
       reportProgress?.({ phase: 'activating', progress: 0.75, pluginId: manifest.id });
       // A cached directory can differ from the checkout whose commit and digest were verified.
-      const activated = await this.pluginPaths.activate(manifest.id, tempDir);
-      const activatedManifest = await this.manifestResolver.resolveFromDirectory(
-        activated.destination
+      if (this.registry.get(manifest.id) !== existing)
+        throw new Error('PLUGIN_UPDATE_INSTALLATION_CHANGED');
+      if (existing) await this.beforeRuntimeReplacement?.(manifest.id, installSource);
+      const record = await this.pluginPaths.activate(
+        manifest.id,
+        result.root,
+        async (destination) => {
+          const activated = await this.manifestResolver.resolveFromDirectory(destination, {
+            allowTrustedNative: true,
+          });
+          if (!isDeepStrictEqual(activated.manifest, manifest))
+            throw new Error('PLUGIN_UPDATE_INSTALLATION_CHANGED');
+          await expected?.[recheckMarketplaceInstall]?.(approvedPermissions);
+          // Keep settings during a confirmed switch or marketplace upgrade. Recheck grants separately.
+          if (!download || !existing) await this.handleContractChange(existing, activated.manifest);
+          const timestamp = nowIso();
+          reportProgress?.({ phase: 'registering', progress: 0.9, pluginId: manifest.id });
+          return this.registry.upsert({
+            manifest: activated.manifest,
+            enabled: false,
+            status: 'resolved',
+            installSource,
+            resolvedEntryPaths: activated.resolvedEntryPaths,
+            approvedPermissions,
+            packageSha256: result.packageSha256,
+            signatureVerified: signatureResult.verified,
+            signatureWarning: signatureResult.warning,
+            installedAt: existing?.installedAt ?? timestamp,
+            updatedAt: timestamp,
+          });
+        }
       );
-      await this.handleContractChange(
-        this.registry.get(activatedManifest.manifest.id),
-        activatedManifest.manifest
-      );
-      const timestamp = nowIso();
-      reportProgress?.({ phase: 'registering', progress: 0.9, pluginId: manifest.id });
-      const record = await this.registry.upsert({
-        manifest: activatedManifest.manifest,
-        enabled: false,
-        status: 'resolved',
-        installSource: input.marketplaceId
-          ? {
-              type: 'marketplace',
-              marketplaceId: input.marketplaceId,
-              pluginId: manifest.id,
-              url: input.url,
-              ref: input.ref,
-              refType: input.refType,
-              resolvedCommit: result.resolvedCommit,
-            }
-          : {
-              type: 'git',
-              url: input.url,
-              ref: input.ref,
-              refType: input.refType,
-              resolvedCommit: result.resolvedCommit,
-            },
-        resolvedEntryPaths: activatedManifest.resolvedEntryPaths,
-        approvedPermissions,
-        packageSha256: result.packageSha256,
-        signatureVerified: signatureResult.verified,
-        signatureWarning: signatureResult.warning,
-        installedAt: timestamp,
-        updatedAt: timestamp,
-      });
       reportProgress?.({ phase: 'completed', progress: 1, pluginId: manifest.id });
       return record;
     } finally {
+      if (installingId) this.installing.delete(installingId);
       await fs.remove(tempDir);
     }
   }
@@ -395,8 +708,10 @@ export class PluginLifecycleManager {
     const previousPath = `${this.pluginPaths.currentPath(pluginId)}.previous`;
     if (!(await fs.pathExists(previousPath)))
       throw new Error(`Plugin ${pluginId} has no previous version`);
-    const { manifest, resolvedEntryPaths } =
-      await this.manifestResolver.resolveFromDirectory(previousPath);
+    const { manifest, resolvedEntryPaths } = await this.manifestResolver.resolveFromDirectory(
+      previousPath,
+      { allowTrustedNative: true }
+    );
     if (manifest.id !== pluginId) throw new Error('PLUGIN_ROLLBACK_ID_MISMATCH');
     this.permissionManager.validateManifest(manifest);
     this.permissionManager.validateCompatibility(manifest);
@@ -404,36 +719,48 @@ export class PluginLifecycleManager {
       manifest.permissions.includes(permission)
     );
     this.permissionManager.validateApprovedPermissions(manifest, approvedPermissions);
-    // Check ownership, grants, backend availability and the actual bytes before replacing the current tree.
+    const installSource: PluginInstallSource = {
+      ...current.installSource,
+      resolvedCommit: undefined,
+      archive: undefined,
+      workerConsent: undefined,
+    };
+    await this.chooseWorker?.(manifest, installSource, resolvedEntryPaths.worker);
+    if (this.registry.get(pluginId) !== current) throw new Error('PLUGIN_UPDATE_INSTALLATION_CHANGED');
     await beforeActivate({
       ...current,
+      installSource,
       manifest,
       resolvedEntryPaths,
       approvedPermissions,
       packageSha256: undefined,
       signatureVerified: false,
     });
-    const activated = await this.pluginPaths.activate(pluginId, previousPath);
-    const resolved = await this.manifestResolver.resolveFromDirectory(activated.destination);
-    await this.handleContractChange(current, resolved.manifest);
-    return this.registry.upsert({
-      ...current,
-      manifest: resolved.manifest,
-      approvedPermissions,
-      // The previous directory has no recorded commit or digest of its own.
-      installSource: { ...current.installSource, resolvedCommit: undefined },
-      packageSha256: undefined,
-      signatureVerified: false,
-      signatureWarning: undefined,
-      resolvedEntryPaths: resolved.resolvedEntryPaths,
-      status: 'disabled',
-      enabled: false,
+    return this.pluginPaths.activate(pluginId, previousPath, async (destination) => {
+      const resolved = await this.manifestResolver.resolveFromDirectory(destination, {
+        allowTrustedNative: true,
+      });
+      if (current.installSource.type !== 'marketplace')
+        await this.handleContractChange(current, resolved.manifest);
+      return this.registry.upsert({
+        ...current,
+        manifest: resolved.manifest,
+        approvedPermissions,
+        // The previous directory has no recorded commit or digest of its own.
+        installSource,
+        packageSha256: undefined,
+        signatureVerified: false,
+        signatureWarning: undefined,
+        resolvedEntryPaths: resolved.resolvedEntryPaths,
+        status: 'disabled',
+        enabled: false,
+      });
     });
   }
 
-  async uninstall(pluginId: string) {
+  async uninstall(pluginId: string, retention: PluginStateRetention = 'remove') {
     await this.disable(pluginId);
-    await this.pluginPaths.remove(pluginId);
+    await this.pluginPaths.remove(pluginId, retention);
     await this.registry.remove(pluginId);
   }
 

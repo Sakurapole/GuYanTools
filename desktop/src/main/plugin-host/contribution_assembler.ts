@@ -1,4 +1,11 @@
-import { validateRemoteWidgetRuntime, validateWidgetContributions } from '@guyantools/plugin-sdk';
+import {
+  validateRemoteWidgetRuntime,
+  validateCommandBindings,
+  validateWidgetContributions,
+  validateStartupAnimationContributions,
+  validateDesktopWidgetContributions,
+} from '@guyantools/plugin-sdk';
+import path from 'node:path';
 import type {
   InstalledPluginRecord,
   PluginBackgroundTaskContribution,
@@ -8,8 +15,16 @@ import type {
   PluginShortcutContribution,
   PluginKnowledgeEditorDescriptor,
   PluginWindowContribution,
+  PluginTrayContribution,
+  PluginSplashAnimationDescriptor,
+  PluginSplashAnimationSourceDescriptor,
 } from '../../contracts/plugin_host';
 import { getPluginPageRoutePath, isEmbeddedOnlyPluginPage } from '../../contracts/plugin_host';
+import {
+  browserContributionPermissions,
+  type BrowserActionEntry,
+  type BrowserContribution,
+} from '@guyantools/plugin-sdk';
 
 export interface QualifiedPluginContribution<T> {
   pluginId: string;
@@ -85,6 +100,53 @@ export class PluginContributionAssembler {
     });
   }
 
+  listDesktopWidgets(records: InstalledPluginRecord[]) {
+    return records.flatMap((record) => {
+      const { manifest, approvedPermissions } = record;
+      // The built-in engine hosts components. Only separate installations contribute them.
+      if (record.installSource.type === 'builtin') return [];
+      if (!this.isEnabled(record) || !approvedPermissions.includes('ui.contribute')) return [];
+      try {
+        validateDesktopWidgetContributions(
+          manifest.contributes.desktopWidgets,
+          manifest.permissions,
+          manifest.nativeUi?.windows,
+          manifest.id,
+          manifest.contributes.commands
+        );
+      } catch {
+        return [];
+      }
+      return (manifest.contributes.desktopWidgets ?? [])
+        .filter((item) => {
+          if (
+            item.render === 'native' ||
+            (item.render === 'card' && manifest.runtime === 'native-ui')
+          )
+            return (
+              manifest.runtime === 'native-ui' &&
+              manifest.trustLevel === 'trusted' &&
+              (!(item.dataCommandId || item.actionId) ||
+                approvedPermissions.includes('commands.execute')) &&
+              approvedPermissions.includes('ui.native-window')
+            );
+          return (
+            manifest.runtime === 'worker' &&
+            manifest.trustLevel === 'sandboxed' &&
+            manifest.workerRuntime === 'pooled' &&
+            manifest.executionApiVersion === 1 &&
+            (!(item.dataCommandId || item.actionId) ||
+              approvedPermissions.includes('commands.execute'))
+          );
+        })
+        .map((contribution) => ({
+          pluginId: manifest.id,
+          pluginName: manifest.displayName || manifest.name,
+          contribution,
+        }));
+    });
+  }
+
   listCommands(
     records: InstalledPluginRecord[]
   ): QualifiedPluginContribution<PluginCommandContribution>[] {
@@ -116,6 +178,37 @@ export class PluginContributionAssembler {
     records: InstalledPluginRecord[]
   ): QualifiedPluginContribution<PluginMenuContribution>[] {
     return this.collect(records, (record) => record.manifest.contributes.menus ?? []);
+  }
+
+  listTray(
+    records: InstalledPluginRecord[]
+  ): Array<QualifiedPluginContribution<PluginTrayContribution> & { pluginName: string }> {
+    return records.flatMap((record) => {
+      const { manifest, approvedPermissions } = record;
+      if (
+        !this.isEnabled(record) ||
+        !approvedPermissions.includes('ui.tray') ||
+        !approvedPermissions.includes('commands.execute')
+      )
+        return [];
+      const contribution = manifest.contributes.tray;
+      if (!contribution) return [];
+      try {
+        validateCommandBindings(manifest.id, manifest.permissions, {
+          commands: manifest.contributes.commands,
+          tray: contribution,
+        });
+      } catch {
+        return [];
+      }
+      return [
+        {
+          pluginId: manifest.id,
+          pluginName: manifest.displayName || manifest.name,
+          contribution,
+        },
+      ];
+    });
   }
 
   listShortcuts(
@@ -151,17 +244,88 @@ export class PluginContributionAssembler {
     return result.sort((a, b) => a.title.localeCompare(b.title));
   }
 
+  listSplashAnimationSources(
+    records: InstalledPluginRecord[]
+  ): PluginSplashAnimationSourceDescriptor[] {
+    return records.flatMap((record) => {
+      if (!this.isEnabled(record) || !record.approvedPermissions.includes('ui.contribute'))
+        return [];
+      try {
+        validateStartupAnimationContributions(
+          record.manifest.contributes.splashAnimations,
+          record.manifest.id,
+          record.manifest.permissions,
+          record.manifest.contributes.pages
+        );
+      } catch {
+        return [];
+      }
+      return (record.manifest.contributes.splashAnimations ?? []).flatMap((contribution) => {
+        const entryPath = contribution.entry
+          ? record.resolvedEntryPaths.splashAnimations?.[contribution.id]
+          : undefined;
+        const rootPath = contribution.entry
+          ? resolveContributionRoot(entryPath, contribution.entry)
+          : undefined;
+        if (!entryPath || !rootPath) return [];
+        if (contribution.editable && !record.approvedPermissions.includes('storage.self'))
+          return [];
+        return [
+          {
+            ...contribution,
+            pluginId: record.manifest.id,
+            pluginName: record.manifest.displayName || record.manifest.name,
+            entryPath,
+            rootPath,
+          },
+        ];
+      });
+    });
+  }
+
+  listSplashAnimations(records: InstalledPluginRecord[]): PluginSplashAnimationDescriptor[] {
+    return this.listSplashAnimationSources(records).map(
+      ({ entryPath: _entryPath, rootPath: _rootPath, ...descriptor }) => descriptor
+    );
+  }
+
   listAll(records: InstalledPluginRecord[]) {
     return {
       pages: this.listPages(records),
       windows: this.listWindows(records),
       widgets: this.listWidgets(records),
+      desktopWidgets: this.listDesktopWidgets(records),
       commands: this.listCommands(records),
       menus: this.listMenus(records),
+      tray: this.listTray(records),
       shortcuts: this.listShortcuts(records),
       backgroundTasks: this.listBackgroundTasks(records),
       knowledgeEditors: this.listKnowledgeEditors(records),
+      browser: this.listBrowser(records),
+      splashAnimations: this.listSplashAnimations(records),
     };
+  }
+
+  listBrowser(records: InstalledPluginRecord[]): BrowserActionEntry[] {
+    return records.flatMap((record) => {
+      const { manifest, approvedPermissions } = record;
+      if (!this.isEnabled(record) || !approvedPermissions.includes('commands.execute')) return [];
+      const commands = new Set(manifest.contributes.commands?.map((command) => command.id));
+      return (manifest.contributes.browser ?? [])
+        .filter(
+          (entry: BrowserContribution) =>
+            commands.has(entry.commandId) &&
+            browserContributionPermissions(entry).every((permission) =>
+              approvedPermissions.includes(permission as any)
+            )
+        )
+        .map((entry) => ({
+          ...entry,
+          bindingId: `${manifest.id}:${entry.id}`,
+          pluginId: manifest.id,
+          pluginName: manifest.displayName || manifest.name,
+        }));
+    });
   }
 
   private collect<T>(
@@ -177,4 +341,13 @@ export class PluginContributionAssembler {
     }
     return result;
   }
+}
+
+function resolveContributionRoot(entryPath: string | undefined, relativeEntry: string | undefined) {
+  if (!entryPath || !relativeEntry) return undefined;
+  let root = entryPath;
+  for (const _segment of relativeEntry.replaceAll('\\', '/').split('/').filter(Boolean)) {
+    root = path.dirname(root);
+  }
+  return root;
 }

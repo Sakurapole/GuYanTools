@@ -4,6 +4,7 @@ import fs from 'fs-extra';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { InstalledPluginRecord, PluginManifest } from '@/contracts/plugin_host';
 import { hasPluginContractChanged, PluginLifecycleManager } from './lifecycle_manager';
+import { PluginPaths } from './plugin_paths';
 
 function manifest(overrides: Partial<PluginManifest> = {}): PluginManifest {
   return {
@@ -40,7 +41,11 @@ function record(nextManifest = manifest(), installSource: InstalledPluginRecord[
   };
 }
 
-function setup(existing: InstalledPluginRecord | undefined, onContractChanged = vi.fn(async () => undefined)) {
+function setup(
+  existing: InstalledPluginRecord | undefined,
+  onContractChanged = vi.fn(async () => undefined),
+  pluginPaths?: PluginPaths
+) {
   const records = new Map(existing ? [[existing.manifest.id, existing]] : []);
   const registry = {
     get: vi.fn((id: string) => records.get(id)),
@@ -48,6 +53,8 @@ function setup(existing: InstalledPluginRecord | undefined, onContractChanged = 
       records.set(next.manifest.id, next);
       return next;
     }),
+    updateStatus: vi.fn(async () => undefined),
+    remove: vi.fn(async (id: string) => records.delete(id)),
   };
   const manifestResolver = { resolveFromPath: vi.fn() };
   const permissionManager = {
@@ -61,7 +68,7 @@ function setup(existing: InstalledPluginRecord | undefined, onContractChanged = 
     permissionManager as any,
     {} as any,
     path.join(os.tmpdir(), 'guyantools-lifecycle-test-packages'),
-    undefined,
+    pluginPaths,
     undefined,
     undefined,
     onContractChanged
@@ -75,7 +82,7 @@ describe('plugin contract state reset', () => {
     await Promise.all(tempRoots.splice(0).map((root) => fs.remove(root)));
   });
 
-  it.each([
+  it.each<[string, Partial<PluginManifest>]>([
     ['version', { version: '2.0.0' }],
     ['runtime', { runtime: 'hybrid' }],
     ['workerRuntime', { workerRuntime: 'browser' }],
@@ -123,6 +130,32 @@ describe('plugin contract state reset', () => {
     expect(registry.upsert).toHaveBeenCalledOnce();
   });
 
+  it('updates a local directory in place and preserves valid grants', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'guyantools-local-plugin-'));
+    tempRoots.push(root);
+    const previous = {
+      ...record(manifest({ permissions: ['storage.self'] }), { type: 'local', value: root }),
+      localPath: root,
+      resolvedEntryPaths: { worker: path.join(root, 'dist/worker.js') },
+      approvedPermissions: ['storage.self'] as const,
+    } as InstalledPluginRecord;
+    const next = manifest({ version: '2.0.0', permissions: ['storage.self'] });
+    const { manager, manifestResolver, registry, onContractChanged } = setup(previous);
+    manifestResolver.resolveFromPath.mockResolvedValue({
+      manifest: next,
+      resolvedEntryPaths: { worker: path.join(root, 'dist/worker.js') },
+    });
+
+    const updated = await manager.updateLocal(previous.manifest.id);
+
+    expect(updated.enabled).toBe(true);
+    expect(updated.manifest.version).toBe('2.0.0');
+    expect(updated.approvedPermissions).toEqual(['storage.self']);
+    expect(updated.localPath).toBe(root);
+    expect(registry.upsert).toHaveBeenCalledOnce();
+    expect(onContractChanged).toHaveBeenCalledWith(previous, next);
+  });
+
   it('does not reset state for permission-only changes or builtin records', async () => {
     const localPrevious = record();
     const localSetup = setup(localPrevious);
@@ -146,4 +179,27 @@ describe('plugin contract state reset', () => {
     expect(localSetup.onContractChanged).not.toHaveBeenCalled();
     expect(builtinSetup.onContractChanged).not.toHaveBeenCalled();
   });
+
+  it.each(['keep', 'remove'] as const)(
+    'applies %s to private files on uninstall',
+    async (retention) => {
+      const plugin = record();
+      const id = plugin.manifest.id;
+      const root = await fs.mkdtemp(path.join(os.tmpdir(), 'guyantools-uninstall-'));
+      tempRoots.push(root);
+      const paths = new PluginPaths(root);
+      const { manager, registry } = setup(plugin, undefined, paths);
+      const worker = path.join(paths.currentPath(id), plugin.manifest.entry.worker!);
+      const privateFile = path.join(paths.dataPath(id), 'state.json');
+      const cacheFile = path.join(paths.cachePath(id), 'cached.json');
+      await Promise.all([worker, privateFile, cacheFile].map((file) => fs.outputFile(file, '{}')));
+
+      await manager.uninstall(id, retention);
+
+      expect(registry.get(id)).toBeUndefined();
+      expect(await fs.pathExists(worker)).toBe(false);
+      expect(await fs.pathExists(privateFile)).toBe(retention === 'keep');
+      expect(await fs.pathExists(cacheFile)).toBe(retention === 'keep');
+    }
+  );
 });

@@ -1,6 +1,7 @@
 import fs from 'fs-extra';
 import os from 'node:os';
 import path from 'node:path';
+import type { PluginStateRetention } from '@/contracts/plugin_state_management';
 
 export class PluginPaths {
   readonly root: string;
@@ -54,34 +55,60 @@ export class PluginPaths {
     return fs.mkdtemp(path.join(os.tmpdir(), prefix));
   }
 
-  async activate(pluginId: string, sourcePath: string) {
+  async activate<T>(
+    pluginId: string,
+    sourcePath: string,
+    register: (destination: string) => Promise<T>
+  ): Promise<T> {
     await this.initialize();
     const destination = this.currentPath(pluginId);
     const staging = await fs.mkdtemp(path.join(this.current, `.${pluginId}.`));
-    await fs.copy(sourcePath, staging, { dereference: true });
+    const incoming = path.join(staging, 'incoming');
+    const saved = path.join(staging, 'saved');
     const previous = `${destination}.previous`;
-    await fs.remove(previous);
-    if (await fs.pathExists(destination)) {
-      await fs.rename(destination, previous);
-    }
+    let savedPrevious = false;
+    let moved = false;
+    let replaced = false;
     try {
-      await fs.rename(staging, destination);
+      await fs.copy(sourcePath, incoming, { dereference: true });
+      if (await fs.pathExists(previous)) {
+        await fs.rename(previous, saved);
+        savedPrevious = true;
+      }
+      if (await fs.pathExists(destination)) {
+        await fs.rename(destination, previous);
+        moved = true;
+      }
+      await fs.rename(incoming, destination);
+      replaced = true;
+      const record = await register(destination);
+      savedPrevious = false;
+      return record;
     } catch (error) {
-      if ((await fs.pathExists(previous)) && !(await fs.pathExists(destination))) {
-        await fs.rename(previous, destination);
+      if (replaced) await fs.rename(destination, incoming);
+      if (moved) await fs.rename(previous, destination);
+      if (savedPrevious) {
+        await fs.rename(saved, previous);
+        savedPrevious = false;
       }
       throw error;
+    } finally {
+      // Keep the recovery copy if Windows refused to restore a locked directory.
+      if (!savedPrevious)
+        await fs.remove(staging).catch((error: unknown) => {
+          console.warn('[plugin-host] Failed to remove activation staging', error);
+        });
     }
-    return { destination, previous: (await fs.pathExists(previous)) ? previous : undefined };
   }
 
-  async remove(pluginId: string) {
+  async remove(pluginId: string, retention: PluginStateRetention) {
     await Promise.all([
       fs.remove(this.currentPath(pluginId)),
       fs.remove(path.join(this.packages, pluginId)),
-      fs.remove(this.dataPath(pluginId)),
-      fs.remove(this.cachePath(pluginId)),
       fs.remove(this.logsPath(pluginId)),
+      ...(retention === 'remove'
+        ? [fs.remove(this.dataPath(pluginId)), fs.remove(this.cachePath(pluginId))]
+        : []),
     ]);
   }
 }

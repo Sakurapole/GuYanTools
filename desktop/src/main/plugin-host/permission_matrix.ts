@@ -30,16 +30,35 @@ export const PLUGIN_PERMISSION_META: readonly PluginPermissionMeta[] = [
     description: '在应用内注册页面、组件或命令入口',
   },
   {
+    permission: 'ui.main-window',
+    tier: 'elevated',
+    title: '在主窗口显示交互内容',
+    description:
+      '允许插件在主窗口右下角显示按钮或控件，并接收你在这些控件上的操作。可在插件设置中逐项隐藏。',
+  },
+  {
+    permission: 'ui.tray',
+    tier: 'default',
+    title: '托盘菜单贡献',
+    description: '在系统托盘菜单中注册受限的菜单、子菜单和设置卡片',
+  },
+  {
     permission: 'ui.native-window',
-    tier: 'builtin',
+    tier: 'elevated',
     title: '运行原生窗口',
-    description: '仅允许受宿主信任的内置 Rust 原生窗口进程创建声明的窗口',
+    description: '允许插件以当前用户身份运行原生程序，程序可以访问系统资源',
   },
   {
     permission: 'process.execute',
     tier: 'elevated',
-    title: '运行插件包内 EXE',
-    description: '在用户确认后运行插件包声明的外部工具；该程序以当前用户身份执行',
+    title: '运行插件包内程序',
+    description: '以当前用户身份运行已声明的外部工具或本机服务，程序可访问系统资源',
+  },
+  {
+    permission: 'native.execute',
+    tier: 'elevated',
+    title: '运行插件原生核心',
+    description: '允许插件加载经审核的 Rust、C++ 或其他语言原生核心进程',
   },
   {
     permission: 'observability.logs',
@@ -54,10 +73,82 @@ export const PLUGIN_PERMISSION_META: readonly PluginPermissionMeta[] = [
     description: '发起受限制的 HTTP(S) 请求，禁止访问本机与内网地址',
   },
   {
+    permission: 'browser.page.read',
+    tier: 'default',
+    title: '读取浏览器页面信息',
+    description: '允许浏览器扩展向插件传递当前页面 URL 和标题',
+  },
+  {
+    permission: 'ssh.profiles.read',
+    tier: 'default',
+    title: '读取 SSH 配置摘要',
+    description: '读取已保存 SSH 配置的连接元数据，不包含密码、私钥或证书内容',
+  },
+  {
+    permission: 'ssh.sessions.read',
+    tier: 'default',
+    title: '读取 SSH 会话状态',
+    description: '读取 SSH 会话的连接状态和受限输出摘要',
+  },
+  {
+    permission: 'ssh.sessions.control',
+    tier: 'elevated',
+    title: '控制插件创建的 SSH 会话',
+    description: '连接、断开和调整由插件创建的 SSH 会话，不允许读取凭据或控制其他插件的会话',
+  },
+  {
+    permission: 'ssh.sessions.io',
+    tier: 'elevated',
+    title: '向 SSH 会话读写终端数据',
+    description: '读取受限终端输出并发送受长度限制的输入数据',
+  },
+  {
+    permission: 'browser.selection.read',
+    tier: 'default',
+    title: '读取浏览器选区',
+    description: '允许浏览器扩展向插件传递用户主动选择的文本',
+  },
+  {
+    permission: 'browser.link.read',
+    tier: 'default',
+    title: '读取浏览器链接',
+    description: '允许浏览器扩展向插件传递用户主动选择的链接地址',
+  },
+  {
+    permission: 'browser.downloads.read',
+    tier: 'elevated',
+    title: '读取浏览器下载信息',
+    description: '允许插件读取符合条件的浏览器下载元数据',
+  },
+  {
+    permission: 'browser.downloads.takeover',
+    tier: 'elevated',
+    title: '接管浏览器下载',
+    description: '允许插件暂停并接管符合条件的浏览器下载任务',
+  },
+  {
+    permission: 'network.unrestricted',
+    tier: 'elevated',
+    title: '允许所有网络连接',
+    description: '允许连接任意 HTTP(S) 地址，包括本机、局域网和代理合成地址，无需配置白名单',
+  },
+  {
     permission: 'navigation.open',
     tier: 'default',
     title: '打开应用页面',
     description: '打开应用内的指定页面',
+  },
+  {
+    permission: 'desktop.instances.manage',
+    tier: 'elevated',
+    title: '管理自己的桌面组件',
+    description: '允许插件在当前工作区固定、移动、调整或移除自己的桌面组件',
+  },
+  {
+    permission: 'system.metrics.read',
+    tier: 'elevated',
+    title: '读取系统资源用量',
+    description: '读取整机 CPU 和内存使用率，不含进程列表、应用名称或设备信息',
   },
   {
     permission: 'system.notifications',
@@ -216,6 +307,36 @@ export const PLUGIN_PERMISSION_META: readonly PluginPermissionMeta[] = [
     description: '重启设备，可能进入刷机模式，请谨慎授予',
   },
   {
+    permission: 'ftp.profiles.read',
+    tier: 'elevated',
+    title: '读取 FTP 配置',
+    description: '读取已保存的 FTP/SFTP 连接摘要，不包含密码或私钥',
+  },
+  {
+    permission: 'ftp.sessions.read',
+    tier: 'elevated',
+    title: '读取 FTP 会话',
+    description: '读取本插件创建的 FTP/SFTP 会话状态',
+  },
+  {
+    permission: 'ftp.sessions.connect',
+    tier: 'elevated',
+    title: '连接 FTP',
+    description: '使用用户选择的已保存 FTP/SFTP 配置创建会话',
+  },
+  {
+    permission: 'ftp.directories.read',
+    tier: 'elevated',
+    title: '读取远程目录',
+    description: '列出本插件会话中的远程目录和文件元数据',
+  },
+  {
+    permission: 'ftp.transfers.create',
+    tier: 'elevated',
+    title: '创建 FTP 传输',
+    description: '在用户授权的本地目录与远程会话之间创建单向文件传输',
+  },
+  {
     permission: 'data.user.read',
     tier: 'elevated',
     title: '读取用户资料',
@@ -226,6 +347,30 @@ export const PLUGIN_PERMISSION_META: readonly PluginPermissionMeta[] = [
     tier: 'elevated',
     title: '读取项目摘要',
     description: '读取项目公开摘要，不包含数据库连接',
+  },
+  {
+    permission: 'knowledge.read',
+    tier: 'elevated',
+    title: '读取知识库内容',
+    description: '通过插件归属的短期句柄读取知识库页面和搜索结果',
+  },
+  {
+    permission: 'knowledge.write',
+    tier: 'elevated',
+    title: '修改知识库内容',
+    description: '创建或更新插件归属句柄指向的知识库页面',
+  },
+  {
+    permission: 'todo.read',
+    tier: 'elevated',
+    title: '读取待办',
+    description: '读取待办列表和插件归属句柄指向的任务',
+  },
+  {
+    permission: 'todo.write',
+    tier: 'elevated',
+    title: '修改待办',
+    description: '创建、更新或完成待办任务',
   },
   {
     permission: 'data.settings.read',
@@ -287,12 +432,15 @@ export function getAllowedPermissionsForTrust(trustLevel: PluginTrustLevel): Plu
   if (trustLevel === 'trusted') {
     return PLUGIN_PERMISSION_META.map((meta) => meta.permission);
   }
-  return PLUGIN_PERMISSION_META.filter((meta) => meta.tier !== 'builtin').map(
-    (meta) => meta.permission
-  );
+  return PLUGIN_PERMISSION_META.filter(
+    (meta) =>
+      meta.tier !== 'builtin' &&
+      meta.permission !== 'ui.native-window' &&
+      meta.permission !== 'ui.main-window'
+  ).map((meta) => meta.permission);
 }
 
-/** Playback and residency need explicit consent even for otherwise allowed installs. */
+/** These permissions require an explicit opt-in even for otherwise allowed installs. */
 export function getDefaultApprovedSuggestions(
   declared: readonly PluginPermission[]
 ): PluginPermission[] {
@@ -300,7 +448,14 @@ export function getDefaultApprovedSuggestions(
     (permission) =>
       permission !== 'background.resident' &&
       permission !== 'media.playback' &&
+      permission !== 'system.metrics.read' &&
+      permission !== 'desktop.instances.manage' &&
+      permission !== 'network.unrestricted' &&
       permission !== 'process.execute' &&
+      permission !== 'native.execute' &&
+      permission !== 'ui.native-window' &&
+      permission !== 'ui.main-window' &&
+      !permission.startsWith('ftp.') &&
       getPermissionTier(permission) !== 'builtin'
   );
 }

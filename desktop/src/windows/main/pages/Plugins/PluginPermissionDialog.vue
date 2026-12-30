@@ -1,15 +1,15 @@
 <script setup lang="ts">
 import PluginActionIcon from './PluginActionIcon.vue';
-import { computed, ref, watch } from 'vue';
-import type { PluginPermission } from '@/contracts/plugin_host';
+import { computed, onMounted, ref, shallowRef, watch } from 'vue';
+import type { PluginPermission, PluginPermissionCopy } from '@/contracts/plugin_host';
 import UiButton from '../../components/ui/UiButton.vue';
 import UiCheckbox from '../../components/ui/UiCheckbox.vue';
 import UiDialog from '../../components/ui/UiDialog.vue';
 import UiIconButton from '../../components/ui/UiIconButton.vue';
 import UiScrollbar from '../../components/ui/UiScrollbar.vue';
 import {
-  getPermissionCopy,
-  getPermissionTier,
+  getPermissionCopy as fallbackCopy,
+  getPermissionTier as fallbackTier,
   getDefaultApprovedSuggestions,
   getRemoteInstallPermissions,
 } from './permission_copy_client';
@@ -19,6 +19,7 @@ export interface PermissionDialogPlugin {
   name?: string;
   displayName?: string;
   permissions?: PluginPermission[];
+  approvedPermissions?: PluginPermission[];
   manifest?: { id: string; displayName: string; permissions: PluginPermission[] };
 }
 
@@ -31,6 +32,17 @@ const props = defineProps<{
 const emit = defineEmits<{ confirm: [permissions: PluginPermission[]]; cancel: [] }>();
 
 const selected = ref<Set<PluginPermission>>(new Set());
+const hostPermissions = shallowRef(new Map<PluginPermission, PluginPermissionCopy>());
+onMounted(async () => {
+  const copy = await window.pluginHostApi?.getPermissionCopy?.().catch((): undefined => undefined);
+  if (copy) hostPermissions.value = new Map(copy.map((item) => [item.permission, item]));
+});
+function getPermissionCopy(permission: PluginPermission) {
+  return hostPermissions.value.get(permission) ?? fallbackCopy(permission);
+}
+function getPermissionTier(permission: PluginPermission) {
+  return hostPermissions.value.get(permission)?.tier ?? fallbackTier(permission);
+}
 
 const declaredPermissions = computed<PluginPermission[]>(() => {
   if (!props.plugin) return [];
@@ -51,10 +63,15 @@ watch(
   () => [props.visible, props.plugin],
   () => {
     if (!props.visible) return;
+    const previous = props.plugin?.approvedPermissions;
+    const remote = props.remote || props.mode === 'install';
+    const defaults = remote
+      ? getRemoteInstallPermissions(declaredPermissions.value)
+      : getDefaultApprovedSuggestions(declaredPermissions.value);
     selected.value = new Set(
-      props.remote || props.mode === 'install'
-        ? getRemoteInstallPermissions(declaredPermissions.value)
-        : getDefaultApprovedSuggestions(declaredPermissions.value)
+      previous && (props.mode === 'install' || previous.length)
+        ? declaredPermissions.value.filter((p) => previous.includes(p))
+        : defaults
     );
   },
   { immediate: true }
@@ -73,8 +90,10 @@ function confirm() {
 </script>
 
 <template>
+  <!-- The dialog moves its slots into a portal. Dispose the complete slot tree between approvals. -->
   <UiDialog
-    :model-value="visible && Boolean(plugin)"
+    v-if="visible && plugin"
+    :model-value="true"
     width="560px"
     max-width="94vw"
     :aria-label="title"
@@ -89,13 +108,21 @@ function confirm() {
         </UiIconButton>
       </div>
     </template>
-    <div v-if="plugin" class="permission-dialog__body">
-      <p v-if="declaredPermissions.includes('process.execute')" class="permission-dialog__danger">
-        此插件包含第三方 EXE。勾选“运行插件包内
-        EXE”后，程序将以当前用户身份运行，可能访问系统资源；不勾选则不会启动它。
+    <div class="permission-dialog__body">
+      <p v-if="declaredPermissions.includes('ui.native-window')" class="permission-dialog__danger">
+        此插件包含原生程序，会在沙箱外以当前用户身份运行。请核实来源后再勾选“运行原生窗口”。
+      </p>
+      <p
+        v-if="
+          declaredPermissions.includes('native.execute') ||
+          declaredPermissions.includes('process.execute')
+        "
+        class="permission-dialog__danger"
+      >
+        此插件包含原生核心、可执行程序或本机服务。授权运行后，程序可使用当前用户的系统权限。
       </p>
       <p class="permission-dialog__lead">
-        以下权限会授予宿主原语；capability 只描述插件业务能力，不会自动扩大权限。确认前可取消勾选。
+        只授权你需要的功能。未勾选的权限不会授予插件，之后可在插件详情中调整。
       </p>
       <UiScrollbar class="permission-dialog__scroll" :x="false" :y="true" :size="6">
         <ul class="permission-dialog__list">
@@ -155,6 +182,7 @@ function confirm() {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  padding: 14px 18px;
 }
 
 .permission-dialog__header h2 {
@@ -167,6 +195,7 @@ function confirm() {
 .permission-dialog__body {
   display: grid;
   gap: 12px;
+  padding: 16px 18px 18px;
   color: var(--ui-text-primary);
 }
 
@@ -179,12 +208,15 @@ function confirm() {
 
 .permission-dialog__actions {
   justify-content: flex-end;
+  padding-top: 12px;
+  padding-bottom: 14px;
 }
 
 .permission-dialog__scroll {
   display: block;
   height: min(300px, 46vh);
   min-height: 0;
+  padding-right: 2px;
 }
 
 .permission-dialog__list {

@@ -32,7 +32,20 @@ function manifest(overrides: Record<string, unknown> = {}) {
 describe('permission matrix', () => {
   it('classifies permissions into default/elevated/builtin tiers', () => {
     expect(getPermissionTier('models.execute')).toBe('elevated');
+    expect(getPermissionTier('system.metrics.read')).toBe('elevated');
+    expect(getPermissionTier('desktop.instances.manage')).toBe('elevated');
+    expect(getAllowedPermissionsForTrust('sandboxed')).toContain('desktop.instances.manage');
+    expect(getDefaultApprovedSuggestions(['ui.contribute', 'desktop.instances.manage'])).toEqual([
+      'ui.contribute',
+    ]);
+    expect(getAllowedPermissionsForTrust('sandboxed')).toContain('system.metrics.read');
+    expect(getDefaultApprovedSuggestions(['ui.contribute', 'system.metrics.read'])).toEqual(['ui.contribute']);
     expect(getPermissionTier('process.execute')).toBe('elevated');
+    expect(getPermissionTier('ui.native-window')).toBe('elevated');
+    expect(getPermissionTier('ui.main-window')).toBe('elevated');
+    expect(getDefaultApprovedSuggestions(['ui.main-window'])).toEqual([]);
+    expect(getDefaultApprovedSuggestions(['ui.native-window'])).toEqual([]);
+    expect(getAllowedPermissionsForTrust('sandboxed')).not.toContain('ui.native-window');
     expect(getPermissionTier('workspace.read')).toBe('default');
     expect(getPermissionTier('network.fetch')).toBe('default');
     expect(getPermissionTier('files.write')).toBe('elevated');
@@ -72,6 +85,14 @@ describe('permission matrix', () => {
     expect(getDefaultApprovedSuggestions(['process.execute', 'files.read'])).toEqual(['files.read']);
   });
 
+  it('offers unrestricted network access to sandboxed plugins as a separate opt-in', () => {
+    const permissions = ['network.fetch', 'network.unrestricted'] as const;
+    expect(getPermissionTier('network.unrestricted')).toBe('elevated');
+    expect(getAllowedPermissionsForTrust('sandboxed')).toContain('network.unrestricted');
+    expect(getDefaultApprovedSuggestions(permissions)).toEqual(['network.fetch']);
+    expect(diffPermissionSets(permissions, ['network.fetch'])).toEqual(['network.unrestricted']);
+  });
+
   it('requires an explicit opt-in to remain resident', () => {
     expect(getDefaultApprovedSuggestions(['background.run', 'background.resident'])).toEqual(['background.run']);
   });
@@ -87,8 +108,8 @@ describe('permission matrix', () => {
     const manager = new PluginPermissionManager();
     const sandboxed = manager.getAllowedPermissions('sandboxed');
     const trusted = manager.getAllowedPermissions('trusted');
-    expect(PLUGIN_PERMISSION_META).toHaveLength(sandboxed.length + 3);
-    expect(sandboxed.length + 3).toBe(trusted.length);
+    expect(PLUGIN_PERMISSION_META).toHaveLength(sandboxed.length + 4);
+    expect(sandboxed.length + 4).toBe(trusted.length);
   });
 });
 

@@ -56,10 +56,102 @@ describe('PluginContributionAssembler', () => {
     expect(all.pages[0].routePath).toContain('/plugins/runtime/');
   });
 
+  it('publishes enabled startup animation contributions with plugin ownership', () => {
+    const plugin = record();
+    plugin.manifest.contributes.splashAnimations = [
+      { id: 'guyantools.demo.orbit', title: 'Orbit', entry: 'dist/splash.html', effect: 'orbit' },
+    ];
+    plugin.resolvedEntryPaths.splashAnimations = {
+      'guyantools.demo.orbit': '/tmp/demo/dist/splash.html',
+    };
+    expect(assembler.listSplashAnimations([plugin])).toEqual([
+      {
+        pluginId: 'guyantools.demo',
+        pluginName: 'Demo',
+        id: 'guyantools.demo.orbit',
+        title: 'Orbit',
+        entry: 'dist/splash.html',
+        effect: 'orbit',
+      },
+    ]);
+  });
+
+  it('requires both approvals for editable splash pages and keeps paths private', () => {
+    const plugin = record();
+    const id = 'guyantools.demo.editable';
+    plugin.manifest.permissions = ['ui.contribute', 'storage.self'];
+    plugin.manifest.contributes.splashAnimations = [
+      { id, title: 'Custom', entry: 'splash/index.html', editable: true },
+    ];
+    plugin.resolvedEntryPaths.splashAnimations = { [id]: '/tmp/demo/splash/index.html' };
+    expect(assembler.listSplashAnimationSources([plugin])).toHaveLength(0);
+    plugin.approvedPermissions = [...plugin.manifest.permissions];
+    const [published] = assembler.listSplashAnimations([plugin]);
+    expect(published).toMatchObject({ id, editable: true, pluginId: plugin.manifest.id });
+    expect(published).not.toHaveProperty('entryPath');
+    expect(published).not.toHaveProperty('rootPath');
+    plugin.enabled = false;
+    expect(assembler.listSplashAnimations([plugin])).toHaveLength(0);
+  });
+
   it('skips disabled plugins', () => {
     const all = assembler.listAll([record({ enabled: false, status: 'disabled' })]);
     expect(all.pages).toHaveLength(0);
     expect(all.commands).toHaveLength(0);
+  });
+
+  it('requires every browser permission before exposing an action', () => {
+    const plugin = record();
+    plugin.manifest.permissions.push(
+      'commands.execute',
+      'browser.downloads.read',
+      'browser.downloads.takeover'
+    );
+    plugin.manifest.contributes.commands!.push({
+      id: 'guyantools.demo.browser',
+      title: 'Browser action',
+      visibility: 'browser',
+    });
+    plugin.manifest.contributes.browser = [
+      {
+        id: 'takeover.download',
+        title: 'Take over download',
+        trigger: 'downloads.created',
+        mode: 'takeover',
+        commandId: 'guyantools.demo.browser',
+        fields: ['downloadUrl'],
+      },
+    ];
+    plugin.approvedPermissions.push('commands.execute', 'browser.downloads.read');
+    expect(assembler.listBrowser([plugin])).toEqual([]);
+    plugin.approvedPermissions.push('browser.downloads.takeover');
+    expect(assembler.listBrowser([plugin])).toHaveLength(1);
+  });
+
+  it('assembles only approved tray contributions and keeps nested command ownership', () => {
+    const plugin = record();
+    plugin.manifest.permissions.push('ui.tray', 'commands.execute');
+    plugin.approvedPermissions.push('ui.tray', 'commands.execute');
+    plugin.manifest.contributes.tray = {
+      items: [
+        {
+          kind: 'submenu',
+          id: 'tools',
+          label: 'Tools',
+          items: [
+            {
+              kind: 'item',
+              id: 'resolve',
+              label: 'Resolve',
+              commandId: 'guyantools.demo.resolve',
+            },
+          ],
+        },
+      ],
+    };
+    expect(assembler.listTray([plugin])).toHaveLength(1);
+    plugin.approvedPermissions = ['ui.contribute', 'ui.tray'];
+    expect(assembler.listTray([plugin])).toEqual([]);
   });
 
   it('does not expose built-in knowledge editor host pages as standalone pages', () => {
@@ -109,12 +201,22 @@ describe('PluginContributionAssembler', () => {
     plugin.manifest.entry.worker = 'dist/worker.html';
     plugin.manifest.permissions.push('commands.execute');
     plugin.manifest.contributes.widgets = [
-      { id: 'player', title: 'Player', render: 'remote', target: 'home', remoteUiVersion: 1,
-        entry: 'dist/widgets/player.js' },
+      {
+        id: 'player',
+        title: 'Player',
+        render: 'remote',
+        target: 'home',
+        remoteUiVersion: 1,
+        entry: 'dist/widgets/player.js',
+      },
       { id: 'other', title: 'Other', target: 'sidebar' },
-      { id: 'run', title: 'Run', actions: [{ id: 'go', label: 'Go', commandId: 'guyantools.demo.resolve' }] },
+      {
+        id: 'run',
+        title: 'Run',
+        actions: [{ id: 'go', label: 'Go', commandId: 'guyantools.demo.resolve' }],
+      },
     ];
-    const ids = () => assembler.listWidgets([plugin]).map(item => item.contribution.id);
+    const ids = () => assembler.listWidgets([plugin]).map((item) => item.contribution.id);
     expect(ids()).toEqual(['player']);
     plugin.approvedPermissions = ['ui.contribute', 'commands.execute'];
     expect(ids()).toEqual(['player', 'run']);
@@ -126,7 +228,7 @@ describe('PluginContributionAssembler', () => {
     const first = record();
     const second = record();
     second.manifest.id = 'guyantools.second';
-    const list = () => assembler.listWidgets([first, second]).map(item => item.pluginId);
+    const list = () => assembler.listWidgets([first, second]).map((item) => item.pluginId);
     expect(list()).toEqual(['guyantools.demo', 'guyantools.second']);
     const widgets = second.manifest.contributes.widgets!;
     widgets.push(widgets[0]);
@@ -142,7 +244,11 @@ describe('PluginContributionAssembler', () => {
   it('publishes only enabled home widgets with approved command permissions', () => {
     const plugin = record();
     plugin.manifest.permissions.push('commands.execute');
-    plugin.manifest.contributes.widgets!.push({ id: 'run', title: 'Run', actionId: 'guyantools.demo.resolve' });
+    plugin.manifest.contributes.widgets!.push({
+      id: 'run',
+      title: 'Run',
+      actionId: 'guyantools.demo.resolve',
+    });
     const widgets = () => assembler.listWidgets([plugin]);
     expect(widgets().map((w) => w.contribution.id)).toEqual(['status']);
     plugin.approvedPermissions.push('commands.execute');
@@ -153,6 +259,48 @@ describe('PluginContributionAssembler', () => {
     plugin.enabled = true;
     plugin.approvedPermissions = [];
     expect(widgets()).toEqual([]);
+  });
+
+  it('publishes approved desktop widgets and rejects unbound native windows', () => {
+    const plugin = record({
+      manifest: {
+        ...record().manifest,
+        permissions: ['ui.contribute', 'ui.native-window'],
+        runtime: 'native-ui',
+        trustLevel: 'trusted',
+        entry: {},
+        nativeUi: {
+          backend: 'slint',
+          protocolVersion: 1,
+          tokensVersion: '1.0.0',
+          entry: { win32: 'bin/demo.exe' },
+          windows: [{ id: 'resources', role: 'desktop-widget' }],
+        },
+        contributes: {
+          desktopWidgets: [
+            {
+              id: 'resources',
+              title: 'Resources',
+              render: 'native',
+              windowId: 'resources',
+              size: { colSpan: 4, rowSpan: 2 },
+            },
+          ],
+        },
+      },
+      approvedPermissions: ['ui.contribute', 'ui.native-window'],
+    });
+    expect(assembler.listDesktopWidgets([plugin])).toHaveLength(1);
+    expect(
+      assembler.listDesktopWidgets([
+        { ...plugin, installSource: { type: 'builtin', value: '/resources/legacy' } },
+      ])
+    ).toEqual([]);
+    plugin.approvedPermissions = ['ui.contribute'];
+    expect(assembler.listDesktopWidgets([plugin])).toEqual([]);
+    plugin.approvedPermissions.push('ui.native-window');
+    plugin.manifest.nativeUi!.windows[0].role = 'tool-window';
+    expect(assembler.listDesktopWidgets([plugin])).toEqual([]);
   });
 
   it('namespaces contributions with pluginId', () => {
