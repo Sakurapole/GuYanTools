@@ -1,168 +1,66 @@
 # GuYanTools
 
-一个本地优先、可扩展的桌面工作台，整合工具启动、Todo、知识库、终端、SSH、FTP/SFTP、AI 问答、网页增强、插件和多设备能力。
+GuYanTools 是一款本地优先的桌面工作台。你可以把常用工具、插件卡片和音乐播放器放在同一张画布上。
 
-[![Electron](https://img.shields.io/badge/Electron-37-47848f)](https://www.electronjs.org/)
-[![Vue](https://img.shields.io/badge/Vue-3-42b883)](https://vuejs.org/)
-[![Rust](https://img.shields.io/badge/Rust-core-b7410e)](https://www.rust-lang.org/)
-[![pnpm](https://img.shields.io/badge/pnpm-10.33.0-f69220)](https://pnpm.io/)
+[首页](#首页) · [插件平台](#插件平台) · [音乐](#音乐) · [插件系统设计](#插件系统设计) · [插件开发文档](#插件开发文档)
 
-GuYanTools 面向偏技术、偏效率的桌面用户：你可以把常用工作流放进一个持久化工作区里，而不是在终端、服务器文件传输、待办、笔记、AI 对话、网页工具和临时脚本之间反复切换。项目当前以 Windows 桌面端为主要目标，同时保留 Rust 核心和 Flutter 移动端的跨平台边界。
+## 首页
 
-![GuYanTools apps gallery](stitch/all_apps_gallery/screen.png)
+在首页空白处右键选择「新建组件」，把卡片拖到顺手的位置。不同用途的卡片可以分组摆放，用左下角的圆环切换分类。
 
-## 功能概览
+把「音乐」和「当前播放列表」并排放好，就能在首页直接点歌。鼠标移到封面上，还可以切歌或拖动进度条。
 
-| 模块 | 能力 |
-| --- | --- |
-| 首页工作台 | 自定义分组、小组件、背景、图标、打开动作和底部标签页，适合沉淀个人工具入口。 |
-| Todo | 支持“我的一天”、列表、步骤、提醒、截止日期、重复任务和任务详情管理。 |
-| 知识库 | 本地 Library / Space / Folder / Page 架构，支持 Markdown、画布页面、附件、资产、搜索、导入和 AI 预留。 |
-| 终端与 SSH | 基于 Rust PTY 和 xterm.js 的多会话终端，支持 SSH Profile、密钥、指纹、主题和窗口分离。 |
-| FTP/SFTP | 支持 SFTP、FTP、FTPS、双栏浏览、传输队列、断点续传、目录同步、远程编辑、Jump Host、FXP 和 Explorer 协同。 |
-| AI 工作区 | 基于 Vercel AI SDK 的多 Provider 问答规划与实现路径，预留网页搜索、知识库问答、Canvas、深度研究和 Agent。 |
-| WebView 增强 | 内置网页工具入口、白名单/黑名单、安全提示和脚本注入能力。 |
-| 插件平台 | 规划并逐步落地页面、命令、菜单、快捷键、后台任务和受限/可信双轨运行时。 |
-| 多设备能力 | 已有多设备剪贴板文档与实现基础；应用级同步中心正在按 WebDAV 优先、本地优先的路线推进。 |
-| 快速启动 | 类似 uTools 的快捷启动面板，用于搜索应用、文件和应用内部功能。 |
+![GuYanTools 首页，音乐卡片展开播放控件，旁边是当前播放列表和插件快捷入口](docs/assets/readme/home.webp)
 
-## 界面预览
+## 插件平台
 
-| AI 问答 | 知识库 | Todo |
-| --- | --- | --- |
-| ![AI chat](stitch/ai_chat/screen.png) | ![Knowledge base](stitch/knowledge_base_viewer/screen.png) | ![Todo](stitch/my_day_todo/screen.png) |
+从「插件市场」查找插件，或点击「安装插件」选择本地目录或 ZIP 包。在「已安装插件」中可以按类别和状态筛选，用卡片上的开关启用或停用插件，打开「详情」查看权限和设置。
 
-## 技术架构
+![插件平台的已安装插件卡片视图，右上角悬停提示标出了插件开发文档入口](docs/assets/readme/plugins.webp)
 
-```text
-GuYanTools
-├── desktop/              Electron Forge + Vite + Vue 3 + TypeScript + Pinia + SCSS
-├── multi_platform_core/  Rust + SQLite + napi-rs, 提供终端、SSH、FTP、知识库等核心能力
-├── mobile/               Flutter 实验客户端，复用未来跨端核心能力
-├── sync_server/          自托管同步后端方向，当前为进行中的服务端骨架
-├── docs/                 正式需求、架构、计划和验证文档
-└── stitch/               页面视觉参考和截图
-```
+## 音乐
 
-桌面端 renderer 不直接访问 Node、Electron、数据库或文件系统；跨进程能力通过 `desktop/src/contracts/`、`desktop/src/preload.ts` 和主进程 IPC 暴露。Rust 核心负责 SQLite、PTY、SSH、FTP/SFTP、模型和服务层，并通过 napi-rs 提供给 Electron。
+拖动画布浏览歌单，用中间的书库导航切换音源、搜索歌曲或查看播放队列。将鼠标移到底部进度条上，播放器就会展开。点击封面即可进入沉浸播放舞台。
 
-## 快速开始
+![音乐库的歌单封面墙，中间是书库导航，底部是当前曲目和播放控件](docs/assets/readme/music.webp)
 
-### 环境要求
+音乐页的封面配色和五种可视化效果**来自 [Folia](desktop/src/windows/main/music/visualizers/folia/THIRD_PARTY_NOTICE.md)**。在舞台左上角可以切换「绘光」「雾笺」「隐喻」「时计」和「群唱」。下图展示「绘光」的逐字歌词效果。
 
-- Node.js 与 pnpm 10.33.0
-- Rust stable toolchain
-- Windows 桌面构建需要可用的 MSVC / Visual Studio Build Tools
-- Flutter 仅在开发 `mobile/` 时需要
+![来自 Folia 的绘光播放舞台，歌词随播放进度逐字点亮](docs/assets/readme/music-lumiere.webp)
 
-### 安装依赖
+_以上截图使用示例工作区、虚构歌单和原创演示歌词。_
 
-```bash
-pnpm install
-```
+## 插件系统设计
 
-### 启动桌面端
+GuYanTools 负责调度命令和检查权限，插件负责具体业务。例如，音源插件通过 `api.music.sources.register` 提供歌曲搜索、播放地址和歌词。播放器、队列和可视化由 GuYanTools 统一管理，切换音源后仍能使用同一套播放控件。
 
-```bash
-pnpm run desktop:start
-```
+### 插件清单
 
-默认启动根据输入和已有产物准备插件工具和 UI，然后启动 Electron Forge。Windows 下会自动编译内置的桌面组件和截图（含录屏），首次启动需要编译原生依赖。后续启动会复用未变化的产物，源码、界面或 OCR 模型变化后会重新构建。两项功能随 Windows 安装包分发，无需另行安装插件。
+插件在 `guyantools.plugin.json` 中分别声明入口、权限和业务能力。声明业务能力不会自动获得宿主 API 权限。
 
-可在根目录执行以下命令。
+| 字段           | 用途                     | [Hello Plugin 的清单](examples/hello-plugin/guyantools.plugin.json) |
+| -------------- | ------------------------ | ------------------------------------------------------------------- |
+| `contributes`  | 注册用户可用的入口和命令 | 一个页面、两张首页卡片和两条命令                                    |
+| `permissions`  | 申请调用宿主 API         | 用 `storage.self` 保存问候次数，用 `commands.execute` 执行命令      |
+| `capabilities` | 声明对外提供的业务能力   | 本例为 `[]`，页面和卡片仍可调用已注册的命令                         |
 
-```bash
-# 仅准备依赖，输出任务日志，不启动 Electron
-pnpm run desktop:start --no-start
+### 界面与运行方式
 
-# 同时准备图像、知识库和示例插件
-pnpm run desktop:start --with-plugin-builds
+Web 插件的业务逻辑在 **Worker** 中运行。宿主根据 **Remote UI** 描述绘制界面，把点击等事件传回 Worker。Hello Plugin 的首页「快捷问候」卡片和[插件页面](examples/hello-plugin/src/ui/App.vue) 复用[同一条问候命令](examples/hello-plugin/src/worker.ts)。
 
-# 忽略上一次的任务状态，强制重新准备
-pnpm run desktop:start --force --no-start
+第三方 Worker 默认在 QuickJS 受限环境中运行。用户选择运行方式后，仍需单独批准插件请求的 API 权限。需要独立原生窗口的 Rust 插件还需获得 `ui.native-window` 授权。
 
-# 启用开发态 Node Inspector（支持 Chrome DevTools 查看控制台报错、网络请求与 Source Map）
-# 开发态主窗口顶栏提供「主进程 Inspector」按钮，点击可直接打开内置 DevTools 窗口（无需手动访问 chrome://inspect）
-# 也可在 Chrome 打开 chrome://inspect -> Open dedicated DevTools for Node
-# 默认主进程端口 9229；Sync Worker 9230；Plugin Worker 9231+（可加 --no-inspect-workers 关闭）
-pnpm run desktop:start:inspect
-```
+## 插件开发文档
 
-主窗口完成 Vue 挂载后，启动终端会输出一次耗时表。表中列出前置构建、Vite 首次编译和应用初始化各阶段的状态与耗时。缓存命中行记录检查时间。总耗时从启动脚本执行开始计算，并行任务按实际经过时间计入。热重载和 `--no-start` 不会输出启动成功表。
+**[桌面端插件开发完整指南](docs/desktop/plugin-development/FULL_GUIDE.md)** 覆盖项目结构、清单、界面、权限、调试和发布。应用内也可以通过「插件平台 → 插件开发文档 → 完整指南」阅读同一份文档。
 
-Windows 开发环境的主进程日志位于 `%APPDATA%\GuyanTools-dev\logs\main-process.log`。若启动时退出，可按时间查找 `startup-app-ready-failed` 或 `startup-main-window-failed` 及其异常堆栈。若看到 `browser-integration-unavailable` 和 `EADDRINUSE`，说明浏览器扩展端口 `127.0.0.1:32145` 已被占用，当前实例仍可进入主界面。
+| 开发任务             | 文档与示例                                                                                                                          |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| 运行第一个插件       | [入门指南](docs/desktop/plugin-development/GETTING_STARTED.md) · [Hello Plugin 示例](examples/hello-plugin/README.md)               |
+| 编写页面、卡片和命令 | [开发流程](docs/desktop/plugin-development/DEVELOPMENT.md) · [SDK、UI 与权限参考](docs/desktop/plugin-development/API_REFERENCE.md) |
+| 本地测试和调试       | [工具链与试验场](docs/desktop/plugin-development/TOOLING.md) · [调试指南](docs/desktop/plugin-development/devtools.md)              |
+| 接入音源或桌面组件   | [音源插件契约](docs/desktop/music/MUSIC_SOURCE_PLUGIN_CONTRACT.md) · [桌面组件 API](docs/desktop/DesktopComponents/plugin-api.md)   |
+| 开发 Rust 原生窗口   | [Rust 原生插件开发指南](docs/desktop/plugin-development/RUST.md)                                                                    |
+| 打包、签名并发布插件 | [插件市场发布与安装](docs/desktop/plugin-development/MARKETPLACE.md)                                                                |
 
-原有 `start:desktop:incremental` 入口仍可使用。Debug 与 Release 使用不同的构建指纹，切换模式后会重新准备对应二进制。详见[四阶段实施与验证](docs/superpowers/plans/2026-12-21-desktop-toolchain.md)。
-
-### 常用验证命令
-
-```bash
-# 桌面端 lint
-pnpm --dir desktop run lint
-pnpm --dir desktop run lint:fast
-
-# 本地增量检查、全量检查及独立的 TypeScript 7 对照
-pnpm --dir desktop run typecheck
-pnpm --dir desktop run typecheck:ci
-pnpm --dir desktop run typecheck:ts5
-pnpm --dir desktop run typecheck:ts7
-
-# 桌面端构建
-pnpm --dir desktop run build:app
-
-# Windows x64 本地安装包，会从源码构建 Release 版 N-API 核心和终端代理，不发布
-pnpm run desktop:dist:win
-
-# Rust 核心测试
-cargo test --manifest-path multi_platform_core/Cargo.toml
-
-# 原生模块 release 构建
-pnpm run native:build
-```
-
-移动端相关命令：
-
-```bash
-cd mobile
-flutter analyze
-flutter test
-```
-
-## 文档入口
-
-- [Documentation Index](docs/README.md)
-- [产品定位](PRODUCT.md)
-- [设计系统](DESIGN.md)
-- [桌面端设计系统契约](docs/desktop/DESIGN_SYSTEM.md)
-- [知识库用户指南](docs/desktop/KnowledgeBase/user-guide.md)
-- [知识库开发文档](docs/desktop/KnowledgeBase/development-plan.md)
-- [FTP/SFTP 需求与实现回写](docs/ftp-client-requirement.md)
-- [终端需求](docs/desktop/Terminal/requirements.md)
-- [AI 问答与 Agent 预留开发计划](docs/superpowers/plans/2026-06-07-ai-chat-vercel-ai-sdk-development-plan.md)
-- [应用级同步中心实施计划](docs/superpowers/plans/2026-06-15-application-sync-center-implementation-plan.md)
-
-## 开发约定
-
-- 新增 renderer 可调用能力时，优先维护 typed contract、preload API 和 main IPC。
-- UI 优先复用 `desktop/src/windows/main/components/ui/` 与 `--ui-*` 语义 token。
-- Rust 数据模型变更需要同步 migration、model、service、binding 和 TypeScript declaration。
-- 不在 renderer 中直接访问 Node/Electron/数据库。
-- 不把 `mobile/` 当作 pnpm workspace 包处理。
-
-## 项目状态
-
-GuYanTools 仍处于快速迭代阶段。桌面端是当前主线；Rust core 已承担主要本地能力；Flutter 客户端、应用级同步中心和自托管同步后端属于持续推进或实验中的方向。README 只保留仓库首页所需的信息，模块级细节以 `docs/` 下正式文档为准。
-
-## 贡献
-
-欢迎通过 issue 或 pull request 反馈问题、补充文档或改进实现。提交前请根据改动范围运行最小但足够的验证命令，并保持改动小、可审查、可回滚。
-
-提交信息遵循仓库中的 commitlint 配置，推荐使用：
-
-```bash
-pnpm run commit
-```
-
-## 许可
-
-本项目使用 [MIT License](LICENSE)。
+[项目许可（MIT）](LICENSE) · [Folia 源码许可（AGPL-3.0）](desktop/src/windows/main/music/visualizers/folia/LICENSE.AGPL-3.0.txt)
