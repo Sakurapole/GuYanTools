@@ -1,0 +1,98 @@
+import { Face, Skin, CardContent } from "card.slint";
+
+export struct CardRow {
+    id: int, title: string, kind: string, detail: string, visible: bool, locked: bool, folded: bool,
+}
+export struct AssignmentRow {
+    name: string, key: string, origin: string, checked: bool, directory: bool,
+}
+export struct RuleRow {
+    title: string, pattern: string, suffix: string, target: string, enabled: bool,
+}
+export struct Mini { left: float, top: float, w: float, h: float }
+export struct BackupRow {
+    id: int, label: string, daily: bool, detail: string, rects: [Mini],
+}
+export struct TransferRow {
+    name: string, destination: string, included: bool, skipped: bool, directory: bool,
+}
+export struct Prefs {
+    watch: bool, hidden: bool, hover-expand: bool, hover-tabs: bool, navigate: bool,
+    animations: bool, double-click: bool, desktop-menu: bool, collect-unmatched: bool, group-folders: bool, native-menu: bool, snap: bool, adapt: bool, sort: int,
+    daily: bool, keep-days: int, toggle-key: string, refresh-key: string,
+}
+
+export global Desk {
+    in property <bool> offline;
+    in property <bool> busy;
+    in property <bool> ready;
+    in property <bool> read-only;
+    in property <[string]> card-names;
+    in property <int> card-index;
+    in property <bool> showing;
+    in property <bool> reduced;
+    in property <string> status;
+    in property <bool> warning;
+    in property <bool> external-desktop;
+    in property <string> summary;
+    in property <string> root-folder;
+    in property <[CardRow]> cards;
+    in property <CardRow> card;
+    in property <string> location;
+    in property <int> pin-count;
+    in property <bool> assigning;
+    in property <string> assign-error;
+    in property <[AssignmentRow]> choices;
+    in property <int> assigned;
+    in-out property <string> query;
+    in property <Prefs> prefs;
+    in property <Face> face;
+    in property <Skin> skin;
+    in property <CardContent> content;
+    in property <[string]> provider-names;
+    in property <int> palette;
+    in property <int> box-hover-expand;
+    in property <bool> box-merged;
+    in property <[color]> colors;
+    in property <bool> individual;
+    in property <bool> overridden;
+    in property <[RuleRow]> rules;
+    in property <[string]> boxes;
+    in property <[BackupRow]> backups;
+    in property <[TransferRow]> transfers;
+    in property <string> step;
+    in property <string> report;
+    in property <int> checked-count;
+    in property <bool> can-remove;
+    in-out property <int> page;
+    in-out property <string> name;
+    in-out property <string> note;
+    in-out property <int> rule-index: -1;
+    in-out property <string> rule-title;
+    in-out property <string> pattern;
+    in-out property <string> suffix;
+    in-out property <int> destination;
+    in-out property <string> font-name;
+    in-out property <string> toggle-key;
+    in-out property <string> scan-key;
+    in-out property <string> confirm;
+    in-out property <string> explanation;
+    in-out property <string> confirm-action;
+    in-out property <int> confirm-index;
+    callback dispatch(string, int, string);
+    pure callback hex(color) -> string;
+    pure callback parse-color(string) -> color;
+    in-out property <int> scroll-request;
+    public function cancel-confirmation() {
+        if self.confirm-action == "apply-import" { self.dispatch("cancel-import",0,""); }
+        self.confirm="";
+    }
+    public function action(key: string) { self.dispatch(key, 0, ""); }
+    public function change(key: string, value: int) { self.dispatch(key, value, ""); }
+    public function ask(title: string, body: string, key: string, index: int) {
+        self.confirm = title;
+        self.explanation = body;
+        self.confirm-action = key;
+        self.confirm-index = index;
+    }
+}

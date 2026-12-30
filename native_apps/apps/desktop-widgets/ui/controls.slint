@@ -1,0 +1,280 @@
+import { UiTheme, NativeText, GeneratedPressable } from "../../../crates/native-ui-kit-slint/ui/base.slint";
+export { UiTheme, GeneratedPressable }
+
+export global Paint {
+    in-out property <bool> initialized;
+    in-out property <bool> acrylic;
+    in property <color> secondary: UiTheme.surface-muted;
+    in property <color> secondary-hover: UiTheme.surface;
+    in property <color> secondary-ink: UiTheme.text;
+    // Primary fills and readable accent text use different host tokens.
+    out property <color> action: acrylic ? UiTheme.primary-action.with-alpha(0.78) : UiTheme.primary-action;
+    out property <color> action-hover: acrylic ? UiTheme.primary-action.with-alpha(0.90) : UiTheme.primary-action-hover;
+    out property <color> on-accent: UiTheme.primary-action-text;
+    out property <color> accent: UiTheme.dark ? UiTheme.primary-action : UiTheme.primary.mix(UiTheme.text, 0.42);
+    out property <color> tint: UiTheme.primary-action.with-alpha(UiTheme.dark ? 0.17 : 0.21);
+    out property <color> faint: acrylic ? UiTheme.surface-muted.with-alpha(UiTheme.dark ? 0.42 : 0.28) : UiTheme.surface-muted;
+    out property <color> muted: UiTheme.text-muted;
+    out property <color> panel: acrylic ? UiTheme.surface.with-alpha(UiTheme.dark ? 0.52 : 0.28) : UiTheme.surface;
+    out property <color> canvas: acrylic ? UiTheme.background.with-alpha(UiTheme.dark ? 0.58 : 0.44) : UiTheme.background;
+    out property <color> dialog: acrylic ? UiTheme.surface.with-alpha(UiTheme.dark ? 0.82 : 0.62) : UiTheme.surface;
+    out property <duration> fast: UiTheme.reduced-motion ? 0ms : 90ms;
+    out property <duration> normal: UiTheme.reduced-motion ? 0ms : 165ms;
+    out property <duration> slow: UiTheme.reduced-motion ? 0ms : 210ms;
+}
+
+export component Label inherits NativeText {
+    font-family: "Microsoft YaHei UI";
+    font-size: 13px;
+    color: self.tone == "muted" ? Paint.muted : self.tone == "danger" ? UiTheme.danger : UiTheme.text;
+}
+
+export component Glyph inherits Path {
+    in property <string> vector;
+    in property <color> ink: UiTheme.text;
+    width: 18px; height: 18px;
+    viewbox-width: 24; viewbox-height: 24;
+    stroke-width: 1.7px; stroke: ink;
+    commands: vector;
+    animate stroke { duration: Paint.normal; easing: ease-out; }
+}
+
+export global Icons {
+    out property <string> grid: "M3 4Q3 3 4 3H9Q10 3 10 4V9Q10 10 9 10H4Q3 10 3 9ZM14 4Q14 3 15 3H20Q21 3 21 4V9Q21 10 20 10H15Q14 10 14 9ZM3 15Q3 14 4 14H9Q10 14 10 15V20Q10 21 9 21H4Q3 21 3 20ZM14 15Q14 14 15 14H20Q21 14 21 15V20Q21 21 20 21H15Q14 21 14 20Z";
+    out property <string> list: "M3 5H6V8H3ZM10 6.5H21M3 11H6V14H3ZM10 12.5H21M3 17H6V20H3ZM10 18.5H21";
+    out property <string> folder: "M2 6Q2 4 4 4H9L12 7H20Q22 7 22 9V18Q22 20 20 20H4Q2 20 2 18ZM2 10H22";
+    out property <string> move-file: "M3 7V5Q3 3 5 3H10L13 6H19Q21 6 21 8V18Q21 20 19 20H5Q3 20 3 18V16M1 12H14M10 8L14 12L10 16";
+    out property <string> theme: "M13 3C6 2 1 8 3 14C5 21 13 23 14 20C15 18 11 15 16 15H19C24 15 22 4 13 3ZM7 12A1 1 0 1 0 7.01 12M10 7A1 1 0 1 0 10.01 7M16 8A1 1 0 1 0 16.01 8";
+    out property <string> history: "M3 4V10H9M3 10A9 9 0 1 1 4 17M12 6V12L16 15";
+    out property <string> settings: "M2 6H7M11 6H22M2 12H14M18 12H22M2 18H7M11 18H22M7 6A2 2 0 1 0 11 6A2 2 0 1 0 7 6M14 12A2 2 0 1 0 18 12A2 2 0 1 0 14 12M7 18A2 2 0 1 0 11 18A2 2 0 1 0 7 18";
+    out property <string> info: "M12 2A10 10 0 1 1 11.99 2ZM12 10V17M12 6V8";
+    out property <string> advanced: "M5 3V9M5 15V21M12 3V5M12 11V21M19 3V13M19 19V21M2 9H8V15H2ZM9 5H15V11H9ZM16 13H22V19H16Z";
+    out property <string> activity: "M1 12H6L9 4L14 20L17 12H23";
+    out property <string> note: "M4 3H20V15L14 21H4ZM14 21V15H20M8 8H16M8 12H12";
+    out property <string> refresh: "M3 4V10H9M3 10A9 9 0 0 1 20 8M21 20V14H15M21 14A9 9 0 0 1 4 16";
+    out property <string> add: "M4 12H20M12 4V20";
+    out property <string> check: "M4 12L9 17L20 6";
+    out property <string> up: "M5 15L12 8L19 15";
+    out property <string> down: "M5 9L12 16L19 9";
+    out property <string> left: "M15 5L8 12L15 19";
+    out property <string> right: "M9 5L16 12L9 19";
+    out property <string> more: "M4 11H6V13H4ZM11 11H13V13H11ZM18 11H20V13H18Z";
+    out property <string> lock: "M5 10H19V21H5ZM8 10V7A4 4 0 0 1 16 7V10M12 14V17";
+    out property <string> back: "M9 5L2 12L9 19M3 12H22";
+    out property <string> eye: "M2 12Q12 -3 22 12Q12 27 2 12ZM9 12A3 3 0 1 0 15 12A3 3 0 1 0 9 12";
+}
+
+export component Button inherits Rectangle {
+    in property <string> label;
+    in property <string> aria: label;
+    in property <string> vector;
+    in property <bool> primary;
+    in property <bool> danger;
+    in property <bool> ghost;
+    in property <bool> active;
+    in property <bool> disabled;
+    in property <bool> plain;
+    in property <bool> flipped;
+    in property <color> foreground: UiTheme.text;
+    callback clicked();
+    out property <bool> hover: hit.native-hovered;
+    out property <bool> pressing: hit.native-pressed;
+    private property <length> inset: pressing ? 2px : 0px;
+    private property <color> ink: plain ? foreground : primary ? Paint.on-accent : danger ? UiTheme.danger : active ? Paint.accent : ghost ? foreground : Paint.secondary-ink;
+    height: 34px;
+    min-width: label == "" ? 28px : contents.preferred-width + 24px;
+    preferred-width: self.min-width;
+    horizontal-stretch: 0;
+    opacity: disabled ? 0.36 : 1;
+    animate opacity, ink { duration: Paint.normal; }
+    animate inset { duration: Paint.fast; easing: ease-out; }
+    Rectangle {
+        x: root.inset; y: root.inset; width: parent.width - self.x * 2; height: parent.height - self.y * 2;
+        border-radius: 8px;
+        border-width: hit.keyboard-focus ? 2px : root.ghost || root.primary || root.plain || root.active ? 0px : 1px;
+        border-color: hit.keyboard-focus ? Paint.accent : root.hover ? Paint.accent.with-alpha(0.7) : UiTheme.border;
+        background: root.plain ? (root.pressing ? root.foreground.with-alpha(0.26) : root.hover || root.active ? root.foreground.with-alpha(0.15) : transparent)
+            : root.primary ? (root.pressing ? Paint.action-hover.darker(7%) : root.hover ? Paint.action-hover : Paint.action)
+            : root.danger && (root.hover || root.pressing) ? UiTheme.danger.with-alpha(0.14)
+            : root.active || root.pressing ? Paint.tint
+            : root.ghost ? (root.hover ? UiTheme.primary-action.with-alpha(0.14) : transparent)
+            : Paint.acrylic ? UiTheme.primary-action.with-alpha(root.hover ? 0.20 : 0.12)
+            : root.hover ? Paint.secondary-hover : Paint.secondary;
+        animate background, border-color { duration: Paint.fast; easing: ease-out; }
+        contents := HorizontalLayout {
+            alignment: center; spacing: 6px;
+            if root.vector != "" : Rectangle {
+                width: 16px;
+                Glyph {
+                    width: 16px; height: 16px; vector: root.vector; ink: root.ink;
+                    transform-rotation: root.flipped ? 180deg : 0deg;
+                    animate transform-rotation { duration: Paint.slow; easing: ease-out; }
+                }
+            }
+            if root.label != "" : Label {
+                text: root.label; color: root.ink; font-weight: root.primary || root.active ? 600 : 400;
+                horizontal-alignment: center;
+            }
+        }
+    }
+    hit := GeneratedPressable {
+        enabled: !root.disabled;
+        accessible-label: root.aria;
+        activate => { root.clicked(); }
+    }
+}
+
+export component Switch inherits Rectangle {
+    in property <bool> checked;
+    in property <string> label;
+    in property <bool> disabled;
+    callback clicked();
+    width: 40px; height: 22px; border-radius: 11px;
+    opacity: disabled ? 0.45 : 1;
+    background: checked ? (hit.native-hovered ? UiTheme.primary-action-hover : UiTheme.primary-action) : (hit.native-hovered ? Paint.muted : Paint.muted.with-alpha(0.48));
+    border-width: hit.keyboard-focus ? 2px : 0px; border-color: UiTheme.text;
+    animate background, opacity { duration: Paint.normal; }
+    Rectangle {
+        width: hit.native-pressed ? 20px : 16px; height: 16px;
+        x: root.checked ? parent.width - self.width - 3px : 3px; y: 3px;
+        border-radius: 8px; background: root.checked ? Paint.on-accent : white;
+        animate width, x, background { duration: Paint.normal; easing: ease-in-out; }
+    }
+    hit := GeneratedPressable {
+        enabled: !root.disabled; accessible-label: root.label;
+        accessible-role: switch; accessible-checked: root.checked;
+        activate => { root.clicked(); }
+    }
+}
+
+export component Section inherits Label {
+    font-weight: 700; font-size: 15px; height: 32px;
+}
+
+export component Row inherits Rectangle {
+    in property <string> label;
+    in property <string> hint;
+    in property <length> span: 44px;
+    height: hint == "" ? 46px : 60px;
+    Rectangle { y: parent.height - 1px; height: 1px; background: UiTheme.text.with-alpha(0.11); }
+    Label {
+        x: 0px; text: root.label; width: parent.width - root.span - 14px;
+        height: 22px; y: root.hint == "" ? (parent.height - self.height)/2 : 8px; font-size: 14px;
+    }
+    if hint != "" : Label {
+        x: 0px; text: root.hint; width: parent.width - root.span - 14px; tone: "muted";
+        height: 20px; y: 30px; font-size: 12px;
+    }
+    Rectangle {
+        width: root.span; height: 34px;
+        x: parent.width - self.width; y: (parent.height - self.height)/2;
+        @children
+    }
+}
+
+export component ToggleRow inherits Row {
+    in property <bool> checked;
+    in property <bool> disabled;
+    callback clicked();
+    Switch { checked: root.checked; disabled: root.disabled; label: root.label; clicked => { root.clicked(); } }
+}
+
+export component Field inherits Rectangle {
+    in-out property <string> value;
+    in property <string> hint;
+    in property <string> label: hint;
+    callback accepted(string);
+    callback edited(string);
+    height: 34px;
+    min-width: 40px;
+    border-width: 1px; border-radius: 7px;
+    border-color: editor.has-focus ? Paint.accent : UiTheme.border;
+    background: editor.has-focus ? Paint.dialog : Paint.faint;
+    animate border-color, background { duration: Paint.normal; }
+    forward-focus: editor;
+    public function select-all() { editor.focus(); editor.select-all(); }
+    if value == "" : Label {
+        x: 10px; width: parent.width - 20px; text: root.hint; tone: "muted";
+    }
+    editor := TextInput {
+        x: 10px; width: parent.width - 20px; height: parent.height;
+        font-family: "Microsoft YaHei UI"; font-size: 13px; vertical-alignment: center;
+        accessible-label: root.label;
+        text <=> root.value; color: UiTheme.text;
+        single-line: true; selection-background-color: UiTheme.primary-action;
+        selection-foreground-color: Paint.on-accent;
+        accepted => { root.accepted(self.text); }
+        edited => { root.edited(self.text); }
+    }
+}
+
+export component Meter inherits Rectangle {
+    in property <float> value;
+    in property <color> ink;
+    in property <bool> direct;
+    height: 6px; border-radius: 3px;
+    background: ink.with-alpha(0.2);
+    Rectangle {
+        x: 0px; width: parent.width * clamp(root.value, 0, 1); height: parent.height;
+        border-radius: 3px; background: root.ink;
+        animate width { duration: root.direct ? 0ms : Paint.slow; easing: ease-out; }
+    }
+}
+
+export component RangeRow inherits Row {
+    in property <int> low;
+    in property <int> high;
+    in property <int> value;
+    in property <string> unit;
+    callback change(int);
+    span: 252px;
+    rail := FocusScope {
+        width: root.span - 58px; height: 34px; x: 0px;
+        accessible-role: slider;
+        accessible-label: root.label;
+        accessible-value: root.value;
+        key-pressed(e) => {
+            if e.text == Key.LeftArrow || e.text == Key.DownArrow { root.change(max(root.low, root.value - 1)); return accept; }
+            if e.text == Key.RightArrow || e.text == Key.UpArrow { root.change(min(root.high, root.value + 1)); return accept; }
+            return reject;
+        }
+        Meter {
+            x: 9px; width: parent.width - 18px; ink: UiTheme.primary-action; direct: hit.pressed;
+            value: (root.value - root.low) / (root.high - root.low);
+        }
+        Rectangle {
+            x: (parent.width - 18px) * (root.value - root.low) / (root.high - root.low);
+            width: 18px; height: 18px; border-radius: 9px;
+            border-color: Paint.accent; border-width: hit.pressed ? 6px : hit.has-hover || rail.has-focus ? 4px : 2px;
+            background: UiTheme.surface;
+            animate border-width { duration: Paint.fast; }
+            animate x { duration: hit.pressed ? 0ms : Paint.fast; easing: ease-out; }
+        }
+        hit := TouchArea {
+            mouse-cursor: pointer;
+            function update() {
+                root.change(round(root.low + (root.high - root.low) * clamp((self.mouse-x - 9px) / (self.width - 18px), 0, 1)));
+            }
+            moved => { if self.pressed { self.update(); } }
+            pointer-event(e) => { if e.kind == PointerEventKind.down && e.button == PointerEventButton.left { rail.focus(); self.update(); } }
+        }
+    }
+    Label {
+        width: 50px; x: root.span - self.width;
+        horizontal-alignment: right; text: root.value + root.unit;
+    }
+}
+
+export component Reveal inherits Rectangle {
+    in property <bool> opened;
+    private property <float> progress: opened ? 1 : 0;
+    animate progress { duration: root.opened ? Paint.normal : Paint.fast; easing: ease-out; }
+    visible: opened || progress > 0;
+    FocusScope {
+        enabled: root.opened;
+        x: 0px; y: (1 - root.progress) * 7px;
+        width: parent.width; height: parent.height;
+        opacity: root.progress; @children
+    }
+    if !opened : TouchArea {}
+}

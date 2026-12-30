@@ -1,0 +1,109 @@
+import { ComboBox, ScrollView } from "std-widgets.slint";
+import { Desk } from "state.slint";
+import { UiTheme, Paint, Icons, Button, Field, Label, Section, Switch, GeneratedPressable, ToggleRow } from "controls.slint";
+
+component RuleLine inherits Rectangle {
+    in property <bool> heading;
+    in property <bool> compact;
+    in property <int> i;
+    height: heading ? 32px : 36px;
+    private property <bool> current: !heading && i == Desk.rule-index;
+    background: heading ? Paint.faint : current ? Paint.tint : hit.native-hovered ? Paint.faint : transparent;
+    border-color: Paint.accent;
+    border-width: hit.keyboard-focus ? 1px : 0px; border-radius: 6px;
+    animate background { duration: Paint.normal; }
+    hit := GeneratedPressable {
+        enabled: !root.heading;
+        accessible-label: root.heading ? "" : "编辑" + Desk.rules[root.i].title;
+        activate => { Desk.change("choose-rule", root.i); }
+    }
+    HorizontalLayout {
+        x: 10px; width: parent.width - 20px; spacing: root.compact ? 6px : 10px;
+        Rectangle {
+            width: 45px;
+            if root.heading : Label { text: "启用"; tone: "muted"; }
+            if !root.heading : Switch {
+                label: "启用" + Desk.rules[root.i].title; checked: Desk.rules[root.i].enabled;
+                clicked => { Desk.change("rule-enabled", root.i); }
+            }
+        }
+        Label { width: root.compact ? 70px : 88px; text: root.heading ? "标题" : Desk.rules[root.i].title; font-weight: root.current ? 700 : 400; color: root.current ? Paint.accent : root.heading ? Paint.muted : UiTheme.text; }
+        Label { width: root.compact ? 72px : 96px; text: root.heading ? "文件名" : Desk.rules[root.i].pattern; tone: root.heading ? "muted" : ""; }
+        Label { text: root.heading ? "后缀" : Desk.rules[root.i].suffix; horizontal-stretch: 1; tone: "muted"; }
+        Label { width: root.compact ? 85px : 107px; text: root.heading ? "目标盒子" : Desk.rules[root.i].target; tone: root.heading ? "muted" : ""; }
+        Rectangle {
+            width: 64px;
+            if root.heading : Label { text: "优先级"; tone: "muted"; }
+            if !root.heading : HorizontalLayout {
+                spacing: 2px;
+                Button { vector: Icons.up; aria: "上移"; disabled: root.i == 0; ghost: true; width: 30px; clicked => { Desk.change("rule-up", root.i); } }
+                Button { vector: Icons.down; aria: "下移"; disabled: root.i == Desk.rules.length - 1; ghost: true; width: 30px; clicked => { Desk.change("rule-down", root.i); } }
+            }
+        }
+    }
+}
+
+export component Rules inherits VerticalLayout {
+    in property <bool> compact;
+    spacing: 10px;
+    HorizontalLayout {
+        height: 34px; spacing: 7px;
+        if Desk.rules.length == 0 : Button { label: "按类型整理"; vector: Icons.grid; primary: true; clicked => { Desk.action("presets"); } }
+        if Desk.boxes.length == 0 : Button { label: "新建收纳盒"; vector: Icons.add; clicked => { Desk.action("add-box"); } }
+        if Desk.boxes.length != 0 : Button { label: "添加规则"; vector: Icons.add; primary: Desk.rules.length > 0; clicked => { Desk.change("choose-rule", -1); } }
+        Button { label: "导入"; disabled: Desk.offline; clicked => { Desk.action("import-rules"); } }
+        Button { label: "导出"; disabled: Desk.offline || Desk.rules.length == 0; clicked => { Desk.action("export-rules"); } }
+        Rectangle { horizontal-stretch: 1; }
+        Button {
+            label: (root.compact ? "清除归属 " : "清除手动分组  ") + Desk.pin-count; ghost: true; disabled: Desk.pin-count == 0;
+            clicked => { Desk.ask("恢复全部规则分组？", "手动拖动分配的项目将重新匹配规则。文件位置保持不变。", "clear-pins", 0); }
+        }
+    }
+    if Desk.boxes.length == 0 : Label {
+        height: 72px; tone: "muted"; wrap: word-wrap;
+        text: "还没有收纳盒。选择“按类型整理”即可创建文件和快捷方式两组，或先新建空盒再自定义规则。";
+    }
+    if Desk.boxes.length > 0 : VerticalLayout {
+        spacing: 2px;
+        RuleLine { compact: root.compact; heading: true; width: parent.width - 18px; }
+        table := ScrollView {
+            height: clamp(Desk.rules.length * 37px, 64px, 222px); horizontal-scrollbar-policy: always-off;
+            content-width: self.width - 18px;
+            content-height: max(64px, list.preferred-height);
+            list := VerticalLayout {
+                width: table.width - 18px; height: self.preferred-height; spacing: 1px;
+                for row[i] in Desk.rules : RuleLine { compact: root.compact; i: i; }
+                if Desk.rules.length == 0 : Label { height: 54px; text: "尚无规则。可从桌面拖入项目，或在下方添加规则。"; tone: "muted"; }
+            }
+        }
+    }
+    if Desk.boxes.length > 0 : VerticalLayout {
+    spacing: 8px;
+    Section { text: Desk.rule-index < 0 ? "新规则" : "编辑规则"; }
+    HorizontalLayout {
+        height: 61px; spacing: 10px;
+        VerticalLayout { width: root.compact ? 86px : 112px; Label { text: "标题"; height: 23px; tone: "muted"; } Field { value <=> Desk.rule-title; hint: "例如 报表"; } }
+        VerticalLayout { width: root.compact ? 106px : 128px; Label { text: "文件名模式"; height: 23px; tone: "muted"; } Field { value <=> Desk.pattern; hint: "例如 月报*"; } }
+        VerticalLayout { horizontal-stretch: 1; Label { text: "后缀"; height: 23px; tone: "muted"; } Field { value <=> Desk.suffix; hint: ".xlsx;.csv"; } }
+        VerticalLayout {
+            width: root.compact ? 130px : 168px; Label { text: "目标盒子"; height: 23px; tone: "muted"; }
+            ComboBox { model: Desk.boxes; current-index: Desk.destination; height: 34px; selected(v) => { Desk.destination = self.current-index; } }
+        }
+    }
+    Label { text: "文件名中 * 匹配任意内容，? 匹配单个字符。多个后缀用分号分隔，目录填 \\。"; tone: "muted"; height: 25px; }
+    HorizontalLayout {
+        spacing: 8px; height: 34px;
+        Button { label: Desk.rule-index < 0 ? "添加到列表" : "保存规则"; primary: true; clicked => { Desk.action("save-rule"); } }
+        Button { label: "重置输入"; ghost: true; clicked => { Desk.change("choose-rule", Desk.rule-index); } }
+        Rectangle { horizontal-stretch: 1; }
+        Button {
+            label: "删除规则"; danger: true; ghost: true; disabled: Desk.rule-index < 0;
+            clicked => { Desk.ask("删除这条规则？", "匹配的文件将按剩余规则重新分组。", "delete-rule", Desk.rule-index); }
+        }
+    }
+    if Desk.rules.length > 0 : ToggleRow {
+        label: "收纳没有匹配规则的项目"; hint: "开启后将它们归入第一个收纳盒的“其他”标签";
+        checked: Desk.prefs.collect-unmatched; clicked => { Desk.action("collect"); }
+    }
+    }
+}

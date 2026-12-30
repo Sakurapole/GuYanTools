@@ -1,0 +1,82 @@
+import { CardBody } from "card.slint";
+import { Desk } from "state.slint";
+import { UiTheme, Button, Label, Paint, Icons, Glyph, GeneratedPressable } from "controls.slint";
+
+export component Landscape inherits Rectangle {
+    border-radius: 14px;
+    clip: true;
+    background: @linear-gradient(175deg, #427aa6 0%, #89c5d1 43%, #f7d6a0 72%, #f6aa85 100%);
+    Rectangle { x: parent.width * 0.12; y: parent.height * 0.19; width: 58px; height: 58px; border-radius: 29px; background: #fff2c8; }
+    for shape[i] in [
+        "M0 104L80 67L96 72L166 46L187 52L264 18L342 51L406 42L462 67L544 20L574 34L625 17L700 48V190H0Z",
+        "M0 46L37 55L63 46L145 98L194 76L268 104L365 62L460 94L519 80L559 53L635 85L700 55V190H0Z",
+        "M0 94Q53 135 133 120Q181 113 267 142L444 150L603 99L700 94V190H0Z",
+        "M0 104Q91 144 163 146T351 174L496 143L592 116L700 89V190H0Z"
+    ] : Path {
+        x: (parent.width - self.width) / 2; y: parent.height - self.height + 1px;
+        width: max(parent.width + 2px, parent.height * 2.8); height: self.width * 190 / 700;
+        viewbox-width: 700; viewbox-height: 190;
+        fill: [#8ca4ae, #5c8796, #33697e, #194762][i];
+        commands: shape;
+    }
+    Path {
+        x: parent.width * 0.09; y: 20px; width: 70px; height: 28px;
+        viewbox-width: 70; viewbox-height: 28; stroke: #234660; stroke-width: 1.6px;
+        commands: "M4 15Q9 14 13 18Q16 13 21 12M30 8Q36 7 40 11Q45 5 52 5M50 22Q54 21 58 24Q60 20 65 20";
+    }
+}
+
+export component Preview inherits Landscape {
+    height: 224px;
+    private property <int> identity: Desk.card.id;
+    private property <bool> changing;
+    private property <float> progress: changing && !UiTheme.reduced-motion ? 0 : 1;
+    changed identity => { self.changing = true; }
+    animate progress { duration: root.changing ? 0ms : Paint.normal; easing: ease-out; }
+    Timer { running: root.changing; interval: 10ms; triggered => { root.changing = false; } }
+    CardBody {
+        opacity: 0.4 + root.progress * 0.6;
+        y: (parent.height - self.height)/2 + 8px * (1 - root.progress);
+        preview: true; width: min(parent.width - 36px, 334px); height: min(188px, parent.height - 26px);
+        data: Desk.face; skin: Desk.skin; content: Desk.content;
+        x: parent.width > 430px ? parent.width - self.width - 28px : (parent.width - self.width)/2;
+    }
+    if root.width > 500px : Label {
+        x: 22px; y: parent.height - 45px; width: 140px; height: 28px;
+        text: Desk.cards.length == 0 ? "整理效果示例" : "效果预览"; color: white; font-size: 14px; font-weight: 600;
+    }
+}
+
+export component CardPicker inherits Rectangle {
+    in property <bool> compact;
+    height: compact ? 38px : 64px;
+    in property <int> index;
+    private property <bool> current: Desk.cards[index].id == Desk.card.id;
+    private property <string> kind: Desk.cards[index].kind;
+    private property <color> tint: kind == "folder" ? #edac47 : kind == "plugin" ? UiTheme.primary : Paint.accent;
+    background: press.native-pressed ? Paint.accent.with-alpha(0.18) : current ? Paint.tint : press.native-hovered ? Paint.faint : transparent;
+    border-radius: 9px;
+    border-color: Paint.accent;
+    border-width: press.keyboard-focus ? 2px : 0px;
+    animate background { duration: Paint.normal; }
+    Glyph {
+        x: press.native-pressed ? 15px : 12px; width: 19px; height: 19px; ink: root.tint;
+        vector: root.kind == "folder" ? Icons.folder : root.kind == "plugin" ? Icons.activity :
+            Icons.grid;
+        animate x { duration: Paint.fast; }
+    }
+    Label {
+        x: 42px; width: parent.width - 66px; height: 23px; y: root.compact ? 7px : 10px;
+        text: Desk.cards[root.index].title; color: root.current ? Paint.accent : UiTheme.text;
+        font-weight: root.current ? 700 : 500; font-size: 14px;
+    }
+    if !compact : Label {
+        x: 42px; width: parent.width - 51px; height: 20px; y: 33px;
+        tone: "muted"; font-size: 12px; text: Desk.cards[root.index].detail;
+    }
+    if current : Glyph { x: parent.width - 25px; width: 14px; height: 14px; vector: Icons.check; ink: Paint.accent; }
+    press := GeneratedPressable {
+        accessible-label: Desk.cards[root.index].title;
+        activate => { Desk.change("choose", root.index); }
+    }
+}

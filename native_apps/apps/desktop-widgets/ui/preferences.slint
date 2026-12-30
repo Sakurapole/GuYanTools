@@ -1,0 +1,241 @@
+import { ComboBox } from "std-widgets.slint";
+import { Desk } from "state.slint";
+import { Preview } from "preview.slint";
+import { Label, Icons, Button, Row, ToggleRow, RangeRow, Field, Section, GeneratedPressable, Paint, UiTheme, Glyph } from "controls.slint";
+
+// Keep the draft and drag feedback local. Only an explicit confirmation
+// updates the layout, even during a long hue or saturation drag.
+component BackgroundColor inherits VerticalLayout {
+    spacing: 6px;
+    private property <bool> expanded;
+    private property <string> draft: Desk.hex(Desk.skin.background);
+    private property <color> sample: Desk.parse-color(draft);
+    private property <bool> valid: sample.alpha > 0;
+    private property <string> identity: (Desk.individual ? Desk.card.id : 0) + "/" + Desk.hex(Desk.skin.background) + (Desk.skin.custom-color ? "c" : "p") + Desk.palette;
+    private property <float> hue: Desk.skin.background.to-hsv().hue;
+    private property <float> saturation: Desk.skin.background.to-hsv().saturation;
+    private property <float> brightness: Desk.skin.background.to-hsv().value;
+    function position-marks(c: color) {
+        root.hue = c.to-hsv().hue;
+        root.saturation = c.to-hsv().saturation;
+        root.brightness = c.to-hsv().value;
+    }
+    function sample-plane() {
+        root.draft = Desk.hex(Colors.hsv(root.hue, root.saturation, root.brightness));
+    }
+    function apply() {
+        if root.valid {
+            root.draft = Desk.hex(root.sample);
+            Desk.dispatch("custom-color", 0, root.draft);
+            root.expanded = false;
+        }
+    }
+    changed identity => {
+        root.draft = Desk.hex(Desk.skin.background);
+        root.position-marks(Desk.skin.background);
+        root.expanded = false;
+    }
+    Row {
+        label: "自定义背景色"; span: 278px;
+        hint: root.valid ? "" : "请输入 #RGB 或 #RRGGBB";
+        HorizontalLayout {
+            spacing: 7px;
+            Rectangle {
+                width: 36px; border-radius: 7px;
+                background: root.valid ? root.sample : UiTheme.surface-muted;
+                border-width: pick.keyboard-focus || root.expanded ? 2px : 1px;
+                border-color: pick.keyboard-focus || root.expanded ? Paint.accent : UiTheme.border;
+                pick := GeneratedPressable {
+                    accessible-label: "打开选色板";
+                    activate => { root.expanded = !root.expanded; }
+                }
+            }
+            Button { label: root.expanded ? "收起" : "选色"; clicked => { root.expanded = !root.expanded; } }
+            Field {
+                label: "背景颜色值"; hint: "#RRGGBB"; value <=> root.draft; horizontal-stretch: 1;
+                edited(_) => { if root.valid { root.position-marks(root.sample); } }
+                accepted(_) => { root.apply(); }
+            }
+            Button { label: "应用"; primary: true; disabled: !root.valid; clicked => { root.apply(); } }
+        }
+    }
+    if root.expanded : HorizontalLayout {
+        height: 128px; spacing: 12px; padding: 6px;
+        Rectangle {
+            horizontal-stretch: 1; clip: true; border-radius: 6px;
+            background: @linear-gradient(90deg, #fff, Colors.hsv(root.hue, 1, 1));
+            Rectangle {
+                background: @linear-gradient(180deg, #0000, #000);
+                border-radius: 6px;
+            }
+            Rectangle {
+                x: root.saturation * parent.width - 6px; y: (1 - root.brightness) * parent.height - 6px;
+                width: 12px; height: 12px; border-radius: 6px; border-width: 2px; border-color: white;
+                background: root.sample; drop-shadow-blur: 3px; drop-shadow-color: #0009;
+            }
+            TouchArea {
+                mouse-cursor: crosshair;
+                function pick() {
+                    root.saturation = clamp(self.mouse-x / self.width, 0, 1);
+                    root.brightness = 1 - clamp(self.mouse-y / self.height, 0, 1);
+                    root.sample-plane();
+                }
+                pointer-event(e) => { if e.kind == PointerEventKind.down && e.button == PointerEventButton.left { self.pick(); } }
+                moved => { if self.pressed { self.pick(); } }
+            }
+        }
+        Rectangle {
+            width: 28px; border-radius: 6px;
+            background: @linear-gradient(180deg, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
+            Rectangle {
+                y: root.hue * parent.height / 360 - 3px; x: -2px; height: 6px; width: parent.width + 4px;
+                border-width: 2px; border-color: white; border-radius: 3px; drop-shadow-blur: 3px; drop-shadow-color: #0009;
+            }
+            TouchArea {
+                mouse-cursor: pointer;
+                function pick() {
+                    root.hue = clamp(self.mouse-y / self.height, 0, 1) * 360;
+                    root.sample-plane();
+                }
+                pointer-event(e) => { if e.kind == PointerEventKind.down && e.button == PointerEventButton.left { self.pick(); } }
+                moved => { if self.pressed { self.pick(); } }
+            }
+        }
+    }
+}
+
+export component Appearance inherits VerticalLayout {
+    spacing: 6px;
+    HorizontalLayout {
+        height: 36px; spacing: 6px;
+        Button { label: "默认外观"; active: !Desk.individual; clicked => { Desk.change("scope", 0); } }
+        Button { label: "当前组件"; active: Desk.individual; disabled: Desk.cards.length == 0; clicked => { Desk.change("scope", 1); } }
+        Label {
+            text: Desk.individual ? Desk.card.title + (Desk.overridden ? "  ·  独立外观" : "  ·  跟随默认") : "应用到未单独设置的组件";
+            tone: "muted"; horizontal-stretch: 1;
+        }
+        Button { label: Desk.individual ? "跟随默认" : "恢复默认"; ghost: true; clicked => { Desk.action("reset-theme"); } }
+    }
+    if Desk.individual && Desk.cards.length > 1 : Row {
+        label: "选择组件"; span: 215px;
+        ComboBox {
+            model: Desk.card-names; current-index: Desk.card-index;
+            selected(_) => { Desk.change("choose", self.current-index); }
+        }
+    }
+    Preview { height: 216px; }
+    Row {
+        label: "配色"; span: 266px; height: 54px;
+        HorizontalLayout {
+            spacing: 10px;
+            for tint[i] in Desk.colors : Rectangle {
+                width: 36px; height: 34px; border-radius: 11px;
+                border-width: (!Desk.skin.custom-color && Desk.palette == i) || press.keyboard-focus ? 2px : 0px;
+                border-color: Paint.accent;
+                Rectangle {
+                    width: press.native-pressed ? 22px : press.native-hovered ? 30px : 26px; height: self.width;
+                    border-radius: 7px; background: tint; border-color: UiTheme.border; border-width: 1px;
+                    animate width { duration: Paint.fast; }
+                    if !Desk.skin.custom-color && Desk.palette == i : Glyph {
+                        vector: Icons.check; width: 14px; height: 14px; ink: i >= 4 ? #173046 : white;
+                    }
+                }
+                press := GeneratedPressable {
+                    accessible-label: ["深海", "青松", "暮紫", "石墨", "晨雾", "麦芽"][i];
+                    activate => { Desk.change("color", i); }
+                }
+            }
+        }
+    }
+    BackgroundColor { }
+    RangeRow { label: "背景不透明度"; low: 30; high: 100; value: round(Desk.skin.opacity * 100); unit: "%"; change(v) => { Desk.change("opacity", v); } }
+    RangeRow { label: "圆角"; low: 0; high: 30; value: Desk.skin.radius; unit: " px"; change(v) => { Desk.change("radius", v); } }
+    RangeRow { label: "标题栏加深"; low: 0; high: 50; value: round(Desk.skin.title-shade * 100); unit: "%"; change(v) => { Desk.change("shade", v); } }
+    ToggleRow { label: "悬停时略微加深背景"; checked: Desk.skin.hover-opaque; clicked => { Desk.action("opaque"); } }
+    Row {
+        label: "深浅色"; span: 205px;
+        ComboBox {
+            model: ["跟随主应用", "浅色", "深色"]; current-index: Desk.skin.color-mode;
+            selected(_) => { Desk.change("color-mode", self.current-index); }
+        }
+    }
+    Row {
+        label: "背景材质"; span: 205px;
+        ComboBox {
+            model: ["跟随主应用", "普通", "实时透色"]; current-index: Desk.skin.material;
+            selected(_) => { Desk.change("material", self.current-index); }
+        }
+    }
+    Row {
+        label: "背景图片"; hint: "本机 PNG 或 JPEG，保留在原位置"; span: 270px;
+        HorizontalLayout {
+            spacing: 6px;
+            Button { label: "选择图片"; disabled: Desk.offline; clicked => { Desk.action("picture"); } }
+            Button { label: Desk.skin.cover ? "裁切填充" : "拉伸"; disabled: !Desk.skin.has-picture; clicked => { Desk.action("cover"); } }
+            Button { label: "清除"; ghost: true; disabled: !Desk.skin.has-source; clicked => { Desk.action("clear-picture"); } }
+        }
+    }
+    if Desk.skin.has-source : RangeRow { label: "背景图片模糊"; hint: "仅处理所选图片，不读取桌面画面"; low: 0; high: 16; value: Desk.skin.blur; unit: " px"; change(v) => { Desk.change("blur", v); } }
+    Section { text: "图标与文字"; }
+    RangeRow { label: "图标尺寸"; low: 24; high: 54; value: Desk.skin.icon-size; unit: " px"; change(v) => { Desk.change("icons", v); } }
+    RangeRow { label: "文字大小"; low: 11; high: 18; value: Desk.skin.font-size; unit: " px"; change(v) => { Desk.change("text-size", v); } }
+    Row {
+        label: "字体"; hint: "输入本机字体名称，缺失时由系统回退"; span: 284px;
+        HorizontalLayout {
+            spacing: 8px;
+            Field { value <=> Desk.font-name; hint: "Microsoft YaHei UI"; horizontal-stretch: 1; accepted(v) => { Desk.dispatch("font", 0, v); } }
+            Button { label: "应用"; clicked => { Desk.dispatch("font", 0, Desk.font-name); } }
+        }
+    }
+    ToggleRow { label: "图标文字阴影"; checked: Desk.skin.shadow; clicked => { Desk.action("shadow"); } }
+    ToggleRow { label: "显示组件边框"; checked: Desk.skin.border; clicked => { Desk.action("border"); } }
+    ToggleRow { label: "常显标题"; hint: "关闭后，悬停到组件可查看标题"; checked: Desk.skin.title-bar; clicked => { Desk.action("title"); } }
+    RangeRow { label: "标题字号"; low: 11; high: 22; value: Desk.skin.title-size; unit: " px"; change(v) => { Desk.change("title-size", v); } }
+    RangeRow { label: "标签字号"; low: 10; high: 16; value: Desk.skin.tab-size; unit: " px"; change(v) => { Desk.change("tab-size", v); } }
+    ToggleRow { label: "标题栏放在底部"; checked: Desk.skin.title-bottom; clicked => { Desk.action("title-bottom"); } }
+    ToggleRow { label: "分类标签放在底部"; checked: Desk.skin.tabs-bottom; clicked => { Desk.action("tabs-bottom"); } }
+}
+
+export component Preferences inherits VerticalLayout {
+    spacing: 3px;
+    Section { text: "文件与文件夹"; }
+    Row {
+        label: "盒内排序"; hint: "启动时会读取一次桌面内容"; span: 170px;
+        ComboBox { model: ["按名称", "最近修改优先", "按分类"]; current-index: Desk.prefs.sort; selected(_) => { Desk.change("sort", self.current-index); } }
+    }
+    ToggleRow { label: "实时刷新分组"; hint: "检测新增、删除与改名，自动更新视图，原路径不变"; checked: Desk.prefs.watch; clicked => { Desk.action("watch"); } }
+    ToggleRow { label: "显示隐藏文件"; hint: "隐藏文件始终排除在移动操作之外"; checked: Desk.prefs.hidden; clicked => { Desk.action("hidden"); } }
+    ToggleRow { label: "在映射文件夹中显示分类标签"; hint: "沿用已有规则的文件名与后缀，文件留在当前目录"; checked: Desk.prefs.group-folders; clicked => { Desk.action("group-folders"); } }
+    ToggleRow { label: "在映射盒子内打开子目录"; checked: Desk.prefs.navigate; clicked => { Desk.action("navigate"); } }
+    Section { text: "窗口与动效"; }
+    ToggleRow { label: "鼠标悬停时展开折叠的组件"; checked: Desk.prefs.hover-expand; clicked => { Desk.action("hover-expand"); } }
+    ToggleRow { label: "停留在标签上自动切换"; checked: Desk.prefs.hover-tabs; clicked => { Desk.action("hover-tabs"); } }
+    ToggleRow { label: "靠近屏幕和卡片边缘时吸附"; checked: Desk.prefs.snap; clicked => { Desk.action("snap"); } }
+    ToggleRow { label: "界面动画"; hint: Desk.reduced ? "系统已关闭动画，当前直接切换状态" : "控制按钮反馈、窗口折叠和内容切换"; checked: Desk.prefs.animations; clicked => { Desk.action("animations"); } }
+    Section { text: "启动"; }
+    Label { height: 34px; tone: "muted"; wrap: word-wrap; text: "可在 GuYanTools 的“桌面组件 → 偏好”中调整随应用启动选项。启动时只恢复桌面组件，设置窗口保持关闭。"; }
+}
+
+export component Advanced inherits VerticalLayout {
+    spacing: 4px;
+    Section { text: "Windows 桌面"; }
+    ToggleRow {
+        label: "双击桌面空白处显隐组件"; disabled: Desk.offline || Desk.read-only;
+        hint: "隐藏收纳盒和卡片时，恢复 Windows 原来的图标显示设置";
+        checked: Desk.prefs.double-click; clicked => { Desk.action("double-click"); }
+    }
+    ToggleRow {
+        label: "在桌面右键菜单中显示“桌面组件”"; disabled: Desk.offline || Desk.read-only;
+        hint: "可新建收纳盒、管理或切换组件。Windows 11 在“显示更多选项”中查看";
+        checked: Desk.prefs.desktop-menu; clicked => { Desk.action("desktop-menu"); }
+    }
+    ToggleRow { label: "组件菜单使用 Windows 样式"; hint: "右键文件图标始终打开 Windows 文件菜单"; checked: Desk.prefs.native-menu; clicked => { Desk.action("native-menu"); } }
+    Section { text: "全局快捷键"; }
+    Row { label: "显示或隐藏桌面组件"; span: 220px; Field { value <=> Desk.toggle-key; hint: "例如 Ctrl+Alt+D"; } }
+    Row { label: "刷新虚拟分组"; span: 220px; Field { value <=> Desk.scan-key; hint: "例如 Ctrl+Alt+R"; } }
+    HorizontalLayout {
+        height: 46px; spacing: 10px;
+        Label { text: "留空表示取消绑定。热键不会触发文件移动。"; tone: "muted"; horizontal-stretch: 1; }
+        Button { label: "保存快捷键"; primary: true; disabled: Desk.offline; clicked => { Desk.action("shortcuts"); } }
+    }
+}

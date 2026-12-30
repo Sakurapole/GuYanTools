@@ -1,0 +1,77 @@
+import { UiTheme, Paint } from "controls.slint";
+
+export enum TitleEnd { none, save, cancel, blur }
+
+// Globals are per CardWindow. Only the active title creates a TextInput.
+export global TitleEdit {
+    in-out property <bool> active;
+    in-out property <string> draft;
+    in-out property <string> error;
+    in-out property <length> left;
+    in-out property <length> top;
+    in-out property <length> width;
+    in-out property <length> height;
+    in-out property <length> caret;
+    in-out property <TitleEnd> pending;
+    public function finish(reason: TitleEnd) {
+        if self.active && self.pending == TitleEnd.none { self.pending = reason; }
+    }
+    public pure function contains(x: length, y: length) -> bool {
+        return self.active && x >= self.left && x < self.left + self.width &&
+            y >= self.top && y < self.top + self.height;
+    }
+}
+
+export component InlineTitle inherits Rectangle {
+    in property <string> font;
+    in property <length> size;
+    in property <bool> centered;
+    height: 32px;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: TitleEdit.error == "" ? UiTheme.primary : UiTheme.danger;
+    background: UiTheme.surface;
+    clip: true;
+
+    private property <length> inset: min(5px, root.width * 0.10);
+    private property <bool> invalid: TitleEdit.error != "";
+    function locate() {
+        TitleEdit.left = self.absolute-position.x;
+        TitleEdit.top = self.absolute-position.y;
+        TitleEdit.width = self.width;
+        TitleEdit.height = self.height;
+    }
+    private property <length> offset-x: root.absolute-position.x;
+    private property <length> offset-y: root.absolute-position.y;
+    changed offset-x => { root.locate(); }
+    changed offset-y => { root.locate(); }
+    changed width => { root.locate(); }
+    changed invalid => { if self.invalid { field.focus(); field.select-all(); } }
+    init => { root.locate(); field.focus(); field.select-all(); }
+    TouchArea {
+        mouse-cursor: text;
+        clicked => { field.focus(); }
+    }
+    field := TextInput {
+        x: root.inset; width: max(1px, parent.width - 2 * self.x); height: parent.height;
+        single-line: true; vertical-alignment: center;
+        horizontal-alignment: root.centered ? center : left;
+        font-size: root.size; font-family: root.font; font-weight: 600;
+        accessible-label: "收纳盒名称";
+        accessible-description: TitleEdit.error == "" ? "回车保存，Esc 取消" : TitleEdit.error;
+        text <=> TitleEdit.draft;
+        color: UiTheme.text;
+        selection-background-color: UiTheme.primary-action;
+        selection-foreground-color: Paint.on-accent;
+        cursor-position-changed(pt) => { TitleEdit.caret = self.x + pt.x; }
+        edited => { TitleEdit.error = ""; }
+        accepted => { TitleEdit.finish(TitleEnd.save); }
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                TitleEdit.finish(TitleEnd.cancel);
+                return accept;
+            }
+            return reject;
+        }
+    }
+}

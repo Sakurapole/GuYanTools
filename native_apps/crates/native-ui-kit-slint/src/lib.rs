@@ -1,4 +1,6 @@
 slint::include_modules!();
+#[cfg(feature = "desktop-appearance")]
+pub mod desktop;
 pub mod native_required;
 mod tree;
 mod view;
@@ -77,6 +79,8 @@ pub struct ThemeTokens {
     pub primary_action_hover: slint::Color,
     pub border: slint::Color,
     pub danger: slint::Color,
+    pub danger_soft: slint::Color,
+    pub overlay: slint::Color,
     pub spacing_md: f32,
     pub spacing_lg: f32,
     pub radius_md: f32,
@@ -174,6 +178,8 @@ pub fn theme_tokens(mode: guyantools_ui_tokens::ThemeMode) -> ThemeTokens {
         primary_action_hover: parse_color(get_token(theme, mode, "color-primary-action-hover")),
         border: parse_color(get_token(theme, mode, "color-border")),
         danger: parse_color(get_token(theme, mode, "color-danger")),
+        danger_soft: parse_color(get_token(theme, mode, "color-danger-soft")),
+        overlay: parse_color(get_token(theme, mode, "color-overlay")),
         spacing_md: parse_length(get_token(base, mode, "space-md")),
         spacing_lg: parse_length(get_token(base, mode, "space-lg")),
         radius_md: parse_length(get_token(base, mode, "radius-md")),
@@ -188,10 +194,38 @@ pub fn theme_tokens(mode: guyantools_ui_tokens::ThemeMode) -> ThemeTokens {
 /// importing window's global, e.g. apply_ui_theme!(window.global::<UiTheme>(), mode).
 #[macro_export]
 macro_rules! apply_ui_theme {
+    // Configure the two endpoints once. A NativeThemeTransition in each window
+    // can then follow the app's mode without replacing any live color bindings.
+    ($global:expr, animated $palette:ident) => {{
+        let theme = $global;
+        let palette = |tokens: &$crate::ThemeTokens| $palette {
+            background: tokens.background,
+            surface: tokens.surface,
+            surface_muted: tokens.surface_muted,
+            text: tokens.text,
+            text_muted: tokens.text_muted,
+            primary: tokens.primary,
+            primary_action: tokens.primary_action,
+            primary_action_text: tokens.primary_action_text,
+            primary_action_hover: tokens.primary_action_hover,
+            border: tokens.border,
+            danger: tokens.danger,
+            danger_soft: tokens.danger_soft,
+            overlay: tokens.overlay,
+        };
+        let light = $crate::theme_tokens($crate::ThemeMode::Light);
+        theme.set_light_palette(palette(&light));
+        theme.set_dark_palette(palette(&$crate::theme_tokens($crate::ThemeMode::Dark)));
+        $crate::apply_ui_theme!(@metrics theme, light);
+    }};
     ($global:expr, $mode:expr) => {{
+        let mode = $mode;
+        $crate::apply_ui_theme!($global, mode, $crate::theme_tokens(mode));
+    }};
+    ($global:expr, $mode:expr, $tokens:expr) => {{
         let theme = $global;
         let mode = $mode;
-        let tokens = $crate::theme_tokens(mode);
+        let tokens = $tokens;
         theme.set_dark(mode == $crate::ThemeMode::Dark);
         theme.set_primary_action_text(tokens.primary_action_text);
         theme.set_background(tokens.background);
@@ -204,14 +238,17 @@ macro_rules! apply_ui_theme {
         theme.set_primary_action_hover(tokens.primary_action_hover);
         theme.set_border(tokens.border);
         theme.set_danger(tokens.danger);
-        theme.set_space_md(tokens.spacing_md);
-        theme.set_space_lg(tokens.spacing_lg);
-        theme.set_radius_md(tokens.radius_md);
-        theme.set_control_height_md(tokens.control_height_md);
-        theme.set_font_size_md(tokens.font_size_md);
-        theme.set_font_size_lg(tokens.font_size_lg);
-        theme.set_font_family(
-            tokens
+        $crate::apply_ui_theme!(@metrics theme, tokens);
+    }};
+    (@metrics $theme:ident, $tokens:ident) => {{
+        $theme.set_space_md($tokens.spacing_md);
+        $theme.set_space_lg($tokens.spacing_lg);
+        $theme.set_radius_md($tokens.radius_md);
+        $theme.set_control_height_md($tokens.control_height_md);
+        $theme.set_font_size_md($tokens.font_size_md);
+        $theme.set_font_size_lg($tokens.font_size_lg);
+        $theme.set_font_family(
+            $tokens
                 .font_family
                 .split(',')
                 .next()

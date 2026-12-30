@@ -1,0 +1,244 @@
+import { TextEdit, ScrollView, ListView, ComboBox } from "std-widgets.slint";
+import { Desk } from "state.slint";
+import { Preview, CardPicker } from "preview.slint";
+import { UiTheme, Paint, Icons, Button, Field, Label, Row, ToggleRow, Section, Glyph, Switch, GeneratedPressable } from "controls.slint";
+component GettingStarted inherits VerticalLayout {
+    spacing: 15px;
+    Preview { height: 258px; }
+    HorizontalLayout {
+        spacing: 18px; height: 62px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            Section { text: "把文件和快捷方式分开"; }
+            Label { text: "自动创建两个收纳盒，按六类规则分组。分类会改变图标位置，原文件路径保持不变。"; tone: "muted"; wrap: word-wrap; }
+        }
+        Button { label: "按类型整理"; primary: true; vector: Icons.grid; clicked => { Desk.action("presets"); } }
+    }
+    Rectangle { height: 1px; background: UiTheme.border; }
+    HorizontalLayout {
+        height: 42px; spacing: 12px;
+        Label { text: "也可以在上方新建空盒，再从「桌面项目」拖入图标。"; tone: "muted"; horizontal-stretch: 1; }
+        Button { label: "从备份恢复"; vector: Icons.history; ghost: true; clicked => { Desk.page = 3; } }
+    }
+}
+
+export component Overview inherits VerticalLayout {
+    in property <bool> compact;
+    spacing: root.compact ? 10px : 16px;
+    HorizontalLayout {
+        spacing: 8px; height: 36px;
+        Button { label: root.compact ? "收纳盒" : "新建收纳盒"; vector: Icons.add; primary: Desk.cards.length > 0; clicked => { Desk.action("add-box"); } }
+        Button { label: root.compact ? "映射目录" : "映射文件夹"; vector: Icons.folder; disabled: Desk.offline; clicked => { Desk.action("add-folder"); } }
+        if Desk.provider-names.length > 0 : HorizontalLayout {
+            spacing: 5px;
+            provider := ComboBox {
+                width: root.compact ? 115px : 155px; model: Desk.provider-names;
+                accessible-label: "选择插件组件";
+            }
+            Button {
+                label: root.compact ? "添加" : "添加组件"; vector: Icons.add;
+                disabled: Desk.read-only || Desk.busy;
+                clicked => { Desk.change("add-extension",max(0, provider.current-index)); }
+            }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        if Desk.cards.length > 0 && !root.compact : Button { label: "自动排布"; ghost: true; vector: Icons.grid; clicked => { Desk.action("arrange"); } }
+    }
+    if Desk.cards.length == 0 : GettingStarted {}
+    if Desk.cards.length > 0 && root.compact : HorizontalLayout {
+        height: 36px; spacing: 8px;
+        ComboBox {
+            horizontal-stretch: 1; accessible-label: "选择组件";
+            model: Desk.card-names; current-index: Desk.card-index;
+            selected(_) => { Desk.change("choose", self.current-index); }
+        }
+        Button { label: "自动排布"; vector: Icons.grid; clicked => { Desk.action("arrange"); } }
+        Button { label: "桌面文件夹"; vector: Icons.folder; disabled: Desk.offline; clicked => { Desk.action("desktop"); } }
+    }
+    if Desk.cards.length > 0 && root.compact : ToggleRow {
+        label: "显示桌面组件"; checked: Desk.showing; clicked => { Desk.action("toggle"); }
+    }
+    if Desk.cards.length > 0 : HorizontalLayout {
+        spacing: 24px;
+        if !root.compact : VerticalLayout {
+            width: 198px; spacing: 7px;
+            Section { text: "组件列表  " + Desk.cards.length; }
+            ScrollView {
+                height: 340px; horizontal-scrollbar-policy: always-off;
+                content-height: list.preferred-height; content-width: 180px;
+                list := VerticalLayout {
+                    width: 180px; height: self.preferred-height; spacing: 5px;
+                    for card[i] in Desk.cards : CardPicker { index: i; }
+                }
+            }
+            Rectangle { height: 1px; background: UiTheme.border; }
+            ToggleRow { label: "显示桌面组件"; checked: Desk.showing; clicked => { Desk.action("toggle"); } }
+            Button { label: "打开桌面文件夹"; vector: Icons.folder; disabled: Desk.offline; clicked => { Desk.action("desktop"); } }
+            Rectangle { vertical-stretch: 1; }
+        }
+        VerticalLayout {
+            spacing: 10px;
+            if !root.compact : Preview { height: Desk.card.kind == "desktop" || Desk.card.kind == "folder" ? 184px : 224px; }
+            HorizontalLayout {
+                height: 35px; spacing: 8px;
+                Label { text: "组件名称"; width: 64px; }
+                Field { value <=> Desk.name; hint: "1 到 32 个字符"; horizontal-stretch: 1; accepted(v) => { Desk.dispatch("rename", 0, v); } }
+                Button { width: 92px; label: "保存名称"; disabled: Desk.name == Desk.card.title; clicked => { Desk.dispatch("rename", 0, Desk.name); } }
+            }
+            if Desk.card.kind == "desktop" || Desk.card.kind == "folder" : HorizontalLayout {
+                height: 34px; spacing: 8px;
+                Label { text: "视图"; width: 38px; }
+                ComboBox {
+                    model: ["网格", "列表"]; current-index: Desk.face.list-view ? 1 : 0;
+                    enabled: !Desk.read-only;
+                    selected(_) => { Desk.change("box-view", self.current-index); }
+                }
+                Label { text: "排序"; width: 38px; }
+                ComboBox {
+                    model: Desk.face.order-options;
+                    current-index: Desk.face.order-index; enabled: !Desk.read-only;
+                    selected(_) => { Desk.change("box-order", self.current-index); }
+                }
+            }
+            if Desk.card.kind == "folder" : HorizontalLayout {
+                height: 34px; spacing: 6px;
+                Label { tone: "muted"; text: Desk.location; horizontal-stretch: 1; }
+                Button { label: "选择文件夹"; disabled: Desk.offline; clicked => { Desk.action("remap"); } }
+            }
+            if Desk.card.kind == "plugin" : HorizontalLayout {
+                spacing: 8px; height: 34px;
+                Label {
+                    text: Desk.content.reconnect != "" ? "已重新安装 " + Desk.content.reconnect : Desk.content.source;
+                    tone: "muted"; horizontal-stretch: 1; overflow: elide;
+                }
+                if Desk.content.reconnect != "" : Button {
+                    label: "重新连接"; disabled: Desk.read-only;
+                    clicked => { Desk.ask("重新连接这张卡片？",
+                        "新安装的“" + Desk.content.reconnect + "”将能读取这张卡片的布局和已有文本。请确认你信任它的来源。",
+                        "reconnect-extension", Desk.card.id); }
+                }
+            }
+            if Desk.card.kind == "plugin" && Desk.content.actions.length > 0 : HorizontalLayout {
+                height: 34px; spacing: 6px;
+                for label[i] in Desk.content.actions : Button {
+                    label: label; min-width: 1px; horizontal-stretch: 1;
+                    disabled: !Desk.showing || !Desk.card.visible || Desk.card.folded || Desk.content.busy;
+                    clicked => { Desk.change("extension-action",i); }
+                }
+            }
+            if Desk.card.kind == "plugin" && Desk.content.text-label != "" : VerticalLayout {
+                spacing: 5px;
+                TextEdit { height: 80px; text <=> Desk.note; font-size: 14px; wrap: word-wrap; }
+                Button { label: "保存" + Desk.content.text-label; clicked => { Desk.dispatch("save-note", 0, Desk.note); } }
+            }
+            HorizontalLayout {
+                height: 43px; spacing: 12px;
+                ToggleRow { label: "显示"; checked: Desk.card.visible; clicked => { Desk.action("visible"); } }
+                ToggleRow { label: "锁定"; checked: Desk.card.locked; clicked => { Desk.action("lock"); } }
+                ToggleRow { label: "折叠"; checked: Desk.card.folded; clicked => { Desk.action("fold"); } }
+            }
+            ToggleRow {
+                label: "内容区点击穿透"; hint: "点击内容区时操作下方桌面，标题和菜单仍可用";
+                checked: Desk.face.click-through;
+                clicked => { Desk.change("box-click-through", self.checked ? 0 : 1); }
+            }
+            if Desk.card.kind == "desktop" : VerticalLayout {
+                spacing: 2px;
+                HorizontalLayout {
+                    height: 42px; spacing: 10px;
+                    Button { label: "选择桌面项目"; vector: Icons.add; clicked => { Desk.action("assign"); } }
+                    Label { text: "也可从「桌面项目」或其他盒子拖入，同一图标只显示一次。"; tone: "muted"; wrap: word-wrap; horizontal-stretch: 1; }
+                }
+            }
+            HorizontalLayout {
+                spacing: 6px; height: 36px;
+                Button { label: "设置外观"; vector: Icons.theme; clicked => { Desk.page = 2; Desk.change("scope", 1); } }
+                if Desk.card.kind == "desktop" && Desk.rules.length == 0 : Button { label: "按类型整理"; primary: true; clicked => { Desk.action("presets"); } }
+                if Desk.card.kind == "desktop" && Desk.rules.length > 0 : Button { label: "整理规则"; clicked => { Desk.page = 1; } }
+                Rectangle { horizontal-stretch: 1; }
+                Button {
+                    label: "移除组件"; ghost: true; danger: true; disabled: !Desk.can-remove;
+                    clicked => { Desk.ask("移除“" + Desk.card.title + "”？", Desk.content.text-label != "" ?
+                        "该组件及其内容将从当前布局移除。可以先做一次布局备份。" :
+                        "移除组件会重新分配关联规则。磁盘上的文件保持原状。", "remove", Desk.card.id); }
+                }
+            }
+            if Desk.card.kind == "desktop" : Row {
+                label: "悬停展开折叠的收纳盒"; span: 180px;
+                ComboBox {
+                    model: ["跟随通用设置", "开启", "关闭"];
+                    current-index: Desk.box-hover-expand;
+                    selected(_) => { Desk.change("box-hover-expand", self.current-index); }
+                }
+            }
+            if Desk.box-merged : Button {
+                label: "从合并盒中分离"; height: 34px;
+                clicked => { Desk.action("detach-box"); }
+            }
+            Rectangle { vertical-stretch: 1; }
+        }
+    }
+}
+
+export component Assignments inherits Rectangle {
+    background: UiTheme.overlay;
+    TouchArea { clicked => { Desk.action("cancel-assign"); } }
+    Rectangle {
+        width: min(568px, parent.width - 48px); height: min(506px, parent.height - 48px);
+        border-radius: 14px; background: UiTheme.surface;
+        border-width: 1px; border-color: UiTheme.border;
+        TouchArea {}
+        VerticalLayout {
+            padding: 22px; spacing: 10px;
+            Label { height: 28px; font-size: 17px; font-weight: 700; text: "手动分组到“" + Desk.card.title + "”"; }
+            Label { height: 22px; tone: "muted"; text: "勾选后优先归入此盒。取消勾选可恢复规则分组，文件位置保持不变。"; }
+            HorizontalLayout {
+                height: 34px; spacing: 8px;
+                Field {
+                    hint: "搜索桌面文件或文件夹"; value <=> Desk.query; horizontal-stretch: 1;
+                    edited(text) => { Desk.dispatch("filter-assign", 0, text); list.content-y = 0px; }
+                }
+                Button { label: "全选结果"; disabled: Desk.choices.length == 0; clicked => { Desk.change("select-results", 1); } }
+                Button { label: "清除选择"; disabled: Desk.choices.length == 0; clicked => { Desk.change("select-results", 0); } }
+            }
+            Rectangle {
+                vertical-stretch: 1;
+                if Desk.choices.length == 0 : Label {
+                    tone: "muted"; horizontal-alignment: center;
+                    text: Desk.query == "" ? "没有可选的桌面项目。可以关闭后刷新。" : "没有找到匹配的项目";
+                }
+                list := ListView {
+                    horizontal-scrollbar-policy: always-off;
+                    for row[i] in Desk.choices : Rectangle {
+                        width: list.width - 15px; height: 41px; border-radius: 6px;
+                        background: hit.native-pressed ? Paint.accent.with-alpha(0.20) : row.checked ? Paint.tint : hit.native-hovered ? Paint.faint : transparent;
+                        border-width: hit.keyboard-focus ? 1px : 0px; border-color: Paint.accent;
+                        animate background { duration: Paint.fast; }
+                        Glyph { x: 10px; vector: row.directory ? Icons.folder : Icons.note; ink: row.directory ? #d3993b : Paint.muted; }
+                        Label { x: 38px; width: parent.width - 236px; text: row.name; }
+                        Label { x: parent.width - 188px; width: 120px; text: row.origin; tone: "muted"; horizontal-alignment: right; }
+                        hit := GeneratedPressable {
+                            width: parent.width - 58px; x: 0px;
+                            accessible-label: row.name; accessible-role: checkbox; accessible-checked: row.checked;
+                            activate => { Desk.dispatch("mark-assign", i, row.key); }
+                        }
+                        Switch {
+                            x: parent.width - 49px; label: row.name; checked: row.checked;
+                            clicked => { Desk.dispatch("mark-assign", i, row.key); }
+                        }
+                    }
+                }
+            }
+            Rectangle { height: 1px; background: UiTheme.border; }
+            HorizontalLayout {
+                height: 36px; spacing: 9px;
+                Label {
+                    horizontal-stretch: 1; tone: Desk.assign-error == "" ? "muted" : "danger";
+                    text: Desk.assign-error == "" ? "已手动选择 " + Desk.assigned + " 项" : Desk.assign-error;
+                }
+                Button { label: "取消"; clicked => { Desk.action("cancel-assign"); } }
+                Button { label: "应用分组"; primary: true; clicked => { Desk.action("apply-assign"); } }
+            }
+        }
+    }
+}

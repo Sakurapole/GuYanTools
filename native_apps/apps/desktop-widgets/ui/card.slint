@@ -1,0 +1,820 @@
+import { UiTheme, Paint, Glyph, Icons, Button, Meter, Label, Reveal } from "controls.slint";
+import { ScrollView } from "std-widgets.slint";
+import { TitleEdit, InlineTitle } from "rename.slint";
+
+export struct Skin {
+    dark: bool, acrylic: bool, color-mode: int, material: int, custom-color: bool,
+    background: color, foreground: color, accent: color, selection: color,
+    radius: int, opacity: float, hover-opaque: bool, border: bool,
+    title-bar: bool, title-shade: float, title-bottom: bool, tabs-bottom: bool,
+    title-size: int, tab-size: int, blur: int, has-source: bool,
+    icon-size: int, font-size: int, font: string, shadow: bool,
+    picture: image, has-picture: bool, cover: bool,
+}
+
+export struct FileTile {
+    name: string, directory: bool, archived: bool, icon: image, has-icon: bool,
+    tint: color, suffix: string, size-label: string, picked: bool,
+}
+
+// Half-open row and column intervals in the full, scrolled file model.
+export struct BoxRange {
+    columns: int, first-row: int, end-row: int, first-column: int, end-column: int,
+}
+
+export struct DesktopTile {
+    file: FileTile, left: int, top: int, size: int, extent: int, caption-height: int,
+    caption: image, has-caption: bool,
+}
+
+export struct BoxTab { id: int, label: string, active: bool }
+
+export struct Face {
+    title: string, kind: string, detail: string, location: string,
+    count: int, locked: bool, folded: bool, can-back: bool, click-through: bool,
+    tab: int, tabs: [string], tab-start: int, more-tabs: bool,
+    columns: int, row-height: int, files: [FileTile], list-view: bool,
+    order-options: [string], order-index: int, order-title: string, show-sizes: bool,
+    hover-tabs: bool, native-menu: bool, box-tabs: [BoxTab],
+}
+
+export struct ContentRow { label: string, value: string, progress: int }
+export struct CardContent {
+    available: bool, busy: bool, source: string, text-label: string, reconnect: string,
+    value: string, message: string, body: string, progress: int, rows: [ContentRow], actions: [string],
+}
+
+component ExtensionFace inherits Rectangle {
+    in property <CardContent> content;
+    in property <Skin> skin;
+    callback action(int);
+    callback configure();
+    callback popup();
+    private property <color> fg: skin.foreground;
+    private property <bool> interactive: content.available && content.actions.length > 0;
+    private property <length> available-height: max(1px, self.height - (interactive ? 58px : 14px));
+    clip: true;
+    if root.content.body != "" : ScrollView {
+        x: 16px; width: parent.width - 22px; y: 6px; height: root.available-height;
+        horizontal-scrollbar-policy: always-off;
+        content-width: self.width; content-height: max(self.height, body.preferred-height);
+        body := Label {
+            x: 0px; y: 0px; width: parent.width - 14px; height: self.preferred-height;
+            text: root.content.body; wrap: word-wrap; vertical-alignment: top;
+            color: root.fg; font-family: root.skin.font; font-size: (root.skin.font-size + 1) * 1px;
+        }
+        TouchArea {
+            double-clicked => { root.configure(); }
+            pointer-event(e) => { if e.button == PointerEventButton.right && e.kind == PointerEventKind.up { root.popup(); } }
+        }
+    }
+    if root.content.body == "" : ScrollView {
+        x: 14px; width: parent.width - 24px; y: 4px; height: root.available-height;
+        horizontal-scrollbar-policy: always-off;
+        content-width: self.width; content-height: max(self.height, line-up.preferred-height);
+        line-up := VerticalLayout {
+            width: parent.width - 12px; height: max(root.available-height,self.preferred-height);
+            alignment: center; spacing: 6px;
+            if root.content.value != "" : Label {
+                text: root.content.value; horizontal-alignment: center; overflow: elide;
+                height: 48px; font-size: 36px; font-weight: 600; color: root.fg;
+            }
+            if root.content.progress >= 0 : Meter {
+                value: root.content.progress / 100; ink: root.skin.accent;
+            }
+            for row in root.content.rows : Rectangle {
+                height: row.progress < 0 ? 24px : 36px;
+                Label { x: 0px; y: 0px; height: 23px; width: parent.width * 0.52;
+                    text: row.label; color: root.fg; overflow: elide; }
+                Label { x: parent.width * 0.52; y: 0px; height: 23px; width: parent.width * 0.48;
+                    text: row.value; horizontal-alignment: right; color: root.fg; font-weight: 600; overflow: elide; }
+                if row.progress >= 0 : Meter { y: 27px; value: row.progress / 100; ink: root.skin.accent; }
+            }
+            if root.content.message != "" : Label {
+                text: root.content.message; color: root.fg.with-alpha(0.88);
+                horizontal-alignment: center; font-size: 13px; wrap: word-wrap;
+            }
+        }
+        TouchArea {
+            double-clicked => { if root.content.text-label != "" { root.configure(); } }
+            pointer-event(e) => { if e.button == PointerEventButton.right && e.kind == PointerEventKind.up { root.popup(); } }
+        }
+    }
+    if root.interactive : HorizontalLayout {
+        x: 14px; width: parent.width - 28px; y: parent.height - 49px; height: 34px; spacing: 6px;
+        for label[i] in root.content.actions : Button {
+            label: label; primary: i == root.content.actions.length - 1;
+            plain: i != root.content.actions.length - 1; foreground: root.fg;
+            min-width: 1px; horizontal-stretch: 1; disabled: root.content.busy;
+            clicked => { root.action(i); }
+        }
+    }
+}
+
+component FileSymbol inherits Rectangle {
+    in property <FileTile> entry;
+    in property <color> accent;
+    in property <color> background-color;
+    in property <ImageFit> fit: ImageFit.contain;
+    clip: true;
+    if root.entry.has-icon : Image {
+        width: parent.width; height: parent.height;
+        source: root.entry.icon; image-fit: root.fit;
+    }
+    if !root.entry.has-icon && root.entry.directory : Path {
+        width: parent.width; height: parent.height;
+        viewbox-width: 32; viewbox-height: 32;
+        fill: #f3bc59; commands: "M1 7Q1 4 4 4H11L15 8H28Q31 8 31 11V25Q31 28 28 28H4Q1 28 1 25Z";
+    }
+    if !root.entry.has-icon && root.entry.directory : Rectangle {
+        y: parent.height * 0.39; width: parent.width; height: parent.height * 0.51;
+        background: #ffdb82; border-radius: 3px;
+    }
+    if !root.entry.has-icon && !root.entry.directory : Rectangle {
+        width: parent.width * 0.8; height: parent.height; border-radius: 4px;
+        background: #f7fbff;
+        Rectangle { y: 4px; width: parent.width - 9px; height: 2px; background: #d1dfeb; }
+        Rectangle {
+            y: parent.height * 0.39; width: parent.width + 5px; height: parent.height * 0.49;
+            border-radius: 3px; background: root.entry.tint;
+            Label { text: root.entry.suffix; color: white; font-size: clamp(parent.height * 0.6, 8px, 12px); font-weight: 700; horizontal-alignment: center; }
+        }
+    }
+    if root.entry.archived : Rectangle {
+        x: parent.width - 7px; y: parent.height - 7px; width: 10px; height: 10px; border-radius: 5px;
+        background: root.accent; border-color: root.background-color; border-width: 1px;
+    }
+}
+
+component IconHover inherits Rectangle {
+    in property <bool> over;
+    in property <color> idle: transparent;
+    background: over ? #b6dcff29 : idle;
+    border-color: over ? #b6dcff58 : transparent;
+    border-width: 1px;
+}
+
+component DesktopIconTile inherits IconHover {
+    in property <DesktopTile> tile;
+    in property <string> font;
+    in property <int> font-size;
+    callback action(string);
+    idle: #ffffff01;
+    over: hit.has-hover;
+    clip: true;
+    FileSymbol {
+        x: floor((root.tile.extent - root.tile.size) / 2) * 1px;
+        y: 0px; width: root.tile.size * 1px; height: self.width;
+        entry: root.tile.file; fit: ImageFit.preserve;
+    }
+    if root.tile.has-caption : Image {
+        x: 0px; y: root.tile.size * 1px;
+        width: root.tile.extent * 1px; height: root.tile.caption-height * 1px;
+        source: root.tile.caption; image-fit: preserve;
+    }
+    if !root.tile.has-caption : Text {
+        x: 1px; y: root.tile.size * 1px + 3px;
+        width: parent.width - 2px; height: root.tile.caption-height * 1px;
+        text: root.tile.file.name; color: #000b;
+        font-family: root.font; font-size: root.font-size * 1px;
+        horizontal-alignment: center; vertical-alignment: top;
+        wrap: word-wrap;
+    }
+    if !root.tile.has-caption : Text {
+        x: 1px; y: root.tile.size * 1px + 2px;
+        width: parent.width - 2px; height: root.tile.caption-height * 1px;
+        text: root.tile.file.name; color: white;
+        font-family: root.font; font-size: root.font-size * 1px;
+        horizontal-alignment: center; vertical-alignment: top;
+        wrap: word-wrap;
+    }
+    hit := TouchArea {
+        accessible-role: button;
+        accessible-label: root.tile.file.name;
+        accessible-action-default => { root.action("open"); }
+        double-clicked => { root.action("open"); }
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left { root.action("drag"); }
+            if e.kind == PointerEventKind.up && e.button == PointerEventButton.right { root.action("menu"); }
+        }
+    }
+}
+
+export component FileDragWindow inherits Window {
+    no-frame: true; background: transparent;
+    in property <FileTile> entry;
+    in property <string> tab-label;
+    in property <int> count;
+    if root.tab-label == "" : FileSymbol { width: parent.width - 4px; height: parent.height - 4px; entry: root.entry; accent: #80e7dc; background-color: #142e46; opacity: 0.92; }
+    if root.count > 1 : Rectangle {
+        width: root.count < 10 ? 18px : root.count < 100 ? 23px : 32px;
+        height: 18px; x: parent.width - self.width; y: parent.height - self.height;
+        border-width: 1px; border-color: white; border-radius: 9px; background: #1467ad;
+        Label { text: root.count > 99 ? "99+" : "" + root.count;
+            font-size: 11px; color: white; font-weight: 700; horizontal-alignment: center; }
+    }
+    if root.tab-label != "" : Rectangle {
+        border-radius: 7px; background: #142e46eb; border-width: 1px; border-color: #b6dcff80;
+        Label {
+            x: 10px; width: parent.width - 20px; text: root.tab-label;
+            horizontal-alignment: center; font-size: 13px; color: #fff; overflow: elide;
+        }
+    }
+}
+
+component Tile inherits Rectangle {
+    in property <FileTile> entry;
+    in property <bool> list-view;
+    in property <bool> show-size;
+    in property <Skin> skin;
+    in property <bool> selected;
+    in property <bool> control-key;
+    in property <bool> shift-key;
+    in property <length> inset-x;
+    in property <length> inset-y;
+    callback action(string);
+    private property <bool> over: touch.has-hover;
+    changed over => { root.action(self.over ? "enter" : "leave"); }
+    background: root.selected || touch.pressed ? root.skin.selection : transparent;
+    IconHover { over: touch.has-hover; }
+    symbol := FileSymbol {
+        x: root.list-view ? 10px : (parent.width - self.width) / 2;
+        y: root.list-view ? (parent.height - self.height) / 2 : max(4px, (parent.height - self.height - root.skin.font-size * 1px - 7px) / 2);
+        width: root.list-view ? 24px : min(parent.width - 16px, root.skin.icon-size * 1px, max(18px, parent.height - 32px));
+        height: self.width;
+        entry: root.entry; accent: root.skin.accent; background-color: root.skin.background;
+    }
+    if skin.shadow && !root.list-view : Label {
+        text: root.entry.name; font-family: root.skin.font; font-size: root.skin.font-size * 1px;
+        x: 4px; width: parent.width - 8px; y: symbol.y + symbol.height + 4px;
+        height: root.skin.font-size * 1px + 6px; horizontal-alignment: center;
+        color: #000000.with-alpha(root.skin.dark ? 0.40 : 0.14);
+    }
+    Label {
+        text: root.entry.name; font-family: root.skin.font; font-size: root.skin.font-size * 1px;
+        x: root.list-view ? 44px : 4px;
+        width: parent.width - self.x - (root.show-size && root.entry.size-label != "" ? 90px : root.list-view ? 10px : 4px);
+        y: root.list-view ? (parent.height - self.height) / 2 : symbol.y + symbol.height + 3px;
+        height: root.skin.font-size * 1px + 6px; horizontal-alignment: root.list-view ? left : center; color: root.skin.foreground;
+        overflow: elide;
+    }
+    if root.show-size : Label {
+        x: parent.width - 88px; width: 78px; height: parent.height;
+        text: root.entry.size-label; font-size: 11px; color: root.skin.foreground.with-alpha(0.75);
+        horizontal-alignment: right;
+    }
+    touch := TouchArea {
+        x: root.inset-x; y: root.inset-y;
+        width: parent.width - 2 * self.x;
+        height: parent.height - 2 * self.y;
+        mouse-cursor: pointer;
+        accessible-role: button;
+        accessible-label: root.entry.name;
+        accessible-action-default => { root.action("open-file"); }
+        private property <bool> modified;
+        clicked => { if !self.modified { root.action("file-click"); } }
+        double-clicked => { if !self.modified { root.action("open-file"); } }
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                self.modified = root.control-key || root.shift-key || e.modifiers.control || e.modifiers.shift;
+                root.action("select");
+                root.action(root.control-key || e.modifiers.control ? "toggle-file" :
+                    self.modified ? "extend-file" : "drag-file");
+            }
+            if e.kind == PointerEventKind.up && e.button == PointerEventButton.right { root.action("file-menu"); }
+        }
+    }
+}
+
+// Only visible Tile instances evaluate this range while dragging. The controller
+// receives one selection on release, never an event or a file list per move.
+component BoxBand inherits TouchArea {
+    in property <int> columns;
+    in property <length> cell-width;
+    in property <length> cell-height;
+    in property <length> inset-x;
+    in property <length> inset-y;
+    in property <length> port-height;
+    in-out property <length> scroll-y;
+    in property <bool> extend-key;
+    in-out property <bool> selecting;
+    in-out property <bool> over-blank;
+    private property <bool> over: self.has-hover;
+    changed over => { root.over-blank = self.over; }
+    out property <bool> additive;
+    private property <length> origin-x;
+    private property <length> origin-y;
+    private property <bool> dragged;
+    private property <bool> previous-drag;
+    private property <length> pointer-y;
+    private property <length> end-x: clamp(self.mouse-x, 0px, self.width);
+    private property <length> end-y: clamp(pointer-y, 0px, port-height) - scroll-y;
+    out property <length> left-edge: min(origin-x, end-x);
+    out property <length> top-edge: min(origin-y, end-y);
+    out property <length> right-edge: max(origin-x, end-x);
+    out property <length> bottom-edge: max(origin-y, end-y);
+    out property <bool> drawing: selecting &&
+        (dragged || right-edge - left-edge >= 3px || bottom-edge - top-edge >= 3px);
+    out property <BoxRange> range: {
+        columns: self.columns,
+        first-row: floor((self.top-edge + self.inset-y) / max(1px, self.cell-height)),
+        end-row: ceil((self.bottom-edge - self.inset-y) / max(1px, self.cell-height)),
+        first-column: floor((self.left-edge + self.inset-x) / max(1px, self.cell-width)),
+        end-column: ceil((self.right-edge - self.inset-x) / max(1px, self.cell-width))
+    };
+    callback commit(BoxRange, bool);
+    callback popup();
+    callback fold();
+    public pure function includes(index: int) -> bool {
+        return index >= root.range.first-row * root.columns && index < root.range.end-row * root.columns
+            && mod(index,root.columns) >= root.range.first-column
+            && mod(index,root.columns) < root.range.end-column;
+    }
+    pointer-event(e) => {
+        if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
+            self.previous-drag = self.dragged;
+            self.dragged = false;
+            self.origin-x = self.mouse-x;
+            self.origin-y = self.mouse-y;
+            self.pointer-y = self.mouse-y + self.scroll-y;
+            self.additive = self.extend-key || e.modifiers.control || e.modifiers.shift;
+            self.selecting = true;
+        }
+        if e.kind == PointerEventKind.cancel { self.selecting = false; self.dragged = true; }
+        if e.button == PointerEventButton.left && e.kind == PointerEventKind.up && self.selecting {
+            self.pointer-y = self.mouse-y + self.scroll-y;
+            if self.drawing { self.dragged = true; self.commit(self.range, self.additive); }
+            else if !self.additive { self.commit({columns:0,first-row:0,end-row:0,first-column:0,end-column:0},false); }
+            self.selecting = false;
+        }
+        if e.button == PointerEventButton.right && e.kind == PointerEventKind.up { self.popup(); }
+    }
+    moved => {
+        if self.selecting {
+            self.pointer-y = self.mouse-y + self.scroll-y;
+            if self.drawing { self.dragged = true; }
+        }
+    }
+    double-clicked => {
+        if self.selecting && !self.drawing && !self.previous-drag && abs(self.mouse-y - self.origin-y) < 3px {
+            self.fold();
+        }
+    }
+    Timer {
+        running: root.drawing && ((root.pointer-y < 8px && root.scroll-y < 0px)
+            || (root.pointer-y > root.port-height - 8px && root.scroll-y > root.port-height - root.height));
+        interval: 32ms;
+        triggered => {
+            root.scroll-y = clamp(root.scroll-y + (root.pointer-y < 8px ? 14px : -14px),
+                min(0px, root.port-height - root.height),0px);
+        }
+    }
+}
+
+component ResizeHandle inherits TouchArea {
+    callback begin();
+    pointer-event(e) => {
+        if e.kind == PointerEventKind.down && e.button == PointerEventButton.left { root.begin(); }
+    }
+}
+
+component TabButton inherits Rectangle {
+    in property <Skin> skin;
+    in property <string> label;
+    in property <bool> active;
+    in property <bool> on-hover;
+    callback pick();
+    private property <bool> hover: hit.has-hover;
+    background: active ? skin.accent.with-alpha(0.18) : hover ? skin.foreground.with-alpha(0.09) : transparent;
+    border-radius: 7px;
+    animate background { duration: Paint.normal; }
+    Label {
+        text: root.label; font-family: root.skin.font; font-size: root.skin.tab-size * 1px; font-weight: root.active ? 600 : 400;
+        color: root.active ? root.skin.foreground.mix(root.skin.accent, 0.82) : root.skin.foreground.with-alpha(0.84);
+        horizontal-alignment: center;
+        y: hit.pressed ? 2px : 0px; animate y { duration: Paint.fast; }
+        animate color { duration: Paint.normal; }
+    }
+    Timer { running: root.hover && !root.active && root.on-hover; interval: 320ms; triggered => { root.pick(); } }
+    hit := TouchArea { mouse-cursor: pointer; clicked => { root.pick(); } }
+}
+
+export component CardBody inherits Rectangle {
+    in property <Face> data;
+    in property <Skin> skin;
+    in property <CardContent> content;
+    in property <bool> hovered;
+    in property <string> merge-hint;
+    in property <bool> drop-target;
+    in property <float> expansion: 1;
+    in property <bool> preview;
+    in-out property <int> selected: -1;
+    in-out property <bool> selecting;
+    in-out property <bool> over-blank;
+    in property <int> selected-count;
+    in property <bool> control-key;
+    in property <bool> shift-key;
+    callback select-range(BoxRange, bool);
+    callback action(string, int);
+    private property <bool> is-files: data.kind == "desktop" || data.kind == "folder";
+    private property <bool> resizable: !data.locked && !data.folded && !data.click-through
+        && !preview && expansion > 0.9 && !menu && !ordering;
+    private property <bool> can-dissolve: data.kind == "desktop";
+    private property <bool> merged: data.box-tabs.length > 1;
+    private property <bool> editing: !preview && TitleEdit.active;
+    private property <length> menu-height: 114px + (is-files ? 68px : 34px) + (can-dissolve ? 34px : 0px) + (merged ? 34px : 0px);
+    private property <string> switch-view: data.list-view ? "切换为网格" : "切换为列表";
+    private property <string> switch-input: data.click-through ? "关闭点击穿透" : "开启点击穿透";
+    in-out property <bool> menu: false;
+    private property <bool> ordering: false;
+    private property <int> hot-file: -1;
+    private property <int> named-file: hot-file >= 0 ? hot-file : selected;
+    private property <int> active-tab: root.data.tab;
+    private property <bool> list-view: root.data.list-view;
+    in-out property <length> scroll-offset;
+    private property <string> location: data.location;
+    private property <bool> switching;
+    private property <float> contents-progress: switching && !UiTheme.reduced-motion ? 0 : 1;
+    changed active-tab => { root.selecting = false; root.switching = true; root.selected = -1; root.hot-file = -1; root.scroll-offset = 0px; }
+    changed list-view => { root.selecting = false; root.hot-file = -1; root.scroll-offset = 0px; }
+    changed location => { root.selecting = false; root.switching = true; root.selected = -1; root.hot-file = -1; root.scroll-offset = 0px; }
+    changed hovered => { if !root.hovered { root.menu = false; root.ordering = false; } }
+    animate contents-progress { duration: root.switching ? 0ms : Paint.normal; easing: ease-out; }
+    Timer { running: root.switching; interval: 12ms; triggered => { root.switching = false; } }
+    private property <bool> show-title: merged || editing || skin.title-bar || hovered || data.folded || data.click-through || preview || merge-hint != "";
+    private property <bool> has-tabs: is-files && data.tabs.length > 1;
+    private property <color> fg: skin.foreground;
+    // DWM blends this tint directly against the live surface below the window.
+    private property <float> fill-alpha: min(1, skin.opacity * (skin.acrylic ? 0.74 : 1) + (hovered && skin.hover-opaque ? 0.04 : 0));
+    animate fg, background, border-color, border-radius { duration: Paint.normal; easing: ease-out; }
+    border-radius: skin.radius * 1px;
+    background: skin.background.with-alpha(fill-alpha);
+    clip: true;
+    border-width: drop-target ? 3px : skin.border ? 1px : 0px;
+    border-color: drop-target ? skin.accent : fg.with-alpha(hovered ? 0.22 : 0.18);
+    if skin.has-picture : Image {
+        source: root.skin.picture; image-fit: root.skin.cover ? cover : fill;
+        opacity: root.fill-alpha * 0.46;
+        animate opacity { duration: Paint.normal; easing: ease-out; }
+    }
+    function popup() {
+        if !root.preview {
+            if root.data.native-menu || root.expansion < 0.8 || root.height < root.menu-height + 12px {
+                root.action("native-menu", root.selected);
+                return;
+            }
+            root.menu = !root.menu;
+        }
+    }
+    TouchArea {
+        clicked => { root.selected = -1; if root.is-files { root.action("clear-files", 0); } }
+        double-clicked => { root.action("fold", 0); }
+        pointer-event(e) => { if e.button == PointerEventButton.right && e.kind == PointerEventKind.up { root.popup(); } }
+    }
+    header := Rectangle {
+        y: root.skin.title-bottom ? max(0px, parent.height - self.height) : 0px;
+        height: 44px;
+        background: #000000.with-alpha(root.show-title ? root.skin.title-shade : 0);
+        animate background { duration: Paint.normal; }
+        private property <length> title-width: max(1px, self.width - 68px);
+        if !root.merged : Rectangle {
+            x: 0px; width: header.title-width;
+            opacity: root.show-title ? 1 : 0;
+            animate opacity { duration: Paint.normal; }
+            if !root.data.can-back : Glyph {
+                x: 15px; width: 17px; height: 17px; ink: root.skin.accent;
+                vector: root.data.kind == "plugin" ? Icons.activity : root.data.kind == "folder" ? Icons.folder : Icons.grid;
+            }
+            if !root.editing : Label {
+                x: 41px; width: max(1px, parent.width - self.x - (root.data.locked ? 20px : 4px));
+                overflow: elide;
+                text: root.merge-hint != "" ? root.merge-hint : root.data.title + (root.is-files ? "   " + root.data.count : "");
+                font-size: root.skin.title-size * 1px; font-weight: 600; color: root.fg; font-family: root.skin.font;
+            }
+            if root.data.locked : Glyph { x: parent.width - 15px; vector: Icons.lock; ink: root.fg; width: 13px; height: 13px; }
+            TouchArea {
+                x: root.data.can-back ? 39px : 0px; width: parent.width - self.x;
+                mouse-cursor: root.data.locked ? default : move;
+                pointer-event(e) => {
+                    if e.kind == PointerEventKind.down && e.button == PointerEventButton.left { root.action("move", 0); }
+                    if e.kind == PointerEventKind.up && e.button == PointerEventButton.right { root.popup(); }
+                }
+                double-clicked => { root.action("rename-box", 0); }
+            }
+            if root.editing : InlineTitle {
+                x: 36px; width: max(1px, parent.width - self.x - (root.data.locked ? 19px : 4px));
+                font: root.skin.font; size: root.skin.title-size * 1px;
+            }
+        }
+        // A stack replaces the title in the same row. Every tab ends exactly
+        // where its neighbour (or the first action) begins, even at odd widths.
+        if root.merged : Rectangle {
+            x: 0px; width: header.title-width;
+            for tab[i] in root.data.box-tabs : Rectangle {
+                x: parent.width * i / root.data.box-tabs.length;
+                width: parent.width * (i + 1) / root.data.box-tabs.length - self.x;
+                clip: true;
+                background: tab-hit.pressed ? root.skin.accent.with-alpha(0.26) :
+                    tab.active ? root.skin.accent.with-alpha(0.18) :
+                    tab-hit.has-hover ? root.fg.with-alpha(0.10) : transparent;
+                if i > 0 : Rectangle { x: 0px; width: 1px; background: root.fg.with-alpha(0.14); }
+                if tab.active : Rectangle {
+                    y: root.skin.title-bottom ? 0px : parent.height - self.height;
+                    height: 2px; background: root.skin.accent;
+                }
+                if !tab.active || !root.editing : Label {
+                    x: min(8px, parent.width / 10); width: parent.width - 2 * self.x;
+                    text: tab.label; color: root.fg; horizontal-alignment: center;
+                    font-size: root.skin.title-size * 1px; font-weight: tab.active ? 600 : 400;
+                    font-family: root.skin.font; overflow: elide;
+                }
+                tab-hit := TouchArea {
+                    accessible-role: button; accessible-label: tab.label;
+                    accessible-action-default => { root.action("activate-box", tab.id); }
+                    mouse-cursor: root.shift-key && !root.data.locked ? move : pointer;
+                    pointer-event(e) => {
+                        if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                            if root.shift-key || e.modifiers.shift { root.action("move", 0); }
+                            else { root.action("box-tab", tab.id); }
+                        }
+                        if e.kind == PointerEventKind.up && e.button == PointerEventButton.right { root.popup(); }
+                    }
+                }
+                if tab.active && root.editing : InlineTitle {
+                    x: min(4px, parent.width / 10); width: max(1px, parent.width - 2 * self.x);
+                    font: root.skin.font; size: root.skin.title-size * 1px; centered: true;
+                }
+            }
+            if root.merge-hint != "" : Rectangle {
+                background: root.skin.background;
+                Label { x: 10px; width: parent.width - 20px; text: root.merge-hint; color: root.fg; horizontal-alignment: center; overflow: elide; }
+            }
+        }
+        if root.data.can-back && !root.merged : Button {
+            x: 6px; width: 32px; plain: true; foreground: root.fg; vector: Icons.back; aria: "返回上一级";
+            clicked => { root.action("back", 0); }
+        }
+        Button {
+            x: parent.width - 68px; width: 30px; height: 30px; plain: true; foreground: root.fg;
+            vector: Icons.up; flipped: root.data.folded; aria: root.data.folded ? "展开" : "折叠";
+            clicked => { root.action("fold", 0); }
+        }
+        Button {
+            x: parent.width - 37px; width: 30px; height: 30px; plain: true; foreground: root.fg; vector: Icons.more; aria: "组件菜单";
+            clicked => { root.popup(); }
+        }
+    }
+    if root.is-files && root.resizable : ResizeHandle {
+        x: 0px; y: root.merged && !root.skin.title-bottom ? header.height : 4px;
+        width: 6px; height: parent.height - self.y - (root.merged && root.skin.title-bottom ? header.height : 0px);
+        mouse-cursor: ew-resize;
+        begin => { root.action("size-left", 0); }
+    }
+    if root.is-files && root.resizable : ResizeHandle {
+        x: parent.width - 6px; y: 4px; width: 6px; height: parent.height - 4px;
+        mouse-cursor: ew-resize;
+        begin => { root.action("size-right", 0); }
+    }
+    contents := Rectangle {
+        y: root.skin.title-bottom ? 0px : header.height; height: max(0px, parent.height - header.height);
+        opacity: root.expansion;
+        clip: true;
+        if root.data.kind == "plugin" : ExtensionFace {
+            content: root.content; skin: root.skin;
+            action(i) => { if !root.preview { root.action("extension-action",i); } }
+            configure => { if !root.preview { root.action("settings",0); } }
+            popup => { root.popup(); }
+        }
+        if root.is-files : Rectangle {
+            if root.has-tabs : HorizontalLayout {
+                x: 10px; width: parent.width - 20px;
+                y: root.skin.tabs-bottom ? parent.height - (root.preview ? 30px : 60px) : 4px;
+                height: 27px; spacing: 3px;
+                if root.data.tab-start > 0 : Button {
+                    width: 28px; height: 27px; plain: true; foreground: root.fg; vector: Icons.left; aria: "向前查看分类";
+                    clicked => { root.action("tabs", -1); }
+                }
+                for tab[i] in root.data.tabs : TabButton {
+                    skin: root.skin; label: tab; active: root.data.tab == root.data.tab-start + i;
+                    on-hover: root.data.hover-tabs;
+                    horizontal-stretch: 1;
+                    pick => { root.action("tab", root.data.tab-start + i); }
+                }
+                if root.data.more-tabs : Button {
+                    width: 28px; height: 27px; plain: true; foreground: root.fg; vector: Icons.right; aria: "向后查看分类";
+                    clicked => { root.action("tabs", 1); }
+                }
+            }
+            scroll := ScrollView {
+                x: 8px + (1 - root.contents-progress) * 6px; width: parent.width - 16px;
+                opacity: 0.45 + root.contents-progress * 0.55;
+                y: root.has-tabs && !root.skin.tabs-bottom ? 34px : 2px;
+                height: max(1px, parent.height - (root.preview ? 2px : 32px) - (root.has-tabs ? 32px : 0px));
+                horizontal-scrollbar-policy: always-off;
+                vertical-scrollbar-policy: root.preview ? always-off : as-needed;
+                content-width: self.width;
+                content-y <=> root.scroll-offset;
+                mouse-drag-pan-enabled: false;
+                private property <int> columns: root.data.list-view ? 1 : max(1, floor((self.width - 12px) / (max(70, root.skin.icon-size + 36) * 1px)));
+                private property <length> usable: max(1px, self.width - (self.content-height > self.height ? 14px : 0px));
+                private property <length> cell-width: self.usable / self.columns;
+                private property <length> gap-x: root.data.list-view ? 7px : min(12px, self.cell-width / 8);
+                private property <length> gap-y: root.data.list-view ? 2px : 3px;
+                private property <length> row-size: root.preview ? min(self.height, max(1, root.data.row-height) * 1px) : max(1, root.data.row-height) * 1px;
+                private property <int> first: max(0, floor(-self.content-y / self.row-size) - 1) * self.columns;
+                private property <int> count: min(root.data.files.length - self.first, (ceil(self.height / self.row-size) + 3) * self.columns);
+                content-height: max(self.height, ceil(root.data.files.length / self.columns) * self.row-size);
+                changed first => { if !root.preview { root.action("viewport", self.first); } }
+                changed content-height => { self.content-y = clamp(self.content-y, self.height - self.content-height, 0px); }
+                band := BoxBand {
+                    x: 0px; y: 0px; width: scroll.usable; height: scroll.content-height;
+                    columns: scroll.columns; cell-width: scroll.cell-width; cell-height: scroll.row-size;
+                    inset-x: scroll.gap-x; inset-y: scroll.gap-y;
+                    scroll-y <=> root.scroll-offset;
+                    port-height: scroll.height; selecting <=> root.selecting; over-blank <=> root.over-blank;
+                    extend-key: root.control-key || root.shift-key;
+                    commit(range, keep) => { root.select-range(range, keep); }
+                    popup => { root.popup(); }
+                    fold => { root.action("fold", 0); }
+                }
+                if root.data.files.length == 0 : Label {
+                    width: scroll.width - 28px; height: scroll.height; color: root.fg.with-alpha(0.86);
+                    font-size: 13px; horizontal-alignment: center; wrap: word-wrap;
+                    text: root.data.detail;
+                }
+                // Materialize the visible rows and a short buffer, while keeping one scroll range.
+                for slot in max(0, root.preview ? min(scroll.count, scroll.columns * max(1, floor(scroll.height / scroll.row-size))) : scroll.count) : Tile {
+                    private property <int> index: scroll.first + slot;
+                    width: scroll.cell-width;
+                    height: scroll.row-size;
+                    x: mod(self.index, scroll.columns) * self.width;
+                    y: floor(self.index / scroll.columns) * self.height;
+                    entry: root.data.files[self.index]; skin: root.skin;
+                    inset-x: scroll.gap-x; inset-y: scroll.gap-y;
+                    control-key: root.control-key; shift-key: root.shift-key;
+                    private property <bool> chosen: root.selected == self.index || self.entry.picked;
+                    selected: band.drawing ? (band.includes(self.index) || (band.additive && self.chosen)) : self.chosen;
+                    list-view: root.data.list-view;
+                    show-size: root.data.show-sizes;
+                    action(key) => {
+                        if key == "enter" { root.hot-file = self.index; }
+                        else if key == "leave" { if root.hot-file == self.index { root.hot-file = -1; } }
+                        else if key == "file-menu" && !root.preview {
+                            root.selected = self.index;
+                            root.menu = false;
+                            root.action("shell-file-menu", self.index);
+                        }
+                        else if key == "select" { root.selected = self.index; }
+                        else { root.action(key, self.index); }
+                    }
+                }
+                if band.drawing : Rectangle {
+                    x: band.left-edge; y: max(-root.scroll-offset, band.top-edge);
+                    width: max(1px, band.right-edge - band.left-edge);
+                    height: max(1px, min(scroll.height - root.scroll-offset, band.bottom-edge) - self.y);
+                    background: #86c6ff24; border-width: 1px; border-color: #62aff8c0;
+                }
+            }
+            if !root.preview : Label {
+                x: 15px; y: parent.height - 29px; width: parent.width - 114px; height: 24px;
+                color: root.editing && TitleEdit.error != "" ? UiTheme.danger : root.fg.with-alpha(0.72); font-size: 11px;
+                text: root.editing ? (TitleEdit.error != "" ? TitleEdit.error : "回车保存 · Esc 取消") :
+                    root.data.files.length == 0 ? "" : root.selecting ? "拖动框选 · Esc 取消" :
+                    root.selected-count > 1 ? "已选择 " + root.selected-count + " 项" :
+                    root.named-file >= 0 && root.named-file < root.data.files.length ? root.data.files[root.named-file].name : root.data.detail;
+            }
+            if !root.preview && root.data.files.length > 0 : Button {
+                x: parent.width - 95px; y: parent.height - 30px; width: 70px; height: 26px;
+                label: root.data.order-title; vector: Icons.up; plain: true; foreground: root.fg;
+                aria: "盒内排序，当前按" + root.data.order-title;
+                clicked => {
+                    if root.data.native-menu || root.height < 206px { root.action("order-menu", 0); }
+                    else { root.ordering = true; }
+                }
+            }
+        }
+    }
+    if root.is-files && root.resizable : ResizeHandle {
+        x: 0px; y: parent.height - 6px; width: parent.width; height: 6px;
+        mouse-cursor: ns-resize;
+        begin => { root.action("size-bottom", 0); }
+    }
+    if root.is-files && root.resizable : ResizeHandle {
+        x: 0px; y: parent.height - 16px; width: 16px; height: 16px;
+        mouse-cursor: nesw-resize;
+        begin => { root.action("size-bottom-left", 0); }
+    }
+    if root.resizable : Rectangle {
+            x: parent.width - 20px; y: parent.height - 20px; width: 20px; height: 20px;
+            Glyph {
+                vector: "M3 19L19 3M11 19L19 11"; height: 12px; width: 12px;
+                ink: root.fg.with-alpha(grip.has-hover ? 1 : 0.45);
+            }
+            grip := ResizeHandle {
+                mouse-cursor: nwse-resize;
+                begin => { root.action("size", 0); }
+            }
+    }
+    Reveal {
+        opened: root.menu;
+        TouchArea { clicked => { root.menu = false; } }
+        Rectangle {
+            x: parent.width - 164px; y: root.skin.title-bottom ? max(6px, parent.height - self.height - 39px) : min(38px, max(0px, parent.height - self.height - 6px));
+            width: 156px; height: root.menu-height;
+            border-radius: 11px; background: root.skin.background; border-width: 1px; border-color: root.fg.with-alpha(0.25);
+            VerticalLayout {
+                padding: 7px; spacing: 2px;
+                for label[i] in (root.can-dissolve ?
+                    ["组件设置", root.data.locked ? "解锁位置" : "锁定位置", "隐藏组件", root.switch-view, root.switch-input, "解散收纳盒"] :
+                    root.is-files ? ["组件设置", root.data.locked ? "解锁位置" : "锁定位置", "隐藏组件", root.switch-view, root.switch-input] :
+                    ["组件设置", root.data.locked ? "解锁位置" : "锁定位置", "隐藏组件"]) : Button {
+                    label: label; plain: true; foreground: root.fg; height: 32px;
+                    clicked => {
+                        root.menu = false;
+                        root.action(["settings", "lock", "hide", "toggle-list", "toggle-input", "ask-dissolve-box"][i], root.selected);
+                    }
+                }
+                if !root.is-files : Button {
+                    label: root.switch-input; plain: true; foreground: root.fg; height: 32px;
+                    clicked => { root.menu=false; root.action("toggle-input",0); }
+                }
+                if root.merged : Button {
+                    label: "从合并盒中分离"; plain: true; foreground: root.fg; height: 32px;
+                    clicked => { root.menu = false; root.action("detach-box", 0); }
+                }
+            }
+        }
+    }
+    Reveal {
+        opened: root.ordering;
+        TouchArea { clicked => { root.ordering = false; } }
+        Rectangle {
+            width: 158px; height: 192px; x: parent.width - self.width - 10px;
+            y: max(6px, contents.y + contents.height - self.height - 32px);
+            border-radius: 11px; background: root.skin.background;
+            border-width: 1px; border-color: root.fg.with-alpha(0.25);
+            VerticalLayout {
+                padding: 7px; spacing: 2px;
+                for label[i] in root.data.order-options : Button {
+                    label: label; height: 28px; plain: i != root.data.order-index;
+                    primary: i == root.data.order-index; foreground: root.fg;
+                    clicked => { root.ordering = false; root.action("box-order", i); }
+                }
+            }
+        }
+    }
+    if preview : TouchArea {}
+}
+
+export component CardWindow inherits Window {
+    no-frame: true; background: transparent; title: "桌面盒子 · " + data.title;
+    preferred-width: 352px; preferred-height: 296px;
+    in property <Face> data;
+    in property <Skin> skin;
+    in property <CardContent> content;
+    in property <bool> hovered;
+    in property <string> merge-hint;
+    in property <bool> drop-target;
+    in property <float> expansion: 1;
+    in property <float> reveal: 1;
+    in property <bool> desktop-layer;
+    in property <int> desktop-origin-x;
+    in property <int> desktop-origin-y;
+    in property <[DesktopTile]> desktop-tiles;
+    in property <string> desktop-font: "Segoe UI";
+    in property <int> desktop-font-size: 15;
+    in-out property <bool> menu-open;
+    in-out property <int> selected: -1;
+    in-out property <bool> selecting;
+    in-out property <bool> over-blank;
+    in property <int> selected-count;
+    in property <bool> control-key;
+    in property <bool> shift-key;
+    callback select-range(BoxRange, bool);
+    in-out property <length> scroll-offset;
+    callback action(string, int);
+    if !root.desktop-layer : CardBody {
+        y: 6px * (1 - root.reveal); height: parent.height;
+        data: root.data; skin: root.skin; content: root.content; hovered: root.hovered;
+        merge-hint: root.merge-hint;
+        expansion: root.expansion; opacity: root.reveal; drop-target: root.drop-target;
+        selected <=> root.selected; scroll-offset <=> root.scroll-offset;
+        selecting <=> root.selecting; over-blank <=> root.over-blank; selected-count: root.selected-count;
+        control-key: root.control-key; shift-key: root.shift-key;
+        select-range(range, keep) => { root.select-range(range, keep); }
+        menu <=> root.menu-open;
+        action(key, index) => { root.action(key, index); }
+    }
+    if root.desktop-layer : Rectangle {
+        for tile[index] in root.desktop-tiles : DesktopIconTile {
+            x: (tile.left - root.desktop-origin-x) * 1px;
+            y: (tile.top - root.desktop-origin-y) * 1px;
+            width: tile.extent * 1px; height: (tile.size + tile.caption-height + 3) * 1px;
+            tile: tile;
+            font: root.desktop-font; font-size: root.desktop-font-size;
+            action(key) => {
+                root.action(key, index);
+            }
+        }
+    }
+}

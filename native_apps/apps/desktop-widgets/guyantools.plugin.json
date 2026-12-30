@@ -1,0 +1,56 @@
+{
+  "schemaVersion": "1.1",
+  "id": "guyantools.desktop-widgets",
+  "name": "guyantools.desktop-widgets",
+  "version": "0.1.0",
+  "displayName": "桌面整理与图标收纳",
+  "description": "在 Windows 桌面按类型整理文件、管理图标与收纳盒、映射目录。已安装的桌面插件可复用原生卡片。默认保留文件原路径。",
+  "pluginApiVersion": "1.0.0",
+  "hostVersionRange": ">=1.1.0",
+  "trustLevel": "trusted",
+  "runtime": "native-ui",
+  "activationEvents": ["onStartup"],
+  "entry": {},
+  "permissions": [
+    "ui.native-window",
+    "ui.contribute",
+    "commands.execute",
+    "storage.self",
+    "observability.logs",
+    "system.shortcuts",
+    "system.dialog",
+    "files.read",
+    "files.write"
+  ],
+  "capabilities": [],
+  "contributes": {
+    "commands": [
+      { "id": "guyantools.desktop-widgets.open", "title": "打开桌面组件设置" },
+      { "id": "guyantools.desktop-widgets.refresh", "title": "刷新桌面分组" },
+      { "id": "guyantools.desktop-widgets.toggle", "title": "显示或隐藏桌面组件" }
+    ],
+    "widgets": [
+      {
+        "id": "settings",
+        "title": "桌面组件",
+        "description": "管理桌面收纳盒、映射文件夹和已安装的扩展组件。",
+        "target": "home",
+        "render": "declarative",
+        "layout": "responsive",
+        "size": { "colSpan": 4, "rowSpan": 2 },
+        "actionId": "guyantools.desktop-widgets.open",
+        "actionLabel": "打开设置"
+      }
+    ]
+  },
+  "nativeUi": {
+    "backend": "slint",
+    "protocolVersion": 1,
+    "tokensVersion": "1.0.0",
+    "entry": { "win32": "bin/desktop-widgets.exe" },
+    "windows": [
+      { "id": "settings", "role": "tool-window" },
+      { "id": "card", "role": "desktop-widget", "frameless": true, "transparent": true }
+    ]
+  }
+}
