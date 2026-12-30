@@ -7,16 +7,19 @@ const __dirname = path.dirname(__filename);
 const desktopRoot = path.resolve(__dirname, '..');
 
 const configMap = {
-  main: 'vite.main.config.ts',
-  'sync-worker': 'vite.sync-worker.config.ts',
-  'plugin-worker': 'vite.plugin-worker.config.ts',
-  preload: 'vite.preload.config.ts',
-  'preload-plugin': 'vite.preload-plugin.config.ts',
-  renderer: 'vite.renderer.config.ts',
+  main: 'vite.main.config.mts',
+  'sync-worker': 'vite.sync-worker.config.mts',
+  'plugin-worker': 'vite.plugin-worker.config.mts',
+  preload: 'vite.preload.config.mts',
+  'preload-splash': 'vite.preload-splash.config.mts',
+  'preload-recording': 'vite.preload-recording.config.mts',
+  'preload-desktop-widget': 'vite.preload-desktop-widget.config.mts',
+  'preload-plugin': 'vite.preload-plugin.config.mts',
+  renderer: 'vite.renderer.config.mts',
 };
 
 const target = process.argv[2];
-if (!target || !configMap[target]) {
+if (!Object.hasOwn(configMap, target)) {
   console.error(`Unknown Vite build target: ${target ?? '<missing>'}`);
   process.exit(1);
 }
@@ -25,4 +28,8 @@ process.env.BUILDER_ELECTRON = 'true';
 
 await build({
   configFile: path.join(desktopRoot, configMap[target]),
+  // Each release target owns its output. Stale Forge chunks must never enter the installer.
+  ...(process.argv.includes('--stage')
+    ? { build: { outDir: path.join(desktopRoot, '.vite/package', target), emptyOutDir: true } }
+    : {}),
 });

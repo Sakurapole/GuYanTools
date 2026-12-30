@@ -71,7 +71,7 @@ function walk(dir, files = []) {
   return files;
 }
 
-const files = walk(scanRoot);
+const files = [...walk(scanRoot), join(root, '../packages/ui-core/src/styles/tokens.generated.css')];
 const defined = new Map();
 const used = new Map();
 const nativeControlHits = [];
@@ -89,7 +89,7 @@ for (const file of files) {
   const text = readFileSync(file, 'utf8');
   const rel = relative(root, file).replace(/\\/g, '/');
 
-  for (const match of text.matchAll(/(--[a-zA-Z0-9_-]+)\s*:/g)) {
+  for (const match of text.matchAll(/(--[a-zA-Z0-9_-]+)['"]?\s*:/g)) {
     const name = match[1];
     if (!defined.has(name)) defined.set(name, []);
     defined.get(name).push(rel);
@@ -98,7 +98,9 @@ for (const file of files) {
     }
   }
 
-  for (const match of text.matchAll(/var\(\s*(--[a-zA-Z0-9_-]+)/g)) {
+  for (const match of text.matchAll(/var\(\s*(--[a-zA-Z0-9_-]+)\s*([,)])/g)) {
+    // A fallback can consume another token, which is checked separately.
+    if (match[2] === ',') continue;
     const name = match[1];
     if (!used.has(name)) used.set(name, []);
     used.get(name).push(rel);
@@ -149,11 +151,11 @@ for (const file of files) {
   }
 }
 
-const uiInputText = readFileSync(join(scanRoot, 'components', 'ui', 'UiInput.vue'), 'utf8');
+const uiInputText = readFileSync(join(root, '../packages/ui-vue/src/components/UiInput.vue'), 'utf8');
 const uiSelectText = readFileSync(join(scanRoot, 'components', 'ui', 'UiSelect.vue'), 'utf8');
 for (const slotName of ['prefix', 'suffix']) {
   if (!hasNamedSlot(uiInputText, slotName)) {
-    componentContractHits.push(`components/ui/UiInput.vue: missing ${slotName} slot`);
+    componentContractHits.push(`packages/ui-vue/src/components/UiInput.vue: missing ${slotName} slot`);
   }
   if (!hasNamedSlot(uiSelectText, slotName)) {
     componentContractHits.push(`components/ui/UiSelect.vue: missing ${slotName} slot`);

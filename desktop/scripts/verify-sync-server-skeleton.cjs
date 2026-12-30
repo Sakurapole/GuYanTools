@@ -139,7 +139,8 @@ for (const token of [
 console.log('Sync server persistent backend surface verified.');
 
 for (const token of [
-  'apt-get update',
+  'require_ubuntu',
+  'require_root',
   'docker compose',
   'postgres:16',
   'redis:7',
@@ -147,7 +148,7 @@ for (const token of [
   'cargo build --release',
   'systemctl enable guyantools-sync-server',
   'systemctl restart guyantools-sync-server',
-  'install-deps',
+  'container_healthy',
   'write-config',
   'start-deps',
   'wait-deps',
@@ -172,6 +173,7 @@ console.log('Sync server Ubuntu deployment script verified.');
 
 for (const token of [
   '80/tcp',
+  'Install Rust, Docker Compose, curl and OpenSSL',
   '443/tcp',
   '38420/tcp',
   'PostgreSQL, Redis, and MinIO should stay private',

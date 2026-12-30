@@ -100,9 +100,12 @@ const pluginIpc = assertIncludes('src/main/plugin-host/ipc.ts', [
   'plugin-runtime:android:sessions:stop',
   'plugin-runtime:android:fastboot:reboot',
 ]);
-const androidIpc = pluginIpc.slice(pluginIpc.indexOf("plugin-runtime:android:devices:list"));
-if (/pluginId\s*:\s*(unknown|string)/.test(androidIpc)) {
-  throw new Error('Plugin Android IPC must derive pluginId from sender context');
+const handlers = [...pluginIpc.matchAll(/^  '(plugin-runtime:android:[^']+)': \{([\s\S]*?)^  \},/gm)];
+if (!handlers.length) throw new Error('Missing Android IPC handlers');
+for (const [, channel, body] of handlers) {
+  if (/pluginId\s*:/.test(body) || !/\.android\.\w+\(\s*getSenderPluginContext\(event\.sender\.id\)/.test(body)) {
+    throw new Error(channel + ' must derive pluginId from sender context');
+  }
 }
 
 console.log('android tools verification passed');

@@ -2,6 +2,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
+// Prevent tldraw from opening its cross-window preferences channel in this Node test.
+process.env.NODE_ENV = 'test';
+
 require('ts-node').register({
   transpileOnly: true,
   compilerOptions: {
@@ -310,17 +313,17 @@ function testKnowledgeMarkdownEditorUsesCodeMirrorImplementation() {
   );
   assert.match(
     editorSource,
-    /\.cm-md-live-block\)[\s\S]*?background:\s*var\(--knowledge-md-block-bg,[\s\S]*?color-mix\(in srgb, var\(--ui-surface-panel\)[\s\S]*?transparent\)\);/,
+    /\.cm-md-live-block\)[\s\S]*?background:\s*var\(\s*--knowledge-md-block-bg,[\s\S]*?color-mix\(in srgb, var\(--ui-surface-panel\)[\s\S]*?transparent\)\s*\);/,
     'expected Live Preview block widgets to use configurable subtle translucent backgrounds instead of fully opaque cards',
   );
   assert.match(
     editorSource,
-    /\.cm-md-live-code-render-preview[\s\S]*?position:\s*relative;[\s\S]*?background:\s*var\(--knowledge-md-code-bg,[\s\S]*?color-mix\(in srgb, var\(--ui-surface-panel-muted\)[\s\S]*?transparent\)\);/,
+    /\.cm-md-live-code-render-preview[\s\S]*?position:\s*relative;[\s\S]*?background:\s*var\(\s*--knowledge-md-code-bg,[\s\S]*?color-mix\(in srgb, var\(--ui-surface-panel-muted\)[\s\S]*?transparent\)\s*\);/,
     'expected code fence previews to keep a configurable lightweight rendered shell without clipping body rows',
   );
   assert.match(
     editorSource,
-    /\.cm-md-live-code-render-preview\)[\s\S]*?background:\s*var\(--knowledge-md-code-bg,[\s\S]*?color-mix\(in srgb, var\(--ui-surface-panel-muted\) 44%, transparent\)\);/,
+    /\.cm-md-live-code-render-preview\)[\s\S]*?background:\s*var\(\s*--knowledge-md-code-bg,[\s\S]*?color-mix\(in srgb, var\(--ui-surface-panel-muted\) 44%, transparent\)\s*\);/,
     'expected inactive code fence previews to use a configurable darker translucent background',
   );
   assert.match(
@@ -355,12 +358,12 @@ function testKnowledgeMarkdownEditorUsesCodeMirrorImplementation() {
   );
   assert.match(
     editorSource,
-    /\.cm-md-live-source-block--code_fence[\s\S]*?background:\s*var\(--knowledge-md-code-bg,[\s\S]*?color-mix\(in srgb, var\(--ui-surface-panel-muted\) 44%, transparent\)\);[\s\S]*?box-shadow:\s*none;/,
+    /\.cm-md-live-source-block--code_fence[\s\S]*?background:\s*var\(\s*--knowledge-md-code-bg,[\s\S]*?color-mix\(in srgb, var\(--ui-surface-panel-muted\) 44%, transparent\)\s*\);[\s\S]*?box-shadow:\s*none;/,
     'expected active code fence source blocks to use the same configurable darker background as inactive previews',
   );
   assert.match(
     editorSource,
-    /\.knowledge-md-math--block[\s\S]*?background:\s*var\(--knowledge-md-diagram-bg,[\s\S]*?color-mix\(in srgb, var\(--ui-surface-panel-muted\)[\s\S]*?transparent\)\);/,
+    /\.knowledge-md-math--block[\s\S]*?background:\s*var\(\s*--knowledge-md-diagram-bg,[\s\S]*?color-mix\(in srgb, var\(--ui-surface-panel-muted\)[\s\S]*?transparent\)\s*\);/,
     'expected rendered math blocks to use a configurable subtle translucent background',
   );
   assert.match(
@@ -407,7 +410,7 @@ function testKnowledgePagePersonalizationContextMenus() {
   assert.match(source, /type KnowledgePersonalizationRegion = 'page' \| 'left' \| 'editor' \| 'right'/, 'expected page/region personalization scopes');
   assert.match(source, /const knowledgePersonalizationStorageKey = 'knowledge\.personalization'/, 'expected personalization settings to persist locally');
   assert.match(source, /knowledgePersonalizationPageStyle/, 'expected the knowledge page to expose CSS variables for custom backgrounds');
-  assert.match(source, /type KnowledgeBlockSurfaceKey = 'base' \| 'code' \| 'table' \| 'diagram' \| 'callout' \| 'quote' \| 'inlineCode' \| 'canvas'/, 'expected block style customization to cover all editor block surface categories');
+  assert.match(source, /type KnowledgeBlockSurfaceKey =\s*'base' \| 'code' \| 'table' \| 'diagram' \| 'callout' \| 'quote' \| 'inlineCode' \| 'canvas'/, 'expected block style customization to cover all editor block surface categories');
   assert.match(source, /appearanceSchemes: KnowledgeAppearanceScheme\[\]/, 'expected personalization settings to persist reusable knowledge appearance schemes');
   assert.match(source, /activeAppearanceSchemeId: string/, 'expected active appearance scheme selection to persist');
   assert.match(source, /leftBackground: KnowledgeAreaBackground;[\s\S]*?editorBackground: KnowledgeAreaBackground;[\s\S]*?rightBackground: KnowledgeAreaBackground;[\s\S]*?blockStyle: KnowledgeBlockStyleSettings;[\s\S]*?selectionBackgroundColor: string;/, 'expected reusable schemes to save the full knowledge background set, block styles, and selection background');
@@ -421,11 +424,11 @@ function testKnowledgePagePersonalizationContextMenus() {
   assert.match(source, /knowledgeBackgroundForRegion\('left'\)/, 'expected saved schemes to include the left background');
   assert.match(source, /knowledgeBackgroundForRegion\('editor'\)/, 'expected saved schemes to include the editor background');
   assert.match(source, /knowledgeBackgroundForRegion\('right'\)/, 'expected saved schemes to include the right background');
-  assert.match(source, /knowledgePersonalization\.value\.leftBackground = cloneKnowledgeAreaBackground\(scheme\.leftBackground\)/, 'expected applying a scheme to restore the left background');
-  assert.match(source, /knowledgePersonalization\.value\.editorBackground = cloneKnowledgeAreaBackground\(scheme\.editorBackground\)/, 'expected applying a scheme to restore the editor background');
-  assert.match(source, /knowledgePersonalization\.value\.rightBackground = cloneKnowledgeAreaBackground\(scheme\.rightBackground\)/, 'expected applying a scheme to restore the right background');
+  assert.match(source, /knowledgePersonalization\.value\.leftBackground = cloneKnowledgeAreaBackground\(\s*scheme\.leftBackground\s*\)/, 'expected applying a scheme to restore the left background');
+  assert.match(source, /knowledgePersonalization\.value\.editorBackground = cloneKnowledgeAreaBackground\(\s*scheme\.editorBackground\s*\)/, 'expected applying a scheme to restore the editor background');
+  assert.match(source, /knowledgePersonalization\.value\.rightBackground = cloneKnowledgeAreaBackground\(\s*scheme\.rightBackground\s*\)/, 'expected applying a scheme to restore the right background');
   assert.match(source, /knowledgePersonalization\.value\.selectionBackgroundColor = scheme\.selectionBackgroundColor/, 'expected applying a scheme to restore the selection background');
-  assert.match(source, /normalizeKnowledgeAreaBackground\(item\.editorBackground, pageBackground\)/, 'expected legacy schemes without editor backgrounds to fall back safely');
+  assert.match(source, /normalizeKnowledgeAreaBackground\(\s*item\.editorBackground,\s*pageBackground\s*\)/, 'expected legacy schemes without editor backgrounds to fall back safely');
   assert.match(source, /deleteActiveKnowledgeAppearanceScheme/, 'expected saved appearance schemes to be removable');
   assert.match(source, /knowledge-toolbar__scheme-select/, 'expected top toolbar to expose quick appearance scheme switching');
   assert.match(source, /knowledge-block-style-panel/, 'expected block style configuration panel to be available from the knowledge page');
@@ -867,22 +870,22 @@ function testVirtualPreviewOwnsMarkdownBlockStyles() {
   assert.match(component, /\.markdown-preview-virtual-list\s+:deep\(table\)/);
   assert.match(component, /table-layout:\s*fixed/);
   assert.match(component, /selectionBackgroundColor\?: string/, 'expected virtual reading preview to receive the configured selection background color');
-  assert.match(component, /\.markdown-preview-virtual-list :deep\(::selection\)[\s\S]*?background:\s*var\(--knowledge-selection-bg/, 'expected virtual reading preview text selection to use the configured selection background');
+  assert.match(component, /\.markdown-preview-virtual-list :deep\(::selection\)[\s\S]*?background:\s*var\(\s*--knowledge-selection-bg/, 'expected virtual reading preview text selection to use the configured selection background');
   assert.match(editor, /selectionBackgroundColor\?: string/, 'expected Markdown editor to accept the configured selection background color');
   assert.match(editor, /\.cm-selectionBackground,[\s\S]*?backgroundColor:\s*'var\(--knowledge-selection-bg/, 'expected CodeMirror selection background to use the configured selection background');
-  assert.match(editor, /\.markdown-body :deep\(::selection\)[\s\S]*?background:\s*var\(--knowledge-selection-bg/, 'expected Markdown ReadingView selection background to match live preview');
-  assert.match(editor, /var\(--knowledge-md-code-bg/, 'expected Markdown live and reading code blocks to consume configurable code background');
+  assert.match(editor, /\.markdown-body :deep\(::selection\)[\s\S]*?background:\s*var\(\s*--knowledge-selection-bg/, 'expected Markdown ReadingView selection background to match live preview');
+  assert.match(editor, /var\(\s*--knowledge-md-code-bg/, 'expected Markdown live and reading code blocks to consume configurable code background');
   assert.match(editor, /var\(--knowledge-md-table-bg/, 'expected Markdown live and reading tables to consume configurable table background');
-  assert.match(editor, /var\(--knowledge-md-diagram-bg/, 'expected Markdown Mermaid and math regions to consume configurable diagram background');
+  assert.match(editor, /var\(\s*--knowledge-md-diagram-bg/, 'expected Markdown Mermaid and math regions to consume configurable diagram background');
   assert.match(editor, /\.cm-md-live-block--mermaid[\s\S]*?min-height:\s*0/, 'expected Markdown live preview Mermaid blocks to avoid inherited oversized block height');
   assert.match(liveMermaidRule, /width:\s*fit-content;/, 'expected Markdown live preview Mermaid block wrapper to shrink around the diagram');
   assert.match(liveMermaidRule, /max-width:\s*100%;/, 'expected Markdown live preview Mermaid block wrapper to stay within the editor width');
   assert.match(liveMermaidRule, /margin:\s*0 auto;/, 'expected Markdown live preview Mermaid block wrapper to center in the editor');
   assert.doesNotMatch(liveMermaidRule, /(^|\n)\s*width:\s*100%;/, 'expected Markdown live preview Mermaid block wrapper not to occupy a full-width row');
   assert.match(editor, /\.cm-md-live-block--mermaid \.knowledge-md-mermaid svg[\s\S]*?max-height:\s*min\(24vh,\s*280px\)/, 'expected Markdown live preview Mermaid SVGs to avoid occupying a viewport-sized block');
-  assert.match(editor, /var\(--knowledge-md-callout-bg/, 'expected Markdown callouts to consume configurable callout background');
-  assert.match(editor, /var\(--knowledge-md-quote-bg/, 'expected Markdown quotes to consume configurable quote background');
-  assert.match(editor, /var\(--knowledge-md-inline-code-bg/, 'expected Markdown inline code to consume configurable inline-code background');
+  assert.match(editor, /var\(\s*--knowledge-md-callout-bg/, 'expected Markdown callouts to consume configurable callout background');
+  assert.match(editor, /var\(\s*--knowledge-md-quote-bg/, 'expected Markdown quotes to consume configurable quote background');
+  assert.match(editor, /var\(\s*--knowledge-md-inline-code-bg/, 'expected Markdown inline code to consume configurable inline-code background');
 }
 
 function testMermaidSvgSizeIsNormalizedAfterRender() {
@@ -911,10 +914,10 @@ function testBlockTableUsesInteractiveGridRenderer() {
   assert.match(component, /block\.type === 'table'/);
   assert.match(component, /updateTableCell/);
   assert.match(component, /knowledge-block__table-cell/);
-  assert.match(component, /var\(--knowledge-block-code-bg/, 'expected Notion-like code blocks to consume configurable code background');
+  assert.match(component, /var\(\s*--knowledge-block-code-bg/, 'expected Notion-like code blocks to consume configurable code background');
   assert.match(component, /var\(--knowledge-block-table-bg/, 'expected Notion-like table blocks to consume configurable table background');
   assert.match(component, /var\(--knowledge-block-table-cell-bg/, 'expected Notion-like table cells to consume configurable table cell background');
-  assert.match(component, /var\(--knowledge-block-callout-bg/, 'expected Notion-like callouts to consume configurable callout background');
+  assert.match(component, /var\(\s*--knowledge-block-callout-bg/, 'expected Notion-like callouts to consume configurable callout background');
   assert.match(component, /var\(--knowledge-block-quote-bg/, 'expected Notion-like quotes to consume configurable quote background');
   assert.match(component, /var\(--knowledge-block-inline-code-bg/, 'expected Notion-like inline code to consume configurable inline-code background');
 }
@@ -1027,7 +1030,12 @@ const {
   createCanvasSavePayload,
 } = require('../src/windows/main/pages/Knowledge/utils/knowledge_document_codec.ts');
 const { createDefaultBlockDocument } = require('../src/windows/main/utils/knowledge_blocks.ts');
-const { createDefaultCanvasDocument } = require('../src/windows/main/utils/knowledge_canvas.ts');
+const {
+  createKnowledgeTldrawDocumentFromMarkdown,
+  parseKnowledgeTldrawDocument,
+  serializeKnowledgeTldrawDocument,
+  deriveKnowledgeCanvasText,
+} = require('../src/windows/main/pages/Knowledge/tldraw/knowledge_tldraw_codec.ts');
 
 function testMarkdownPayloadKeepsMarkdownAsText() {
   const payload = createMarkdownSavePayload('# Title');
@@ -1046,7 +1054,7 @@ function testBlockPayloadDerivesSearchText() {
 }
 
 function testCanvasPayloadDerivesSearchText() {
-  const document = createDefaultCanvasDocument('Canvas title');
+  const document = createKnowledgeTldrawDocumentFromMarkdown('Canvas title');
   const payload = createCanvasSavePayload(document, undefined);
 
   assert.equal(typeof payload.contentJson, 'string');
@@ -1212,84 +1220,22 @@ testBlockV2IndentAndOutdentOperations();
 testBlockV2RecursiveEditingOperations();
 testBlockV2DocumentUpdateAndAssetAttach();
 
-const {
-  createDefaultCanvasDocumentV2,
-  migrateCanvasDocumentToV2,
-  serializeCanvasDocumentV2,
-  parseKnowledgeCanvasDocumentV2,
-  canvasDocumentV2ToMarkdown,
-  canvasDocumentV2ToPlainText,
-  canvasDocumentV2ToV1Document,
-  attachAssetToCanvasElementV2,
-  findCanvasElementV2,
-} = require('../src/windows/main/utils/knowledge_canvas_v2.ts');
-
-function testCanvasV2DefaultDocument() {
-  const document = createDefaultCanvasDocumentV2('Canvas V2');
-  assert.equal(document.type, 'guyantools.canvas-page');
-  assert.equal(document.version, 2);
-  assert.equal(document.elements[0].type, 'rich_text');
+function testCanvasSnapshotRoundTrip() {
+  const document = createKnowledgeTldrawDocumentFromMarkdown('Round trip canvas');
+  const snapshot = serializeKnowledgeTldrawDocument(document);
+  const parsed = parseKnowledgeTldrawDocument(snapshot);
+  assert.equal(parsed.type, 'guyantools.knowledge-tldraw-page');
+  assert.equal(parsed.version, 1);
+  assert.deepEqual(parsed.document, document.document);
+  const payload = createCanvasSavePayload(parsed, undefined);
+  assert.match(payload.contentMarkdown, /Round trip canvas/);
+  assert.match(payload.contentText, /Round trip canvas/);
+  const invalid = parseKnowledgeTldrawDocument('{');
+  assert.equal(invalid.type, parsed.type);
+  assert.equal(deriveKnowledgeCanvasText(invalid).text, '');
 }
 
-function testCanvasV1MigratesToV2() {
-  const v1 = createDefaultCanvasDocument('Migrated canvas');
-  const v2 = migrateCanvasDocumentToV2(v1);
-  assert.equal(v2.version, 2);
-  assert.equal(v2.elements[0].text, 'Migrated canvas');
-}
-
-function testCanvasV2RoundTripAndDerivedText() {
-  const document = createDefaultCanvasDocumentV2('Round trip canvas');
-  const parsed = parseKnowledgeCanvasDocumentV2(serializeCanvasDocumentV2(document), 'Fallback');
-  assert.match(canvasDocumentV2ToPlainText(parsed), /Round trip canvas/);
-  assert.match(canvasDocumentV2ToMarkdown(parsed), /Round trip canvas/);
-}
-
-function testCanvasV2CanDowngradeForCurrentEditor() {
-  const document = createDefaultCanvasDocumentV2('Downgrade canvas');
-  const v1 = canvasDocumentV2ToV1Document(document);
-  assert.equal(v1.version, 1);
-  assert.equal(v1.elements[0].type, 'text');
-  assert.equal(v1.elements[0].text, 'Downgrade canvas');
-}
-
-function testCanvasV2AssetAttachment() {
-  const document = createDefaultCanvasDocumentV2('Asset canvas');
-  const attached = attachAssetToCanvasElementV2(document, null, {
-    id: 'asset-canvas-1',
-    libraryId: 'lib-1',
-    hash: 'hash',
-    originalName: 'canvas.png',
-    mimeType: 'image/png',
-    extension: 'png',
-    sizeBytes: 10,
-    storagePath: 'asset/path',
-    extractedText: '',
-    importStatus: 'ready',
-    createdAt: '2026-05-30T00:00:00.000Z',
-    updatedAt: '2026-05-30T00:00:00.000Z',
-  }, { x: 320, y: 240 });
-  const image = attached.elements.find((element) => element.type === 'image');
-  assert.ok(image);
-  assert.equal(image.x, 320);
-  assert.equal(image.refs.assetId, 'asset-canvas-1');
-  assert.equal(findCanvasElementV2(attached.elements, image.id).style.assetName, 'canvas.png');
-}
-
-function testCanvasCodecWritesVersionTwoJson() {
-  const document = createDefaultCanvasDocumentV2('Codec canvas');
-  const payload = createCanvasSavePayload(document, undefined);
-  assert.equal(JSON.parse(payload.contentJson).version, 2);
-  assert.match(payload.contentMarkdown, /Codec canvas/);
-  assert.match(payload.contentText, /Codec canvas/);
-}
-
-testCanvasV2DefaultDocument();
-testCanvasV1MigratesToV2();
-testCanvasV2RoundTripAndDerivedText();
-testCanvasV2CanDowngradeForCurrentEditor();
-testCanvasV2AssetAttachment();
-testCanvasCodecWritesVersionTwoJson();
+testCanvasSnapshotRoundTrip();
 
 const {
   createMarkdownToBlockConversion,
@@ -1323,7 +1269,7 @@ function testBlockToMarkdownConversionProducesMarkdownCopy() {
 }
 
 function testCanvasToMarkdownConversionProducesSummary() {
-  const canvas = createDefaultCanvasDocumentV2('Canvas source');
+  const canvas = createKnowledgeTldrawDocumentFromMarkdown('Canvas source');
   const result = createCanvasToMarkdownConversion({ title: 'Canvas source', document: canvas, sourcePageId: 'canvas-source' });
   assert.equal(result.pageType, 'markdown');
   assert.match(result.payload.contentMarkdown, /Canvas source/);
@@ -1338,9 +1284,10 @@ function testMarkdownToCanvasConversionProducesCards() {
   });
   const parsed = JSON.parse(result.payload.contentJson);
   assert.equal(result.pageType, 'canvas');
-  assert.equal(parsed.version, 2);
-  assert.ok(parsed.elements.some((element) => element.type === 'todo_card'));
-  assert.ok(parsed.elements.some((element) => element.type === 'image'));
+  assert.equal(parsed.type, 'guyantools.knowledge-tldraw-page');
+  assert.equal(parsed.version, 1);
+  assert.match(result.payload.contentText, /Task/);
+  assert.match(result.payload.contentMarkdown, /app:\/\/asset/);
 }
 
 function testBlockToCanvasConversionProducesCards() {
@@ -1348,7 +1295,9 @@ function testBlockToCanvasConversionProducesCards() {
   const result = createBlockToCanvasConversion({ title: 'Block canvas', document: block, sourcePageId: 'block-canvas-source' });
   const parsed = JSON.parse(result.payload.contentJson);
   assert.equal(result.pageType, 'canvas');
-  assert.equal(parsed.version, 2);
+  assert.equal(parsed.version, 1);
+  assert.equal(parsed.type, 'guyantools.knowledge-tldraw-page');
+  assert.match(result.payload.contentText, /Block canvas/);
   assert.match(result.warning, /块页面/);
 }
 
@@ -1392,79 +1341,25 @@ function testBlockV2DerivesTableAndToggleMarkdown() {
   assert.match(markdown, /Nested answer/);
 }
 
-function testCanvasEditorExposesCompleteOneNoteLikeTools() {
-  const toolbar = readDesktopFile('src/windows/main/pages/Knowledge/components/canvas/KnowledgeCanvasToolbar.vue');
-  const editor = readDesktopFile('src/windows/main/pages/Knowledge/components/KnowledgeCanvasEditor.vue');
-  const renderer = readDesktopFile('src/windows/main/pages/Knowledge/components/canvas/KnowledgeCanvasElementRenderer.vue');
-  const page = readDesktopFile('src/windows/main/pages/Knowledge/KnowledgePage.vue');
-
-  assert.match(toolbar, /export type CanvasTool = 'select' \| 'text' \| 'rect' \| 'arrow' \| 'path' \| 'image' \| 'file' \| 'page_card' \| 'todo_card' \| 'group'/);
-  for (const tool of ['file', 'page_card', 'todo_card', 'group']) {
-    assert.match(toolbar, new RegExp(`value:\\s*'${tool}'`), `expected canvas toolbar to expose ${tool}`);
-  }
-
-  assert.match(editor, /resizeState/, 'expected canvas editor to support direct resize state');
-  assert.match(editor, /locked/, 'expected canvas editor operations to honor locked elements');
-  assert.match(editor, /updateSelectedBoolean\('locked'/, 'expected canvas inspector to expose locked toggle');
-  assert.match(editor, /const SNAP_THRESHOLD\s*=\s*8/, 'expected canvas dragging to define a OneNote-like snap threshold');
-  assert.match(editor, /snapGuides/, 'expected canvas editor to render smart alignment guides while dragging');
-  assert.match(editor, /function resolveCanvasSnap/, 'expected canvas dragging to resolve snap offsets against nearby blocks');
-  assert.match(editor, /function applyCanvasSnap/, 'expected canvas dragging to apply smart snap offsets');
-  assert.match(editor, /event\.altKey/, 'expected Alt-drag to temporarily bypass canvas snapping');
-  assert.match(editor, /knowledge-canvas-editor__snap-guide/, 'expected visible canvas snap guides in the stage');
-  assert.match(editor, /function alignSelectedElements/, 'expected selected canvas elements to support align commands');
-  assert.match(editor, /function distributeSelectedElements/, 'expected selected canvas elements to support distribute commands');
-  assert.match(editor, /function mergeSelectedContainers/, 'expected selected canvas note containers to support merging');
-  assert.match(editor, /function nudgeSelectedElements/, 'expected selected canvas elements to support keyboard nudging');
-  assert.match(editor, /event\.key\.startsWith\('Arrow'\)/, 'expected Arrow keys to nudge selected canvas elements');
-  assert.match(editor, /event\.shiftKey \? 10 : 1/, 'expected Shift+Arrow to use a larger canvas nudge step');
-  assert.match(toolbar, /\(event: 'align'/, 'expected toolbar to emit canvas align commands');
-  assert.match(toolbar, /\(event: 'distribute'/, 'expected toolbar to emit canvas distribute commands');
-  assert.match(toolbar, /\(event: 'merge'\)/, 'expected toolbar to emit canvas container merge command');
-  assert.match(renderer, /resize-start/, 'expected selected canvas elements to emit resize handle events');
-  assert.match(renderer, /canvasElementLabel/, 'expected canvas cards to render type-specific labels');
-  assert.match(renderer, /function isInlineTextEditable/, 'expected canvas renderer to share one direct-edit predicate for text-like elements');
-  for (const type of ['rich_text', 'rect', 'file', 'page_card', 'todo_card', 'group']) {
-    assert.match(renderer, new RegExp(`['"]${type}['"]`), `expected canvas renderer inline editing to cover ${type}`);
-  }
-  assert.match(renderer, /@pointerdown\.stop/, 'expected canvas inline text editor pointerdown to avoid starting element drag');
-  assert.match(editor, /inlineTextEditableElementTypes/, 'expected canvas inspector text editing to share text-like element coverage');
-  assert.match(editor, /kind: 'image' \| 'file'/, 'expected canvas asset payloads to support image and file cards');
-  assert.match(editor, /chooseFileAsset/, 'expected canvas file cards to expose attachment selection');
-  assert.match(page, /kind: 'image' \| 'file'/, 'expected canvas asset handler to preserve image/file payload kind');
-  assert.match(page, /canvas:\s*'画布元素'/, 'expected block style panel to expose canvas element styling');
-  assert.match(page, /--knowledge-canvas-element-bg/, 'expected knowledge page to publish canvas element background CSS variable');
-  assert.match(renderer, /function fillValue/, 'expected canvas renderer to centralize fill fallback for configurable element backgrounds');
-  assert.match(renderer, /function isLegacyDefaultFill/, 'expected canvas renderer to treat old built-in fills as global-scheme defaults');
-  assert.match(renderer, /isLegacyDefaultFill\(fill\)/, 'expected legacy canvas default fills to fall back to configurable canvas element background');
-  assert.match(renderer, /var\(--knowledge-canvas-element-bg/, 'expected canvas elements to consume configurable canvas element background');
-  assert.match(renderer, /background:\s*var\(--knowledge-canvas-element-bg/, 'expected canvas text/editor surfaces to consume configurable canvas element background');
-  assert.match(editor, /var\(--knowledge-selection-bg/, 'expected canvas marquee selection to use the configured selection background');
-  assert.match(editor, /UiColorPicker/, 'expected canvas color choices to use the shared color picker component');
-  assert.doesNotMatch(editor, /style:\s*\{\s*fill:\s*'rgba\(74, 144, 217, 0\.12\)'/, 'page cards should not hard-code a default fill that bypasses global appearance schemes');
-  assert.doesNotMatch(editor, /style:\s*\{\s*fill:\s*'rgba\(34, 197, 94, 0\.12\)'/, 'todo cards should not hard-code a default fill that bypasses global appearance schemes');
-  assert.match(editor, /\.knowledge-canvas-editor\s*\{[\s\S]*?background:\s*transparent/, 'expected canvas editor shell to preserve configured editor/page backgrounds');
-  assert.match(editor, /\.knowledge-canvas-editor__stage\s*\{[\s\S]*?background:\s*transparent/, 'expected canvas stage to preserve configured editor/page backgrounds');
-}
-
 function testKnowledgeInfiniteCanvasSurface() {
-  const surface = readDesktopFile('src/windows/main/pages/Knowledge/components/KnowledgeInfiniteCanvas.vue');
-  const renderer = readDesktopFile('src/windows/main/pages/Knowledge/components/canvas/KnowledgeCanvasBlockRenderer.vue');
+  const base = 'src/windows/main/pages/Knowledge/';
+  const surface = readDesktopFile(base + 'components/KnowledgeTldrawCanvas.vue');
+  const editor = readDesktopFile(base + 'tldraw/KnowledgeTldrawApp.tsx');
   const worker = readDesktopFile('src/windows/main/utils/knowledge_canvas_worker.ts');
-  const page = readDesktopFile('src/windows/main/pages/Knowledge/KnowledgePage.vue');
+  const page = readDesktopFile(base + 'KnowledgePage.vue');
 
-  assert.match(page, /import KnowledgeInfiniteCanvas from '\.\/components\/KnowledgeInfiniteCanvas\.vue'/);
-  assert.match(page, /<KnowledgeInfiniteCanvas/);
-  assert.match(surface, /class="knowledge-infinite-canvas__world"/);
-  assert.match(surface, /transform: .*pan\.value\.x/);
-  for (const type of ['rich_text', 'markdown', 'code', 'rect']) {
-    assert.match(surface, new RegExp("addBlock\\('" + type + "'\\)"), `expected infinite canvas insertion for ${type}`);
-  }
-  for (const command of ['equal-width', 'equal-height', 'horizontal', 'vertical']) {
-    assert.match(surface, new RegExp("'" + command + "'"), `expected infinite canvas layout command ${command}`);
-  }
-  assert.match(renderer, /v-html="markdownHtml"/);
-  assert.match(renderer, /@click\.stop="emit\('run-code'/);
+  assert.match(page, /<KnowledgeTldrawCanvas/);
+  assert.match(page, /@update:model-value="updateCanvasDocument"/);
+  assert.match(surface, /createElement\(KnowledgeTldrawApp/);
+  assert.match(surface, /normalizeKnowledgeTldrawSnapshot\(props.modelValue.document\)/);
+  assert.match(surface, /emit\('update:modelValue'/);
+  assert.match(surface, /unmount\(\)/);
+  assert.match(editor, /<Tldraw/);
+  assert.match(editor, /enableKnowledgeCanvasSnapping\(editor\)/);
+  assert.match(editor, /editor.store.getStoreSnapshot\(\)/);
+  assert.match(editor, /documentDispose\(\)/);
+  assert.match(editor, /selectionDispose\(\)/);
+  assert.match(editor, /zoomDispose\(\)/);
   assert.match(worker, /fetch:\s*\{\s*configurable:\s*false,\s*value:\s*blocked/);
   assert.match(worker, /WebSocket:\s*\{\s*configurable:\s*false,\s*value:\s*blockedWebSocket/);
   assert.match(worker, /importScripts:\s*\{\s*configurable:\s*false,\s*value:\s*blockedImportScripts/);
@@ -1534,13 +1429,13 @@ function testNotionLikeBlockEditingContracts() {
     'expected empty non-paragraph blocks to turn back into paragraph on Backspace',
   );
   assert.match(renderer, /apply-inline-mark/, 'expected renderer to expose inline mark actions');
-  assert.match(renderer, /class="knowledge-block-inline-toolbar"/, 'expected renderer to expose a floating inline toolbar');
+  assert.match(renderer, /class="knowledge-block-inline-toolbar ui-acrylic-surface"/, 'expected renderer to expose a floating inline toolbar');
   assert.match(renderer, /role="toolbar"[\s\S]*?aria-label="文本格式"/, 'expected inline toolbar to expose a text formatting toolbar role');
   assert.match(renderer, /knowledge-block-inline-toolbar__divider/, 'expected inline toolbar to visually group Notion-like text actions');
   assert.match(renderer, /const toolbarHalfWidth = 88/, 'expected inline toolbar positioning to clamp from the centered toolbar width');
   assert.match(renderer, /window\.innerWidth - toolbarHalfWidth/, 'expected inline toolbar positioning to stay inside the viewport');
   assert.match(renderer, /transform:\s*translate\(-50%, -100%\)/, 'expected inline toolbar to center above the text selection');
-  assert.match(renderer, /\.knowledge-block-inline-toolbar\s*\{[^}]*background:\s*rgb\(25 25 25\)/, 'expected inline toolbar to use a Notion-like dark floating surface');
+  assert.match(renderer, /\.knowledge-block-inline-toolbar\s*\{[^}]*box-shadow:\s*var\(--ui-menu-shadow\)/, 'expected the inline toolbar to use the menu surface shadow');
   assert.doesNotMatch(renderer, /\.knowledge-block-inline-toolbar\s*\{[^}]*background:\s*var\(--ui-surface-panel\)/, 'inline toolbar should not look like a normal light panel');
   assert.match(renderer, /<UiButton[\s\S]*?@mousedown\.prevent="applyInlineMark\('bold'\)"/, 'expected inline toolbar to use shared buttons for marks');
   assert.match(renderer, /iconify:lucide:bold/, 'expected inline toolbar to use icon buttons instead of raw text controls');
@@ -1586,7 +1481,7 @@ function testNotionLikeBlockEditingContracts() {
   assert.match(slashMenu, /const suggestedCommands = \[/, 'expected slash menu to define a Notion-like Suggested section order by command id');
   assert.match(slashMenu, /group: '建议'/, 'expected slash menu to place common empty-query blocks in a Suggested section');
   assert.match(slashMenu, /if \(query\) return options;/, 'expected slash menu search results to avoid empty-query suggested reordering');
-  assert.match(slashMenu, /filter\(\(option\) => !suggestedCommandSet\.has\(optionCommandKey\(option\)\)\)/, 'expected slash menu suggested blocks to avoid duplicate entries while allowing multiple heading levels');
+  assert.match(slashMenu, /filter\(\s*\(\s*option\s*\) => !suggestedCommandSet\.has\(\s*optionCommandKey\(\s*option\s*\)\s*\)\s*\)/, 'expected slash menu suggested blocks to avoid duplicate entries while allowing multiple heading levels');
   assert.match(slashMenu, /knowledge-slash-menu__icon-card/, 'expected slash menu options to use Notion-like square icon cards');
   assert.match(slashMenu, /knowledge-slash-menu__body/, 'expected slash menu to separate scrollable body from header and footer');
   assert.match(slashMenu, /width:\s*min\(324px, calc\(100vw - 24px\)\)/, 'expected slash menu popover to match the compact Notion command menu width');
@@ -1619,7 +1514,7 @@ function testNotionLikeBlockEditingContracts() {
   assert.match(editor, /function getDraggingBlockIds/, 'expected editor to resolve single-block and selected-range drag payloads');
   assert.match(editor, /selectedBlockIds\.value\.includes\(blockId\) \? selectedBlockIds\.value : \[blockId\]/, 'expected dragging a selected block to move the whole selected range');
   assert.match(editor, /draggingIds\.includes\(payload\.blockId\)/, 'expected selected-range drag to ignore drops onto any selected block');
-  assert.match(editor, /const orderedDraggingIds = payload\.placement === 'before'[\s\S]*?\[\.{3}draggingIds\]\.reverse\(\)/, 'expected after-target range drops to reverse iteration and preserve selection order');
+  assert.match(editor, /const orderedDraggingIds =\s*payload\.placement === 'before'[\s\S]*?\[\.{3}draggingIds\]\.reverse\(\)/, 'expected after-target range drops to reverse iteration and preserve selection order');
   assert.match(editor, /for \(const blockId of orderedDraggingIds\)/, 'expected selected-range drag drops to move every dragged block');
   assert.match(editor, /draggingIds\.length > 1[\s\S]*?focusSelectedBlockShell\(\)/, 'expected range drops to keep keyboard focus on the selected-block shell');
   assert.match(editor, /payload\.placement === 'before'[\s\S]*?moveBlockBefore/, 'expected before drop placement to move the dragged block before the target');
@@ -1631,18 +1526,18 @@ function testNotionLikeBlockEditingContracts() {
   assert.match(renderer, /dropTargetPlacement\?: DropPlacement \| null/, 'expected renderer to receive before-or-after drag placement');
   assert.match(renderer, /knowledge-block--drop-before/, 'expected renderer to style before drop insertion lines');
   assert.match(renderer, /knowledge-block--drop-after/, 'expected renderer to style after drop insertion lines');
-  assert.match(renderer, /@dragleave="event => emit\('drag-leave'/, 'expected renderer to emit dragleave for clearing stale drop previews');
+  assert.match(renderer, /@dragleave="\s*\(event\) =>\s*emit\('drag-leave'/, 'expected renderer to emit dragleave for clearing stale drop previews');
   assert.match(editor, /blockMenu/, 'expected block editor to expose a block action menu from the handle');
   assert.match(editor, /runBlockMenuAction/, 'expected block action menu to route convert, duplicate, indent, and delete actions');
   assert.match(editor, /function getBlockMenuTargetIds/, 'expected block action menu to resolve selected-range targets');
   assert.match(editor, /selectedBlockIds\.value\.includes\(blockId\) \? selectedBlockIds\.value : \[blockId\]/, 'expected block menu actions opened inside a selection to apply to the whole selected range');
   assert.match(editor, /const lastTargetId = targetIds\[targetIds\.length - 1\] \?\? blockId/, 'expected block menu insertion to happen after the selected range');
-  assert.match(editor, /targetIds\.length > 1 \? duplicateSelectedBlocks\(\) : duplicateBlock\(blockId\)/, 'expected block menu duplicate to preserve selected-range behavior');
-  assert.match(editor, /targetIds\.length > 1 \? removeSelectedBlocks\(\) : removeBlock\(blockId\)/, 'expected block menu delete to preserve selected-range behavior');
-  assert.match(editor, /targetIds\.length > 1 \? indentSelectedBlocks\('indent'\) : indentBlockDraft\(blockId\)/, 'expected block menu indent to preserve selected-range behavior');
+  assert.match(editor, /if \(targetIds\.length > 1\) duplicateSelectedBlocks\(\);\s*else duplicateBlock\(blockId\)/, 'expected block menu duplicate to preserve selected-range behavior');
+  assert.match(editor, /if \(targetIds\.length > 1\) removeSelectedBlocks\(\);\s*else removeBlock\(blockId\)/, 'expected block menu delete to preserve selected-range behavior');
+  assert.match(editor, /if \(targetIds\.length > 1\) indentSelectedBlocks\('indent'\);\s*else indentBlockDraft\(blockId\)/, 'expected block menu indent to preserve selected-range behavior');
   assert.match(editor, /targetIds\.forEach\(\(targetId\) => emit\('convert-todo', targetId\)\)/, 'expected block menu Todo conversion to apply to every selected target');
-  assert.match(editor, /function convertBlocks\(blockIds: string\[\], type: KnowledgeBlockV2Type, attrsPatch: Record<string, unknown> = \{\}\)/, 'expected block conversion to support selected ranges and heading attrs');
-  assert.match(editor, /convertBlock\(blockId: string, type: KnowledgeBlockV2Type, attrsPatch: Record<string, unknown> = \{\}\)/, 'expected single-block conversion to forward attrs such as heading level');
+  assert.match(editor, /function convertBlocks\(\s*blockIds: string\[\],\s*type: KnowledgeBlockV2Type,\s*attrsPatch: Record<string,\s*unknown> = \{\}\s*\)/, 'expected block conversion to support selected ranges and heading attrs');
+  assert.match(editor, /convertBlock\(\s*blockId: string,\s*type: KnowledgeBlockV2Type,\s*attrsPatch: Record<string,\s*unknown> = \{\}\s*\)/, 'expected single-block conversion to forward attrs such as heading level');
   assert.match(editor, /\.\.\.defaultAttrsForType\(type, block\.attrs\),[\s\S]*?\.\.\.attrsPatch/, 'expected conversion attrs to preserve defaults while applying explicit heading levels');
   assert.match(editor, /convertBlocks\(targetIds, 'heading', \{ level: 1 \}\)/, 'expected Heading 1 menu action to set heading level 1');
   assert.match(editor, /convertBlocks\(targetIds, 'heading', \{ level: 2 \}\)/, 'expected Heading 2 menu action to set heading level 2');
@@ -1703,9 +1598,9 @@ function testNotionLikeBlockEditingContracts() {
   assert.match(renderer, /knowledge-block__code-shell/, 'expected code blocks to render as Notion-like code containers instead of standalone form fields');
   assert.match(renderer, /knowledge-block__code-header/, 'expected code blocks to place the language control in a compact code header');
   assert.doesNotMatch(codeTemplate, /<UiInput/, 'code language control should not render through a shared form input');
-  assert.match(renderer, /<input[\s\S]*?class="knowledge-block__code-language"[\s\S]*?@input="event => updateAttrs/, 'expected code language to use a compact native inline input');
+  assert.match(renderer, /<input[\s\S]*?class="knowledge-block__code-language"[\s\S]*?@input="\s*\(event\) =>\s*updateAttrs/, 'expected code language to use a compact native inline input');
   assert.doesNotMatch(renderer, /<label class="knowledge-block__code-language">[\s\S]*?<span>语言<\/span>/, 'code block language control should not look like a labeled form row');
-  assert.match(renderer, /\.knowledge-block__code-shell[\s\S]*?background:\s*var\(--knowledge-block-code-bg,[\s\S]*?color-mix\(in srgb, var\(--ui-surface-panel-muted\) 38%, transparent\)\)/, 'expected code block shell to stay configurable, translucent, and page-integrated');
+  assert.match(renderer, /\.knowledge-block__code-shell[\s\S]*?background:\s*var\(\s*--knowledge-block-code-bg,[\s\S]*?color-mix\(in srgb, var\(--ui-surface-panel-muted\) 38%, transparent\)\s*\)/, 'expected code block shell to stay configurable, translucent, and page-integrated');
   assert.match(renderer, /\.knowledge-block__code[\s\S]*?border:\s*0/, 'expected code textarea itself to have no inner form border');
   assert.match(renderer, /block\.type === 'callout'[\s\S]*?knowledge-block__callout/, 'expected callout blocks to render as Notion-like icon callouts');
   assert.match(renderer, /iconify:lucide:lightbulb/, 'expected callout blocks to expose a Notion-like callout icon');
@@ -1720,7 +1615,7 @@ function testNotionLikeBlockEditingContracts() {
   assert.doesNotMatch(renderer, /knowledge-block__table-actions/, 'table blocks should not render a permanent row and column button toolbar');
   assert.doesNotMatch(renderer, /knowledge-block__table-row-action/, 'table row removal should not occupy a visible table column');
   assert.doesNotMatch(tableTemplate, /<UiInput/, 'table cells should not render through shared form inputs');
-  assert.match(renderer, /<input[\s\S]*?class="knowledge-block__table-cell"[\s\S]*?@input="event => updateTableCell/, 'expected table cells to use native inline inputs');
+  assert.match(renderer, /<input[\s\S]*?class="knowledge-block__table-cell"[\s\S]*?@input="\s*\(event\) =>\s*updateTableCell/, 'expected table cells to use native inline inputs');
   assert.match(renderer, /\.knowledge-block__table\s*\{[\s\S]*?background:\s*var\(--knowledge-block-table-bg, transparent\)/, 'expected table frame to use configurable transparency instead of a large panel that hides the background');
   assert.match(renderer, /\.knowledge-block__table-cell[\s\S]*?background:\s*var\(--knowledge-block-table-cell-bg, transparent\)/, 'expected table cell inputs to read as inline editable cells with configurable transparency');
   assert.match(renderer, /knowledge-block__reference-line/, 'expected reference blocks to render as light inline rows instead of cards');
@@ -1761,7 +1656,7 @@ function testNotionLikeBlockEditingContracts() {
   assert.match(editor, /moveSelectedBlocks\(1\)/, 'expected selected block ArrowDown move path');
   assert.match(editor, /selectedBlockIds\.value\.length <= 1[\s\S]*?moveSelectedBlock\(direction\)/, 'expected range movement to preserve the single-block move path');
   assert.match(editor, /moveBlockBefore\(nextDocument, blockId, adjacentBlock\.id\)/, 'expected moving a range upward to place every selected block before the previous neighbor');
-  assert.match(editor, /moveBlockBefore\(nextDocument, adjacentBlock\.id, selectedBlockIds\.value\[0\]\)/, 'expected moving a range downward to place the next neighbor before the selected range');
+  assert.match(editor, /moveBlockBefore\(\s*nextDocument,\s*adjacentBlock\.id,\s*selectedBlockIds\.value\[0\]\s*\)/, 'expected moving a range downward to place the next neighbor before the selected range');
   assert.match(editor, /event\.key === 'Enter'/, 'expected Enter to return a selected block to edit mode');
   assert.match(editor, /event\.key === 'Backspace' \|\| event\.key === 'Delete'/, 'expected Backspace/Delete to remove selected blocks');
   assert.match(editor, /removeBlockWithResult/, 'expected selected block deletion to return the next focus target');
@@ -2087,7 +1982,6 @@ function testBlockV2SplitMergeAndArbitraryMove() {
 
 testBlockEditorExposesCompleteNotionLikeTypes();
 testBlockV2DerivesTableAndToggleMarkdown();
-testCanvasEditorExposesCompleteOneNoteLikeTools();
 testBlockEditorHasFocusAndMarkdownShortcuts();
 testNotionLikeBlockEditingContracts();
 testNotionLikeResponsiveLayoutContract();

@@ -4,8 +4,7 @@ const path = require('node:path');
 
 const root = path.resolve(__dirname, '../..');
 const commands = [
-  ['pnpm', ['--dir', 'packages/ui-core', 'exec', 'stencil-test', '--project', 'spec']],
-  ['pnpm', ['--dir', 'packages/ui-core', 'run', 'build']],
+  ['pnpm', ['--dir', 'packages/ui-core', 'run', 'test']],
   ['pnpm', ['--dir', 'packages/ui-vue', 'run', 'build']],
   ['pnpm', ['--dir', 'packages/ui-vue', 'exec', 'vitest', 'run']],
   ['pnpm', ['--dir', 'packages/plugin-ui', 'run', 'build']],
@@ -13,7 +12,7 @@ const commands = [
   ['pnpm', ['--dir', 'packages/plugin-vite', 'run', 'build']],
   ['pnpm', ['--dir', 'packages/plugin-cli', 'run', 'build']],
   ['pnpm', ['--dir', 'packages/plugin-cli', 'exec', 'vitest', 'run', 'tests/create.test.ts', 'tests/dev.test.ts', 'tests/pack.test.ts', 'tests/publish.test.ts']],
-  ['pnpm', ['--dir', 'desktop', 'exec', 'vitest', 'run', '--config', 'vite.main.config.ts', 'src/main/plugin-host', 'src/windows/main/pages/Plugins/plugin_dev_session.test.ts']],
+  ['pnpm', ['--dir', 'desktop', 'run', 'test:plugin-platform']],
 ];
 for (const [command, args] of commands) {
   const result = spawnSync(command, args, { cwd: root, stdio: 'inherit', shell: process.platform === 'win32' });

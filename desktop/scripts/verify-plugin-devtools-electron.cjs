@@ -12,6 +12,7 @@ const securityModule = path.join(temporaryRoot, 'runtime-security.cjs');
 async function run() {
   buildSync({
     entryPoints: [path.join(desktopRoot, 'src/main/plugin-host/runtime_security.ts')],
+    external: ['electron'],
     outfile: securityModule, bundle: true, platform: 'node', format: 'cjs',
   });
   const child = spawn(require('electron'), [

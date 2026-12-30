@@ -89,7 +89,6 @@ const serviceTokens = [
   'const { serverRev } = parseServerConflictMetadata(conflict.basePayloadJson)',
   'baseRev: serverRev',
   'remoteRev: serverRev',
-  'enqueueChangedObjects([localObject ?? conflictToLocalEnvelope(conflict, this.deviceIdentity.deviceId)], serverRev)',
   "object.collection === 'knowledge.asset'",
   'provider?.downloadAsset',
   "app.getPath('userData'), 'knowledge-assets'",
@@ -99,6 +98,9 @@ const serviceTokens = [
   'syncProgress',
 ];
 const missingServiceTokens = serviceTokens.filter((token) => !serviceSource.includes(token));
+if (!/enqueueChangedObjects\(\s*\[localObject \?\? conflictToLocalEnvelope\(conflict, this\.deviceIdentity\.deviceId\)\],\s*serverRev\s*\)/.test(serviceSource)) {
+  missingServiceTokens.push('requeue the local conflict envelope with serverRev');
+}
 if (missingServiceTokens.length > 0) {
   console.error(`Missing sync service tokens: ${missingServiceTokens.join(', ')}`);
   process.exit(1);
@@ -344,7 +346,6 @@ for (const token of [
   'assetStoragePath',
   'lastError',
   "scheduleSettingsTabLoad(nextTab, nextTab === 'sync-center')",
-  "scheduleSettingsTabLoad(settingsStore.activeSettingsTab, settingsStore.activeSettingsTab === 'sync-center')",
   'syncServerEmail',
   'syncServerPassword',
   'syncServerDeviceName',
@@ -363,6 +364,9 @@ for (const token of [
     console.error(`Missing sync server login UI token: ${token}`);
     process.exit(1);
   }
+}
+if (!/scheduleSettingsTabLoad\(\s*settingsStore\.activeSettingsTab,\s*settingsStore\.activeSettingsTab === 'sync-center'\s*\)/.test(settingsSource)) {
+  throw new Error('The active sync center must load on mount');
 }
 for (const token of [
   'syncServerAccessToken',

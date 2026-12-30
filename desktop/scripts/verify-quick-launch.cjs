@@ -227,7 +227,7 @@ const checks = [
     'playWindowReveal',
     'resetWindowReveal',
     'quick-launch-shell--visible',
-    'prefers-reduced-motion',
+    '@container style(--gt-motion-preference: reduce)',
     'window.appConfigApi?.getConfig',
     'window.appConfigApi?.onDidChange',
     'UiScrollbar',
@@ -320,7 +320,7 @@ const checks = [
   ['desktop/quick_launcher.html', [
     '/src/windows/quick-launch/main.ts',
   ]],
-  ['desktop/vite.renderer.config.ts', [
+  ['desktop/vite.renderer.config.mts', [
     'quick_launcher',
     'quick_launcher.html',
   ]],

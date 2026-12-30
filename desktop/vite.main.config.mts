@@ -1,25 +1,30 @@
 /// <reference types="vitest/config" />
 import path from 'path';
 import { defineConfig } from 'vite';
+import { startupTiming } from './vite.startup.mts';
 
 const isBuilderElectron = process.env.BUILDER_ELECTRON === 'true';
+const enableDevInspectSourceMap =
+  process.env.GUYANTOOLS_DEV_INSPECT === '1' && !isBuilderElectron;
 
 // https://vitejs.dev/config
 export default defineConfig({
+  plugins: [startupTiming('main')],
   resolve: {
     alias: {
-      '@': path.resolve(__dirname, 'src'),
+      '@': path.resolve(import.meta.dirname, 'src'),
     },
   },
   build: {
     ...(isBuilderElectron ? {
-      ssr: path.resolve(__dirname, 'src/main/index.ts'),
-      outDir: path.resolve(__dirname, '.vite/build'),
+      ssr: path.resolve(import.meta.dirname, 'src/main/index.ts'),
+      outDir: path.resolve(import.meta.dirname, '.vite/build'),
       // Main, preload, and plugin-preload bundles share this directory.
       // Clearing it during a main rebuild can remove preload.js while an
       // already-running Electron window still points at that path.
       emptyOutDir: false,
     } : {}),
+    sourcemap: enableDevInspectSourceMap,
     // 不要压缩,便于调试
     minify: false,
     // 确保 CommonJS 模块被正确处理

@@ -15,7 +15,7 @@ function testWorkspaceWindowContractAndMainHandlers() {
   const main = readDesktopFile('src/main/index.ts');
   const preload = readDesktopFile('src/preload.ts');
   const types = readDesktopFile('src/core/@types/index.d.ts');
-  const rendererConfig = readDesktopFile('vite.renderer.config.ts');
+  const rendererConfig = readDesktopFile('vite.renderer.config.mts');
   const workspaceWindowHtml = readDesktopFile('workspace_window.html');
   const workspaceWindowApp = readDesktopFile('src/windows/workspace-window/WorkspaceWindowApp.vue');
   const workspaceWindowMain = readDesktopFile('src/windows/workspace-window/main.ts');
@@ -26,7 +26,7 @@ function testWorkspaceWindowContractAndMainHandlers() {
   assert.match(contract, /WORKSPACE_WINDOW_DEFINITIONS/);
   assert.match(contract, /WorkspaceDetachedOpenOptions/);
   assert.match(contract, /routeOverride\?: string/);
-  assert.match(contract, /openDetached: \(key: WorkspaceWindowKey, options\?: WorkspaceDetachedOpenOptions\) => Promise<WorkspaceDetachedWindowState>/);
+  assert.match(contract, /openDetached: \(\s*key: WorkspaceWindowKey,\s*options\?: WorkspaceDetachedOpenOptions\s*\) => Promise<WorkspaceDetachedWindowState>/);
   assert.match(contract, /returnToMain: \(key: WorkspaceWindowKey\) => Promise<WorkspaceDetachedWindowState>/);
   assert.match(contract, /getContext: \(\) => Promise<WorkspaceWindowContext>/);
   assert.match(contract, /WorkspaceWindowPageState/);
@@ -51,7 +51,7 @@ function testWorkspaceWindowContractAndMainHandlers() {
   assert.match(manager, /getPageState\(key: WorkspaceWindowKey\)/);
   assert.match(manager, /setPageState\(key: WorkspaceWindowKey, state: WorkspaceWindowPageState\)/);
   assert.doesNotMatch(main, /prewarmDetachedWindows/, 'expected app startup not to create hidden detached workspace renderers');
-  assert.match(rendererConfig, /workspace_window:\s*path\.resolve\(__dirname, 'workspace_window\.html'\)/, 'expected Vite renderer build to include workspace window html');
+  assert.match(rendererConfig, /workspace_window:\s*path\.resolve\(import\.meta\.dirname, 'workspace_window\.html'\)/, 'expected Vite renderer build to include workspace window html');
   assert.match(workspaceWindowHtml, /src\/windows\/workspace-window\/main\.ts/, 'expected dedicated workspace html to load the lightweight entry');
   assert.match(workspaceWindowMain, /createApp\(App\)/, 'expected workspace window entry to mount its own Vue app');
   assert.match(workspaceWindowMain, /app\.use\(router\)/, 'expected workspace window entry to install router for reused page components');
@@ -92,7 +92,7 @@ function testShortcutConfigCoversDetachedPages() {
     'openDetachedKnowledge',
   ]) {
     assert.match(config, new RegExp(`${key}: string;`), `expected app config to expose ${key}`);
-    assert.match(manager, new RegExp(`${key}: normalizeShortcutValue\\(system\\.${key}`), `expected app config normalization for ${key}`);
+    assert.match(manager, new RegExp(`${key}: normalizeShortcutValue\\(\\s*system\\.${key}`), `expected app config normalization for ${key}`);
     assert.match(shortcutService, new RegExp(`key: '${key}'`), `expected shortcut action registration for ${key}`);
     assert.match(settings, new RegExp(`key: '${key}'`), `expected settings recorder metadata for ${key}`);
   }
@@ -121,7 +121,7 @@ function testMainWindowDetachedPlaceholder() {
   assert.match(app, /isDetachedWindow/);
   assert.match(app, /openDetachedRouteFromDetachedWindow/);
   assert.match(app, /from\.query\.detached/);
-  assert.match(app, /next\(false\)/);
+  assert.match(app, /router\.beforeEach\([\s\S]*?from\.query\.detached[\s\S]*?return false;/);
   assert.match(app, /workspace-detached-placeholder/);
   assert.match(app, /workspaceWindowApi\?\.onStateChanged/);
 
@@ -132,7 +132,7 @@ function testMainWindowDetachedPlaceholder() {
   assert.match(topbar, /:title="detachButtonTitle"/, 'expected topbar detach icon button to keep tooltip text');
   assert.match(topbarStyle, /workspace-detach-topbar-btn/, 'expected topbar detach button styling');
   assert.match(topbarStyle, /&--empty\s*{[\s\S]*?min-width:\s*0;[\s\S]*?padding:\s*0;/, 'expected empty topbar function area not to reserve detached button space');
-  assert.match(topbarStyle, /& \.ui-icon-button\.workspace-detach-topbar-btn/, 'expected topbar detach button to share window control button sizing');
+  assert.match(topbarStyle, /& gt-icon-button\.workspace-detach-topbar-btn/, 'expected topbar detach button to share window control button sizing');
 }
 
 function testQuickLaunchCanChooseMainOrDetachedWindow() {

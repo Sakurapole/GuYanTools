@@ -15,6 +15,9 @@ const desktopPackage = JSON.parse(fs.readFileSync(desktopPackagePath, 'utf8'));
 
 for (const script of [
   'typecheck',
+  'typecheck:ts5',
+  'typecheck:ts7',
+  'lint:fast',
   'verify:encoding',
   'verify:features',
 ]) {
@@ -40,11 +43,18 @@ for (const token of [
   '~/.cargo/git',
   'multi_platform_core/target',
   'pnpm install --frozen-lockfile',
-  'pnpm --dir desktop run lint',
-  'pnpm --dir desktop run typecheck',
+  'pnpm --dir desktop run lint:ci',
+  'pnpm run lint:fast',
+  'pnpm --dir desktop run lint:ci',
+  'pnpm --dir desktop run typecheck:ci',
+  'pnpm --dir desktop run typecheck:ci',
+  'pnpm --dir desktop run typecheck:ts7',
   'pnpm --dir desktop run lint:design-system',
   'pnpm --dir desktop run verify:features',
   'cargo test --manifest-path multi_platform_core/Cargo.toml --features desktop-native',
+  'desktop/.cache',
+  'packages/*/dist',
+  'desktop-output-${{',
 ]) {
   if (!workflow.includes(token)) {
     console.error(`Missing CI workflow token: ${token}`);

@@ -97,10 +97,11 @@ function inspectPlugin(directory, approvals) {
     return { id: path.basename(directory), path: directory, kind: 'pending-upgrade', reasons: ['invalid-manifest'] };
   }
   const reasons = [];
-  const native = manifest.runtime === 'native-ui' || manifest.runtime === 'native-hybrid';
+  const native = manifest.runtime === 'native-ui';
   if (native) {
-    if (manifest.trustLevel !== 'trusted' || !manifest.nativeUi) reasons.push('native-manifest-incomplete');
-    return { id: manifest.id, path: directory, kind: reasons.length ? 'pending-upgrade' : 'native-sandbox', reasons };
+    if (manifest.trustLevel !== 'trusted' || !manifest.nativeUi || !Array.isArray(manifest.permissions) ||
+        !manifest.permissions.includes('ui.native-window') || !manifest.nativeUi.entry) reasons.push('native-manifest-incomplete');
+    return { id: manifest.id, path: directory, kind: reasons.length ? 'pending-upgrade' : 'native-trusted', reasons };
   }
   if (manifest.workerRuntime !== 'pooled') reasons.push('not-pooled');
   if (!['worker', 'hybrid'].includes(manifest.runtime)) reasons.push('runtime-not-pooled-worker');
@@ -131,8 +132,8 @@ function inspectPlugin(directory, approvals) {
 function inventory() {
   const roots = [
     ...childPluginRoots(path.join(repo, 'examples')),
+    ...childPluginRoots(path.join(repo, 'native_apps', 'apps')),
     ...childPluginRoots(path.join(desktop, 'resources', 'model-plugins')),
-    ...childPluginRoots(path.join(desktop, 'resources', 'native-plugins')),
   ];
   const approvalsPath = path.join(desktop, 'src/main/plugin-host/execution/approved_workers.json');
   const approvals = fs.existsSync(approvalsPath) ? JSON.parse(fs.readFileSync(approvalsPath, 'utf8')) : [];
@@ -148,7 +149,7 @@ function inventory() {
 const records = inventory();
 const report = {
   executable: records.filter((record) => record.kind === 'executable').map((record) => record.id),
-  'native-sandbox': records.filter((record) => record.kind === 'native-sandbox').map((record) => record.id),
+  'native-trusted': records.filter((record) => record.kind === 'native-trusted').map((record) => record.id),
   'pending-upgrade': records
     .filter((record) => record.kind === 'pending-upgrade')
     .map(({ id, reasons }) => ({ id, reasons })),
