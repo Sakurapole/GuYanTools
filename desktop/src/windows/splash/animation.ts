@@ -513,7 +513,7 @@ export function shouldRevealSplashVersion(animationProgress: number, elapsedMs =
 
 export function formatSplashVersionTag(rawVersion?: string | null): string {
   const trimmed = rawVersion?.trim() ?? '';
-  if (!trimmed) return 'v0.1.0';
+  if (!trimmed) return 'v0.2.0';
   return trimmed.startsWith('v') || trimmed.startsWith('V')
     ? `v${trimmed.slice(1)}`
     : `v${trimmed}`;

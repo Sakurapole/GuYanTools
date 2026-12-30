@@ -1,7 +1,7 @@
 {
   "name": "guyantools",
   "productName": "GuYanTools",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "My Electron application description",
   "main": ".vite/build/index.js",
   "repository": "https://github.com/Sakurapole/GuYanTools",
