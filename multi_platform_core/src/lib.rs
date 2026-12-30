@@ -3,6 +3,8 @@ mod frb_generated;
 // Multi-platform core library entry point.
 // Provides unified SQLite access, terminal management, and SSH client.
 
+#[cfg(feature = "audio")]
+pub mod audio;
 pub mod crypto;
 pub mod db;
 #[cfg(feature = "desktop-native")]

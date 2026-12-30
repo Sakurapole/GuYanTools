@@ -18,6 +18,17 @@ r2d2 = "0.8"
 r2d2_sqlite = "0.25"
 portable-pty = { version = "0.9", optional = true }
 
+# Streaming audio. Rubato's sinc resampler works without its default FFT backend.
+symphonia = { version = "0.6.1", default-features = false, features = ["mp3", "flac", "wav", "ogg", "vorbis", "aac", "alac", "isomp4", "pcm", "id3v2"], optional = true }
+symphonia-opus = { version = "0.1.3", optional = true }
+cpal = { version = "0.18.2", optional = true }
+rubato = { version = "5.1.1", default-features = false, optional = true }
+rtrb = { version = "0.4.1", optional = true }
+biquad = { version = "=0.4.0", optional = true }
+souvlaki = { version = "0.9.3", optional = true }
+base64 = { version = "0.22.1", optional = true }
+tempfile = { version = "3.8", optional = true }
+
 # SSH client (pure Rust, no system library dependency)
 russh = { version = "0.49", optional = true }
 russh-keys = { version = "0.49", optional = true }
@@ -51,7 +62,7 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 tokio = { version = "1.48", features = ["full"] }
 
 # Electron bindings (napi-rs)
-napi = { version = "2", features = ["tokio_rt"], optional = true }
+napi = { version = "2", features = ["tokio_rt", "serde-json"], optional = true }
 napi-derive = { version = "2", optional = true }
 
 # Flutter bindings
@@ -64,11 +75,15 @@ napi-build = { version = "2", optional = true }
 tempfile = "3.8"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_Threading", "Win32_Graphics_Gdi"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_Threading", "Win32_System_ProcessStatus"] }
 
 [features]
 default = []
+audio = ["dep:symphonia", "dep:symphonia-opus", "dep:cpal", "dep:rubato", "dep:rtrb", "dep:biquad"]
 desktop-native = [
+    "dep:souvlaki",
+    "dep:base64",
+    "dep:tempfile",
     "dep:portable-pty",
     "dep:russh",
     "dep:russh-keys",
@@ -79,8 +94,8 @@ desktop-native = [
     "dep:async-std",
     "dep:keyring",
 ]
-napi = ["dep:napi", "dep:napi-derive", "dep:napi-build", "desktop-native"]
-flutter = ["dep:flutter_rust_bridge"]
+napi = ["dep:napi", "dep:napi-derive", "dep:napi-build", "desktop-native", "audio"]
+flutter = ["dep:flutter_rust_bridge", "audio"]
 
 [patch.crates-io]
 russh = { path = "vendor/russh-0.49.2" }
