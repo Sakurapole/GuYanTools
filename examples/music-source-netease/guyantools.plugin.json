@@ -1,0 +1,74 @@
+{
+  "schemaVersion": "1.1",
+  "id": "guyantools.music-source-netease",
+  "name": "guyantools-music-source-netease",
+  "displayName": "网易云音乐音源",
+  "version": "0.1.0",
+  "description": "为 GuYanTools 内置音乐功能提供网易云搜索、播放地址和歌词。",
+  "pluginApiVersion": "1.0.0",
+  "hostVersionRange": ">=1.2.0",
+  "trustLevel": "sandboxed",
+  "runtime": "worker",
+  "workerRuntime": "pooled",
+  "executionApiVersion": 1,
+  "entry": {
+    "worker": "dist/worker.js"
+  },
+  "permissions": [
+    "network.fetch",
+    "settings.self",
+    "secrets.self",
+    "background.resident",
+    "process.execute"
+  ],
+  "capabilities": [],
+  "settings": {
+    "apiBase": {
+      "type": "string",
+      "title": "网易云 API 地址",
+      "description": "自动启动本机 API 后会填入实际回环地址。也可以改成你的 HTTPS 兼容服务地址。",
+      "default": "",
+      "maxLength": 512
+    },
+    "allowLocalApi": {
+      "type": "boolean",
+      "title": "允许本机 API",
+      "description": "仅允许 127.0.0.1 指定端口，关闭后仅接受 HTTPS 服务。",
+      "default": true
+    },
+    "mediaBase": {
+      "type": "string",
+      "title": "播放地址服务",
+      "description": "可选。填写后，仅播放地址请求会转发到这个 HTTPS 兼容服务。不会导入主应用本地曲库。",
+      "default": "",
+      "maxLength": 512
+    },
+    "apiManaged": {
+      "type": "boolean",
+      "title": "本机 API 自动管理",
+      "description": "由宿主在启用插件时启动并回收本机 API。关闭后使用手动 API 地址。",
+      "default": true
+    },
+    "apiStatus": {
+      "type": "string",
+      "title": "API 状态",
+      "description": "由插件自动更新的状态提示。",
+      "default": "等待自动配置",
+      "maxLength": 128
+    }
+  },
+  "activationEvents": [
+    "onStartup"
+  ],
+  "keepAlive": true,
+  "bundledProcesses": {
+    "netease-api": {
+      "platforms": {
+        "node-service": "bin/netease-api.cjs"
+      },
+      "sha256": {
+        "node-service": "e9280ed746be1e3be6400edd9c7d0aab56875c1c1b668feb5a3cfe687e8dfda6"
+      }
+    }
+  }
+}

@@ -1,0 +1,4 @@
+bin/
+dist/
+*.zip
+catalog-entry.json

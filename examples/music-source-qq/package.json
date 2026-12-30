@@ -1,0 +1,20 @@
+{
+  "name": "guyantools-music-source-qq",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "validate": "node ../../packages/plugin-cli/dist/index.js validate",
+    "build:service": "node scripts/prepare-service.mjs",
+    "build": "node scripts/prepare-service.mjs && node ../../packages/plugin-cli/dist/index.js build",
+    "pack": "node scripts/prepare-service.mjs && node ../../packages/plugin-cli/dist/index.js pack",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "devDependencies": {
+    "@guyantools/plugin-cli": "workspace:*",
+    "@guyantools/plugin-sdk": "workspace:*",
+    "esbuild": "^0.27.4",
+    "typescript": "^5.8.3"
+  }
+}

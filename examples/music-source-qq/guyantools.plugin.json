@@ -1,0 +1,38 @@
+{
+  "schemaVersion": "1.1",
+  "id": "guyantools.music-source-qq",
+  "name": "guyantools-music-source-qq",
+  "displayName": "QQ音乐音源",
+  "version": "0.1.0",
+  "description": "为 GuYanTools 音乐页提供 QQ 音乐搜索、扫码登录、歌单、播放地址和同步歌词。",
+  "pluginApiVersion": "1.0.0",
+  "hostVersionRange": ">=1.2.0",
+  "trustLevel": "sandboxed",
+  "runtime": "worker",
+  "workerRuntime": "pooled",
+  "executionApiVersion": 1,
+  "entry": {
+    "worker": "dist/worker.js"
+  },
+  "permissions": [
+    "network.fetch",
+    "secrets.self",
+    "background.resident",
+    "process.execute"
+  ],
+  "capabilities": [],
+  "activationEvents": [
+    "onStartup"
+  ],
+  "keepAlive": true,
+  "bundledProcesses": {
+    "qq-api": {
+      "platforms": {
+        "node-service": "bin/qq-api.cjs"
+      },
+      "sha256": {
+        "node-service": "fcd8cb2acf4a4107a6aad7889cd9ed296f599ff859c82474ef46f3bac4b31014"
+      }
+    }
+  }
+}

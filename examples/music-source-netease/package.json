@@ -1,0 +1,19 @@
+{
+  "name": "guyantools-music-source-netease",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "validate": "node ../../packages/plugin-cli/dist/index.js validate",
+    "build": "node scripts/prepare-service.mjs && node ../../packages/plugin-cli/dist/index.js build",
+    "pack": "node scripts/prepare-service.mjs && node ../../packages/plugin-cli/dist/index.js pack",
+    "typecheck": "tsc --noEmit",
+    "build:service": "node scripts/prepare-service.mjs"
+  },
+  "devDependencies": {
+    "@guyantools/plugin-cli": "workspace:*",
+    "@guyantools/plugin-sdk": "workspace:*",
+    "typescript": "^5.8.3",
+    "esbuild": "^0.27.4"
+  }
+}
