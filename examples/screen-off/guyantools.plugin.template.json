@@ -1,0 +1,48 @@
+{
+  "schemaVersion": "1.1",
+  "id": "guyantools.screen-off",
+  "name": "guyantools-screen-off",
+  "displayName": "关闭屏幕",
+  "version": "0.1.1",
+  "description": "从首页让 Windows 显示器息屏，点击鼠标唤醒。",
+  "pluginApiVersion": "1.0.0",
+  "hostVersionRange": ">=1.2.0",
+  "trustLevel": "sandboxed",
+  "runtime": "worker",
+  "workerRuntime": "pooled",
+  "executionApiVersion": 1,
+  "activationEvents": ["onCommand:guyantools.screen-off.turn-off"],
+  "entry": {
+    "worker": "dist/worker.js"
+  },
+  "permissions": ["ui.contribute", "commands.execute", "process.execute"],
+  "capabilities": [],
+  "contributes": {
+    "commands": [
+      {
+        "id": "guyantools.screen-off.turn-off",
+        "title": "关闭屏幕",
+        "visibility": "widget",
+        "resultType": "object"
+      }
+    ],
+    "widgets": [
+      {
+        "id": "screen-off",
+        "target": "home",
+        "render": "declarative",
+        "title": "关闭屏幕",
+        "description": "点击鼠标唤醒。",
+        "layout": "responsive",
+        "responsiveSizes": {
+          "narrow": { "colSpan": 1, "rowSpan": 1 },
+          "standard": { "colSpan": 2, "rowSpan": 1 },
+          "wide": { "colSpan": 2, "rowSpan": 2 }
+        },
+        "actionId": "guyantools.screen-off.turn-off",
+        "actionLabel": "息屏",
+        "actionIconPath": "M12 2v10 M18.36 6.64a9 9 0 1 1-12.72 0"
+      }
+    ]
+  }
+}
