@@ -3,6 +3,7 @@ import { readClipboardImage, readClipboardMimeText } from '@/main/clipboard/clip
 import { JsMultiDeviceClipboardHost } from '@guyantools/core';
 import { createHash, randomInt, randomUUID } from 'node:crypto';
 import http from 'node:http';
+import type { Socket } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { existsSync, statSync, type Stats } from 'node:fs';
@@ -79,12 +80,15 @@ const POLL_INTERVAL_MS = 1000;
 const DEFAULT_HISTORY_LIMIT = 200;
 const DEFAULT_SYNC_PORT = 49649;
 const MAX_SYNC_BYTES = 1024 * 1024 * 1024;
+const PEER_CONTROL_REQUEST_TIMEOUT_MS = 5000;
+const PEER_SYNC_REQUEST_TIMEOUT_MS = 120_000;
 
 class MultiDeviceClipboardService {
   private host: NativeMultiDeviceClipboardHost | null = null;
   private localDevice: MultiDeviceClipboardDevice | null = null;
   private server: http.Server | null = null;
   private serverPort = 0;
+  private readonly serverSockets = new Set<Socket>();
   private pollingTimer: ReturnType<typeof setInterval> | null = null;
   private unsubscribeConfig?: () => void;
   private config: AppConfig | null = null;
@@ -288,7 +292,7 @@ class MultiDeviceClipboardService {
     }
     const localDevice = await this.ensureLocalDevice();
     if (generation !== this.discoveryGeneration) return;
-    this.requireHost().registerEventSink(payload => {
+    this.requireHost().registerEventSink((payload) => {
       if (generation === this.discoveryGeneration) this.handleNativeEvent(payload);
     });
     this.startDiscovery(localDevice, feature);
@@ -300,14 +304,18 @@ class MultiDeviceClipboardService {
     localDevice: MultiDeviceClipboardDevice,
     feature: AppConfig['features']['multiDeviceClipboard']
   ) {
+    const preferredAddress = selectPreferredNetworkAddress(feature.networkInterfacePriority);
     this.requireHost().startDiscovery({
       deviceId: localDevice.id,
       deviceName: localDevice.name,
       port: this.serverPort,
       platform: 'desktop',
-      preferredAddress: selectPreferredNetworkAddress(feature.networkInterfacePriority),
-      probeLocalAddresses: listLocalIpv4Interfaces().map((item) => item.address),
-      httpProbeEnabled: true,
+      preferredAddress,
+      // mDNS is the normal discovery path. HTTP subnet probing remains part of
+      // the native contract for explicit future opt-in, but must not run in the
+      // desktop background by default.
+      probeLocalAddresses: [],
+      httpProbeEnabled: false,
     });
   }
 
@@ -328,6 +336,16 @@ class MultiDeviceClipboardService {
       const server = http.createServer((req, res) => {
         void this.handleRequest(req, res);
       });
+      server.on('connection', (socket) => {
+        this.serverSockets.add(socket);
+        socket.once('close', () => this.serverSockets.delete(socket));
+      });
+      // Peer requests are short JSON exchanges. Bound header and body wait time
+      // so a half-open LAN client cannot keep an inbound socket around.
+      server.requestTimeout = PEER_SYNC_REQUEST_TIMEOUT_MS;
+      server.headersTimeout = PEER_CONTROL_REQUEST_TIMEOUT_MS;
+      server.keepAliveTimeout = PEER_CONTROL_REQUEST_TIMEOUT_MS;
+      server.maxHeadersCount = 32;
       try {
         await listenServer(server, port);
         const address = server.address();
@@ -351,6 +369,10 @@ class MultiDeviceClipboardService {
     const server = this.server;
     this.server = null;
     this.serverPort = 0;
+    for (const socket of this.serverSockets) {
+      socket.destroy();
+    }
+    this.serverSockets.clear();
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 
@@ -443,8 +465,7 @@ class MultiDeviceClipboardService {
         }
 
         const html = (await readClipboardMimeText(clipboardItems, 'text/html')) ?? '';
-        const clipboardText =
-          (await readClipboardMimeText(clipboardItems, 'text/plain')) ?? '';
+        const clipboardText = (await readClipboardMimeText(clipboardItems, 'text/plain')) ?? '';
         const fileName = inferClipboardImageFileName(html, clipboardText, hash);
         const assetPath = await this.writeAsset(`${hash}.png`, png);
         return {
@@ -560,10 +581,16 @@ class MultiDeviceClipboardService {
     );
     const results = await Promise.allSettled(
       trustedDevices.map((device) =>
-        this.postJson(device.lastAddress!, device.lastPort!, '/sync/item', {
-          item,
-          assetBase64,
-        } satisfies SyncPayload)
+        this.postJson(
+          device.lastAddress!,
+          device.lastPort!,
+          '/sync/item',
+          {
+            item,
+            assetBase64,
+          } satisfies SyncPayload,
+          PEER_SYNC_REQUEST_TIMEOUT_MS
+        )
       )
     );
     const successCount = results.filter((result) => result.status === 'fulfilled').length;
@@ -823,28 +850,29 @@ class MultiDeviceClipboardService {
     address: string,
     port: number,
     route: string,
-    body: unknown
+    body: unknown,
+    timeoutMs = PEER_CONTROL_REQUEST_TIMEOUT_MS
   ): Promise<T> {
-    const response = await fetch(`http://${formatAddressForUrl(address)}:${port}${route}`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-guyantools-port': String(this.serverPort),
+    return requestJsonWithTimeout<T>(
+      `http://${formatAddressForUrl(address)}:${port}${route}`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-guyantools-port': String(this.serverPort),
+        },
+        body: JSON.stringify(body),
       },
-      body: JSON.stringify(body),
-    });
-    if (!response.ok) {
-      throw new Error(`请求失败：${response.status}`);
-    }
-    return response.json() as Promise<T>;
+      timeoutMs
+    );
   }
 
   private async getJson<T>(address: string, port: number, route: string): Promise<T> {
-    const response = await fetch(`http://${formatAddressForUrl(address)}:${port}${route}`);
-    if (!response.ok) {
-      throw new Error(`请求失败：${response.status}`);
-    }
-    return response.json() as Promise<T>;
+    return requestJsonWithTimeout<T>(
+      `http://${formatAddressForUrl(address)}:${port}${route}`,
+      undefined,
+      PEER_CONTROL_REQUEST_TIMEOUT_MS
+    );
   }
 
   private async readRequestJson<T>(req: http.IncomingMessage): Promise<T> {
@@ -1144,7 +1172,7 @@ function parsePort(value?: string) {
 }
 
 function selectPreferredNetworkAddress(priority: string[] = []) {
-  const interfaces = listLocalIpv4Interfaces();
+  const interfaces = listDiscoveryIpv4Interfaces();
   for (const key of priority) {
     const matched = interfaces.find((item) => item.key === key || item.address === key);
     if (matched) return matched.address;
@@ -1163,6 +1191,17 @@ function listLocalIpv4Interfaces() {
         address: item.address,
       }))
   );
+}
+
+function listDiscoveryIpv4Interfaces() {
+  return listLocalIpv4Interfaces().filter((item) => isPrivateIpv4Address(item.address));
+}
+
+function isPrivateIpv4Address(address: string) {
+  const parts = parseIpv4Address(address);
+  if (!parts) return false;
+  const [a, b] = parts;
+  return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
 }
 
 function parseIpv4Address(address: string) {
@@ -1211,6 +1250,35 @@ function closeServer(server: http.Server) {
     }
     server.close(() => resolve());
   });
+}
+
+async function requestJsonWithTimeout<T>(
+  url: string,
+  init: RequestInit | undefined,
+  timeoutMs: number
+): Promise<T> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  const headers = new Headers(init?.headers);
+  headers.set('Connection', 'close');
+  try {
+    const response = await fetch(url, {
+      ...init,
+      signal: controller.signal,
+      headers,
+    });
+    if (!response.ok) {
+      throw new Error(`请求失败：${response.status}`);
+    }
+    return (await response.json()) as T;
+  } catch (error) {
+    if (error instanceof Error && error.name === 'AbortError') {
+      throw new Error(`请求超时：${url}`);
+    }
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 export const multiDeviceClipboardService = new MultiDeviceClipboardService();

@@ -136,7 +136,7 @@ impl DiscoveryBackend for MdnsDiscoveryBackend {
         let http_probe_thread = start_http_probe_thread(
             config.device_id.clone(),
             config.probe_local_addresses.clone(),
-            config.http_probe_enabled.unwrap_or(true),
+            config.http_probe_enabled.unwrap_or(false),
             self.stop_flag.clone(),
             on_event,
         );
@@ -294,6 +294,7 @@ fn subnet_probe_candidates(local_addresses: &[String]) -> Vec<String> {
     let own: std::collections::HashSet<Ipv4Addr> = local_addresses
         .iter()
         .filter_map(|address| address.parse::<Ipv4Addr>().ok())
+        .filter(|address| is_private_ipv4(*address))
         .collect();
     let mut candidates = std::collections::BTreeSet::new();
     for ip in &own {
@@ -306,6 +307,13 @@ fn subnet_probe_candidates(local_addresses: &[String]) -> Vec<String> {
         }
     }
     candidates.into_iter().collect()
+}
+
+fn is_private_ipv4(address: Ipv4Addr) -> bool {
+    let octets = address.octets();
+    octets[0] == 10
+        || (octets[0] == 172 && (16..=31).contains(&octets[1]))
+        || (octets[0] == 192 && octets[1] == 168)
 }
 
 fn probe_lan_clipboard_devices(
@@ -355,7 +363,11 @@ fn probe_lan_clipboard_device(
     address: &str,
     own_device_id: &str,
 ) -> Option<MultiDeviceClipboardDiscoveredDevice> {
-    let socket = SocketAddr::new(address.parse().ok()?, DEFAULT_HTTP_PROBE_PORT);
+    let parsed_address = address.parse::<Ipv4Addr>().ok()?;
+    if !is_private_ipv4(parsed_address) {
+        return None;
+    }
+    let socket = SocketAddr::new(IpAddr::V4(parsed_address), DEFAULT_HTTP_PROBE_PORT);
     let mut stream = TcpStream::connect_timeout(&socket, HTTP_PROBE_TIMEOUT).ok()?;
     let _ = stream.set_read_timeout(Some(HTTP_PROBE_TIMEOUT));
     let _ = stream.set_write_timeout(Some(HTTP_PROBE_TIMEOUT));
@@ -465,6 +477,23 @@ mod tests {
         assert!(candidates.contains(&"192.168.0.50".to_string()));
         assert!(!candidates.contains(&"192.168.0.49".to_string()));
         assert_eq!(candidates.len(), 253);
+    }
+
+    #[test]
+    fn subnet_probe_candidates_ignore_non_private_addresses() {
+        assert!(
+            subnet_probe_candidates(&["169.254.1.10".to_string(), "8.8.8.8".to_string(),])
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn private_ipv4_ranges_are_limited_to_rfc1918() {
+        assert!(is_private_ipv4("10.0.0.1".parse().unwrap()));
+        assert!(is_private_ipv4("172.16.0.1".parse().unwrap()));
+        assert!(is_private_ipv4("192.168.1.1".parse().unwrap()));
+        assert!(!is_private_ipv4("169.254.1.1".parse().unwrap()));
+        assert!(!is_private_ipv4("8.8.8.8".parse().unwrap()));
     }
 
     #[test]
