@@ -37,6 +37,7 @@ CompArea/
 - 处理指针事件 (pointerdown, pointermove, pointerup)
 - 管理拖拽状态 (draggingItem, draggingPosition)
 - 长按触发拖拽 (200ms 延迟)
+- 拖拽期间横向或纵向滚动组件区域时，组件在网格范围内保持与鼠标的相对位置。
 - 释放时自动对齐到网格
 
 ### 4. useGridReflow

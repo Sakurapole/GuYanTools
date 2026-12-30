@@ -6,9 +6,8 @@ import type { GridItem, PendingDragState } from '../types/grid';
  * 负责处理网格项的拖拽交互
  */
 export function useGridDrag(
-  compArea: Ref<HTMLElement | null>,
+  viewport: Ref<HTMLElement | null>,
   config: {
-    GRID_PADDING: number;
     HOLD_DELAY_MS: number;
   },
   layoutHelpers: {
@@ -30,14 +29,15 @@ export function useGridDrag(
 ) {
   const draggingItem = ref<GridItem | null>(null);
   const activePointerId = ref<number | null>(null);
-  const pointerOffset = ref({ x: 0, y: 0 });
   const draggingPosition = ref({ x: 0, y: 0 });
   const captureTarget = ref<HTMLElement | null>(null);
   const initialPosition = ref({ col: 1, row: 1 });
   const holdTimerId = ref<number | null>(null);
   const pendingDrag = ref<PendingDragState | null>(null);
-  const cachedAreaRect = ref<DOMRect | null>(null);
   const isListeningToWindow = ref(false);
+  let dragViewport: HTMLElement | null = null;
+  let pointerPosition = { x: 0, y: 0 };
+  let pointerOffset = { x: 0, y: 0 };
 
   function clearHoldTimer() {
     if (holdTimerId.value !== null) {
@@ -54,22 +54,22 @@ export function useGridDrag(
     pendingDrag.value = null;
   }
 
-  function handlePointerMove(event: PointerEvent) {
-    if (!draggingItem.value || !compArea.value) return;
-    if (activePointerId.value !== null && event.pointerId !== activePointerId.value) return;
+  function getScrolledPointerPosition() {
+    return {
+      x: pointerPosition.x + (dragViewport?.scrollLeft ?? 0),
+      y: pointerPosition.y + (dragViewport?.scrollTop ?? 0),
+    };
+  }
 
-    // 使用缓存的 areaRect，避免每次都调用昂贵的 getBoundingClientRect()
-    const areaRect = cachedAreaRect.value;
-    if (!areaRect) return;
+  function updateDraggingPosition() {
+    const item = draggingItem.value;
+    if (!item) return;
 
-    const rawX =
-      event.clientX - areaRect.left - layoutHelpers.horizontalOffset.value - pointerOffset.value.x;
-    const rawY = event.clientY - areaRect.top - config.GRID_PADDING - pointerOffset.value.y;
-
-    const maxX =
-      (layoutHelpers.colNum.value - draggingItem.value.colSpan) * layoutHelpers.cellSize.value;
-    const maxY =
-      (layoutHelpers.rowNum.value - draggingItem.value.rowSpan) * layoutHelpers.cellSize.value;
+    const pointer = getScrolledPointerPosition();
+    const rawX = pointer.x - layoutHelpers.horizontalOffset.value - pointerOffset.x;
+    const rawY = pointer.y - pointerOffset.y;
+    const maxX = (layoutHelpers.colNum.value - item.colSpan) * layoutHelpers.cellSize.value;
+    const maxY = (layoutHelpers.rowNum.value - item.rowSpan) * layoutHelpers.cellSize.value;
 
     draggingPosition.value = {
       x: layoutHelpers.clampCoordinate(rawX, 0, Math.max(0, maxX)),
@@ -77,10 +77,19 @@ export function useGridDrag(
     };
   }
 
+  function handlePointerMove(event: PointerEvent) {
+    if (event.pointerId !== activePointerId.value) return;
+
+    pointerPosition = { x: event.clientX, y: event.clientY };
+    updateDraggingPosition();
+  }
+
   function stopDragging(event?: PointerEvent) {
     if (!draggingItem.value) return;
     if (event && activePointerId.value !== null && event.pointerId !== activePointerId.value)
       return;
+
+    if (event?.type === 'pointerup') handlePointerMove(event);
 
     const item = draggingItem.value;
 
@@ -120,7 +129,8 @@ export function useGridDrag(
     draggingItem.value = null;
     activePointerId.value = null;
     captureTarget.value = null;
-    cachedAreaRect.value = null;
+    dragViewport?.removeEventListener('scroll', updateDraggingPosition);
+    dragViewport = null;
 
     // 移除窗口事件监听器
     if (isListeningToWindow.value) {
@@ -149,18 +159,17 @@ export function useGridDrag(
     item.hidden = false;
     initialPosition.value = { col: item.col, row: item.row };
 
-    const rect = target.getBoundingClientRect();
-    pointerOffset.value = {
-      x: clientX - rect.left,
-      y: clientY - rect.top,
-    };
-
-    // 缓存容器的 DOMRect，在拖拽过程中复用，避免频繁调用 getBoundingClientRect()
-    if (compArea.value) {
-      cachedAreaRect.value = compArea.value.getBoundingClientRect();
-    }
-
     layoutHelpers.syncDraggingPosition(item, draggingPosition);
+    dragViewport = viewport.value;
+    pointerPosition = { x: clientX, y: clientY };
+
+    // 以组件当前网格位置为起点，保留按住时组件与鼠标的相对位置。
+    const pointer = getScrolledPointerPosition();
+    pointerOffset = {
+      x: pointer.x - layoutHelpers.horizontalOffset.value - draggingPosition.value.x,
+      y: pointer.y - draggingPosition.value.y,
+    };
+    dragViewport?.addEventListener('scroll', updateDraggingPosition, { passive: true });
 
     captureTarget.value = null;
     if ('setPointerCapture' in target) {
