@@ -27,4 +27,29 @@ describe('plugin dev sessions', () => {
       validateDevSession({ ...session, uiUrl: 'http://0.0.0.0:5173/index.html' })
     ).toThrow('PLUGIN_DEV_SESSION_INVALID');
   });
+
+  it('accepts native-only sessions with a relative executable entry', () => {
+    expect(() =>
+      validateDevSession({
+        pluginId: 'example.native',
+        rootPath: 'C:/plugins/example-native',
+        host: '127.0.0.1',
+        port: 1,
+        sessionToken: 'c'.repeat(32),
+        nativeEntry: 'bin/example.exe',
+        startedAt: new Date().toISOString(),
+      })
+    ).not.toThrow();
+    expect(() =>
+      validateDevSession({
+        pluginId: 'example.native',
+        rootPath: 'C:/plugins/example-native',
+        host: '127.0.0.1',
+        port: 1,
+        sessionToken: 'c'.repeat(32),
+        nativeEntry: '../example.exe',
+        startedAt: new Date().toISOString(),
+      })
+    ).toThrow('PLUGIN_DEV_SESSION_INVALID');
+  });
 });

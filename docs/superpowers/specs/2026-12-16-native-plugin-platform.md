@@ -2,6 +2,8 @@
 
 2026-12-16 · [实施计划](../plans/2026-12-16-native-plugin-platform.md) · [前序设计](2026-12-04-rust-native-ui-runtime-design.md)
 
+2026-12-22 决策说明。本文保留当时的 native-hybrid 历史描述。当前契约已删除该运行时，Web 页面与原生核心采用独立的 worker + nativeCore 方案，独立原生窗口继续使用 native-ui。
+
 ## 目标和边界
 
 在 Windows 桌面端，用户可以从插件管理页启停 Slint、GPUI、wgpu 应用并重新打开已关闭的工具。开发者用统一模板开发独立窗口，业务留在插件内。新增受信任应用只需提交应用、manifest 与宿主批准的清单记录。平台统一管理进程、主题、命令、授权与资源释放。保留截图专有会话、Electron 降级和 Web 插件路径。

@@ -20,34 +20,34 @@ async fn send(peer: &mut DuplexStream, json: Value) {
 }
 
 #[tokio::test]
-async fn screenshot_receives_interleaved_events_and_emits_completion() {
+async fn runtime_receives_interleaved_events_and_emits_completion() {
     let (client, mut peer) = pair();
     let server = tokio::spawn(async move {
         let req = receive(&mut peer).await;
         assert_eq!(req.id.as_deref(), Some("7:1"));
         assert_eq!(
             req.channel.as_deref(),
-            Some("runtime.screenshot.session.take")
+            Some("runtime.screenshot.window.prepare")
         );
         send(
             &mut peer,
             json!({"version":1,"type":"event","channel":"theme.changed","payload":{"mode":"dark"}}),
         )
         .await;
-        send(&mut peer,json!({"version":1,"type":"response","id":req.id,"ok":true,"payload":{"sessionId":"session-1"}})).await;
+        send(&mut peer,json!({"version":1,"type":"response","id":req.id,"ok":true,"payload":{"accepted":true}})).await;
         receive(&mut peer).await
     });
     let result = client
-        .request("runtime.screenshot.session.take", json!({}))
+        .request("runtime.screenshot.window.prepare", json!({}))
         .await
         .unwrap();
-    assert_eq!(result.payload.unwrap()["sessionId"], "session-1");
+    assert_eq!(result.payload.unwrap()["accepted"], true);
     assert_eq!(
         client.recv().await.unwrap().payload.unwrap()["mode"],
         "dark"
     );
     client
-        .emit("runtime.screenshot.session.completed", json!({}), Some(1))
+        .emit("runtime.screenshot.session.state", json!({"state":"completed"}), Some(1))
         .await
         .unwrap();
     let emitted = server.await.unwrap();

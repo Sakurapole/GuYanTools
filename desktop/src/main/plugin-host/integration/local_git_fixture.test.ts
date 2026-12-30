@@ -37,6 +37,78 @@ class MemoryRegistry {
 }
 
 describe('local Git plugin lifecycle', () => {
+  it.each(['git', 'marketplace'])(
+    'installs a pinned native package from %s without auto-granting execution',
+    async (source) => {
+      const root = await fs.mkdtemp(path.join(os.tmpdir(), 'guyantools-native-install-'));
+      try {
+        const paths = new PluginPaths(root);
+        const registry = new MemoryRegistry();
+        const manifest = await fs.readJSON(
+          path.resolve(
+            __dirname,
+            '../../../../../native_apps/apps/lyric-island/guyantools.plugin.json'
+          )
+        );
+        const installer = new GitPluginInstaller(async (args) => {
+          if (args[0] === 'clone') {
+            await fs.outputJSON(path.join(args[4], 'guyantools.plugin.json'), manifest);
+            await fs.outputFile(path.join(args[4], manifest.nativeUi.entry.win32), 'program');
+          }
+          return args[0] === 'rev-parse' ? commits[0] : '';
+        });
+        const manager = new PluginLifecycleManager(
+          registry as any,
+          new PluginManifestResolver(),
+          new PluginPermissionManager(),
+          {} as any,
+          paths.root,
+          paths,
+          installer
+        );
+        const expected = { ...manifest, resolvedCommit: commits[0] };
+        const request = {
+          url: 'https://example.com/native.git',
+          ref: 'v0.1.0',
+          refType: 'tag' as const,
+          marketplaceId: source === 'marketplace' ? 'test' : undefined,
+        };
+        if (source === 'marketplace') {
+          await expect(
+            manager.installFromGit({
+              ...request,
+              expected: { ...expected, nativeUi: { ...manifest.nativeUi, backend: 'gpui' } },
+            })
+          ).rejects.toThrow('PLUGIN_CATALOG_MISMATCH');
+          await expect(
+            manager.installFromGit({
+              ...request,
+              expected: { ...expected, trustLevel: 'sandboxed' },
+            })
+          ).rejects.toThrow('PLUGIN_CATALOG_MISMATCH');
+        }
+        const installed = await manager.installFromGit({
+          ...request,
+          expected: source === 'marketplace' ? expected : undefined,
+        });
+        expect(installed).toMatchObject({
+          enabled: false,
+          approvedPermissions: [],
+          installSource: { type: source },
+          manifest: { trustLevel: 'trusted', runtime: 'native-ui' },
+        });
+        expect(installed.resolvedEntryPaths.native?.win32).toBe(
+          path.join(paths.currentPath(manifest.id), manifest.nativeUi.entry.win32)
+        );
+        expect(await manager.approvePermissions(manifest.id, ['ui.native-window'])).toMatchObject({
+          approvedPermissions: ['ui.native-window'],
+        });
+      } finally {
+        await fs.remove(root);
+      }
+    }
+  );
+
   it('installs, enables, updates, rolls back, and uninstalls a pinned fixture', async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'guyantools-plugin-integration-'));
     const source = path.join(root, 'source');

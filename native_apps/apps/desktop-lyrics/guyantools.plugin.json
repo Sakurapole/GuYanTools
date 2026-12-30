@@ -12,6 +12,7 @@
   "entry": {},
   "permissions": [
     "ui.native-window",
+    "ui.contribute",
     "commands.execute",
     "media.preview",
     "system.dialog",
@@ -19,6 +20,16 @@
   ],
   "capabilities": [],
   "contributes": {
+    "desktopWidgets": [
+      {
+        "id": "lyrics",
+        "title": "桌面歌词",
+        "description": "显示本地 LRC 歌词并跟随系统媒体进度。",
+        "render": "native",
+        "windowId": "lyrics",
+        "alwaysOnTop": true
+      }
+    ],
     "commands": [
       {
         "id": "guyantools.desktop-lyrics.open",

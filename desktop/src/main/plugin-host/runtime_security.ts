@@ -49,7 +49,7 @@ export function isAllowedPluginResourceUrl(
       }
       return true;
     }
-    if (session && ['http:', 'ws:'].includes(url.protocol)) {
+    if (session?.uiUrl && ['http:', 'ws:'].includes(url.protocol)) {
       const expected = new URL(session.uiUrl);
       return (
         url.hostname === '127.0.0.1' &&

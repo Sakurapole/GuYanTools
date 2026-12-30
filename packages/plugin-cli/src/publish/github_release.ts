@@ -6,6 +6,9 @@ export const processCommandExecutor: CommandExecutor = {
     return new Promise<CommandResult>((resolve, reject) => {
       const child = spawn(command.command, command.args, {
         cwd: command.cwd,
+        ...(command.gitIndexFile
+          ? { env: { ...process.env, GIT_INDEX_FILE: command.gitIndexFile } }
+          : {}),
         shell: false,
         windowsHide: true,
       });

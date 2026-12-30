@@ -111,7 +111,7 @@ export class GitPluginInstaller {
             ];
       await this.runGit(fetchArgs, input.destination);
       await this.runGit(
-        ['checkout', '--detach', refType === 'branch' ? 'FETCH_HEAD' : input.ref],
+        ['checkout', '--detach', 'FETCH_HEAD'],
         input.destination
       );
     }

@@ -1,3 +1,4 @@
+import { isNativeEntryPath } from '@guyantools/plugin-sdk';
 import path from 'node:path';
 import type { PluginDevSession } from '@/contracts/plugin_host';
 
@@ -12,10 +13,11 @@ export function validateDevSession(input: unknown): asserts input is PluginDevSe
   if (session.host !== '127.0.0.1')
     throw new Error('PLUGIN_DEV_SESSION_INVALID: host must be loopback');
   if (
-    typeof session.port !== 'number' ||
-    !Number.isInteger(session.port) ||
-    session.port < 1 ||
-    session.port > 65535
+    (session.port !== undefined || !session.nativeEntry) &&
+    (typeof session.port !== 'number' ||
+      !Number.isInteger(session.port) ||
+      session.port < 1 ||
+      session.port > 65535)
   )
     throw new Error('PLUGIN_DEV_SESSION_INVALID: port is invalid');
   if (
@@ -24,18 +26,30 @@ export function validateDevSession(input: unknown): asserts input is PluginDevSe
     !/^[A-Za-z0-9_-]+$/.test(session.sessionToken)
   )
     throw new Error('PLUGIN_DEV_SESSION_INVALID: token is invalid');
-  if (typeof session.uiUrl !== 'string' || !isLoopbackUrl(session.uiUrl, session.port))
+  if (
+    session.uiUrl !== undefined &&
+    (typeof session.uiUrl !== 'string' || !isLoopbackUrl(session.uiUrl, session.port))
+  )
     throw new Error('PLUGIN_DEV_SESSION_INVALID: uiUrl must be loopback');
   if (
     session.workerUrl !== undefined &&
     (typeof session.workerUrl !== 'string' || !isLoopbackUrl(session.workerUrl, session.port))
   )
     throw new Error('PLUGIN_DEV_SESSION_INVALID: workerUrl must be loopback');
+  if (
+    session.nativeEntry !== undefined &&
+    (!isNativeEntryPath(session.nativeEntry) ||
+      session.uiUrl !== undefined ||
+      session.workerUrl !== undefined)
+  )
+    throw new Error('PLUGIN_DEV_SESSION_INVALID: nativeEntry is invalid');
+  if (!session.uiUrl && !session.workerUrl && !session.nativeEntry)
+    throw new Error('PLUGIN_DEV_SESSION_INVALID: session has no development entry');
   if (typeof session.startedAt !== 'string' || Number.isNaN(Date.parse(session.startedAt)))
     throw new Error('PLUGIN_DEV_SESSION_INVALID: startedAt is invalid');
 }
 
-function isLoopbackUrl(value: string, port: number) {
+function isLoopbackUrl(value: string, port?: number) {
   try {
     const url = new URL(value);
     return url.protocol === 'http:' && url.hostname === '127.0.0.1' && url.port === String(port);

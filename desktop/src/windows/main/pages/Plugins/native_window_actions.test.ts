@@ -7,8 +7,15 @@ import { NATIVE_SCREENSHOT_PLUGIN_ID } from '@/contracts/native_screenshot';
 const plugin = {
   enabled: true,
   status: 'enabled',
-  installSource: { type: 'builtin' },
-  manifest: { id: 'guyantools.text-editor', nativeUi: { backend: 'gpui' } },
+  installSource: { type: 'local' },
+  manifest: {
+    id: 'guyantools.text-editor',
+    trustLevel: 'trusted',
+    runtime: 'native-ui',
+    permissions: ['ui.native-window'],
+    nativeUi: { backend: 'gpui', windows: [{ id: 'editor', role: 'tool-window' }] },
+  },
+  approvedPermissions: ['ui.native-window'],
 } as InstalledPluginRecord;
 it('offers only valid actions for each stage of a tool window', () => {
   function actions(state?: NativeRuntimeState) {

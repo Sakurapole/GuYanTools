@@ -7,10 +7,10 @@
   "description": "__app__ · __backend__",
   "pluginApiVersion": "1.0.0",
   "hostVersionRange": ">=1.1.0",
-  "trustLevel": "sandboxed",
+  "trustLevel": "trusted",
   "runtime": "native-ui",
   "entry": {},
-  "permissions": ["ui.native-window"],
+  "permissions": ["ui.native-window", "commands.execute"],
   "capabilities": [],
   "contributes": {
     "commands": [{ "id": "guyantools.__app__.open", "title": "打开 __app__" }]

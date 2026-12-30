@@ -1,6 +1,6 @@
 export interface PluginAuditEvent {
   pluginId: string;
-  runtime: 'ui' | 'worker' | 'hybrid' | 'host' | 'native-ui' | 'native-hybrid';
+  runtime: 'ui' | 'worker' | 'hybrid' | 'host' | 'native-ui';
   operation: string;
   result: 'allowed' | 'denied';
   at?: string;

@@ -2,11 +2,13 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { doctor } from './doctor.js';
+import { testNativePlugin } from './native_cargo.js';
 
 /** Tests run locally under Node and only on an explicit test command. */
 export async function testPlugin(root = process.cwd()) {
   const report = await doctor(root, undefined, true);
   if (report.errors.length) throw new Error(report.errors.join('\n'));
+  if ('runtime' in report && report.runtime === 'native-ui') return testNativePlugin(root);
   const tests = (await fs.readdir(path.join(root, 'tests'), { withFileTypes: true }))
     .filter((entry) => entry.isFile() && /\.test\.[cm]?js$/.test(entry.name))
     .map((entry) => path.join('tests', entry.name))

@@ -10,7 +10,7 @@ Scope: Windows-first Stage 1 and Stage 2 implementation
 - Windows Named Pipe transport and non-Windows Unix socket transport with a per-start token, plugin ID, generation, and protocol-version handshake.
 - Length-prefixed frames, one active client per runtime, idempotent endpoint close, stale/invalid handshake rejection, and bounded frame size.
 - `NativeRuntimeManager` state transitions, generation-safe cleanup, startup timeout, process-exit cleanup, and broadcast of theme events.
-- Native runtime manifest fields for `native-ui`/`native-hybrid`, platform-relative binary entries, window policy declarations, and `ui.native-window` permission.
+- Historical native runtime manifest fields for `native-ui`/`native-hybrid`, platform-relative binary entries, window policy declarations, and `ui.native-window` permission. The current contract retains `native-ui` and removes `native-hybrid`.
 - Native runtime resolution rejects path traversal, symlink escape, non-regular files, unsupported platform entries, and unapproved trusted-native declarations.
 - A standalone Rust `runtime-sdk` and fake native runtime read a one-time bootstrap from stdin and complete the same handshake. They are independent Cargo workspaces because resolving them in the Slint root workspace hit a yanked transitive crate in the configured mirror; both build/test offline from cached dependencies.
 - Host lifecycle hooks start native runtime processes for records explicitly authorized by the host and stop them during disable, uninstall, startup failure, and application quit cleanup.

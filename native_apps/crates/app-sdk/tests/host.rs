@@ -30,7 +30,8 @@ fn run_app() {
         title: "曲名".into(),
         artist: "艺人".into(),
         position_ms: 9000,
-        playing: true
+        playing: true,
+        track: None,
     })));
     let worker = app.clone();
     let context = std::thread::spawn(move || worker.get_context().unwrap());
@@ -51,12 +52,18 @@ fn run_app() {
     );
     assert_eq!(next(&app), AppEvent::Theme("light".into()));
     assert_eq!(next(&app), AppEvent::PlaybackUnavailable);
-    assert_eq!(context.join().unwrap().plugin_id, "guyantools.test");
+    let info = context.join().unwrap();
+    assert_eq!(info.plugin_id, "guyantools.test");
+    assert_eq!(info.permissions, ["files.read"]);
     assert_eq!(app.get_theme().unwrap().tokens_version, "1.0.0");
     app.storage_set("n", 3).unwrap();
     assert_eq!(app.storage_get::<u32>("n").unwrap(), Some(3));
     app.storage_delete("n").unwrap();
     assert_eq!(app.files_open(FileKind::Lyrics).unwrap(), None);
+    assert_eq!(
+        app.files_open(FileKind::Folder).unwrap().unwrap().path,
+        "D:/资料"
+    );
     assert_eq!(
         app.files_save("a.txt", "中文").unwrap().unwrap().path,
         "/tmp/a.txt"
@@ -87,6 +94,7 @@ fn run_app() {
         JobStatus::Cancelled
     );
     assert!(app.media_get_state().unwrap().is_none());
+    assert_eq!(app.media_get_artwork().unwrap().unwrap().base64, "aW1n");
     let waiting = app.clone();
     let task = std::thread::spawn(move || waiting.request("pending", json!({})));
     assert_eq!(app.request("last", json!({})).unwrap(), json!("delivered"));
@@ -168,7 +176,7 @@ async fn serve(mut pipe: impl AsyncRead + AsyncWrite + Unpin) {
     reply(
         &mut pipe,
         &context,
-        json!({"pluginId":"guyantools.test","runtime":"native-ui","backend":"gpui"}),
+        json!({"pluginId":"guyantools.test","runtime":"native-ui","backend":"gpui","permissions":["files.read"]}),
     )
     .await;
     let job = |status: &str| json!({"id":"j","pluginId":"guyantools.test","status":status,"kind":"index","progress":0.1,"inputJson":"42","createdAt":"start","updatedAt":"now"});
@@ -179,6 +187,11 @@ async fn serve(mut pipe: impl AsyncRead + AsyncWrite + Unpin) {
         ("storage.get", json!({"key":"n"}), json!(3)),
         ("storage.delete", json!({"key":"n"}), Value::Null),
         ("files.open", json!({"kind":"lyrics"}), Value::Null),
+        (
+            "files.open",
+            json!({"kind":"folder"}),
+            json!({"name":"资料","path":"D:/资料"}),
+        ),
         (
             "files.save",
             json!({"name":"a.txt","text":"中文"}),
@@ -219,6 +232,11 @@ async fn serve(mut pipe: impl AsyncRead + AsyncWrite + Unpin) {
         ("jobs.get", json!({"id":"j"}), job("running")),
         ("jobs.cancel", json!({"id":"j"}), job("cancelled")),
         ("media.get-state", json!({}), Value::Null),
+        (
+            "media.get-artwork",
+            json!({}),
+            json!({"title":"曲名","artist":"艺人","sourceAppId":"music.exe","base64":"aW1n"}),
+        ),
     ] {
         let request = read(&mut pipe).await;
         assert_eq!(request["type"], "request");

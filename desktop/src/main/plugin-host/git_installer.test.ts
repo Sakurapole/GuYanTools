@@ -38,7 +38,7 @@ describe('GitPluginInstaller', () => {
     expect(calls).toEqual([
       ['clone', '--depth', '1', 'https://github.com/Sakurapole/plugin.git', 'C:/tmp/plugin'],
       ['fetch', '--depth', '1', 'origin', 'refs/tags/v1.0.0'],
-      ['checkout', '--detach', 'v1.0.0'],
+      ['checkout', '--detach', 'FETCH_HEAD'],
       ['rev-parse', 'HEAD'],
     ]);
   });

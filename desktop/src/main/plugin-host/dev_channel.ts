@@ -50,7 +50,7 @@ export class LocalPluginDevChannel implements PluginDevChannel {
   private startNamedPipe() {
     const pipePath = `\\\\.\\pipe\\guyantools-plugin-${crypto.randomBytes(8).toString('hex')}`;
     return new Promise<{ address: string; token: string }>((resolve, reject) => {
-      const server = net.createServer((socket) => {
+      const server = net.createServer({ allowHalfOpen: true }, (socket) => {
         let payload = '';
         socket.on('data', (chunk) => {
           payload += chunk.toString();

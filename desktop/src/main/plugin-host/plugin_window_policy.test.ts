@@ -17,7 +17,7 @@ function manifest(openMode: 'main' | 'window' | 'both', withWindow = true) {
     executionApiVersion: 1,
     entry: { worker: 'dist/worker.js' },
     permissions: ['ui.contribute'],
-    capabilities: [],
+    capabilities: [] as string[],
     contributes: {
       pages: [{ id: 'main', title: 'Main', openMode }],
       windows: withWindow ? [{ id: 'main', title: 'Main', pageId: 'main' }] : [],
