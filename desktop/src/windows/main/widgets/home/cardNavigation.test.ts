@@ -1,20 +1,36 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { openCardPage } from './cardNavigation';
+import { createMemoryHistory, createRouter, type Router } from 'vue-router';
+import { installCardNavigation, openCardPage } from './cardNavigation';
 
-describe('home widget to page transitions', () => {
+describe('page card transitions', () => {
   let page: HTMLElement;
   let tile: HTMLElement;
+  let router: Router;
+  let dispose: () => void;
   const skip = vi.fn();
+  const frames: string[] = [];
+  function record() {
+    const name = tile.style.viewTransitionName || page.style.viewTransitionName;
+    expect(name).toBe('home-card-page');
+    frames.push(
+      document.documentElement.dataset.homeCardTransition +
+        (tile.style.viewTransitionName ? ':tile' : ':page')
+    );
+  }
   const transition = vi.fn((update: () => Promise<void>) => {
+    record();
     const done = Promise.resolve().then(update);
     return {
       updateCallbackDone: done,
       ready: done,
-      finished: done.then(() => {}),
+      finished: done.then(() => {
+        if (!skip.mock.calls.length) record();
+      }),
       skipTransition: skip,
     };
   });
-  beforeEach(() => {
+  beforeEach(async () => {
+    frames.length = 0;
     document.body.innerHTML =
       '<div class="page-container"><div class="home-shell"><div class="current-page"><div data-widget-id="widget"></div></div></div></div>';
     page = document.querySelector('.page-container')!;
@@ -24,40 +40,71 @@ describe('home widget to page transitions', () => {
       value: transition,
       configurable: true,
     });
+    router = createRouter({
+      history: createMemoryHistory(),
+      routes: ['/home', '/music', '/settings'].map((path) => ({ path, component: {} })),
+    });
+    await router.push('/home');
+    const home = page.firstElementChild!;
+    router.afterEach((to, _, failure) => {
+      if (!failure)
+        page.replaceChildren(to.path === '/home' ? home : document.createElement('main'));
+    });
+    dispose = installCardNavigation(router, () => page);
   });
   afterEach(() => {
+    dispose();
     document.body.replaceChildren();
     document.documentElement.removeAttribute('data-app-motion');
     Reflect.deleteProperty(document, 'startViewTransition');
     vi.clearAllMocks();
     vi.restoreAllMocks();
   });
-  it('moves the transition name from the original tile to its route surface and releases both', async () => {
-    let tileName = '';
-    transition.mockImplementationOnce((update) => {
-      tileName = tile.style.viewTransitionName;
-      const done = Promise.resolve().then(update);
-      return {
-        updateCallbackDone: done,
-        ready: done,
-        finished: done.then(() => {
-          expect(page.style.viewTransitionName).toBe('home-card-page');
-        }),
-        skipTransition: skip,
-      };
-    });
-    const navigate = vi.fn(async () => {
-      tile.remove();
-    });
-    await openCardPage('widget', navigate);
-    await Promise.resolve();
-    expect(navigate).toHaveBeenCalledOnce();
-    expect(tileName).toBe('home-card-page');
-    expect(tile.style.viewTransitionName).toBe('');
-    expect(page.style.viewTransitionName).toBe('');
+
+  async function settled() {
+    await Promise.all(transition.mock.results.map(({ value }) => value?.finished));
+    expect(tile.style.viewTransitionName || '').toBe('');
+    expect(page.style.viewTransitionName || '').toBe('');
     expect(document.documentElement.hasAttribute('data-home-card-transition')).toBe(false);
+  }
+
+  it('expands the clicked tile and returns to that tile, including after in-page navigation', async () => {
+    await openCardPage('widget', () => router.push('/music?player=fullscreen'));
+    await settled();
+    await router.replace('/music');
+    await router.push('/home');
+    await settled();
+    expect(frames).toEqual(['open:tile', 'open:page', 'switch:page', 'return:tile']);
     expect(skip).not.toHaveBeenCalled();
   });
+
+  it('uses the visible route tile from a tab and switches full cards between other pages', async () => {
+    tile.dataset.widgetRoute = '/music';
+    await router.push('/music');
+    await settled();
+    await router.push('/settings');
+    await settled();
+    await router.push('/home');
+    await settled();
+    expect(frames).toEqual([
+      'open:tile',
+      'open:page',
+      'switch:page',
+      'switch:page',
+      'switch:page',
+      'switch:page',
+    ]);
+  });
+
+  it('falls back to page cards if the original tile went offscreen', async () => {
+    await openCardPage('widget', () => router.push('/music'));
+    await settled();
+    vi.mocked(tile.getBoundingClientRect).mockReturnValue(new DOMRect(-310, 48, 120, 80));
+    await router.push('/home');
+    await settled();
+    expect(frames.slice(-2)).toEqual(['switch:page', 'switch:page']);
+  });
+
   it('retains one temporary background frame until navigation completes', async () => {
     const stage = document.createElement('div');
     stage.className = 'comp-area-stage--wallpaper';
@@ -75,35 +122,41 @@ describe('home widget to page transitions', () => {
       getContext(type: '2d'): Pick<CanvasRenderingContext2D, 'drawImage'> | null;
     } = HTMLCanvasElement.prototype;
     vi.spyOn(prototype, 'getContext').mockReturnValue({ drawImage });
-    await openCardPage('widget', async () => {
+    router.beforeResolve(() => {
       expect(stage.querySelectorAll('canvas')).toHaveLength(1);
       expect(video.style.visibility).toBe('hidden');
-      tile.remove();
     });
-    await Promise.resolve();
+    await openCardPage('widget', () => router.push('/music'));
+    await settled();
     expect(stage.querySelector('canvas')).toBeNull();
     expect(video.style.visibility).toBe('');
     expect(drawImage).toHaveBeenCalledOnce();
   });
 
-  it('does not leave a transition armed after a failed route or cancelled navigation', async () => {
-    await openCardPage('widget', async () => true);
+  it('does not leave a transition armed after a failed guard or cancelled navigation', async () => {
+    const unblock = router.beforeResolve(() => false);
+    await openCardPage('widget', () => router.push('/music'));
+    await settled();
     expect(skip).toHaveBeenCalledOnce();
-    const failed = vi.fn(async () => {
+    unblock();
+    router.onError(() => {});
+    router.beforeResolve(() => {
       throw new Error('route unavailable');
     });
-    await expect(openCardPage('widget', failed)).rejects.toThrow('route unavailable');
-    expect(failed).toHaveBeenCalledOnce();
-    expect(document.documentElement.hasAttribute('data-home-card-transition')).toBe(false);
+    await expect(openCardPage('widget', () => router.push('/music'))).rejects.toThrow(
+      'route unavailable'
+    );
+    await settled();
+    expect(skip).toHaveBeenCalledTimes(2);
   });
-  it('navigates directly for missing source cards, disabled motion or unavailable browser support', async () => {
-    const go = vi.fn(async () => {});
-    await openCardPage('missing', go);
+
+  it('navigates directly with reduced motion or no browser support', async () => {
     document.documentElement.setAttribute('data-app-motion', 'reduce');
-    await openCardPage('widget', go);
+    await openCardPage('widget', () => router.push('/music'));
+    document.documentElement.removeAttribute('data-app-motion');
     Reflect.deleteProperty(document, 'startViewTransition');
-    await openCardPage('widget', go);
-    expect(go).toHaveBeenCalledTimes(3);
+    await router.push('/home');
+    expect(router.currentRoute.value.path).toBe('/home');
     expect(transition).not.toHaveBeenCalled();
   });
 });

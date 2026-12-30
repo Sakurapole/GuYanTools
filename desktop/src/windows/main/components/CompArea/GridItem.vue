@@ -284,6 +284,13 @@ function handleContextMenu(event: MouseEvent) {
     :class="itemClass"
     :style="itemStyle"
     :data-widget-id="wall ? item.id : undefined"
+    :data-widget-route="
+      item.widgetType === 'music' || item.widgetType === 'music_queue'
+        ? '/music'
+        : item.action?.type === 'internal_route'
+          ? item.action.target
+          : undefined
+    "
     :tabindex="wall && (expandable || hasOpenAction) ? 0 : undefined"
     :aria-label="wall ? item.label : undefined"
     :aria-expanded="expandable ? Boolean(focusSize) : undefined"

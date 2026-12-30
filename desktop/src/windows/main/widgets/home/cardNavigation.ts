@@ -1,5 +1,7 @@
 import { nextTick } from 'vue';
+import type { Router } from 'vue-router';
 import { isAppMotionReduced } from '@/windows/app_motion';
+import { resolveRouteViewKey } from '../../route_view_key';
 
 const transitionName = 'home-card-page';
 
@@ -39,65 +41,124 @@ function holdWallpaperFrame(page: HTMLElement) {
   };
 }
 
-/** The same transition name links the clicked tile's old pixels to the new page.
- * Only an actual in-window navigation opts in. Menus, toggles and launches outside
- * this router never arm a subsequent unrelated navigation. */
-export async function openCardPage(widgetId: string | undefined, navigate: () => Promise<unknown>) {
-  if (
-    !widgetId ||
-    typeof document.startViewTransition !== 'function' ||
-    isAppMotionReduced() ||
-    document.hidden ||
-    document.documentElement.hasAttribute('data-home-card-transition')
-  ) {
-    await navigate();
-    return;
-  }
-  const tile = Array.from(
-    document.querySelectorAll<HTMLElement>('.home-shell .current-page [data-widget-id]')
-  ).find((node) => node.dataset.widgetId === widgetId);
-  const page = tile?.closest<HTMLElement>('.page-container');
-  if (!tile || !page || !tile.getBoundingClientRect().width) {
-    await navigate();
-    return;
-  }
+let opening: { id: string } | undefined;
 
-  const releaseFrame = holdWallpaperFrame(page);
-  const root = document.documentElement;
-  const oldTileName = tile.style.viewTransitionName || '';
-  const oldPageName = page.style.viewTransitionName || '';
-  root.setAttribute('data-home-card-transition', '');
-  tile.style.viewTransitionName = transitionName;
-  const clean = () => {
-    releaseFrame?.();
-    tile.style.viewTransitionName = oldTileName;
-    page.style.viewTransitionName = oldPageName;
-    root.removeAttribute('data-home-card-transition');
-  };
-  let transition: ViewTransition;
+/** Only associate the tile with the navigation started by this action. */
+export async function openCardPage(widgetId: string | undefined, navigate: () => Promise<unknown>) {
+  const origin = widgetId ? { id: widgetId } : undefined;
+  opening = origin;
   try {
-    transition = document.startViewTransition(async () => {
-      tile.style.viewTransitionName = oldTileName;
-      const failure = await navigate();
-      await nextTick();
-      if (
-        failure ||
-        !page.isConnected ||
-        (tile.isConnected && !tile.closest('.ui-page-transition-leave-active'))
-      ) {
-        transition.skipTransition();
-        return;
-      }
-      page.style.viewTransitionName = transitionName;
-    });
-  } catch {
-    clean();
     await navigate();
-    return;
+  } finally {
+    if (opening === origin) opening = undefined;
   }
-  // Skip/interrupt is a normal browser outcome. Navigation errors are propagated
-  // through updateCallbackDone and retain the caller's existing error handling.
-  void transition.ready.catch(() => {});
-  void transition.finished.then(clean, clean);
-  await transition.updateCallbackDone;
+}
+
+function visibleTile(page: HTMLElement, id: string | undefined, route: string) {
+  const tiles = Array.from(
+    page.querySelectorAll<HTMLElement>('.home-shell .current-page [data-widget-id]')
+  );
+  function visible(tile: HTMLElement) {
+    const rect = tile.getBoundingClientRect();
+    return (
+      rect.width > 0 &&
+      rect.height > 0 &&
+      rect.right > 0 &&
+      rect.bottom > 0 &&
+      rect.left < window.innerWidth &&
+      rect.top < window.innerHeight
+    );
+  }
+  return (
+    tiles.find((tile) => tile.dataset.widgetId === id && visible(tile)) ??
+    tiles.find((tile) => tile.dataset.widgetRoute === route && visible(tile))
+  );
+}
+
+/** Wait for lazy routes and leave guards before taking the old picture.
+ * Commit exactly one live page inside Chromium's snapshot callback. */
+export function installCardNavigation(router: Router, getPage: () => HTMLElement | null) {
+  const origins = new Map<string, string>();
+  let cancel: (() => void) | undefined;
+  const remove = router.beforeResolve((to, from) => {
+    const fromKey = resolveRouteViewKey(from);
+    const toKey = resolveRouteViewKey(to);
+    if (fromKey === toKey) return;
+    cancel?.();
+    const page = getPage();
+    if (
+      !page ||
+      document.hidden ||
+      isAppMotionReduced() ||
+      typeof document.startViewTransition !== 'function'
+    )
+      return;
+
+    const tile = from.path === '/home' ? visibleTile(page, opening?.id, to.path) : undefined;
+    const root = document.documentElement;
+    const releaseFrame = from.path === '/home' ? holdWallpaperFrame(page) : undefined;
+    const old = tile ?? page;
+    const oldName = old.style.viewTransitionName || '';
+    old.style.viewTransitionName = transitionName;
+    root.dataset.homeCardTransition = tile ? 'open' : 'switch';
+
+    return new Promise<void>((commit) => {
+      const { promise: navigated, resolve: finish } = Promise.withResolvers<boolean>();
+      const after = router.afterEach((target, _, failure) => {
+        if (target === to) finish(!failure);
+      });
+      const onError = router.onError((_, target) => {
+        if (target === to) finish(false);
+      });
+      let target: HTMLElement | undefined;
+      let targetName = '';
+      let transition: ViewTransition;
+      const clean = () => {
+        if (cancel !== interrupt) return;
+        cancel = undefined;
+        after();
+        onError();
+        releaseFrame?.();
+        old.style.viewTransitionName = oldName;
+        if (target) target.style.viewTransitionName = targetName;
+        delete root.dataset.homeCardTransition;
+      };
+      const interrupt = () => {
+        transition?.skipTransition();
+        finish(false);
+        commit();
+        clean();
+      };
+      cancel = interrupt;
+      try {
+        transition = document.startViewTransition(async () => {
+          if (cancel !== interrupt) return;
+          old.style.viewTransitionName = oldName;
+          commit();
+          const success = await navigated;
+          await nextTick();
+          if (cancel !== interrupt) return;
+          if (!success || !page.isConnected) {
+            transition.skipTransition();
+            return;
+          }
+          if (tile?.dataset.widgetId) origins.set(toKey, tile.dataset.widgetId);
+          const destination =
+            to.path === '/home' ? visibleTile(page, origins.get(fromKey), from.path) : undefined;
+          if (destination) root.dataset.homeCardTransition = 'return';
+          target = destination ?? page;
+          targetName = target.style.viewTransitionName || '';
+          target.style.viewTransitionName = transitionName;
+        });
+        void transition.ready.catch(() => {});
+        void transition.finished.then(clean, clean);
+      } catch {
+        interrupt();
+      }
+    });
+  });
+  return () => {
+    remove();
+    cancel?.();
+  };
 }

@@ -29,6 +29,7 @@ import { useAppConfigStore } from './stores/app_config_store';
 import { getPageKeepAlive } from './page_management';
 import { getRouteLoadingProgress } from './route_loading_progress';
 import { resolveRouteViewKey } from './route_view_key';
+import { installCardNavigation } from './widgets/home/cardNavigation';
 import {
   WORKSPACE_WINDOW_DEFINITIONS,
   type WorkspaceDetachedWindowState,
@@ -46,7 +47,7 @@ const webviewStore = useWebviewStore();
 const appConfigStore = useAppConfigStore();
 const screenshot = useScreenshotStore();
 const inAppNotifications = useInAppNotificationStore();
-const pageTransitionName = 'ui-page-transition';
+const removeCardNavigation = installCardNavigation(router, () => pageContainerRef.value);
 const firstVisitProgressVisible = ref(false);
 const firstVisitProgress = ref(0);
 const workspaceWindowState = ref<WorkspaceDetachedWindowState>({ detached: {} });
@@ -315,6 +316,7 @@ onBeforeUnmount(() => {
   removeBeforeEach?.();
   removeAfterEach?.();
   removeRouterError?.();
+  removeCardNavigation();
   window.clearTimeout(routeRenderTimer);
   window.clearTimeout(routeFirstVisitTimer);
   window.clearInterval(routeProgressInterval);
@@ -472,29 +474,27 @@ onBeforeUnmount(() => {
           </div>
         </section>
         <router-view v-slot="{ Component, route }">
-          <Transition :name="pageTransitionName">
-            <KeepAlive
-              v-if="
-                getPageKeepAlive(
-                  resolveRouteViewKey(route),
-                  appConfigStore.config.pageManagement,
-                  route.meta.keepAlive === true
-                ) && !isCurrentPageDetached
-              "
-            >
-              <component
-                :is="Component"
-                :key="resolveRouteViewKey(route)"
-                v-show="!webviewStore.hasActiveInstance"
-              />
-            </KeepAlive>
+          <KeepAlive
+            v-if="
+              getPageKeepAlive(
+                resolveRouteViewKey(route),
+                appConfigStore.config.pageManagement,
+                route.meta.keepAlive === true
+              ) && !isCurrentPageDetached
+            "
+          >
             <component
-              v-else-if="!isCurrentPageDetached"
               :is="Component"
               :key="resolveRouteViewKey(route)"
               v-show="!webviewStore.hasActiveInstance"
             />
-          </Transition>
+          </KeepAlive>
+          <component
+            v-else-if="!isCurrentPageDetached"
+            :is="Component"
+            :key="resolveRouteViewKey(route)"
+            v-show="!webviewStore.hasActiveInstance"
+          />
         </router-view>
       </div>
       <!-- WebView 保活容器：与 router-view 平级 -->
@@ -742,25 +742,101 @@ onBeforeUnmount(() => {
   -webkit-app-region: no-drag;
 }
 
-.ui-page-transition-enter-active,
-.ui-page-transition-leave-active {
-  transition:
-    opacity 180ms var(--ui-motion-ease-standard),
-    transform 180ms var(--ui-motion-ease-standard);
+// One snapshot surface for every page. Only its images move, so the live
+// route always occupies the entire viewport, including while KeepAlive swaps.
+html[data-home-card-transition] {
+  &::view-transition-group(home-card-page) {
+    z-index: 2;
+    animation-duration: 400ms;
+    animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  &::view-transition-image-pair(home-card-page) {
+    isolation: isolate;
+    overflow: hidden;
+  }
+
+  &::view-transition-old(home-card-page),
+  &::view-transition-new(home-card-page) {
+    height: 100%;
+    object-fit: cover;
+    mix-blend-mode: normal;
+  }
+
+  &::view-transition-old(home-card-page) {
+    animation: page-card-fade 130ms ease-out 60ms both;
+  }
+
+  &::view-transition-new(home-card-page) {
+    animation: page-card-fade 160ms ease-in reverse both;
+  }
+
+  &::view-transition-old(root) {
+    z-index: 0;
+  }
+  &::view-transition-new(root) {
+    z-index: 1;
+  }
+
+  &[data-home-card-transition='open'] {
+    &::view-transition-old(root) {
+      z-index: 1;
+    }
+    &::view-transition-new(root) {
+      z-index: 0;
+    }
+  }
+
+  &[data-home-card-transition='return'] {
+    &::view-transition-old(home-card-page) {
+      animation-delay: 205ms;
+    }
+    &::view-transition-new(home-card-page) {
+      animation-delay: 145ms;
+    }
+  }
+
+  &[data-home-card-transition='switch'] {
+    &::view-transition-group(home-card-page) {
+      animation-duration: 300ms;
+    }
+    &::view-transition-old(home-card-page) {
+      animation: page-card-recede 240ms var(--ui-motion-ease-standard) both;
+    }
+    &::view-transition-new(home-card-page) {
+      animation: page-card-arrive 300ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+    }
+  }
 }
 
-.ui-page-transition-leave-active {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
+@keyframes page-card-fade {
+  to {
+    opacity: 0;
+  }
 }
 
-.ui-page-transition-enter-from,
-.ui-page-transition-leave-to {
-  opacity: 0;
-  transform: translateY(6px);
+@keyframes page-card-recede {
+  to {
+    transform: scale(0.96);
+    opacity: 0;
+    border-radius: var(--ui-layout-card-radius, 12px);
+  }
+}
+
+@keyframes page-card-arrive {
+  from {
+    transform: translateY(2%) scale(0.9);
+    opacity: 0;
+    border-radius: var(--ui-layout-card-radius, 12px);
+  }
+  60% {
+    opacity: 1;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+    border-radius: 0;
+  }
 }
 
 .main-window-extensions {
