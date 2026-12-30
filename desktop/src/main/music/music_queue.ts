@@ -21,6 +21,28 @@ export class MusicQueue {
     });
   }
 
+  get shuffleOrder() {
+    return [...this.randomOrder];
+  }
+
+  restore(
+    snapshot: Pick<MusicQueueSnapshot, 'items' | 'currentIndex' | 'loopMode'>,
+    order: number[]
+  ) {
+    this.replace(snapshot.items, snapshot.currentIndex);
+    this.setLoopMode(snapshot.loopMode);
+    // A damaged permutation must never leave the current song unreachable.
+    if (
+      this.loopMode === 'shuffle' &&
+      Array.isArray(order) &&
+      order.length === this.items.length &&
+      new Set(order).size === order.length &&
+      order.every((index) => Number.isInteger(index) && index >= 0 && index < order.length)
+    ) {
+      this.randomOrder = [...order];
+    }
+  }
+
   current(): MusicSong | null {
     return this.currentIndex >= 0 ? structuredClone(this.items[this.currentIndex]) : null;
   }

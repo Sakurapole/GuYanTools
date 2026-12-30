@@ -637,6 +637,7 @@ export class PluginHost {
     {
       output: this.playbackOutput,
       getDspConfig: () => this.getMusicDspConfig(),
+      onPendingState: (state) => this.mainWindow?.webContents.send('music:playback-state', state),
       getPreferredQuality: () => appConfigManager.getMusicConfig().preferredQuality,
       setPreferredQuality: async (preferredQuality) => {
         await appConfigManager.updateMusicConfig({ preferredQuality });
@@ -1096,13 +1097,13 @@ export class PluginHost {
     this.cardIdle.clear();
     this.desktopWindows.dispose();
     this.nativeLaunches.clear();
+    await this.music.dispose();
     await this.nativeRuntimes.stopAll('app-quit');
     this.devSessions.disconnectAll();
     this.activeNativePlugins.clear();
     this.nativeServices.dispose();
     await this.nativeCoreService.stopAll();
     for (const unsubscribe of this.unsubscribePlayback.splice(0)) unsubscribe();
-    await this.music.dispose();
     this.playback.dispose();
     this.musicSources.dispose();
     this.remoteWidgets.dispose();
@@ -1171,6 +1172,7 @@ export class PluginHost {
       return;
     }
 
+    await this.music.initialize(path.join(app.getPath('userData'), 'music'));
     await this.loadRegistry();
     this.hostServices.logs.start();
     await this.removeLegacyBundledPlugins();
@@ -2534,19 +2536,19 @@ export class PluginHost {
   }
 
   commandMusicPlayback(action: 'play' | 'pause' | 'stop' | 'dispose' | 'getState') {
-    return this.music.player.command(action);
+    return this.music.command(action);
   }
 
   seekMusicPlayback(position: number) {
-    return this.music.player.seek(position);
+    return this.music.seek(position);
   }
 
   setMusicVolume(volume: number) {
-    return this.music.player.setVolume(volume);
+    return this.music.setVolume(volume);
   }
 
   setMusicMuted(muted: boolean) {
-    return this.music.player.setMuted(muted);
+    return this.music.setMuted(muted);
   }
 
   getMusicPlaybackState() {

@@ -4,6 +4,7 @@ import type {
   MusicAudioQuality,
   MusicDspConfig,
   MusicPlaybackReport,
+  MusicPlaybackSnapshot,
   MusicQueueRequest,
   MusicQueueSnapshot,
   MusicSong,
@@ -17,6 +18,7 @@ import type { PlaybackOutputFactory } from '../plugin-host/services/playback_out
 import type { SmtcAction } from '../plugin-host/services/native_playback_output';
 import { MUSIC_HOST_ID, MusicPlaybackController } from './music_playback_controller';
 import { MusicService } from './music_service';
+import { MusicSessionStore } from './music_session_store';
 import { MusicCollectionsStore } from './music_collections';
 import { MusicPlaybackReporter } from './music_playback_reporter';
 import { normalizeMusicSourceSong, type MusicSourceRegistry } from './music_source_registry';
@@ -34,12 +36,15 @@ type MusicSessionAudio = {
   getDspConfig(): MusicDspConfig;
   getPreferredQuality?(): MusicAudioQuality;
   setPreferredQuality?(quality: MusicAudioQuality): Promise<void>;
+  onPendingState?(state: PlaybackState): void;
 };
 
 function elapsedPosition(state?: PlaybackState) {
   if (!state) return 0;
   const elapsed =
-    state.status === 'playing' ? (Math.max(0, Date.now() - state.sampledAt) / 1000) * state.rate : 0;
+    state.status === 'playing'
+      ? (Math.max(0, Date.now() - state.sampledAt) / 1000) * state.rate
+      : 0;
   return Math.min(state.position + elapsed, state.duration ?? Infinity);
 }
 
@@ -71,6 +76,9 @@ export class MusicSession {
   private readonly unsubscribe: () => void;
   private readonly reporter: MusicPlaybackReporter;
   private lastPlayback?: PlaybackState;
+  private lastPlaybackRef?: string;
+  private store?: MusicSessionStore;
+  private pending?: PlaybackState;
   private preferredQuality: MusicAudioQuality = 'standard';
   private attemptedPreload = false;
   private mediaSong?: MusicSong;
@@ -83,7 +91,7 @@ export class MusicSession {
       Partial<Pick<PlaybackService, 'prepareAudio' | 'preloadNext'>>,
     media: Pick<MediaService, 'createPreview' | 'revokePreview'>,
     private readonly files: Pick<FileGrantService, 'create' | 'revoke'>,
-    private readonly changed: (queue: MusicQueueSnapshot) => void,
+    private readonly notifyQueue: (queue: MusicQueueSnapshot) => void,
     sourcesChanged: () => void,
     private readonly reportError: (code: string) => void,
     private readonly audio?: MusicSessionAudio
@@ -108,6 +116,73 @@ export class MusicSession {
       }
       sourcesChanged();
     });
+  }
+
+  async initialize(directory: string) {
+    if (this.store) return;
+    this.store = new MusicSessionStore(directory, () => {
+      const ref = this.service.queue.current()?.ref;
+      const state =
+        this.pending ?? (ref && this.lastPlaybackRef === ref ? this.lastPlayback : undefined);
+      return {
+        ref,
+        ...this.player.levels,
+        position: state?.status === 'ended' ? 0 : elapsedPosition(state),
+        duration: state?.duration,
+      };
+    });
+    const { queue, resume, levels } = await this.store.load();
+    this.player.setInitialLevels(levels);
+    if (!queue) return;
+    for (const song of queue.items) {
+      if (song.sourceId !== 'local') continue;
+      const file = queue.localPaths?.[song.ref];
+      if (
+        typeof file !== 'string' ||
+        !path.isAbsolute(file) ||
+        !fileTypes.includes(path.extname(file).slice(1).toLowerCase())
+      )
+        continue;
+      const track = { song, path: file };
+      this.library.set(song.ref, track);
+      this.paths.set(file, track);
+    }
+    this.service.queue.restore(queue, queue.order);
+    const song = this.service.queue.current();
+    const duration =
+      mediaSeconds(resume?.duration) || mediaSeconds(song?.durationMs && song.durationMs / 1000);
+    // This is a paused UI snapshot only. No player, network request or file
+    // grant is created until the user asks to play.
+    this.pending = {
+      playerId: 'music-resume',
+      sourceRevision: 0,
+      sequence: 0,
+      status: song ? 'paused' : 'stopped',
+      position: Math.min(mediaSeconds(resume?.position) ?? 0, duration ?? Infinity),
+      duration,
+      seekable: !!duration,
+      rate: 1,
+      sampledAt: Date.now(),
+      ...levels,
+    };
+  }
+
+  private changed(queue: MusicQueueSnapshot) {
+    if (this.store) {
+      const localPaths: Record<string, string> = {};
+      for (const song of queue.items) {
+        const track = this.library.get(song.ref);
+        if (track) localPaths[song.ref] = track.path;
+      }
+      this.store.queueChanged({
+        items: queue.items,
+        currentIndex: queue.currentIndex,
+        loopMode: queue.loopMode,
+        order: this.service.queue.shuffleOrder,
+        localPaths,
+      });
+    }
+    this.notifyQueue(queue);
   }
 
   importFiles(paths: string[]) {
@@ -168,18 +243,75 @@ export class MusicSession {
     return validQualities.has(quality) ? quality : 'standard';
   }
 
-  async snapshot() {
+  async snapshot(): Promise<MusicPlaybackSnapshot> {
     return {
-      ...(await this.player.getState()),
+      ...(this.pending
+        ? { song: this.service.queue.current(), state: this.pending, preview: false }
+        : await this.player.getState()),
       queue: this.service.queue.snapshot(),
       preferredQuality: this.getPreferredQuality(),
     };
+  }
+
+  private updatePending(patch: Partial<PlaybackState>) {
+    const state = this.pending;
+    if (!state) throw new Error('MUSIC_PLAYER_NOT_READY');
+    this.pending = { ...state, ...patch, sequence: state.sequence + 1, sampledAt: Date.now() };
+    this.player.setInitialLevels(this.pending);
+    this.store?.schedule();
+    this.audio?.onPendingState?.(this.pending);
+    return this.pending;
+  }
+
+  async command(action: 'play' | 'pause' | 'stop' | 'dispose' | 'getState') {
+    if (!this.pending) return this.player.command(action);
+    if (action === 'play') {
+      const song = this.service.queue.current();
+      if (!song) throw new Error('MUSIC_PLAYER_NOT_READY');
+      const pending = this.pending;
+      const state = await this.player.playSong(
+        song,
+        this.getPreferredQuality(),
+        false,
+        pending.position
+      );
+      if (this.pending === pending) this.pending = undefined;
+      return state;
+    }
+    if (action === 'stop' || action === 'dispose')
+      return this.updatePending({ status: 'stopped', position: 0 });
+    return this.pending;
+  }
+
+  async seek(position: number) {
+    if (!this.pending) {
+      const state = await this.player.seek(position);
+      this.store?.schedule();
+      return state;
+    }
+    if (
+      !this.pending.seekable ||
+      !Number.isFinite(position) ||
+      position < 0 ||
+      position > (this.pending.duration ?? 0)
+    )
+      throw new Error('MUSIC_PLAYBACK_POSITION_INVALID');
+    return this.updatePending({ position });
+  }
+
+  async setVolume(volume: number) {
+    return this.pending ? this.updatePending({ volume }) : this.player.setVolume(volume);
+  }
+
+  async setMuted(muted: boolean) {
+    return this.pending ? this.updatePending({ muted }) : this.player.setMuted(muted);
   }
 
   playSong(input: MusicSong, quality?: MusicAudioQuality) {
     const targetQuality = quality ?? this.getPreferredQuality();
     if (!validQualities.has(targetQuality)) throw new Error('MUSIC_QUALITY_INVALID');
     const song = this.fromRequest(input);
+    this.pending = undefined;
     this.reporter.flushCurrent('switched');
     this.clearPreload();
     this.changed(this.service.queue.replace([song]));
@@ -192,7 +324,7 @@ export class MusicSession {
     if (this.audio?.setPreferredQuality) await this.audio.setPreferredQuality(quality);
     this.clearPreload();
     const current = this.player.song;
-    if (current && current.sourceId !== 'local') {
+    if (current && !this.pending && current.sourceId !== 'local') {
       const wasPlaying = this.lastPlayback?.status === 'playing' || this.player.wasPlaying;
       const positionSec =
         this.lastPlayback &&
@@ -260,6 +392,7 @@ export class MusicSession {
         throw new Error('MUSIC_QUEUE_ACTION_INVALID');
     }
     this.clearPreload();
+    if (stop || start) this.pending = undefined;
     if (stop || start) this.reporter.flushCurrent(stop ? 'stopped' : 'switched');
     this.changed(queue.snapshot());
     if (stop) await this.player.dispose();
@@ -274,7 +407,7 @@ export class MusicSession {
       await this.updateQueue({ action });
       return;
     }
-    const { state } = await this.player.getState();
+    const state = this.pending ?? (await this.player.getState()).state;
     if (!state) {
       if (action === 'play') {
         const song = this.service.queue.current();
@@ -291,9 +424,9 @@ export class MusicSession {
           ? event.positionSec
           : state.position + elapsed * state.rate + event.offsetSec;
       if (Number.isFinite(position))
-        await this.player.seek(Math.min(state.duration, Math.max(0, position)));
+        await this.seek(Math.min(state.duration, Math.max(0, position)));
     } else {
-      await this.player.command(action);
+      await this.command(action);
     }
   }
 
@@ -380,12 +513,24 @@ export class MusicSession {
         })
         .catch((error: unknown) => {
           if (error instanceof Error && error.message === 'MUSIC_CANCELLED') return;
-          this.reportError(error instanceof Error ? error.message : code || 'MUSIC_AUDIO_UNAVAILABLE');
+          this.reportError(
+            error instanceof Error ? error.message : code || 'MUSIC_AUDIO_UNAVAILABLE'
+          );
         });
       return false;
     }
     if (!this.player.accept(state)) return false;
+    const progressOnly =
+      state.status === 'playing' &&
+      this.lastPlayback?.status === 'playing' &&
+      this.lastPlayback.volume === state.volume &&
+      this.lastPlayback.muted === state.muted;
+    if (state.status !== 'disposed' && state.status !== 'error') this.pending = undefined;
+    // Disposal can arrive after the controller has released its song. Freeze
+    // its final position instead of extrapolating a playing clock until quit.
+    this.lastPlaybackRef = this.player.song?.ref ?? this.lastPlaybackRef;
     this.lastPlayback = state;
+    this.store?.schedule(progressOnly);
     this.syncMediaMetadata(state);
     this.reporter.onPlaybackState(this.service.queue.current(), state, this.player.quality);
     if (state.status === 'playing') {
@@ -411,6 +556,8 @@ export class MusicSession {
 
   async dispose() {
     this.unsubscribe();
+    const saving = this.store?.flush();
+    this.store = undefined;
     this.reporter.flushCurrent('stopped');
     this.clearPreload();
     await this.player.dispose();
@@ -426,5 +573,6 @@ export class MusicSession {
     this.library.clear();
     this.paths.clear();
     this.collections.clear();
+    await saving;
   }
 }

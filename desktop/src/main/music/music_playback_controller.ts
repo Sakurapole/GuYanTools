@@ -104,6 +104,15 @@ export class MusicPlaybackController {
     return this.lastWasPlaying;
   }
 
+  get levels() {
+    return { volume: this.volume, muted: this.muted };
+  }
+
+  setInitialLevels({ volume, muted }: Pick<PlaybackState, 'volume' | 'muted'>) {
+    this.volume = volume;
+    this.muted = muted;
+  }
+
   canAutoRefresh() {
     return Boolean(
       this.currentSong && this.currentSong.sourceId !== 'local' && this.refreshRetryCount < 1
@@ -113,9 +122,9 @@ export class MusicPlaybackController {
   isSourceExpiringSoon(leadMs = EXPIRY_LEAD_MS) {
     return Boolean(
       this.currentSong &&
-        this.currentSong.sourceId !== 'local' &&
-        (!this.playerId ||
-          (this.sourceExpiresAt !== undefined && Date.now() >= this.sourceExpiresAt - leadMs))
+      this.currentSong.sourceId !== 'local' &&
+      (!this.playerId ||
+        (this.sourceExpiresAt !== undefined && Date.now() >= this.sourceExpiresAt - leadMs))
     );
   }
 
@@ -292,12 +301,17 @@ export class MusicPlaybackController {
     }
   }
 
-  async playSong(song: MusicSong, quality: MusicAudioQuality = 'standard', naturalEnd = false) {
+  async playSong(
+    song: MusicSong,
+    quality: MusicAudioQuality = 'standard',
+    naturalEnd = false,
+    positionSec = 0
+  ) {
     return this.startResolvedTrack({
       song,
       quality,
       naturalEnd,
-      positionSec: 0,
+      positionSec,
       autoPlay: true,
       resetRetry: true,
     });
