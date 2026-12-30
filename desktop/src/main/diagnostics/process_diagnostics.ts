@@ -35,12 +35,14 @@ function record(kind: string, detail: unknown) {
   console.error(line.trimEnd());
 
   const logPath = resolveLogPath();
-  void mkdir(path.dirname(logPath), { recursive: true })
+  return mkdir(path.dirname(logPath), { recursive: true })
     .then(() => appendFile(logPath, line, 'utf8'))
     .catch(() => {
       // Diagnostics must never become another unhandled rejection.
     });
 }
+
+export { record as recordProcessDiagnostic };
 
 /** Keep background promise failures observable without allowing Node to terminate the app silently. */
 export function initializeProcessDiagnostics() {

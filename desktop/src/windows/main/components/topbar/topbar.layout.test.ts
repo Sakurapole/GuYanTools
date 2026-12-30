@@ -23,4 +23,16 @@ describe('topbar layout', () => {
     expect(taskManagerButton).toContain('M9 6h11M9 12h11M9 18h11');
     expect(taskManagerButton).not.toContain('<rect');
   });
+
+  it('gates the main inspector button behind dev-only state with a 20px icon', () => {
+    const topbar = readFileSync(topbarPath, 'utf8');
+    const inspectorButton = topbar.match(
+      /<UiIconButton[\s\S]*?class="main-inspector-btn"[\s\S]*?<\/UiIconButton>/
+    )?.[0];
+
+    expect(inspectorButton).toBeDefined();
+    expect(inspectorButton).toContain('v-if="showMainInspectorButton"');
+    expect(inspectorButton).toContain('<svg width="20" height="20" viewBox="0 0 24 24"');
+    expect(topbar).toContain('const isDevMode = import.meta.env.DEV;');
+  });
 });

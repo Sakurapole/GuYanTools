@@ -1,5 +1,7 @@
 import { app } from 'electron';
+import dns from 'node:dns';
 import path from 'node:path';
+import { createStartupTimings } from './diagnostics/startup_timings';
 
 /**
  * 开发态使用独立 userData 目录，避免与已安装版本冲突。
@@ -14,5 +16,13 @@ import path from 'node:path';
  * - 配置文件 / 缓存 / 插件目录
  */
 if (!app.isPackaged) {
+  dns.setDefaultResultOrder('ipv4first');
   app.setPath('userData', path.join(app.getPath('appData'), 'GuyanTools-dev'));
 }
+
+const launch = process.env.GUYANTOOLS_DEV_START;
+export const startupTimings =
+  !app.isPackaged && launch
+    ? createStartupTimings(launch, path.join(__dirname, '..', 'startup'))
+    : undefined;
+if (launch) delete process.env.GUYANTOOLS_DEV_START;

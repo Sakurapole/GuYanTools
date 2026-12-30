@@ -1,6 +1,7 @@
 import { app, utilityProcess, type UtilityProcess } from 'electron';
 import path from 'node:path';
 import type { SyncEvent } from '@/contracts/sync';
+import { devWorkerInspector } from '../diagnostics/dev_inspector';
 
 type WorkerResponse = {
   id?: number;
@@ -47,8 +48,12 @@ class SyncWorkerClient {
     if (this.startup) return this.startup;
     this.startup = new Promise<void>((resolve, reject) => {
       const workerPath = path.join(__dirname, 'sync-worker.js');
+      const execArgv = devWorkerInspector.getExecArgv('sync', {
+        isPackaged: app?.isPackaged ?? true,
+      });
       const worker = utilityProcess.fork(workerPath, [], {
         serviceName: 'GuYanTools Sync',
+        ...(execArgv ? { execArgv } : {}),
         env: {
           ...process.env,
           GUYANTOOLS_USER_DATA: app.getPath('userData'),

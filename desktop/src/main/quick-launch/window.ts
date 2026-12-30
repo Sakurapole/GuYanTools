@@ -1,5 +1,5 @@
 import {bindExtensionWindow} from '../plugin-host/extension_windows';
-import { waitForDevServer } from '@/main/windows/wait_for_dev_server';
+import { loadDevServerPage } from '@/main/windows/wait_for_dev_server';
 import { appConfigManager } from '@/main/app-config/manager';
 import { BrowserWindow, screen } from 'electron';
 import path from 'node:path';
@@ -134,8 +134,7 @@ async function createQuickLaunchWindow() {
   try {
     if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
       const url = `${MAIN_WINDOW_VITE_DEV_SERVER_URL}/quick_launcher.html`;
-      await waitForDevServer(url);
-      await win.loadURL(url);
+      await loadDevServerPage(win, url);
     } else {
       await win.loadFile(
         path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/quick_launcher.html`)
