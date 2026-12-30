@@ -67,16 +67,51 @@ pnpm install
 pnpm run desktop:start
 ```
 
-该命令会先构建 debug 版 Rust N-API 原生模块，再启动 Electron Forge 开发环境。
+默认启动根据输入和已有产物准备插件工具和 UI，然后启动 Electron Forge。Windows 下会自动编译内置的桌面组件和截图（含录屏），首次启动需要编译原生依赖。后续启动会复用未变化的产物，源码、界面或 OCR 模型变化后会重新构建。两项功能随 Windows 安装包分发，无需另行安装插件。
+
+可在根目录执行以下命令。
+
+```bash
+# 仅准备依赖，输出任务日志，不启动 Electron
+pnpm run desktop:start --no-start
+
+# 同时准备图像、知识库和示例插件
+pnpm run desktop:start --with-plugin-builds
+
+# 忽略上一次的任务状态，强制重新准备
+pnpm run desktop:start --force --no-start
+
+# 启用开发态 Node Inspector（支持 Chrome DevTools 查看控制台报错、网络请求与 Source Map）
+# 开发态主窗口顶栏提供「主进程 Inspector」按钮，点击可直接打开内置 DevTools 窗口（无需手动访问 chrome://inspect）
+# 也可在 Chrome 打开 chrome://inspect -> Open dedicated DevTools for Node
+# 默认主进程端口 9229；Sync Worker 9230；Plugin Worker 9231+（可加 --no-inspect-workers 关闭）
+pnpm run desktop:start:inspect
+```
+
+主窗口完成 Vue 挂载后，启动终端会输出一次耗时表。表中列出前置构建、Vite 首次编译和应用初始化各阶段的状态与耗时。缓存命中行记录检查时间。总耗时从启动脚本执行开始计算，并行任务按实际经过时间计入。热重载和 `--no-start` 不会输出启动成功表。
+
+Windows 开发环境的主进程日志位于 `%APPDATA%\GuyanTools-dev\logs\main-process.log`。若启动时退出，可按时间查找 `startup-app-ready-failed` 或 `startup-main-window-failed` 及其异常堆栈。若看到 `browser-integration-unavailable` 和 `EADDRINUSE`，说明浏览器扩展端口 `127.0.0.1:32145` 已被占用，当前实例仍可进入主界面。
+
+原有 `start:desktop:incremental` 入口仍可使用。Debug 与 Release 使用不同的构建指纹，切换模式后会重新准备对应二进制。详见[四阶段实施与验证](docs/superpowers/plans/2026-12-21-desktop-toolchain.md)。
 
 ### 常用验证命令
 
 ```bash
 # 桌面端 lint
 pnpm --dir desktop run lint
+pnpm --dir desktop run lint:fast
+
+# 本地增量检查、全量检查及独立的 TypeScript 7 对照
+pnpm --dir desktop run typecheck
+pnpm --dir desktop run typecheck:ci
+pnpm --dir desktop run typecheck:ts5
+pnpm --dir desktop run typecheck:ts7
 
 # 桌面端构建
 pnpm --dir desktop run build:app
+
+# Windows x64 本地安装包，不发布
+pnpm run desktop:dist:win
 
 # Rust 核心测试
 cargo test --manifest-path multi_platform_core/Cargo.toml
