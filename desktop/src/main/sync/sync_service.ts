@@ -5,7 +5,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { dbManager, type JsDatabase } from '@/core/database';
 import type { AppConfig, AppConfigPatch } from '@/contracts/app_config';
-import type { AiAssistantConfig, AiModelConfig, AiProviderConfig } from '@/contracts/ai';
 import type {
   SyncCenterState,
   SyncCollectionKind,
@@ -32,7 +31,6 @@ import {
   exportAppConfigForSync,
   sanitizeAppConfigForSync,
 } from './mappers/app_config_mapper';
-import { exportAiConfigForSync } from './mappers/ai_mapper';
 import { exportKnowledgeForSync } from './mappers/knowledge_mapper';
 import {
   clearSyncServerBinding,
@@ -820,11 +818,7 @@ class SyncService {
     });
     const profiles = await this.listProfileMetadata();
     await this.upsertLocalProfileFromExport(exported.profile, profiles);
-    const aiObjects = exportAiConfigForSync(config.features.aiAgent, {
-      ownerDeviceId: this.deviceIdentity.deviceId,
-      updatedAt: exported.profile.updatedAt,
-    }).objects;
-    await this.enqueueChangedObjects([exported.profile, ...exported.objects, ...aiObjects]);
+    await this.enqueueChangedObjects([exported.profile, ...exported.objects]);
   }
 
   private async captureCurrentSyncObjects(): Promise<void> {
@@ -834,16 +828,11 @@ class SyncService {
       ownerDeviceId: this.deviceIdentity.deviceId,
     });
     await this.upsertLocalProfileFromExport(exported.profile);
-    const aiObjects = exportAiConfigForSync(config.features.aiAgent, {
-      ownerDeviceId: this.deviceIdentity.deviceId,
-      updatedAt: exported.profile.updatedAt,
-    }).objects;
     const knowledgeObjects = await this.exportKnowledgeObjectsForSync();
     await this.clearStalePendingWikilinkOutbox(knowledgeObjects);
     await this.enqueueChangedObjects([
       exported.profile,
       ...exported.objects,
-      ...aiObjects,
       ...knowledgeObjects,
     ]);
   }
@@ -971,13 +960,9 @@ class SyncService {
       profileId: `local-${this.deviceIdentity.deviceId}`,
       ownerDeviceId: this.deviceIdentity.deviceId,
     });
-    const aiObjects = exportAiConfigForSync(config.features.aiAgent, {
-      ownerDeviceId: this.deviceIdentity.deviceId,
-      updatedAt: Date.now(),
-    }).objects;
     const knowledgeObjects = await this.exportKnowledgeObjectsForSync();
     return (
-      [exported.profile, ...exported.objects, ...aiObjects, ...knowledgeObjects].find(
+      [exported.profile, ...exported.objects, ...knowledgeObjects].find(
         (object) => object.collection === collection && object.objectId === objectId
       ) ?? null
     );
@@ -1339,128 +1324,7 @@ class SyncService {
       });
       return { features: sanitized.features };
     }
-    if (object.collection === 'ai.assistant') {
-      return this.createAiAssistantPatch(object.payload);
-    }
-    if (object.collection === 'ai.provider') {
-      return this.createAiProviderPatch(object.payload);
-    }
-    if (object.collection === 'ai.model_config') {
-      return this.createAiModelPatch(object.objectId, object.payload);
-    }
-
     return null;
-  }
-
-  private async createAiAssistantPatch(payload: unknown): Promise<AppConfigPatch | null> {
-    const assistant = payload as Partial<AiAssistantConfig> & { id?: string };
-    if (!assistant.id) {
-      return null;
-    }
-    const config = await appConfigManager.getConfig();
-    const existing = config.features.aiAgent.assistants.find((item) => item.id === assistant.id);
-    const nextAssistant: AiAssistantConfig = {
-      ...createFallbackAssistant(assistant.id),
-      ...existing,
-      ...assistant,
-      id: assistant.id,
-    };
-    return {
-      features: {
-        aiAgent: {
-          assistants: upsertById(config.features.aiAgent.assistants, nextAssistant),
-        },
-      },
-    };
-  }
-
-  private async createAiProviderPatch(payload: unknown): Promise<AppConfigPatch | null> {
-    const provider = payload as Partial<AiProviderConfig> & {
-      id?: string;
-      hasCredential?: boolean;
-    };
-    if (!provider.id || !provider.kind || !provider.name) {
-      return null;
-    }
-    const config = await appConfigManager.getConfig();
-    const existing = config.features.aiAgent.providers.find((item) => item.id === provider.id);
-    const hasLocalCredential = Boolean(existing?.apiKey || existing?.apiKeyRef);
-    const nextProvider: AiProviderConfig = {
-      ...createFallbackProvider(provider.id),
-      ...existing,
-      ...provider,
-      id: provider.id,
-      kind: provider.kind,
-      name: provider.name,
-      apiKey: existing?.apiKey,
-      apiKeyRef: existing?.apiKeyRef,
-      models: (provider.models ?? existing?.models ?? []).map((model) => ({
-        ...createFallbackModel(model.id),
-        ...model,
-      })),
-      createdAt: existing?.createdAt ?? provider.createdAt ?? Date.now(),
-      updatedAt: provider.updatedAt ?? Date.now(),
-      enabled: hasLocalCredential ? Boolean(provider.enabled ?? existing?.enabled) : false,
-    };
-    return {
-      features: {
-        aiAgent: {
-          providers: upsertById(config.features.aiAgent.providers, nextProvider),
-        },
-      },
-    };
-  }
-
-  private async createAiModelPatch(
-    objectId: string,
-    payload: unknown
-  ): Promise<AppConfigPatch | null> {
-    if (objectId === 'research-settings') {
-      const research = payload as Partial<AppConfig['features']['aiAgent']['research']>;
-      const config = await appConfigManager.getConfig();
-      return {
-        features: {
-          aiAgent: {
-            research: {
-              ...config.features.aiAgent.research,
-              ...research,
-              webSearchApiKey: undefined,
-            },
-          },
-        },
-      };
-    }
-
-    const providerId =
-      typeof (payload as Record<string, unknown>).providerId === 'string'
-        ? ((payload as Record<string, unknown>).providerId as string)
-        : objectId.split(':')[0];
-    const model = payload as Partial<AiModelConfig> & { id?: string };
-    if (!providerId || !model.id) {
-      return null;
-    }
-
-    const config = await appConfigManager.getConfig();
-    const provider = config.features.aiAgent.providers.find((item) => item.id === providerId);
-    if (!provider) {
-      return null;
-    }
-    const nextProvider: AiProviderConfig = {
-      ...provider,
-      models: upsertById(provider.models, {
-        ...createFallbackModel(model.id),
-        ...model,
-        id: model.id,
-      }),
-      updatedAt: Date.now(),
-    };
-    return {
-      features: {
-        aiAgent: {
-          providers: upsertById(config.features.aiAgent.providers, nextProvider),
-        },
-      },
-    };
   }
 
   private async recordConflict(
@@ -1769,16 +1633,6 @@ function sanitizeRemoteAppConfigForApply(config: AppConfig): AppConfig {
   const sanitized = sanitizeAppConfigForSync(config);
   return {
     ...sanitized,
-    features: {
-      ...sanitized.features,
-      aiAgent: {
-        ...sanitized.features.aiAgent,
-        providers: sanitized.features.aiAgent.providers.map((provider) => ({
-          ...provider,
-          enabled: false,
-        })),
-      },
-    },
   };
 }
 
@@ -2085,72 +1939,6 @@ function getObjectTitle(object: SyncObjectEnvelope) {
     }
   }
   return `${object.collection}:${object.objectId}`;
-}
-
-function upsertById<T extends { id: string }>(items: T[], next: T): T[] {
-  const index = items.findIndex((item) => item.id === next.id);
-  if (index < 0) {
-    return [...items, next];
-  }
-  return items.map((item, itemIndex) => (itemIndex === index ? next : item));
-}
-
-function createFallbackAssistant(id: string): AiAssistantConfig {
-  const now = Date.now();
-  return {
-    id,
-    name: '远程助手',
-    emoji: 'AI',
-    systemPrompt: '',
-    knowledgeMode: 'intent',
-    mcpMode: 'disabled',
-    commonPhrases: [],
-    memoryEnabled: false,
-    temperatureEnabled: false,
-    temperature: 0.7,
-    topPEnabled: false,
-    topP: 1,
-    contextMessages: 20,
-    maxOutputTokensEnabled: false,
-    streaming: true,
-    toolCallMode: 'auto',
-    maxToolCallsEnabled: false,
-    maxToolCalls: 8,
-    customParameters: [],
-    createdAt: now,
-    updatedAt: now,
-  };
-}
-
-function createFallbackProvider(id: string): AiProviderConfig {
-  const now = Date.now();
-  return {
-    id,
-    kind: 'openai-compatible',
-    name: '远程模型服务',
-    enabled: false,
-    models: [],
-    createdAt: now,
-    updatedAt: now,
-  };
-}
-
-function createFallbackModel(id: string): AiModelConfig {
-  return {
-    id,
-    displayName: id,
-    providerModelId: id,
-    capabilities: {
-      streaming: true,
-      vision: false,
-      toolCalling: false,
-      structuredOutput: false,
-      reasoning: false,
-      embedding: false,
-      nativeWebSearch: false,
-      nativeFileSearch: false,
-    },
-  };
 }
 
 function conflictToRemoteEnvelope(conflict: NativeSyncConflict): SyncObjectEnvelope {

@@ -86,7 +86,7 @@ In the app, the recommended flow is:
 Settings -> Sync Center -> Self-hosted backend
 1. Enter the service URL.
 2. Enter account email and password.
-3. Click "登录并绑定当前设�?.
+3. Click "登录并绑定当前设备".
 ```
 
 The backend returns an access token, refresh token, device ID, and device token after login and device registration. The app saves these locally through its sync secret store. In normal use you do not need to manually create or copy an access token or device token. Manual token fields are only for recovery or advanced debugging.
@@ -102,7 +102,9 @@ Even when the service binds to `0.0.0.0:38420`, run local health checks against 
 
 ## One-Step Deployment
 
-From the repository root on Ubuntu:
+Install Rust, Docker Compose, curl and OpenSSL on Ubuntu before deployment. The deployment script expects those tools to be available to the account running it.
+
+Run the following command from the repository root on Ubuntu.
 
 ```bash
 sudo PUBLIC_BASE_URL=https://sync.example.com bash sync_server/scripts/deploy-ubuntu.sh all

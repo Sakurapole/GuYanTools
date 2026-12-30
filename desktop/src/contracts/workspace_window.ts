@@ -1,4 +1,4 @@
-export type WorkspaceWindowKey = 'terminal' | 'ftp' | 'todo' | 'ai' | 'knowledge' | 'webview';
+export type WorkspaceWindowKey = 'terminal' | 'ftp' | 'todo' | 'knowledge' | 'webview';
 
 export interface WorkspaceWindowDefinition {
   key: WorkspaceWindowKey;
@@ -37,15 +37,6 @@ export const WORKSPACE_WINDOW_DEFINITIONS: Record<WorkspaceWindowKey, WorkspaceW
     height: 760,
     minWidth: 820,
     minHeight: 560,
-  },
-  ai: {
-    key: 'ai',
-    route: '/ai',
-    title: 'AI',
-    width: 1220,
-    height: 780,
-    minWidth: 900,
-    minHeight: 580,
   },
   knowledge: {
     key: 'knowledge',

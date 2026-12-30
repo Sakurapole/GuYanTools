@@ -56,7 +56,6 @@ type RegisteredShortcutField =
   | 'openDetachedTerminalShortcut'
   | 'openDetachedFtpShortcut'
   | 'openDetachedTodoShortcut'
-  | 'openDetachedAiShortcut'
   | 'openDetachedKnowledgeShortcut';
 
 interface SystemShortcutActionDefinition {
@@ -94,7 +93,6 @@ const SYSTEM_SHORTCUT_ACTIONS: SystemShortcutActionDefinition[] = [
   { key: 'openDetachedTerminal', field: 'openDetachedTerminalShortcut', label: '独立窗口：终端' },
   { key: 'openDetachedFtp', field: 'openDetachedFtpShortcut', label: '独立窗口：传输' },
   { key: 'openDetachedTodo', field: 'openDetachedTodoShortcut', label: '独立窗口：待办' },
-  { key: 'openDetachedAi', field: 'openDetachedAiShortcut', label: '独立窗口：AI' },
   {
     key: 'openDetachedKnowledge',
     field: 'openDetachedKnowledgeShortcut',
@@ -148,7 +146,6 @@ export class ShortcutService {
   private openDetachedTerminalShortcut = '';
   private openDetachedFtpShortcut = '';
   private openDetachedTodoShortcut = '';
-  private openDetachedAiShortcut = '';
   private openDetachedKnowledgeShortcut = '';
   private unsubscribeConfig?: () => void;
   private initialized = false;
@@ -277,7 +274,6 @@ export class ShortcutService {
       'openDetachedTerminalShortcut',
       'openDetachedFtpShortcut',
       'openDetachedTodoShortcut',
-      'openDetachedAiShortcut',
       'openDetachedKnowledgeShortcut',
     ] as const) {
       if (this[field]) {
@@ -614,12 +610,6 @@ export class ShortcutService {
       openWorkspaceDetachedWindow
     );
     await this.registerDetachedWindowShortcut(
-      'openDetachedAiShortcut',
-      config.shortcuts.system.openDetachedAi,
-      'ai',
-      openWorkspaceDetachedWindow
-    );
-    await this.registerDetachedWindowShortcut(
       'openDetachedKnowledgeShortcut',
       config.shortcuts.system.openDetachedKnowledge,
       'knowledge',
@@ -694,14 +684,6 @@ export class ShortcutService {
           'openDetachedTodoShortcut',
           accelerator,
           'todo',
-          this.openWorkspaceDetachedWindow,
-          true
-        );
-      case 'openDetachedAi':
-        return this.registerDetachedWindowShortcut(
-          'openDetachedAiShortcut',
-          accelerator,
-          'ai',
           this.openWorkspaceDetachedWindow,
           true
         );

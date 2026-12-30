@@ -90,30 +90,6 @@ export function sanitizeAppConfigForSync(config: AppConfig): AppConfig {
         ...config.features.quickLaunch,
         everythingEsPath: '',
       },
-      aiAgent: {
-        ...config.features.aiAgent,
-        research: {
-          ...config.features.aiAgent.research,
-          webSearchApiKey: undefined,
-        },
-        mcp: {
-          ...config.features.aiAgent.mcp,
-          modelscopeApiToken: undefined,
-          servers: config.features.aiAgent.mcp.servers.map((server) => ({
-            ...server,
-            cwd: '',
-            env: server.env.map((item) => ({
-              ...item,
-              value: item.secret ? '' : item.value,
-            })),
-          })),
-        },
-        providers: config.features.aiAgent.providers.map((provider) => ({
-          ...provider,
-          apiKey: undefined as string | undefined,
-          apiKeyRef: provider.apiKeyRef ? 'redacted' : undefined,
-        })),
-      },
     },
   };
 }

@@ -12,10 +12,7 @@ export type SyncCollectionKind =
   | 'knowledge.page'
   | 'knowledge.asset'
   | 'knowledge.tag'
-  | 'knowledge.link'
-  | 'ai.assistant'
-  | 'ai.provider'
-  | 'ai.model_config';
+  | 'knowledge.link';
 
 export type SyncStatus =
   'disabled' | 'idle' | 'syncing' | 'offline' | 'error' | 'conflict' | 'device_revoked';

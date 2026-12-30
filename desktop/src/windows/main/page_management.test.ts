@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { APP_INTERNAL_FUNCTIONS } from '@/contracts/app_config';
 import {
   getPageIcon,
   getPageKeepAlive,
@@ -41,5 +42,15 @@ describe('page management configuration', () => {
       /import\s*\{[\s\S]*?\bAPP_INTERNAL_FUNCTIONS\b[\s\S]*?\}\s*from\s*['"]@\/contracts\/app_config['"]/
     );
     expect(settingsSource).toContain('APP_INTERNAL_FUNCTIONS.filter(');
+  });
+
+  it('registers the music page as a fixed internal entry', () => {
+    expect(APP_INTERNAL_FUNCTIONS).toContainEqual(
+      expect.objectContaining({
+        id: 'music',
+        label: '音乐',
+        route: '/music',
+      })
+    );
   });
 });
