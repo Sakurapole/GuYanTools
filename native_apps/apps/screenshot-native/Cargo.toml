@@ -6,14 +6,58 @@ license = "MIT OR Apache-2.0"
 publish = false
 
 [dependencies]
+base64 = "0.22"
 guyantools-native-screenshot-contract = { path = "../../crates/native-screenshot-contract" }
+guyantools-native-ui-kit-slint = { path = "../../crates/native-ui-kit-slint" }
 guyantools-runtime-sdk = { path = "../../crates/runtime-sdk" }
+image = { version = "=0.25.10", default-features = false, features = ["bmp", "jpeg", "png", "webp"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 slint = { version = "=1.19.1", default-features = false, features = ["std", "backend-winit", "renderer-femtovg", "renderer-software", "unstable-winit-030", "compat-1-18"] }
-tokio = { version = "=1.48.0", features = ["rt-multi-thread", "time"] }
+tokio = { version = "=1.48.0", features = ["rt-multi-thread", "time", "macros", "sync"] }
+
+[target.'cfg(windows)'.dependencies]
+ort = { version = "=2.0.0-rc.10", default-features = false, features = ["std", "ndarray", "load-dynamic"] }
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_System_Memory",
+    "Win32_System_ProcessStatus",
+    "Win32_System_Threading",
+    "Win32_Security",
+    "Win32_UI_Controls",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+windows = { version = "=0.62.2", features = [
+    "Foundation",
+    "Graphics_Imaging",
+    "Media_Ocr",
+    "Storage_Streams",
+    "Win32_System_Com",
+    "Win32_System_ProcessStatus",
+    "Win32_System_Threading",
+    "Win32_System_WinRT",
+    "Win32_UI_Shell",
+] }
+windows-future = "=0.3.2"
+
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Security"] }
 
 [build-dependencies]
 slint-build = "=1.19.1"
 
 [workspace]
+
+# Keep the desktop dev build debuggable without running per-pixel loops at opt-level 0.
+[profile.dev.package.guyantools-screenshot-native]
+opt-level = 3
+
+[profile.dev.package.i-slint-renderer-software]
+opt-level = 3
+
+[profile.dev.package.i-slint-backend-winit]
+opt-level = 3

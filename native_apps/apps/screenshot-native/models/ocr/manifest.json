@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "provider": "paddleocr-onnx",
+  "backend": "onnxruntime-cpu",
+  "license": "Apache-2.0",
+  "modelSource": "https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx",
+  "recognitionModelSource": "https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx",
+  "runtimeSource": "https://github.com/microsoft/onnxruntime/releases/tag/v1.22.0",
+  "runtimeVersion": "1.22.0",
+  "models": [
+    {
+      "id": "PP-OCRv5_mobile_det",
+      "path": "det/inference.onnx",
+      "bytes": 4826518,
+      "sha256": "a431985659dc921974177a95adcfbb90fd9e51989a5e04d70d0b75f597b6e61d"
+    },
+    {
+      "id": "PP-OCRv5_mobile_det_config",
+      "path": "det/inference.yml",
+      "bytes": 903,
+      "sha256": "98069072e1b6b37d727fd9d9f11725faa46d6ea0de012f2ed26caea011c37699"
+    },
+    {
+      "id": "PP-OCRv5_mobile_rec",
+      "path": "rec/inference.onnx",
+      "bytes": 16534782,
+      "sha256": "da72dc72ca4dc220df0dfde68c1dedc31c58d3e76a25871122e5056227d50092"
+    },
+    {
+      "id": "PP-OCRv5_mobile_rec_config",
+      "path": "rec/inference.yml",
+      "bytes": 148345,
+      "sha256": "5dfeb2777f6d0db8177d8128a8acfcf6e6276dc4ac73ea3bf0dc06d6a5e85d8e"
+    },
+    {
+      "id": "onnxruntime-win-x64",
+      "path": "runtime/onnxruntime.dll",
+      "bytes": 12418080,
+      "sha256": "579b636403983254346a5c1d80bd28f1519cd1e284cd204f8d4ff41f8d711559"
+    }
+  ]
+}
