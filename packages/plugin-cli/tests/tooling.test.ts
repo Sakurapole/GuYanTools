@@ -39,7 +39,7 @@ it('checks SDK, host permissions, IPC, documentation and source examples togethe
   const result = await checkApi(repo);
   expect(result.errors).toEqual([]);
   expect(result.channels).toBeGreaterThan(30);
-  expect(result.examples).toContain('music-player');
+  expect(result.examples).toContain('music-source-netease');
 });
 it('makes pooled manifests reject legacy HTML and knowledge-editor fields', () => {
   const schema = manifestSchema();
@@ -76,6 +76,7 @@ it.each(['vue', 'react'] as const)(
       const schema = JSON.parse(await fs.readFile(path.join(root, manifest.$schema), 'utf8'));
       expect(schema).toEqual(manifestSchema());
       expect(schema.properties.permissions.items.enum).toContain('storage.self');
+      expect(schema.properties.permissions.items.enum).toContain('network.unrestricted');
       expect(schema.properties.contributes.properties.events.items.properties.event.enum).toContain(
         'theme.changed'
       );

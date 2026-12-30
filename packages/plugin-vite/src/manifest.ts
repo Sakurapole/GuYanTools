@@ -5,11 +5,14 @@ import {
   validateBundledProcesses,
   validateCapabilityDeclarations,
   validateCapabilityDependencies,
+  validateBrowserContributions,
   validateActivationPolicy,
   validateCommandBindings,
   validatePluginSettings,
   validateWorkerProtocol,
   validateWidgetContributions,
+  validateStartupAnimationContributions,
+  validateDesktopWidgetContributions,
 } from '@guyantools/plugin-sdk';
 
 const DEV_FIELDS = ['dev', 'devServer', 'uiUrl', 'workerUrl', 'sessionToken'] as const;
@@ -22,7 +25,7 @@ export function validateProductionManifest(
   const value = manifest as Record<string, any>;
   if (value.trustLevel !== undefined && value.trustLevel !== 'sandboxed')
     throw new Error('PLUGIN_TRUST_UNSUPPORTED: third-party plugins must be sandboxed');
-  // The CLI only produces sandboxed JS workers; native manifests belong to the host.
+  // The Vite pipeline is only for sandboxed JS workers. The native CLI uses Cargo.
   if (
     value.runtime !== 'worker' ||
     value.workerRuntime !== 'pooled' ||
@@ -47,14 +50,18 @@ export function validateProductionManifest(
     'pages',
     'windows',
     'widgets',
+    'desktopWidgets',
     'commands',
     'menus',
+    'tray',
     'shortcuts',
     'backgroundTasks',
     'events',
-    'aiTools',
     'extensions',
     'quickLaunch',
+    'browser',
+    'knowledgeEditors',
+    'splashAnimations',
   ]);
   if (value.contributes !== undefined) {
     if (
@@ -80,12 +87,26 @@ export function validateProductionManifest(
       commandIds.add(command.id);
     }
     validateCommandBindings(value.id, value.permissions, value.contributes);
+    validateBrowserContributions(value.contributes.browser, value.id, value.permissions ?? [], commandIds);
+    validateStartupAnimationContributions(
+      value.contributes.splashAnimations,
+      value.id,
+      value.permissions ?? [],
+      value.contributes.pages
+    );
     validateWidgetContributions(
       value.contributes.widgets,
       commandIds,
       value.permissions,
       new Set((value.contributes.pages ?? []).map((page: any) => page?.id)),
       new Set((value.contributes.windows ?? []).map((window: any) => window?.id))
+    );
+    validateDesktopWidgetContributions(
+      value.contributes.desktopWidgets,
+      value.permissions,
+      undefined,
+      value.id,
+      value.contributes.commands
     );
     for (const field of ['menus', 'shortcuts', 'backgroundTasks']) {
       const entries = value.contributes[field] ?? [];
@@ -131,7 +152,7 @@ export function validateProductionManifest(
 function rejectLegacySurface(surface: unknown) {
   if (!surface || typeof surface !== 'object') return;
   for (const key of Object.keys(surface)) {
-    if (/^(?:iframe|html)(?:url|entry|path|src)?$/i.test(key) || key === 'knowledgeEditors')
+    if (/^(?:iframe|html)(?:url|entry|path|src)?$/i.test(key))
       throw new Error('PLUGIN_RUNTIME_INCOMPATIBLE: unsupported surface field ' + key);
   }
 }

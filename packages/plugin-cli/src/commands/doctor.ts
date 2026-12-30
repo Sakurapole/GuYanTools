@@ -2,6 +2,7 @@ import { checkPooledWorkerSource } from '@guyantools/plugin-vite';
 import type { PluginWidgetContribution } from '@guyantools/plugin-sdk';
 import { permissions } from '../catalog.js';
 import { validatePlugin } from './validate.js';
+import { isNativeManifest, nativePermissions } from './native.js';
 export const targetVersions = {
   hostVersionRange: '1.2.0',
   pluginApiVersion: '1.0.0',
@@ -40,9 +41,10 @@ export function checkCompatibility(
   if (!/^\d+\.\d+\.\d+$/.test(hostVersion)) errors.push('Invalid --host-version');
   if (manifest.schemaVersion !== '1.1') errors.push('Unsupported schemaVersion');
   if (
-    manifest.runtime !== 'worker' ||
-    manifest.workerRuntime !== 'pooled' ||
-    manifest.executionApiVersion !== 1
+    !isNativeManifest(manifest) &&
+    (manifest.runtime !== 'worker' ||
+      manifest.workerRuntime !== 'pooled' ||
+      manifest.executionApiVersion !== 1)
   )
     errors.push('Unsupported runtime');
   if (manifest.ui && !manifest.uiApiVersion) errors.push('uiApiVersion is required for ui');
@@ -57,14 +59,15 @@ export function checkCompatibility(
   if (!Array.isArray(manifest.permissions)) errors.push('Missing permissions');
   else
     for (const p of manifest.permissions)
-      if (!permissions.includes(p)) errors.push('Unsupported sandbox permission: ' + String(p));
+      if (!(isNativeManifest(manifest) ? nativePermissions : permissions).includes(p))
+        errors.push('Unsupported permission: ' + String(p));
   return { errors, warnings };
 }
 export async function doctor(root = process.cwd(), hostVersion?: string, sourceOnly = false) {
   const start = performance.now();
   const manifest = await validatePlugin(root, { checkEntryFiles: !sourceOnly });
   const result = checkCompatibility(manifest, hostVersion);
-  if (sourceOnly) {
+  if (sourceOnly && !isNativeManifest(manifest)) {
     try {
       await checkPooledWorkerSource(root, manifest.permissions ?? []);
     } catch (error) {
@@ -73,9 +76,12 @@ export async function doctor(root = process.cwd(), hostVersion?: string, sourceO
   }
   const schema = manifest.contributes ?? {};
   const widgets: PluginWidgetContribution[] = schema.widgets ?? [];
+  const desktopWidgets = Array.isArray(schema.desktopWidgets) ? schema.desktopWidgets : [];
   const remote = widgets.filter((widget) => widget.render === 'remote');
   return {
     pluginId: manifest.id,
+    runtime: manifest.runtime,
+    backend: manifest.nativeUi?.backend,
     ...result,
     sourceOnly,
     workerRuntime: manifest.workerRuntime,
@@ -83,6 +89,7 @@ export async function doctor(root = process.cwd(), hostVersion?: string, sourceO
     durationMs: Math.round(performance.now() - start),
     commands: schema.commands?.length ?? 0,
     widgets: widgets.length,
+    desktopWidgets: desktopWidgets.length,
     remoteWidgets: remote.map(({ id, entry, remoteUiVersion }) => ({ id, entry, remoteUiVersion })),
     events: schema.events?.length ?? 0,
   };

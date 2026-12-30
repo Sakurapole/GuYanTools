@@ -21,6 +21,23 @@ describe('pooled production manifest', () => {
     validateProductionManifest(manifest);
     const page = { id: 'main', title: 'Main' };
     validateProductionManifest({ ...manifest, contributes: { pages: [page] } });
+    validateProductionManifest({
+      ...manifest,
+      permissions: ['ui.contribute', 'files.read', 'files.write'],
+      contributes: {
+        pages: [page],
+        knowledgeEditors: [
+          {
+            id: 'text',
+            title: 'Text',
+            pageId: 'main',
+            workerRequired: true,
+            formats: [{ id: 'text', displayName: 'Text', extensions: ['.txt'] }],
+            capabilities: ['open', 'edit', 'save', 'derive'],
+          },
+        ],
+      },
+    });
     for (const change of [
       { runtime: 'hybrid' },
       { runtime: 'ui' },
@@ -34,8 +51,6 @@ describe('pooled production manifest', () => {
       { entry: { worker: 'dist/worker.html' } },
       { entry: { worker: 'dist/../worker.js' } },
       { contributes: { mystery: [] } },
-      { contributes: { knowledgeEditors: [] } },
-      { contributes: { knowledgeEditors: [{ id: 'legacy' }] } },
       { iframe: 'legacy.html' },
       { ui: { htmlEntry: 'page.html' } },
       { nativeUi: {} },

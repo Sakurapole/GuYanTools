@@ -9,9 +9,11 @@ import { normalizePath, parseAst, transformWithEsbuild, type Plugin, type UserCo
 import {
   POOLED_BUNDLE_INDEX,
   POOLED_WORKER_ENTRY,
+  isRemoteCustomElement,
   pooledWidgetMap,
   verifyPooledBundleIndex,
   type PluginWidgetContribution,
+  type PluginDesktopWidgetContribution,
 } from '@guyantools/plugin-sdk';
 import type { GuYanPluginViteOptions } from './config';
 import { widgetInputs } from './widgets';
@@ -118,7 +120,11 @@ async function digest(file: string) {
   return hash.digest('hex');
 }
 
-async function writeBundleIndex(outDir: string, widgets: PluginWidgetContribution[]) {
+async function writeBundleIndex(
+  outDir: string,
+  widgets: PluginWidgetContribution[],
+  desktopWidgets: PluginDesktopWidgetContribution[]
+) {
   const assets: Record<string, string> = {};
   async function collect(relative: string) {
     for (const file of await fs.readdir(path.join(outDir, relative), { withFileTypes: true })) {
@@ -135,6 +141,7 @@ async function writeBundleIndex(outDir: string, widgets: PluginWidgetContributio
     executionApiVersion: 1,
     workerSha256: await digest(path.join(outDir, 'worker.js')),
     widgets: pooledWidgetMap(widgets),
+    ...(desktopWidgets.length ? { desktopWidgets: pooledWidgetMap(desktopWidgets) } : {}),
     assets,
   };
   await fs.writeFile(
@@ -145,7 +152,8 @@ async function writeBundleIndex(outDir: string, widgets: PluginWidgetContributio
 
 export async function validatePooledPackage(
   root: string,
-  widgets: PluginWidgetContribution[] | undefined
+  widgets: PluginWidgetContribution[] | undefined,
+  desktopWidgets?: PluginDesktopWidgetContribution[]
 ) {
   const checked = async (entry: string) => {
     let file = root;
@@ -161,7 +169,12 @@ export async function validatePooledPackage(
     invalid('HTML is not supported in pooled bundles');
   if (files.includes(path.basename(POOLED_BUNDLE_INDEX))) {
     const index = JSON.parse(await fs.readFile(await checked(POOLED_BUNDLE_INDEX), 'utf8'));
-    await verifyPooledBundleIndex(index, widgets, async (entry) => digest(await checked(entry)));
+    await verifyPooledBundleIndex(
+      index,
+      widgets,
+      async (entry) => digest(await checked(entry)),
+      desktopWidgets
+    );
   }
 }
 
@@ -172,6 +185,7 @@ export function pooledWorkerConfig(
 ): UserConfig {
   const worker = path.resolve(options.workerEntry ?? path.join(root, 'src/worker.ts'));
   const widgets: PluginWidgetContribution[] = manifest.contributes?.widgets ?? [];
+  const desktopWidgets: PluginDesktopWidgetContribution[] = manifest.contributes?.desktopWidgets ?? [];
   const inputs = widgetInputs(
     root,
     widgets.map((widget) =>
@@ -212,7 +226,7 @@ export function pooledWorkerConfig(
       }
     },
     async writeBundle() {
-      await writeBundleIndex(outDir, widgets);
+      await writeBundleIndex(outDir, widgets, desktopWidgets);
     },
   };
   return {
@@ -221,7 +235,10 @@ export function pooledWorkerConfig(
     define: { 'process.env.NODE_ENV': JSON.stringify('production') },
     // Match the production React runtime even under a test/dev NODE_ENV.
     ...(options.framework === 'react' ? { esbuild: { jsxDev: false } } : {}),
-    plugins: [options.framework === 'vue' ? vue() : react(), verify],
+    plugins: [
+      options.framework === 'vue' ? vue({ template: { compilerOptions: { isCustomElement: isRemoteCustomElement } } }) : react(),
+      verify,
+    ],
     server: { host: '127.0.0.1' },
     experimental: { renderBuiltUrl: (filename) => 'asset:dist/' + filename },
     build: {

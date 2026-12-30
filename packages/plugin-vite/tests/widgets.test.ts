@@ -80,6 +80,36 @@ it('validates widget source overrides and rejects HTML and undeclared inputs', a
   }
 });
 
+it('binds desktop module keys to the pooled bundle independently from home widgets', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'guyan-desktop-module-'));
+  const manifestPath = path.join(root, 'guyantools.plugin.json');
+  const panel = { id: 'timer', title: 'Timer', render: 'remote' as const, entry: 'dist/worker.js' };
+  const rows = [panel, { id: 'summary', title: 'Summary', render: 'declarative' as const }];
+  try {
+    await fs.mkdir(path.join(root, 'src'));
+    await fs.writeFile(path.join(root, 'src/worker.ts'), 'export async function activate() {}');
+    await fs.writeFile(
+      manifestPath,
+      JSON.stringify({
+        ...manifest,
+        activationEvents: ['onWidgetVisible:timer'],
+        contributes: { desktopWidgets: rows },
+      })
+    );
+    const { outDir } = await buildGuYanPlugin({ framework: 'vue', manifestPath });
+    const index = JSON.parse(await fs.readFile(path.join(outDir, 'worker.bundle.json'), 'utf8'));
+    expect(index.widgets).toEqual({});
+    expect(index.desktopWidgets).toEqual({ timer: 'dist/worker.js' });
+    await validatePooledPackage(root, undefined, rows);
+    await expect(
+      validatePooledPackage(root, undefined, [{ ...panel, entry: 'dist/wrong.js' }])
+    ).rejects.toThrow('module map');
+    await expect(validatePooledPackage(root, undefined, [])).rejects.toThrow('module map');
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
 const pooled = {
   ...manifest,
   contributes: { ...manifest.contributes, pages: [{ id: 'main', title: 'Player' }] },
