@@ -310,7 +310,7 @@ if (!nativeBinding) {
   throw new Error(`Failed to load native binding`)
 }
 
-const { JsTerminalHost, JsDatabase, JsSshHost, JsFtpHost, JsMultiDeviceClipboardHost, recognizeScreenshotUiBlocks, windowsInputStart, windowsInputStop, windowsInputGetCursor, windowsInputSetCursor, windowsInputSetBlocked, captureScreenshotRegionNative, captureScreenshotFrameNative, clearScreenshotFrameNative, listVisibleWindowsNative, writeScreenshotFrameNative, captureScreenshotRegionNativeToFile } = nativeBinding
+const { JsTerminalHost, JsDatabase, JsSshHost, JsFtpHost, JsMultiDeviceClipboardHost, recognizeScreenshotUiBlocks, windowsInputStart, windowsInputStop, windowsInputGetCursor, windowsInputSetCursor, windowsInputSetBlocked, listVisibleWindowsNative, readProcessCounters } = nativeBinding
 
 module.exports.JsTerminalHost = JsTerminalHost
 module.exports.JsDatabase = JsDatabase
@@ -325,12 +325,11 @@ module.exports.windowsInputGetCursor = windowsInputGetCursor
 module.exports.windowsInputSetCursor = windowsInputSetCursor
 module.exports.windowsInputSetBlocked = windowsInputSetBlocked
 
-module.exports.captureScreenshotRegionNative = captureScreenshotRegionNative
 
-module.exports.captureScreenshotFrameNative = captureScreenshotFrameNative
-module.exports.clearScreenshotFrameNative = clearScreenshotFrameNative
 
 module.exports.listVisibleWindowsNative = listVisibleWindowsNative
 
-module.exports.writeScreenshotFrameNative = writeScreenshotFrameNative
-module.exports.captureScreenshotRegionNativeToFile = captureScreenshotRegionNativeToFile
+
+
+module.exports.readProcessCounters = readProcessCounters
+module.exports.JsAudioEngineHost = nativeBinding.JsAudioEngineHost
