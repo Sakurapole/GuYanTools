@@ -1,0 +1,547 @@
+.music-page {
+  --music-bg-page: var(--theme-surface-page);
+  --music-surface-solid: var(--theme-surface);
+  --music-surface-muted-solid: var(--theme-surface-muted);
+  --music-ink: var(--ui-text-primary);
+  --music-ink-secondary: var(--ui-text-secondary);
+  --music-ink-muted: var(--ui-text-muted);
+  --music-ink-subtle: var(--ui-text-subtle);
+  --music-accent: var(--primary-color);
+  --music-accent-hover: var(--theme-action-hover);
+  --music-accent-ink: var(--gt-color-primary);
+  --music-accent-text: var(--theme-action-text);
+  --music-accent-rgb: var(--primary-rgb);
+  --music-ambient-a: var(--primary-color);
+  --music-ambient-b: var(--theme-action-hover);
+  --music-acrylic-filter: blur(24px) saturate(1.45);
+  --music-control-acrylic-filter: blur(16px) saturate(1.4);
+  --music-acrylic-canvas:
+    radial-gradient(
+      72% 62% at 8% 0%,
+      color-mix(in srgb, var(--music-ambient-a) 14%, transparent),
+      transparent 72%
+    ),
+    radial-gradient(
+      58% 48% at 94% 18%,
+      color-mix(in srgb, var(--music-ambient-b) 10%, transparent),
+      transparent 74%
+    );
+  --music-surface-base: color-mix(in srgb, var(--theme-surface) 22%, transparent);
+  --music-surface-base-muted: color-mix(in srgb, var(--theme-surface-muted) 16%, transparent);
+  --music-surface-panel: color-mix(in srgb, var(--theme-surface) 42%, transparent);
+  --music-surface-panel-muted: color-mix(in srgb, var(--theme-surface-muted) 26%, transparent);
+  --music-surface-elevated: color-mix(in srgb, var(--theme-surface) 48%, transparent);
+  --music-surface-strong: color-mix(in srgb, var(--theme-surface) 62%, transparent);
+  --music-surface-input: color-mix(in srgb, var(--theme-surface-muted) 30%, transparent);
+  --music-border: var(--theme-border);
+  --music-border-accent: var(--ui-border-accent);
+  --music-border-accent-soft: var(--ui-border-accent-soft);
+  --music-highlight: rgba(255, 255, 255, 0.14);
+  --music-panel-shadow: 0 18px 44px rgb(0 0 0 / 26%), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  --music-panel-shadow-hover: 0 22px 56px rgb(0 0 0 / 34%), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  --music-popover-shadow: 0 20px 48px rgb(0 0 0 / 38%), inset 0 1px 0 rgba(255, 255, 255, 0.13);
+  --music-hover-bg: color-mix(in srgb, var(--music-accent) 16%, transparent);
+  --music-active-bg: color-mix(in srgb, var(--music-accent) 24%, transparent);
+  --music-focus-ring-color: color-mix(in srgb, var(--music-accent) 32%, transparent);
+  --music-button-primary-bg: color-mix(in srgb, var(--music-accent) 38%, transparent);
+  --music-button-primary-hover-bg: color-mix(in srgb, var(--music-accent-hover) 52%, transparent);
+  --music-button-primary-text: var(--music-ink);
+  --music-button-primary-border: color-mix(in srgb, var(--music-accent) 56%, transparent);
+  --music-button-primary-shadow:
+    inset 0 1px 0 var(--music-highlight),
+    0 6px 18px color-mix(in srgb, var(--music-accent) 22%, transparent);
+  --music-button-secondary-bg: color-mix(in srgb, var(--theme-surface) 32%, transparent);
+  --music-button-secondary-hover-bg: color-mix(in srgb, var(--music-accent) 24%, transparent);
+  --music-button-secondary-border: color-mix(
+    in srgb,
+    var(--music-border-accent) 44%,
+    var(--music-border)
+  );
+  --music-button-secondary-hover-border: var(--music-border-accent);
+  --music-button-secondary-shadow:
+    inset 0 1px 0 var(--music-highlight), 0 4px 14px rgb(0 0 0 / 16%);
+  --music-ghost-hover-bg: color-mix(in srgb, var(--music-accent) 16%, transparent);
+  --music-range-track: color-mix(in srgb, var(--music-ink) 18%, transparent);
+  --music-range-fill: color-mix(in srgb, var(--music-accent) 88%, transparent);
+  --music-range-thumb: var(--music-accent);
+  --music-range-thumb-border: var(--music-surface-solid);
+  --music-range-thumb-shadow: 0 0 10px color-mix(in srgb, var(--music-accent) 48%, transparent);
+  --music-switch-bg: color-mix(in srgb, var(--music-ink) 22%, transparent);
+  --music-switch-thumb: var(--music-surface-solid);
+  --music-scroll-thumb: color-mix(in srgb, var(--music-ink) 24%, transparent);
+  --music-scroll-thumb-hover: color-mix(in srgb, var(--music-ink) 42%, transparent);
+  --music-scroll-track: color-mix(in srgb, var(--music-ink) 6%, transparent);
+  --music-select-option-hover: color-mix(in srgb, var(--music-accent) 24%, transparent);
+  --music-select-option-selected: color-mix(in srgb, var(--music-accent) 34%, transparent);
+  --music-disabled-bg: color-mix(in srgb, var(--music-surface-muted-solid) 48%, transparent);
+  --music-disabled-text: color-mix(in srgb, var(--music-ink) 44%, transparent);
+  --music-card-shade-top: rgba(8, 12, 18, 0.16);
+  --music-card-shade-mid: rgba(8, 12, 18, 0.05);
+  --music-card-shade-bottom: rgba(8, 12, 18, 0.84);
+  --music-card-copy-sub: rgba(255, 255, 255, 0.82);
+  --music-card-badge-bg: color-mix(in srgb, var(--music-bg-page) 72%, transparent);
+  --music-card-badge-ink: #ffffff;
+  --music-focus-ink: var(--music-ink);
+  --music-focus-ink-secondary: var(--music-ink-secondary);
+  --music-focus-ink-muted: var(--music-ink-muted);
+  --music-focus-text-shadow: 0 2px 14px rgba(0, 0, 0, 0.52);
+  --music-focus-scrim-top: rgba(6, 10, 16, 0.44);
+  --music-focus-scrim-mid: rgba(6, 10, 16, 0.14);
+  --music-focus-scrim-bottom: rgba(6, 10, 16, 0.9);
+  --music-lyric-scrim-top: rgba(6, 10, 16, 0.76);
+  --music-lyric-scrim-mid: rgba(6, 10, 16, 0.62);
+  --music-lyric-scrim-bottom: rgba(6, 10, 16, 0.9);
+  --music-focus-control-bg: color-mix(in srgb, var(--music-surface-solid) 64%, transparent);
+  --music-focus-control-border: var(--music-border);
+  --music-focus-control-hover-bg: var(--music-active-bg);
+  --music-focus-progress-track: color-mix(in srgb, var(--music-ink) 22%, transparent);
+  --music-focus-elevation: 0 22px 54px rgba(0, 0, 0, 0.48);
+
+  /* Ensure unified acrylic control defaults even when dynamic cover extraction is disabled. */
+  --ui-acrylic-filter: var(--music-acrylic-filter);
+  --ui-surface-panel: var(--music-surface-panel);
+  --ui-surface-panel-muted: var(--music-surface-panel-muted);
+  --ui-surface-dialog: var(--music-surface-strong);
+  --ui-menu-bg: var(--music-surface-elevated);
+  --ui-input-bg: var(--music-surface-input);
+  --ui-select-bg: var(--music-surface-input);
+  --ui-button-primary-bg: var(--music-button-primary-bg);
+  --ui-button-primary-hover-bg: var(--music-button-primary-hover-bg);
+  --ui-button-primary-text: var(--music-button-primary-text);
+  --ui-button-primary-border: var(--music-button-primary-border);
+  --ui-button-primary-shadow: var(--music-button-primary-shadow);
+  --ui-button-secondary-bg: var(--music-button-secondary-bg);
+  --ui-button-secondary-hover-bg: var(--music-button-secondary-hover-bg);
+  --ui-button-secondary-border: var(--music-button-secondary-border);
+  --ui-button-secondary-hover-border: var(--music-button-secondary-hover-border);
+  --ui-button-secondary-shadow: var(--music-button-secondary-shadow);
+  --ui-button-ghost-hover-bg: var(--music-ghost-hover-bg);
+  --ui-icon-button-hover-bg: var(--music-ghost-hover-bg);
+  --ui-icon-button-secondary-bg: var(--music-button-secondary-bg);
+  --ui-icon-button-secondary-hover-bg: var(--music-button-secondary-hover-bg);
+  --ui-icon-button-secondary-border: var(--music-button-secondary-border);
+  --ui-icon-button-secondary-hover-border: var(--music-button-secondary-hover-border);
+
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  box-sizing: border-box;
+  color: var(--music-ink);
+  font-size: var(--ui-font-size-sm);
+  container-type: size;
+  overflow: hidden;
+  background: var(--music-acrylic-canvas);
+  transition:
+    background-color 320ms ease,
+    color 240ms ease;
+}
+
+:global(html.light .music-page) {
+  --music-acrylic-filter: blur(24px) saturate(1.75);
+  --music-control-acrylic-filter: blur(16px) saturate(1.65);
+  --music-surface-base: color-mix(in srgb, var(--theme-surface) 16%, transparent);
+  --music-surface-base-muted: color-mix(in srgb, var(--theme-surface-muted) 12%, transparent);
+  --music-surface-panel: color-mix(in srgb, var(--theme-surface) 34%, transparent);
+  --music-surface-panel-muted: color-mix(in srgb, var(--theme-surface-muted) 20%, transparent);
+  --music-surface-elevated: color-mix(in srgb, var(--theme-surface) 44%, transparent);
+  --music-surface-strong: color-mix(in srgb, var(--theme-surface) 54%, transparent);
+  --music-surface-input: color-mix(in srgb, var(--theme-surface) 28%, transparent);
+  --music-highlight: rgba(255, 255, 255, 0.68);
+  --music-panel-shadow:
+    0 16px 40px color-mix(in srgb, var(--music-ink) 12%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.68);
+  --music-panel-shadow-hover:
+    0 20px 52px color-mix(in srgb, var(--music-ink) 16%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.78);
+  --music-popover-shadow:
+    0 18px 42px color-mix(in srgb, var(--music-ink) 16%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.78);
+  --music-hover-bg: color-mix(in srgb, var(--music-accent) 13%, transparent);
+  --music-active-bg: color-mix(in srgb, var(--music-accent) 21%, transparent);
+  --music-button-primary-bg: color-mix(in srgb, var(--music-accent) 34%, transparent);
+  --music-button-primary-hover-bg: color-mix(in srgb, var(--music-accent-hover) 48%, transparent);
+  --music-button-secondary-bg: color-mix(in srgb, var(--theme-surface) 34%, transparent);
+  --music-button-secondary-hover-bg: color-mix(in srgb, var(--music-accent) 22%, transparent);
+  --music-button-secondary-shadow:
+    inset 0 1px 0 var(--music-highlight),
+    0 4px 14px color-mix(in srgb, var(--music-ink) 8%, transparent);
+  --music-range-track: color-mix(in srgb, var(--music-ink) 16%, transparent);
+  --music-range-thumb-border: #ffffff;
+  --music-switch-thumb: #ffffff;
+  --music-card-badge-bg: color-mix(in srgb, var(--music-ink) 66%, transparent);
+  --music-focus-text-shadow: 0 1px 10px color-mix(in srgb, var(--music-bg-page) 82%, transparent);
+  --music-focus-scrim-top: color-mix(in srgb, var(--music-bg-page) 56%, transparent);
+  --music-focus-scrim-mid: color-mix(in srgb, var(--music-bg-page) 22%, transparent);
+  --music-focus-scrim-bottom: color-mix(in srgb, var(--music-bg-page) 90%, transparent);
+  --music-lyric-scrim-top: color-mix(in srgb, var(--music-bg-page) 82%, transparent);
+  --music-lyric-scrim-mid: color-mix(in srgb, var(--music-bg-page) 72%, transparent);
+  --music-lyric-scrim-bottom: color-mix(in srgb, var(--music-bg-page) 90%, transparent);
+  --music-focus-control-bg: color-mix(in srgb, var(--music-surface-solid) 46%, transparent);
+  --music-focus-elevation: 0 22px 54px color-mix(in srgb, var(--music-ink) 22%, transparent);
+}
+
+:global(html.surface-normal .music-page) {
+  background: var(--music-acrylic-canvas), var(--music-bg-page);
+}
+
+@supports not (backdrop-filter: blur(1px)) {
+  .music-page {
+    --music-acrylic-filter: none !important;
+    --music-control-acrylic-filter: none !important;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .music-page {
+    --music-acrylic-filter: none !important;
+    --music-control-acrylic-filter: none !important;
+    --music-surface-panel: var(--music-surface-solid) !important;
+    --music-surface-elevated: var(--music-surface-solid) !important;
+    --music-surface-strong: var(--music-surface-solid) !important;
+  }
+}
+
+/* Keep interactive Music controls frosted and translucent across buttons, inputs, and selects. */
+.music-page :deep(gt-button[variant='primary']),
+.music-page :deep(gt-button[variant='secondary']),
+.music-page :deep(gt-button:not([variant])),
+.music-page :deep(gt-icon-button[variant='primary']),
+.music-page :deep(gt-icon-button[variant='secondary']) {
+  backdrop-filter: var(--music-control-acrylic-filter);
+  -webkit-backdrop-filter: var(--music-control-acrylic-filter);
+}
+
+.music-page :deep(gt-input::part(base)),
+.music-page :deep(gt-textarea::part(control)),
+.music-page :deep(gt-select::part(trigger)) {
+  backdrop-filter: var(--music-control-acrylic-filter);
+  -webkit-backdrop-filter: var(--music-control-acrylic-filter);
+}
+
+.stage-wrap,
+.music-page > .library-canvas {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+}
+
+.stage-wrap {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+
+/* Top-center frosted acrylic playback toast */
+.music-play-toast {
+  position: absolute;
+  top: 18px;
+  left: 50%;
+  z-index: 18;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(420px, calc(100% - 36px));
+  padding: 7px 16px 7px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--music-border);
+  background: var(--music-surface-elevated);
+  color: var(--music-ink);
+  backdrop-filter: var(--music-acrylic-filter);
+  -webkit-backdrop-filter: var(--music-acrylic-filter);
+  box-shadow: var(--music-popover-shadow);
+  transform: translateX(-50%);
+  pointer-events: none;
+  transition:
+    background-color 260ms ease,
+    border-color 260ms ease,
+    color 220ms ease;
+}
+
+.music-play-toast__cover {
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 1px solid var(--music-border-accent-soft);
+}
+
+.music-play-toast__copy {
+  display: grid;
+  min-width: 0;
+  gap: 1px;
+}
+
+.music-play-toast__copy strong,
+.music-play-toast__copy small {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.music-play-toast__copy strong {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--music-ink);
+}
+
+.music-play-toast__copy small {
+  font-size: 11px;
+  color: var(--music-ink-secondary);
+}
+
+.play-toast-enter-active,
+.play-toast-leave-active {
+  transition:
+    opacity 200ms ease,
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.play-toast-enter-from,
+.play-toast-leave-to {
+  opacity: 0;
+  transform: translateX(-50%) translateY(-10px) scale(0.96);
+}
+
+/* Bottom-right independent floating acrylic utility buttons */
+.corner-shortcuts {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  z-index: 15;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.corner-btn {
+  --gt-icon-button-size: 38px;
+  --gt-icon-button-background: var(--music-surface-elevated);
+  --gt-icon-button-border-color: var(--music-border);
+  --gt-icon-button-color: var(--music-ink);
+  --ui-icon-button-hover-bg: var(--music-active-bg);
+  --ui-icon-button-hover-text: var(--music-accent-ink);
+  backdrop-filter: var(--music-acrylic-filter);
+  -webkit-backdrop-filter: var(--music-acrylic-filter);
+  box-shadow: var(--music-panel-shadow);
+}
+
+.corner-btn:hover,
+.corner-btn[active] {
+  --gt-icon-button-border-color: var(--music-border-accent);
+  --gt-icon-button-background: var(--music-active-bg);
+  --gt-icon-button-color: var(--music-accent-ink);
+  box-shadow: var(--music-panel-shadow-hover);
+}
+
+.music-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 12px;
+  margin: 0;
+  border-radius: var(--ui-radius-sm);
+  border: 1px solid color-mix(in srgb, var(--ui-state-error) 28%, var(--music-border));
+  background: color-mix(in srgb, var(--ui-status-danger-bg) 82%, var(--music-surface-elevated));
+  color: var(--ui-status-danger-text);
+}
+
+.music-error--floating {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  z-index: 19;
+  max-width: min(400px, calc(100% - 32px));
+  backdrop-filter: var(--music-acrylic-filter);
+  -webkit-backdrop-filter: var(--music-acrylic-filter);
+  box-shadow: var(--music-popover-shadow);
+}
+
+.music-auth__title {
+  padding: 14px 20px;
+  font-size: var(--ui-font-size-lg);
+  font-weight: 650;
+  color: var(--music-ink, var(--ui-text-primary));
+}
+
+.music-auth {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 20px;
+  text-align: center;
+  color: var(--music-ink-secondary, var(--ui-text-secondary));
+  p {
+    margin: 0;
+  }
+  a {
+    color: var(--music-accent-ink, var(--primary-color));
+  }
+}
+
+.music-auth__qr {
+  width: 220px;
+  height: 220px;
+  padding: 8px;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+}
+
+.music-auth__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 20px;
+}
+
+.music-auth__actions :deep(gt-button) {
+  backdrop-filter: var(--music-control-acrylic-filter, blur(16px) saturate(1.5));
+  -webkit-backdrop-filter: var(--music-control-acrylic-filter, blur(16px) saturate(1.5));
+}
+
+/* Sync body-portaled Music dialogs (auth, playlist, audio effects) to current acrylic & Folia theme */
+:global(
+  html[data-music-theme] [data-gt-overlay='dialog'] [part='panel']:has(.music-themed-dialog)
+) {
+  --ui-acrylic-filter: var(--music-acrylic-filter, blur(18px) saturate(1.4));
+  --ui-text-primary: var(--music-ink, var(--theme-ink));
+  --ui-text-secondary: var(--music-ink-secondary, var(--theme-ink-secondary));
+  --ui-text-muted: var(--music-ink-muted, var(--theme-ink-muted));
+  --ui-text-subtle: var(--music-ink-subtle, var(--theme-ink-subtle));
+  --primary-color: var(--music-accent, var(--theme-primary-bg));
+  --ui-primary-color: var(--music-accent, var(--theme-primary-bg));
+  --ui-border-subtle: var(--music-border, var(--theme-border));
+  --ui-border-accent: var(--music-border-accent, var(--theme-primary-bg));
+  --ui-border-accent-soft: var(--music-border-accent-soft, var(--theme-border));
+  --ui-focus-ring-color: var(--music-focus-ring-color, rgba(102, 204, 255, 0.24));
+  --ui-surface-panel: var(--music-surface-panel, var(--theme-surface));
+  --ui-surface-panel-muted: var(--music-surface-panel-muted, var(--theme-surface-muted));
+  --ui-surface-dialog: var(--music-surface-strong, var(--theme-surface));
+  --ui-input-bg: var(--music-surface-input, var(--theme-surface));
+  --ui-input-border: var(--music-border, var(--theme-border));
+  --ui-input-text: var(--music-ink, var(--theme-ink));
+  --ui-input-placeholder: var(--music-ink-subtle, var(--theme-ink-subtle));
+  --ui-input-focus-border: var(--music-border-accent, var(--theme-primary-bg));
+  --ui-input-disabled-bg: var(--music-disabled-bg, var(--theme-surface-muted));
+  --ui-input-disabled-text: var(--music-disabled-text, var(--theme-ink-muted));
+  --ui-select-bg: var(--music-surface-input, var(--theme-surface));
+  --ui-select-border: var(--music-border, var(--theme-border));
+  --ui-select-text: var(--music-ink, var(--theme-ink));
+  --ui-select-arrow: var(--music-ink-muted, var(--theme-ink-muted));
+  --ui-select-focus-border: var(--music-border-accent, var(--theme-primary-bg));
+  --ui-select-dropdown-bg: var(--music-surface-strong, var(--theme-surface));
+  --ui-select-dropdown-border: var(--music-border, var(--theme-border));
+  --ui-button-primary-bg: var(--music-button-primary-bg, var(--theme-action-bg));
+  --ui-button-primary-hover-bg: var(--music-button-primary-hover-bg, var(--theme-action-hover));
+  --ui-button-primary-text: var(--music-button-primary-text, var(--theme-action-text));
+  --ui-button-primary-border: var(--music-button-primary-border, var(--theme-action-bg));
+  --ui-button-primary-shadow: var(--music-button-primary-shadow, none);
+  --ui-button-secondary-bg: var(--music-button-secondary-bg, var(--theme-surface-muted));
+  --ui-button-secondary-hover-bg: var(
+    --music-button-secondary-hover-bg,
+    var(--theme-surface-muted)
+  );
+  --ui-button-secondary-text: var(--music-ink, var(--theme-ink));
+  --ui-button-secondary-border: var(--music-button-secondary-border, var(--theme-border));
+  --ui-button-secondary-hover-border: var(
+    --music-button-secondary-hover-border,
+    var(--theme-border)
+  );
+  --ui-button-secondary-shadow: var(--music-button-secondary-shadow, none);
+  --ui-button-ghost-text: var(--music-ink-secondary, var(--theme-ink-secondary));
+  --ui-button-ghost-hover-bg: var(--music-ghost-hover-bg, transparent);
+  --ui-button-ghost-hover-text: var(--music-ink, var(--theme-ink));
+  --ui-icon-button-text: var(--music-ink-secondary, var(--theme-ink-secondary));
+  --ui-icon-button-hover-text: var(--music-ink, var(--theme-ink));
+  --ui-icon-button-hover-bg: var(--music-ghost-hover-bg, transparent);
+  --ui-scrollbar-thumb-color: var(--music-scroll-thumb, var(--scrollbar-thumb));
+  --ui-scrollbar-thumb-hover-color: var(--music-scroll-thumb-hover, var(--scrollbar-thumb-hover));
+  --gt-color-surface: var(--music-surface-panel, var(--theme-surface));
+  --gt-color-surface-muted: var(--music-surface-panel-muted, var(--theme-surface-muted));
+  --gt-color-text: var(--music-ink, var(--theme-ink));
+  --gt-color-text-muted: var(--music-ink-muted, var(--theme-ink-muted));
+  --gt-color-text-subtle: var(--music-ink-subtle, var(--theme-ink-subtle));
+  --gt-color-primary: var(--music-accent-ink, var(--theme-primary-bg));
+  --gt-color-primary-action: var(--music-button-primary-bg, var(--theme-action-bg));
+  --gt-color-primary-action-hover: var(--music-button-primary-hover-bg, var(--theme-action-hover));
+  --gt-color-primary-action-text: var(--music-accent-text, var(--theme-action-text));
+  --gt-color-border: var(--music-border, var(--theme-border));
+  --gt-range-track-background: var(--music-range-track, var(--theme-border));
+  --gt-range-fill-background: var(--music-range-fill, var(--theme-primary-bg));
+  --gt-range-thumb-background: var(--music-range-thumb, var(--theme-primary-bg));
+  --gt-range-thumb-border-color: var(--music-range-thumb-border, var(--theme-surface));
+  --gt-range-thumb-shadow: var(--music-range-thumb-shadow, none);
+  --gt-switch-background: var(--music-switch-bg, var(--theme-border));
+  --gt-switch-thumb-background: var(--music-switch-thumb, var(--theme-surface));
+  --gt-dialog-header-background: var(--music-surface-panel-muted, var(--theme-surface-muted));
+  --gt-dialog-footer-background: var(--music-surface-panel-muted, var(--theme-surface-muted));
+  --gt-dialog-header-border: var(--music-border-accent-soft, var(--theme-border));
+  --gt-dialog-footer-border: var(--music-border-accent-soft, var(--theme-border));
+
+  background: var(--music-surface-strong, var(--ui-surface-dialog));
+  border-color: var(--music-border, var(--ui-border-subtle));
+  box-shadow: var(--music-popover-shadow, var(--ui-panel-shadow));
+  color: var(--music-ink, var(--ui-text-primary));
+  backdrop-filter: var(--music-acrylic-filter, var(--ui-acrylic-filter));
+  -webkit-backdrop-filter: var(--music-acrylic-filter, var(--ui-acrylic-filter));
+}
+
+/* Sync body-portaled select dropdowns opened inside the Music page */
+:global(html[data-music-theme] [data-gt-overlay='select'] [part='panel']) {
+  --ui-select-text: var(--music-ink, var(--theme-ink));
+  --ui-select-focus-border: var(--music-accent-ink, var(--theme-primary-bg));
+  --ui-select-option-hover-bg: var(--music-select-option-hover, rgba(102, 204, 255, 0.22));
+  --ui-select-option-selected-bg: var(--music-select-option-selected, rgba(102, 204, 255, 0.34));
+  --ui-select-option-selected-text: var(--music-ink, var(--theme-ink));
+  --ui-select-option-disabled-text: var(--music-disabled-text, var(--theme-ink-subtle));
+  --gt-color-primary: var(--music-accent-ink, var(--theme-primary-bg));
+  --gt-scrollbar-thumb: var(--music-scroll-thumb, var(--scrollbar-thumb));
+  background: var(--music-surface-strong, var(--ui-select-dropdown-bg));
+  border-color: var(--music-border, var(--ui-select-dropdown-border));
+  box-shadow: var(--music-popover-shadow, var(--ui-select-dropdown-shadow));
+  backdrop-filter: var(--music-acrylic-filter, blur(18px) saturate(1.4));
+  -webkit-backdrop-filter: var(--music-acrylic-filter, blur(18px) saturate(1.4));
+}
+
+/* Harmonize the Music auto-hide acrylic topbar when a dynamic cover theme is active */
+:global(html[data-music-theme='active'] #topbar-container.topbar--acrylic-overlay) {
+  --main-title-text-color: var(--music-accent-ink, var(--primary-color));
+  --sub-title-text-color: var(--music-ink-secondary, var(--ui-text-secondary));
+  --bar-btn-hover-bg-color: var(--music-hover-bg, rgba(102, 204, 255, 0.16));
+  --window-btn-hover-bg-color: var(--music-hover-bg, rgba(102, 204, 255, 0.18));
+  --ui-text-primary: var(--music-ink, var(--theme-ink));
+  --ui-text-secondary: var(--music-ink-secondary, var(--theme-ink-secondary));
+  --ui-text-muted: var(--music-ink-muted, var(--theme-ink-muted));
+  --ui-icon-button-text: var(--music-ink-secondary, var(--theme-ink-secondary));
+  --ui-icon-button-hover-text: var(--music-ink, var(--theme-ink));
+  --ui-icon-button-hover-bg: var(--music-hover-bg, rgba(102, 204, 255, 0.16));
+  --ui-border-subtle: var(--music-border, var(--theme-border));
+  --ui-border-accent: var(--music-border-accent, var(--primary-color));
+  --primary-color: var(--music-accent, var(--theme-primary-bg));
+  background: var(--music-surface-elevated, var(--topbar-bg-color));
+  border-bottom-color: var(--music-border, var(--ui-border-subtle));
+  box-shadow: var(--music-panel-shadow, var(--ui-panel-shadow));
+  backdrop-filter: var(--music-acrylic-filter, var(--ui-acrylic-filter));
+  -webkit-backdrop-filter: var(--music-acrylic-filter, var(--ui-acrylic-filter));
+}
+
+:global(
+  html[data-music-theme='active'] [data-gt-overlay='dialog']:has(.music-themed-dialog) [part='mask']
+) {
+  background: color-mix(in srgb, var(--music-bg-page, #09131c) 44%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .music-page,
+  .music-play-toast,
+  .play-toast-enter-active,
+  .play-toast-leave-active {
+    animation: none;
+    transition: none;
+  }
+}
