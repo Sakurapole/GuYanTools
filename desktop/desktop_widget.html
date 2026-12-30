@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src blob: data:; font-src 'self' data:; connect-src 'self'; frame-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <title>桌面组件</title>
+  </head>
+  <body>
+    <header>
+      <span id="name"></span
+      ><button type="button" id="remove" title="从桌面移除" aria-label="从桌面移除">×</button>
+    </header>
+    <div id="notice" role="status">正在连接组件…</div>
+    <main id="surface"></main>
+    <script type="module" src="/src/windows/desktop-widget/main.ts"></script>
+  </body>
+</html>

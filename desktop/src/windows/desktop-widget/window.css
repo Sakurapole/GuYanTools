@@ -1,0 +1,121 @@
+html,
+body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+}
+html {
+  font:
+    14px/1.45 'Segoe UI',
+    'Microsoft YaHei UI',
+    sans-serif;
+  color: var(--ui-text-primary);
+}
+html.dark {
+  color-scheme: dark;
+}
+body {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: 15px;
+  background: color-mix(in srgb, var(--theme-surface-page) 90%, transparent);
+  padding: 0 12px 10px;
+}
+.surface-acrylic body {
+  background: var(--ui-acrylic-canvas), color-mix(in srgb, var(--theme-surface-page) 72%, transparent);
+}
+@media (prefers-reduced-transparency: reduce) {
+  html.surface-acrylic body, html.surface-normal body {
+    background: var(--theme-surface-page);
+  }
+}
+header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  user-select: none;
+  -webkit-app-region: drag;
+  font-weight: 600;
+  font-size: 13px;
+  cursor: move;
+}
+header span {
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+button {
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+  color: var(--ui-button-primary-text);
+  font: inherit;
+  background: var(--ui-button-primary-bg);
+  border: 1px solid var(--ui-button-primary-border);
+  border-radius: 6px;
+  padding: 5px 10px;
+}
+header button {
+  color: var(--ui-button-ghost-text);
+  border: none;
+  font-size: 18px;
+  padding: 0 6px;
+  background: none;
+}
+header button:hover {
+  color: var(--ui-button-ghost-hover-text);
+  background: var(--ui-button-ghost-hover-bg);
+}
+main button:hover:not(:disabled) {
+  background: var(--ui-button-primary-hover-bg);
+}
+main button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+button:focus-visible {
+  outline: 2px solid var(--gt-color-primary);
+  outline-offset: 2px;
+}
+main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  container-type: size;
+  overflow: auto;
+  scrollbar-width: thin;
+  overflow-wrap: anywhere;
+}
+main strong {
+  font-size: 24px;
+}
+main p {
+  margin: 4px 0;
+}
+main progress {
+  appearance: none;
+  display: block;
+  height: 6px;
+  margin: 8px 0 12px;
+  overflow: hidden;
+  border: none;
+  border-radius: 3px;
+  accent-color: var(--theme-action-bg);
+  width: 100%;
+}
+main progress::-webkit-progress-bar {
+  background: color-mix(in srgb, var(--ui-text-primary) 12%, transparent);
+}
+main progress::-webkit-progress-value {
+  background: var(--theme-action-bg);
+  border-radius: 3px;
+}
+#notice {
+  font-size: 12px;
+  opacity: 0.8;
+}
