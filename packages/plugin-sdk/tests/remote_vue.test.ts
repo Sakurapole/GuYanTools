@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Vue from 'vue';
 import { defineComponent, h, nextTick, onUnmounted, ref } from 'vue';
 import { compileTemplate, parse } from 'vue/compiler-sfc';
-import { applyRemoteFrame, type RemoteTree } from '../src/remote_ui';
+import { applyRemoteFrame, isRemoteCustomElement, type RemoteTree } from '../src/remote_ui';
 import type { RemoteEventType, RemoteFrame, RemoteHostMessage, RemoteNode } from '../src/index';
 import { createPluginMock } from '../src/testing';
 import { createPluginApi } from '../src/runtime';
@@ -85,7 +85,7 @@ function sfc(template: string) {
     source: descriptor.template!.content,
     filename: 'Card.vue',
     id: 'card',
-    compilerOptions: { mode: 'function' },
+    compilerOptions: { mode: 'function', isCustomElement: isRemoteCustomElement },
   });
   expect(errors).toEqual([]);
   return new Function('Vue', code)(Vue);
@@ -94,6 +94,56 @@ function sfc(template: string) {
 const tick = async (ms = 35) => {
   await vi.advanceTimersByTimeAsync(ms);
 };
+
+it('round trips a Vue tree binding, custom event and a transient component call', async () => {
+  const selected = vi.fn();
+  const items = ref([{ id: 'doc', label: 'Document' }]);
+  const scroll = ref<{ invoke: (name: string, args: { top: number }) => boolean }>();
+  const f = worker({
+    demo: () => ({
+      default: defineComponent({
+        render: sfc(
+          '<gt-tree :nodes="items" @gt-select="selected" /><gt-scrollbar ref="scroll" />'
+        ),
+        setup: () => ({ items, selected, scroll }),
+      }),
+    }),
+  });
+  f.input(mount());
+  await tick();
+  const shown = f.tree().find(({ tag }) => tag === 'gt-tree')!;
+  expect(shown.props?.nodes).toEqual([{ id: 'doc', label: 'Document' }]);
+  f.input({ type: 'ack', sessionId: 'a', revision: 1 });
+  const detail = { node: { id: 'doc', label: 'Document' } };
+  f.input({
+    type: 'event',
+    sessionId: 'a',
+    sequence: 1,
+    nodeId: shown.id,
+    bindingId: shown.events!['gt-select']!,
+    name: 'gt-select',
+    detail,
+  });
+  expect(selected).toHaveBeenCalledWith(expect.objectContaining({ detail }));
+  items.value = [{ id: 'next', label: 'Next' }];
+  expect(scroll.value?.invoke('scrollToPosition', { top: 50 })).toBe(true);
+  await tick();
+  expect(f.frames.at(-1)).toMatchObject({
+    type: 'patch',
+    operations: expect.arrayContaining([
+      expect.objectContaining({
+        op: 'setProperty',
+        nodeId: shown.id,
+        value: [{ id: 'next', label: 'Next' }],
+      }),
+      expect.objectContaining({ op: 'invoke', name: 'scrollToPosition', args: { top: 50 } }),
+    ]),
+  });
+  f.input({ type: 'resync', sessionId: 'a', revision: 2 });
+  await tick();
+  expect(f.frames.at(-1)).toMatchObject({ type: 'snapshot' });
+  expect(f.frames.at(-1)).not.toHaveProperty('operations');
+});
 
 describe('remote Vue worker', () => {
   it('shares lazy imports, injects reactive context into child components and tears down per session', async () => {

@@ -10,6 +10,7 @@ const props = defineProps<{
   pluginId: string;
   widgetId: string;
   interactive: boolean;
+  headerActionHost?: HTMLElement;
 }>();
 const host = ref<HTMLElement>();
 const status = ref<'loading' | 'ready' | 'error'>('loading');
@@ -38,6 +39,7 @@ function sync() {
   const interactive = visible && props.interactive && canInteract();
   const size = { width, height, colSpan: props.item.colSpan, rowSpan: props.item.rowSpan };
   if (!session && visible && props.interactive && width && height) {
+    const action = props.headerActionHost;
     session = remoteWidgetSession(
       el.shadowRoot!,
       window.pluginHostApi,
@@ -55,7 +57,8 @@ function sync() {
       (state, time) => {
         connection.value = state;
         if (time !== undefined) updated.value = new Date(time).toLocaleTimeString();
-      }
+      },
+      action ? (action.shadowRoot ?? action.attachShadow({ mode: 'open' })) : undefined
     );
     void session.mount({
       ...size,
@@ -188,8 +191,8 @@ onBeforeUnmount(() => {
     border-radius: 4px;
     font-size: 12px;
     pointer-events: none;
-    background: var(--bg-color, Canvas);
-    color: var(--text-color, CanvasText);
+    background: color-mix(in srgb, var(--widget-text-primary, currentColor) 10%, transparent);
+    color: var(--widget-text-primary, currentColor);
   }
   > [role]:not(.remote-plugin-notice) {
     position: absolute;

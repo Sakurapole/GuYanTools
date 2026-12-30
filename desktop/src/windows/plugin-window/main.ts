@@ -1,6 +1,8 @@
 import '@fontsource-variable/geist';
 import '@fontsource-variable/geist-mono';
 import 'katex/dist/katex.min.css';
+import '@guyantools/ui-core/tokens.css';
+import '@guyantools/ui-core/overlay.css';
 import '@/windows/main/global.css';
 import { createPinia } from 'pinia';
 import { createApp } from 'vue';
@@ -34,6 +36,8 @@ async function bootstrap() {
     i18n.global.locale.value = language;
   });
   appConfigStore.hydrate(initialConfig);
+  const offConfig = window.appConfigApi?.onDidChange(appConfigStore.hydrate);
+  window.addEventListener('pagehide', () => offConfig?.(), { once: true });
   await appConfigStore.loadLocalFonts();
   await router.isReady();
   app.mount('#guyan-plugin-window');

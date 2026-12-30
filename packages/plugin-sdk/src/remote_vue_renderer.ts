@@ -1,15 +1,22 @@
 import { createRenderer } from 'vue';
 import { REMOTE_UI_LIMITS as limits, isRemoteAsset, validateRemoteCss } from './remote_ui.js';
+import {
+  copyRemoteData,
+  remoteComponentCall,
+  remoteComponentEvent,
+  remoteComponentProperty,
+} from './remote_components.js';
 import type {
+  RemoteData,
   RemoteEvent,
   RemoteEventType,
   RemoteNode,
   RemoteOperation,
-  RemoteValue,
 } from './remote_ui.js';
 
 const events = new Set<RemoteEventType>([
   'click',
+  'contextmenu',
   'input',
   'change',
   'keydown',
@@ -51,7 +58,7 @@ function styleText(value: unknown): string {
 }
 
 export function createWidgetRenderer(
-  record: (op: RemoteOperation) => void,
+  record: (op: RemoteOperation) => boolean | void,
   fail: (error: unknown) => void,
   tracking: () => boolean
 ) {
@@ -63,7 +70,7 @@ export function createWidgetRenderer(
     readonly id = nextId++;
     parent: Node | null = null;
     children: Node[] = [];
-    props: Record<string, RemoteValue> = Object.create(null);
+    props: Record<string, RemoteData> = Object.create(null);
     bindings = new Map<RemoteEventType, Binding>();
     constructor(
       readonly tag: string,
@@ -82,7 +89,7 @@ export function createWidgetRenderer(
       return node;
     }
 
-    set(name: string, value: RemoteValue | null) {
+    set(name: string, value: RemoteData) {
       if ((this.props[name] ?? null) === value) return;
       if (value === null) delete this.props[name];
       else this.props[name] = value;
@@ -105,6 +112,18 @@ export function createWidgetRenderer(
     // Native Vue model directives use this small input surface. IME composition stays at the host.
     addEventListener(name: RemoteEventType, listener: Listener) {
       if (events.has(name)) this.bind(name, [listener], true);
+    }
+
+    invoke(name: string, args?: RemoteData): boolean {
+      if (!live.has(this.id) || !remoteComponentCall(this.tag, name, args)) return false;
+      return (
+        record({
+          op: 'invoke',
+          nodeId: this.id,
+          name,
+          ...(args !== undefined && { args: copyRemoteData(args) }),
+        }) === true
+      );
     }
     get tagName() {
       return this.tag.toUpperCase();
@@ -203,8 +222,11 @@ export function createWidgetRenderer(
 
   function patchProp(node: Node, key: string, _previous: unknown, value: unknown) {
     if (/^on/i.test(key)) {
-      const name = key.slice(2).toLowerCase() as RemoteEventType;
-      if (events.has(name))
+      const name = key
+        .slice(2)
+        .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
+        .toLowerCase() as RemoteEventType;
+      if (events.has(name) || remoteComponentEvent(node.tag, name))
         node.bind(
           name,
           [value].flat().filter((fn): fn is Listener => typeof fn === 'function')
@@ -212,14 +234,21 @@ export function createWidgetRenderer(
       return;
     }
     if (
-      /^(innerHTML|outerHTML|srcdoc|href|xlink:href|srcset|__proto__|constructor|prototype)$/i.test(
-        key
-      )
+      /^(innerHTML|outerHTML|srcdoc|xlink:href|srcset|__proto__|constructor|prototype)$/i.test(key)
     )
       return;
+    if (key.toLowerCase() === 'href' && node.tag !== 'gt-link') return;
     if (key === 'style') value = styleText(value) || null;
     if (key === 'progress-rate') key = 'progressRate';
     if (key === 'src' && !isRemoteAsset(value)) value = null;
+    const componentProperty = remoteComponentProperty(node.tag, key);
+    if (node.tag === 'gt-tooltip' && key === 'anchor' && value instanceof Node) value = value.id;
+    if (componentProperty && value !== null && typeof value === 'object') {
+      const copy = copyRemoteData(value);
+      if (copy === undefined) throw new TypeError(`Invalid data for ${node.tag}.${key}`);
+      node.set(key, copy);
+      return;
+    }
     if (
       typeof value === 'string' ||
       typeof value === 'boolean' ||
@@ -314,6 +343,7 @@ export function createWidgetRenderer(
     const event = {
       type: name,
       key,
+      detail: input.detail,
       target,
       currentTarget: target,
       preventDefault() {},
@@ -341,5 +371,11 @@ export function createWidgetRenderer(
     return true;
   }
 
-  return { root, createApp, snapshot: () => root.serialize(), dispatch };
+  return {
+    root,
+    createApp,
+    snapshot: () => root.serialize(),
+    dispatch,
+    has: (id: number) => live.has(id),
+  };
 }

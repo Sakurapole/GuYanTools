@@ -82,6 +82,54 @@ describe('Remote UI contract', () => {
     expect(() => validateRemoteInput({ ...click, bindingId: 21 }, base)).toThrow();
     expect(() => validateRemoteInput({ ...click, value: Number.NaN }, base)).toThrow();
   });
+  it('forwards contextual pointer coordinates only to the active menu binding', () => {
+    const next = update([{ op: 'bind', nodeId: 2, name: 'contextmenu', bindingId: 21 }]);
+    const menu = { ...click, name: 'contextmenu', bindingId: 21 };
+    const detail = { clientX: 10.5, clientY: 80 };
+    expect(() => validateRemoteInput({ ...menu, detail }, next)).not.toThrow();
+    expect(() => validateRemoteInput({ ...menu, detail }, base)).toThrow('inactive binding');
+    expect(() => validateRemoteInput(menu, next)).toThrow();
+    expect(() =>
+      validateRemoteInput({ ...menu, detail: { ...detail, clientX: Infinity } }, next)
+    ).toThrow('context menu position');
+    expect(() =>
+      validateRemoteInput({ ...menu, detail: { ...detail, target: 'raw mouse target' } }, next)
+    ).toThrow('unexpected field');
+  });
+  it('accepts named platform slots and scalar option trees', () => {
+    const tree = applyRemoteFrame(undefined, {
+      ...start,
+      root: {
+        id: 1,
+        tag: 'main',
+        props: { 'data-ui-components': 'guyantools' },
+        children: [
+          { id: 2, tag: 'gt-tabs', children: [{ id: 3, tag: 'option', text: 'All' }] },
+          {
+            id: 4,
+            tag: 'gt-input',
+            props: { type: 'number' },
+            children: [{ id: 5, tag: 'span', props: { slot: 'prefix' } }],
+          },
+          { id: 6, tag: 'gt-scrollbar', props: { 'smooth-wheel': 'true', x: 'false' } },
+          { id: 7, tag: 'gt-textarea', props: { rows: 4 } },
+        ],
+      },
+    });
+    expect(tree.root.children).toHaveLength(4);
+    expect(() =>
+      applyRemoteFrame(undefined, {
+        ...start,
+        root: { id: 1, tag: 'gt-input', props: { type: 'file' } },
+      })
+    ).toThrow('input type');
+    expect(() =>
+      applyRemoteFrame(undefined, {
+        ...start,
+        root: { id: 1, tag: 'span', props: { slot: 'option-0' } },
+      })
+    ).toThrow('slot');
+  });
   it.each(['script', 'iframe', 'object', 'foreignObject', 'style', 'webview', 'gt-unregistered'])(
     'rejects %s',
     (tag) => {

@@ -27,10 +27,11 @@ watch(
 
 <style scoped lang="scss">
 .plugin-window-shell {
+  position: relative;
   width: 100vw;
   height: 100vh;
   overflow: hidden;
-  background: var(--app-bg-color);
+  background: var(--ui-acrylic-canvas, var(--background-color));
   color: var(--ui-text-primary);
 }
 </style>

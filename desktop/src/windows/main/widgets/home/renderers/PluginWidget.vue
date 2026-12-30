@@ -20,8 +20,10 @@ const error = ref('');
 let generation = 0;
 let refreshPending = false;
 const root = ref<HTMLElement | null>(null);
+const headerActionHost = ref<HTMLElement>();
 const custom = computed(() => card.value?.render === 'custom');
 const remote = computed(() => card.value?.render === 'remote');
+const actionCaption = computed(() => card.value?.actionLabel ?? card.value?.title);
 const bounds = useWidgetViewport(
   root,
   () =>
@@ -172,10 +174,13 @@ onBeforeUnmount(() => {
   <section
     ref="root"
     class="plugin-widget"
-    :class="{ 'plugin-widget--custom': custom || remote }"
+    :class="{
+      'plugin-widget--custom': custom || remote,
+      'plugin-widget--icon-action': card?.actionIconPath,
+    }"
     :aria-busy="busy"
   >
-    <header>
+    <header v-if="!card?.actionIconPath">
       <strong :title="props.item.label">{{ props.item.label }}</strong>
       <UiIconButton
         v-if="!custom && !remote && card?.dataCommandId"
@@ -202,16 +207,39 @@ onBeforeUnmount(() => {
           <path d="M21 12a9 9 0 1 1-3-6.7L21 8m0-6v6h-6" />
         </svg>
       </UiIconButton>
-      <UiButton
+      <span
+        v-if="remote"
+        ref="headerActionHost"
+        class="plugin-widget__remote-action"
+        hidden
+        @pointerdown.stop
+        @dblclick.stop
+      />
+      <UiIconButton
         v-if="card?.pageId || card?.windowId"
         size="sm"
         variant="ghost"
+        title="打开插件页面"
+        aria-label="打开插件页面"
         :disabled="!interactive"
         @pointerdown.stop
         @dblclick.stop
-        @click.stop="emit('open')"
-        >打开</UiButton
+        @gt-click.stop="emit('open')"
       >
+        <svg
+          width="16"
+          height="16"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M13 5h6v6M19 5l-9 9m8-1v5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
+        </svg>
+      </UiIconButton>
       <UiIconButton
         v-if="interactive && widget"
         size="sm"
@@ -230,6 +258,35 @@ onBeforeUnmount(() => {
     <div v-if="!widget" class="plugin-widget__message">
       {{ widgets ? '插件已停用或卡片不可用' : '加载中…' }}
     </div>
+    <template v-else-if="card?.actionIconPath">
+      <UiIconButton
+        variant="secondary"
+        shape="circle"
+        :aria-label="actionCaption"
+        :title="card.description ?? actionCaption"
+        :disabled="busy || !interactive"
+        @pointerdown.stop
+        @dblclick.stop
+        @click.stop="run('action')"
+      >
+        <svg
+          width="20"
+          height="20"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path :d="card.actionIconPath" />
+        </svg>
+      </UiIconButton>
+      <span class="plugin-widget__caption" role="status" :title="error || view.message">
+        {{ error || view.message || actionCaption }}
+      </span>
+    </template>
     <RemotePluginWidget
       v-else-if="remote"
       :key="JSON.stringify([widget.pluginId, widget.contribution.id, item.id, card?.entry])"
@@ -237,6 +294,7 @@ onBeforeUnmount(() => {
       :widget-id="widget.contribution.id"
       :item="item"
       :interactive="interactive"
+      :header-action-host="headerActionHost"
     />
     <CustomPluginWidget
       v-else-if="custom"
@@ -265,7 +323,10 @@ onBeforeUnmount(() => {
       </div>
     </template>
     <span v-if="custom && error" role="alert">{{ error }}</span>
-    <div v-if="!remote && (card?.actionId || card?.actions?.length)" class="plugin-widget__actions">
+    <div
+      v-if="!remote && !card?.actionIconPath && (card?.actionId || card?.actions?.length)"
+      class="plugin-widget__actions"
+    >
       <UiButton
         v-if="card?.actionId"
         size="sm"
@@ -315,6 +376,19 @@ onBeforeUnmount(() => {
     padding: 4px 6px;
     gap: 3px;
   }
+  &--icon-action {
+    justify-content: center;
+    align-items: center;
+    gap: 4px;
+    padding: 4px;
+  }
+  &__caption {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 600;
+  }
   &__actions {
     display: flex;
     gap: 4px;
@@ -331,8 +405,10 @@ onBeforeUnmount(() => {
     gap: 6px;
   }
   header {
+    --plugin-widget-icon-size: 28px;
     --ui-button-ghost-text: currentColor;
     --gt-icon-button-color: currentColor;
+    --ui-icon-button-text: currentColor;
     gap: 2px;
 
     gt-button {
@@ -344,6 +420,17 @@ onBeforeUnmount(() => {
     gt-button::part(base),
     gt-icon-button::part(base) {
       color: inherit;
+    }
+  }
+  &__remote-action {
+    flex: 0 0 var(--plugin-widget-icon-size);
+    height: var(--plugin-widget-icon-size);
+    contain: layout paint;
+    overflow: clip;
+    overflow-clip-margin: 2px;
+
+    &[hidden] {
+      display: none;
     }
   }
   strong {
@@ -375,6 +462,17 @@ onBeforeUnmount(() => {
   &__row span {
     color: var(--widget-text-secondary, inherit);
     font-size: 12px;
+  }
+}
+
+@container (max-width: 170px) {
+  .plugin-widget header {
+    --plugin-widget-icon-size: 23px;
+    --gt-icon-button-size: var(--plugin-widget-icon-size);
+
+    strong {
+      font-size: 12px;
+    }
   }
 }
 </style>

@@ -11,7 +11,8 @@ import type {
   RemoteOperation,
 } from '@guyantools/plugin-sdk';
 import { useContextMenu } from '../../composables/useContextMenu';
-import { validateRemoteInput } from '@guyantools/plugin-sdk';
+import { applyRemoteFrame, validateRemoteInput } from '@guyantools/plugin-sdk';
+import { remoteWidgetDom } from './remote_widget_dom';
 import PluginWidget from './renderers/PluginWidget.vue';
 import { providePluginWidgets, type HomePluginWidget } from './plugin_widgets';
 import { provideWidgetGrid } from './plugin_widget_viewport';
@@ -66,6 +67,168 @@ const patch = (revision: number, ...operations: RemoteOperation[]): RemoteFrame 
   revision,
   baseRevision: revision - 1,
   operations,
+});
+
+it('forwards a row context menu and leaves unbound context clicks to the shell', () => {
+  const surface = document.createElement('div');
+  document.body.append(surface);
+  const root = surface.attachShadow({ mode: 'open' });
+  const dispatch = vi.fn();
+  const dom = remoteWidgetDom(root, transport().api, 'session', dispatch);
+  const bubble = vi.fn();
+  surface.addEventListener('contextmenu', bubble);
+  try {
+    dom.render(applyRemoteFrame(undefined, {
+      ...snapshot(),
+      root: {
+        id: 1,
+        tag: 'main',
+        children: [
+          {
+            id: 2,
+            tag: 'article',
+            events: { contextmenu: 6 },
+            children: [{ id: 3, tag: 'span', text: 'Download' }],
+          },
+        ],
+      },
+    }));
+    dom.state(true, true);
+    const contextMenu = () => new MouseEvent('contextmenu', {
+      bubbles: true, composed: true, cancelable: true, clientX: 30, clientY: 40,
+    });
+    expect(root.querySelector('span')!.dispatchEvent(contextMenu())).toBe(false);
+    expect(dispatch).toHaveBeenCalledExactlyOnceWith({
+      name: 'contextmenu',
+      nodeId: 2,
+      bindingId: 6,
+      detail: { clientX: 30, clientY: 40 },
+    });
+    expect(bubble).not.toHaveBeenCalled();
+    expect(root.querySelector('main')!.dispatchEvent(contextMenu())).toBe(true);
+    expect(bubble).toHaveBeenCalledOnce();
+  } finally {
+    dom.dispose();
+    surface.remove();
+  }
+});
+
+it('places an opt-in remote icon control in the card header and forwards its event', () => {
+  const surface = document.createElement('div');
+  const header = document.createElement('span');
+  document.body.append(surface, header);
+  const root = surface.attachShadow({ mode: 'open' });
+  const actions = header.attachShadow({ mode: 'open' });
+  const dispatch = vi.fn();
+  const dom = remoteWidgetDom(root, transport().api, 'session', dispatch, actions);
+  const tree = applyRemoteFrame(undefined, {
+    ...snapshot(),
+    root: {
+      id: 10,
+      tag: 'div',
+      props: { style: 'display:contents' },
+      children: [
+        {
+          id: 11,
+          tag: 'section',
+          children: [
+            {
+              id: 12,
+              tag: 'gt-icon-button',
+              props: { 'data-widget-header-action': 'true', 'aria-label': '同步' },
+              events: { click: 7 },
+            },
+            { id: 13, tag: 'p', text: '文章列表' },
+          ],
+        },
+      ],
+    },
+  });
+  try {
+    dom.state(true, true);
+    dom.render(tree);
+    const control = actions.querySelector<HTMLElement>('gt-icon-button')!;
+    expect(control).not.toBeNull();
+    expect(root.querySelector('gt-icon-button')).toBeNull();
+    expect(header.hidden).toBe(false);
+    control.click();
+    expect(dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'click', bindingId: 7, nodeId: 12 })
+    );
+    dom.state(true, false);
+    expect(header.inert).toBe(true);
+    control.click();
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    dom.clear();
+    expect(actions.childElementCount).toBe(0);
+    expect(header.hidden).toBe(true);
+  } finally {
+    dom.dispose();
+    surface.remove();
+    header.remove();
+  }
+});
+
+it('renders opt-in platform controls and forwards their values without replacing legacy controls', () => {
+  const surface = document.createElement('div');
+  document.body.append(surface);
+  const root = surface.attachShadow({ mode: 'open' });
+  const remote = transport();
+  const dispatch = vi.fn();
+  const dom = remoteWidgetDom(root, remote.api, 'session', dispatch);
+  const tree = applyRemoteFrame(undefined, {
+    ...snapshot(),
+    root: {
+      id: 1,
+      tag: 'main',
+      children: [
+        { id: 2, tag: 'gt-button', text: 'Legacy' },
+        {
+          id: 3,
+          tag: 'section',
+          props: { 'data-ui-components': 'guyantools' },
+          children: [
+            {
+              id: 4,
+              tag: 'gt-select',
+              props: { value: 'a' },
+              events: { change: 8 },
+              children: [
+                { id: 5, tag: 'option', props: { value: 'a' }, text: 'First' },
+                { id: 6, tag: 'option', props: { value: 'b', disabled: true }, text: 'Second' },
+              ],
+            },
+            { id: 7, tag: 'gt-input', props: { value: '' }, events: { input: 9 } },
+            { id: 8, tag: 'gt-button', text: 'Platform' },
+          ],
+        },
+      ],
+    },
+  });
+  dom.state(true, true);
+  dom.render(tree);
+  const select = root.querySelector('gt-select')!;
+  const input = root.querySelector('gt-input')!;
+  expect(root.querySelector('button')?.textContent).toBe('Legacy');
+  expect(root.querySelector('gt-button')).not.toBeNull();
+  expect(select.options).toEqual([
+    { value: 'a', label: 'First', disabled: false },
+    { value: 'b', label: 'Second', disabled: true },
+  ]);
+  expect(select.children).toHaveLength(0);
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  input.dispatchEvent(new CustomEvent('gt-input', { bubbles: true, detail: { value: 'RSS' } }));
+  select.dispatchEvent(new CustomEvent('gt-change', { bubbles: true, detail: { value: 'a' } }));
+  expect(dispatch.mock.calls.map(([event]) => [event.name, event.value])).toEqual([
+    ['input', 'RSS'],
+    ['change', 'a'],
+  ]);
+  const closeOptions = vi.spyOn(select, 'closeOptions').mockResolvedValue();
+  dom.state(true, false);
+  expect(closeOptions).toHaveBeenCalledOnce();
+  select.dispatchEvent(new CustomEvent('gt-change', { bubbles: true, detail: { value: 'b' } }));
+  expect(dispatch).toHaveBeenCalledTimes(2);
+  dom.dispose();
 });
 function transport() {
   let receive: (frame: RemoteFrame) => void;

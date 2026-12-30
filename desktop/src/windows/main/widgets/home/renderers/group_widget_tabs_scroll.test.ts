@@ -8,8 +8,14 @@ const componentPaths = [
 ];
 
 describe('home grouped connection widget tab scrolling', () => {
-  it.each(componentPaths)('provides accessible controls for overflowing tabs in %s', (path) => {
-    const source = readFileSync(path, 'utf8');
+  it('uses the library scrollable tabs for SSH groups', () => {
+    const source = readFileSync(componentPaths[0], 'utf8');
+    expect(source).toMatch(/<gt-tabs[\s\S]*?variant="scrollable"[\s\S]*?aria-label="SSH 分组"/);
+    expect(source).toContain('@gt-change="activeFolderId = $event.detail.value"');
+  });
+
+  it('provides accessible controls for overflowing FTP tabs', () => {
+    const source = readFileSync(componentPaths[1], 'utf8');
 
     expect(source).toContain('canScrollLeft');
     expect(source).toContain('canScrollRight');
@@ -29,13 +35,14 @@ describe('home grouped connection widget tab scrolling', () => {
     const headerMain = source.indexOf(`class="${widgetPrefix}-group-widget__header-main"`);
     const titleRow = source.indexOf(`class="${widgetPrefix}-group-widget__title-row"`);
     const count = source.indexOf(`class="${widgetPrefix}-group-widget__count"`);
-    const tabStrip = source.indexOf(`class="${widgetPrefix}-group-widget__tab-strip"`);
+    const stripClass = widgetPrefix === 'ftp' ? 'tab-strip' : 'tabs';
+    const tabStrip = source.indexOf(`class="${widgetPrefix}-group-widget__${stripClass}"`);
 
     expect(headerMain).toBeGreaterThan(-1);
     expect(titleRow).toBeGreaterThan(headerMain);
     expect(count).toBeGreaterThan(titleRow);
     expect(tabStrip).toBeGreaterThan(headerMain);
     expect(source).toContain(`.${widgetPrefix}-group-widget__title-row`);
-    expect(source).toContain(`.${widgetPrefix}-group-widget__tab-strip`);
+    expect(source).toContain(`.${widgetPrefix}-group-widget__${stripClass}`);
   });
 });

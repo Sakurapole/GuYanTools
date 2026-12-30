@@ -1,4 +1,12 @@
-import type { RemoteEvent, RemoteEventType, RemoteNode, RemoteValue } from '@guyantools/plugin-sdk';
+import {
+  REMOTE_COMPONENT_EVENTS,
+  remoteComponentDetail,
+  type RemoteEvent,
+  type RemoteEventType,
+  type RemoteNode,
+  type RemoteValue,
+} from '@guyantools/plugin-sdk';
+import { isRemoteTextComponent } from './remote_widget_components';
 
 type Input = HTMLInputElement | HTMLTextAreaElement;
 type Dispatch = (event: Omit<RemoteEvent, 'sessionId' | 'sequence' | 'type'>) => void;
@@ -26,13 +34,17 @@ function paintRange(el: HTMLInputElement, value: number, timed: boolean) {
 export function remoteWidgetInput(
   root: ShadowRoot,
   nodes: WeakMap<Node, RemoteNode>,
-  dispatch: Dispatch
+  dispatch: Dispatch,
+  isPlatformComponent: (element: Element) => boolean,
+  openLink: (node: RemoteNode) => void
 ) {
   const listeners = new AbortController();
   const clocks = new Map<HTMLInputElement, { value: number; rate: number; start: number }>();
   const suspended = new WeakSet<HTMLInputElement>();
-  const composing = new Set<Input>();
+  const composing = new Set<Element>();
   const pending = new Map<Element, Parameters<Dispatch>[0]>();
+  const pendingScroll = new Map<Element, Parameters<Dispatch>[0]>();
+  const roots = new Set([root]);
   // The protocol carries no input acknowledgement. Ignore only recent intermediate
   // echoes for this drag until the final value or an independent correction arrives.
   const released = new WeakMap<HTMLInputElement, { values: Set<number>; until: number }>();
@@ -80,31 +92,34 @@ export function remoteWidgetInput(
     schedule();
   }
   function blocked(el: Element) {
-    return !!el.closest(':disabled, [aria-disabled="true"]');
+    return !!el.closest(':disabled, [disabled], [aria-disabled="true"]');
   }
   function flush() {
     cancelAnimationFrame(frame);
     frame = 0;
-    for (const [el, event] of pending) {
-      if (enabled && nodes.get(el)?.events?.input === event.bindingId && !blocked(el))
-        dispatch(event);
+    for (const queue of [pending, pendingScroll]) {
+      for (const [el, event] of queue) {
+        if (enabled && nodes.get(el)?.events?.[event.name] === event.bindingId && !blocked(el))
+          dispatch(event);
+      }
+      queue.clear();
     }
-    pending.clear();
   }
-  function emit(el: Element, name: RemoteEventType, key?: string) {
+  function emit(el: Element, name: RemoteEventType, key?: string, value?: RemoteValue) {
     const node = nodes.get(el);
     const bindingId = node?.events?.[name];
-    if (!enabled || !node || bindingId === undefined || el.matches(':disabled')) return;
-    let value: RemoteValue | undefined;
-    if (el instanceof HTMLInputElement && ['checkbox', 'radio'].includes(el.type))
-      value = el.checked;
-    else if (range(el)) value = el.valueAsNumber;
-    else if (
-      el instanceof HTMLInputElement ||
-      el instanceof HTMLTextAreaElement ||
-      el instanceof HTMLSelectElement
-    )
-      value = el.value;
+    if (!enabled || !node || bindingId === undefined || blocked(el)) return;
+    if (value === undefined) {
+      if (el instanceof HTMLInputElement && ['checkbox', 'radio'].includes(el.type))
+        value = el.checked;
+      else if (range(el)) value = el.valueAsNumber;
+      else if (
+        el instanceof HTMLInputElement ||
+        el instanceof HTMLTextAreaElement ||
+        el instanceof HTMLSelectElement
+      )
+        value = el.value;
+    }
     const event = {
       name,
       nodeId: node.id,
@@ -145,11 +160,69 @@ export function remoteWidgetInput(
       emit(el, 'change');
     }
   }
+  function platformValue(event: Event) {
+    if (!enabled) return;
+    let forwarded = false;
+    for (const target of event.composedPath()) {
+      if (target === event.currentTarget) break;
+      if (!(target instanceof Element) || !isPlatformComponent(target) || composing.has(target))
+        continue;
+      const payload = (event as CustomEvent).detail;
+      const current = nodes.get(target);
+      if (!current || blocked(target)) continue;
+      if (
+        emitComponent(
+          target,
+          event.type as RemoteEventType,
+          event.type === 'gt-scroll' && payload?.target instanceof HTMLElement
+            ? { left: payload.target.scrollLeft, top: payload.target.scrollTop }
+            : payload
+        )
+      )
+        forwarded = true;
+      if (event.type === 'gt-input' || event.type === 'gt-change') {
+        const value = payload?.checked ?? payload?.value;
+        if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean')
+          emit(target, event.type === 'gt-input' ? 'input' : 'change', undefined, value);
+        break;
+      }
+      if (forwarded) break;
+    }
+  }
+  function emitComponent(target: Element, name: RemoteEventType, payload: unknown) {
+    const node = nodes.get(target);
+    const bindingId = node?.events?.[name];
+    if (!enabled || !node || bindingId === undefined || blocked(target)) return false;
+    const projected = remoteComponentDetail(node.tag, name, payload);
+    if (!projected) return false;
+    const event = { name, bindingId, nodeId: node.id, ...projected };
+    if (name === 'gt-scroll') {
+      pendingScroll.set(target, event);
+      frame ||= requestAnimationFrame(flush);
+    } else dispatch(event);
+    return true;
+  }
   function handle(event: Event) {
     const target = event.target;
     if (!(target instanceof Element)) return;
     if (event.type === 'submit') event.preventDefault();
-    const control = target.closest('input,textarea,select,button,label,[tabindex],[role=button]');
+    if (event.type === 'click' || event.type === 'auxclick') {
+      for (const element of event.composedPath()) {
+        if (element === event.currentTarget) break;
+        if (!(element instanceof Element) || element.localName !== 'gt-link') continue;
+        const node = nodes.get(element);
+        if (!node) continue;
+        event.preventDefault();
+        if (event.type === 'click' && enabled && event.isTrusted && !blocked(element))
+          openLink(node);
+        break;
+      }
+      if (event.type === 'auxclick') return;
+    }
+    const platform = isPlatformComponent(target);
+    const platformText = platform && isRemoteTextComponent(target);
+    const control =
+      platform || target.closest('input,textarea,select,button,label,[tabindex],[role=button]');
     const pointer = (event as PointerEvent).pointerId;
     if (event.type === 'pointerdown' || event.type === 'dblclick') {
       if (
@@ -190,19 +263,24 @@ export function remoteWidgetInput(
         if (gesture && gesture.pointer === pointer && !gesture.finish) end(true);
         return;
       case 'compositionstart':
-        if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)
+        if (
+          platformText ||
+          target instanceof HTMLInputElement ||
+          target instanceof HTMLTextAreaElement
+        )
           composing.add(target);
         return;
       case 'compositionend':
-        if (
-          (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) &&
-          composing.delete(target)
-        )
-          emit(target, 'input');
+        if (composing.delete(target)) {
+          const value = platformText
+            ? (target as HTMLGtInputElement | HTMLGtTextareaElement).value
+            : undefined;
+          emit(target, 'input', undefined, value);
+        }
         return;
       case 'input':
       case 'change':
-        if ((event as InputEvent).isComposing || composing.has(target as Input)) return;
+        if (platform || (event as InputEvent).isComposing || composing.has(target)) return;
         if (range(target)) {
           calibrate(target, nodes.get(target)?.props);
           if (gesture?.el === target) {
@@ -217,22 +295,42 @@ export function remoteWidgetInput(
         break;
       case 'keydown':
         if ((event as KeyboardEvent).isComposing) return;
-        if ((event as KeyboardEvent).key !== 'Escape' && control) event.stopPropagation();
+        if (!['Escape', 'Tab'].includes((event as KeyboardEvent).key) && control)
+          event.stopPropagation();
         break;
       case 'dblclick':
         return;
     }
     const name = event.type as RemoteEventType;
     for (const el of event.composedPath()) {
-      if (el === root) break;
-      if (el instanceof Element && nodes.get(el)?.events?.[name] !== undefined) {
+      if (el === event.currentTarget) break;
+      if (!(el instanceof Element)) continue;
+      const node = nodes.get(el);
+      const bindingId = node?.events?.[name];
+      if (!node || bindingId === undefined) continue;
+      if (name === 'contextmenu' && !blocked(el)) {
+        event.preventDefault();
+        event.stopPropagation();
+        const { clientX, clientY } = event as MouseEvent;
+        const anchor =
+          clientX === 0 && clientY === 0 ? target.getBoundingClientRect() : undefined;
+        flush();
+        dispatch({
+          name,
+          nodeId: node.id,
+          bindingId,
+          detail: { clientX: anchor?.left ?? clientX, clientY: anchor?.bottom ?? clientY },
+        });
+      } else {
         emit(el, name, name === 'keydown' ? (event as KeyboardEvent).key : undefined);
-        break;
       }
+      break;
     }
   }
-  for (const type of [
+  const inputEvents = [
     'click',
+    'contextmenu',
+    'auxclick',
     'input',
     'change',
     'keydown',
@@ -246,15 +344,27 @@ export function remoteWidgetInput(
     'pointerup',
     'pointercancel',
     'lostpointercapture',
-  ]) {
-    root.addEventListener(type, handle, {
-      capture: type === 'focus' || type === 'blur',
-      signal: listeners.signal,
-    });
+  ];
+  function listen(surface: ShadowRoot) {
+    roots.add(surface);
+    for (const type of inputEvents) {
+      surface.addEventListener(type, handle, { capture: type === 'focus' || type === 'blur' });
+    }
+    for (const type of REMOTE_COMPONENT_EVENTS) surface.addEventListener(type, platformValue);
+    return () => {
+      roots.delete(surface);
+      for (const type of inputEvents)
+        surface.removeEventListener(type, handle, type === 'focus' || type === 'blur');
+      for (const type of REMOTE_COMPONENT_EVENTS) surface.removeEventListener(type, platformValue);
+    };
   }
+  const unlisten = listen(root);
   window.addEventListener('blur', () => end(true), { signal: listeners.signal });
 
   return {
+    listen,
+    emitComponent,
+    isComposing: (el: Element) => composing.has(el),
     update(el: Input, node: RemoteNode, prev?: RemoteNode) {
       const props = node.props;
       if (gesture?.el === el && blocked(el)) end(true);
@@ -293,8 +403,9 @@ export function remoteWidgetInput(
     remove(el: Element) {
       if (gesture?.el === el) end(true);
       if (el instanceof HTMLInputElement) clocks.delete(el);
-      composing.delete(el as Input);
+      composing.delete(el);
       pending.delete(el);
+      pendingScroll.delete(el);
       schedule();
     },
     state(show: boolean, interactive: boolean) {
@@ -303,7 +414,9 @@ export function remoteWidgetInput(
         flush();
         end(true);
         composing.clear();
-        if (root.activeElement instanceof HTMLElement) restore = root.activeElement;
+        let focused = [...roots].find((surface) => surface.activeElement)?.activeElement ?? null;
+        while (focused?.shadowRoot?.activeElement) focused = focused.shadowRoot.activeElement;
+        if (focused instanceof HTMLElement) restore = focused;
       }
       if (!show) {
         for (const el of clocks.keys()) {
@@ -322,12 +435,14 @@ export function remoteWidgetInput(
       schedule();
     },
     dispose() {
+      unlisten();
       listeners.abort();
       end(true);
       cancelAnimationFrame(frame);
       clearInterval(timer);
       clocks.clear();
       pending.clear();
+      pendingScroll.clear();
       composing.clear();
     },
   };

@@ -2,7 +2,9 @@
 import { mount, flushPromises } from '@vue/test-utils';
 import { defineComponent, h, nextTick, ref } from 'vue';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { GridItem } from '../../types/grid';
+import type { GridItem, WidgetCreatePayload } from '../../types/grid';
+import { saveWidgetSettings } from './widget_settings';
+import { HOME_WIDGET_DEFINITIONS } from './registry';
 import {
   persistWidgetCreation,
   providePluginWidgets,
@@ -12,12 +14,18 @@ import {
 import PluginWidget from './renderers/PluginWidget.vue';
 import WidgetSizePicker from '../../components/CompArea/WidgetSizePicker.vue';
 import WidgetEditor from '../../components/CompArea/WidgetEditor.vue';
+import UiCheckbox from '../../components/ui/UiCheckbox.vue';
+import UiFileInput from '../../components/ui/UiFileInput.vue';
 import UiInput from '../../components/ui/UiInput.vue';
+import UiRange from '../../components/ui/UiRange.vue';
+import UiColorPicker from '../../components/ui/UiColorPicker.vue';
 import UiTabs from '../../components/ui/UiTabs.vue';
 import UiSelect from '../../components/ui/UiSelect.vue';
 
 vi.mock('../../stores/app_config_store', () => ({
-  useAppConfigStore: () => ({ config: { appearance: { theme: 'light' } } }),
+  useAppConfigStore: () => ({
+    config: { appearance: { theme: 'light', surfaceMode: 'normal' } },
+  }),
 }));
 vi.mock('./HomeWidgetRenderer.vue', () => ({ default: { template: '<div />' } }));
 vi.mock('./HomeWidgetConfigFields.vue', () => ({ default: { template: '<div />' } }));
@@ -139,20 +147,47 @@ function setup(render: () => ReturnType<typeof h>) {
 
 afterEach(() => vi.unstubAllGlobals());
 
+function setupCreator() {
+  const context = setup(() => h(WidgetSizePicker, { visible: true }));
+  const { wrapper } = context;
+  const openMenu = async () => {
+    await wrapper.get('.widget-type-menu__trigger').trigger('click');
+    return wrapper.get('gt-menu');
+  };
+  const choose = async (selector: string) => {
+    const menu = await openMenu();
+    await menu.get(selector).trigger('gt-click');
+    await flushPromises();
+  };
+  const confirm = () =>
+    wrapper.get('.widget-size-picker__footer gt-button:last-child').trigger('click');
+  const created = () =>
+    wrapper.getComponent(WidgetSizePicker).emitted<[WidgetCreatePayload]>('confirm');
+  return { ...context, openMenu, choose, confirm, created };
+}
+
 describe('plugin home cards', () => {
   it('selects a plugin and then one of its home widgets and persists both identities', async () => {
-    const { wrapper, execute, change } = setup(() => h(WidgetSizePicker, { visible: true }));
+    const { wrapper, execute, change, choose, confirm, created, openMenu } = setupCreator();
     await flushPromises();
-    const selects = () => wrapper.findAllComponents(UiSelect);
-    selects()[0].vm.$emit('update:modelValue', 'plugin');
-    await nextTick();
-    selects()[1].vm.$emit('update:modelValue', 'demo');
-    await nextTick();
-    expect(selects()[2].props('options')).toHaveLength(2);
+    const menu = await openMenu();
+    expect(
+      menu
+        .findAll('gt-menu[slot="submenu"] [data-type]')
+        .map((item) => item.attributes('data-type'))
+        .sort()
+    ).toEqual(
+      HOME_WIDGET_DEFINITIONS.map((item) => item.widgetType)
+        .filter((type) => type !== 'plugin')
+        .sort()
+    );
+    expect(
+      menu.findAll('gt-menu[slot="submenu"] gt-menu[slot="submenu"] [data-plugin="demo"]')
+    ).toHaveLength(2);
+    await menu.get('[data-plugin="demo"][data-widget="a"]').trigger('gt-click');
+    await flushPromises();
     expect(wrapper.text()).toContain('固定尺寸 · 3 × 2');
-    const confirm = () => wrapper.get('.widget-size-picker__footer gt-button:last-child');
-    await confirm().trigger('click');
-    const created = () => wrapper.getComponent(WidgetSizePicker).emitted('confirm');
+    await confirm();
     expect(created()?.[0][0]).toMatchObject({
       widgetType: 'plugin',
       sourceType: 'plugin',
@@ -162,10 +197,9 @@ describe('plugin home cards', () => {
       rowSpan: 2,
       responsiveSizes: pluginWidgetSizes(fixed.contribution),
     });
-    selects()[2].vm.$emit('update:modelValue', 'b');
-    await nextTick();
+    await choose('[data-plugin="demo"][data-widget="b"]');
     expect(wrapper.text()).toContain('响应式');
-    await confirm().trigger('click');
+    await confirm();
     expect(created()?.[1][0]).toMatchObject({
       label: '卡片 B',
       widgetConfig: { widgetId: 'b' },
@@ -178,9 +212,201 @@ describe('plugin home cards', () => {
     change([]);
     await flushPromises();
     expect(wrapper.text()).toContain('暂无可用卡片');
-    await confirm().trigger('click');
+    await confirm();
     expect(created()).toHaveLength(2);
     expect(execute).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
+  it('stages inherited settings as instance overrides and respects page and size policies', async () => {
+    const { wrapper, change, choose, confirm, created, execute } = setupCreator();
+    const getPluginSettings = vi.fn(async () => ({ speed: 4, untouched: true }));
+    const setPluginSetting = vi.fn(async () => {});
+    Object.assign(window.pluginHostApi, {
+      getPluginSettings,
+      setPluginSetting,
+      listPlugins: async () => [
+        {
+          enabled: true,
+          status: 'enabled',
+          manifest: {
+            id: 'demo',
+            contributes: {
+              pages: [{ id: 'screen', openMode: 'both' }],
+              windows: [{ pageId: 'screen', id: 'popup' }],
+            },
+            settings: {
+              speed: { type: 'number', title: '速度', minimum: 1, maximum: 10 },
+              untouched: { type: 'boolean', title: '显示标签' },
+            },
+          },
+        },
+      ],
+    });
+    change([
+      {
+        ...responsive,
+        contribution: {
+          ...responsive.contribution,
+          pageId: 'screen',
+          minSize: { colSpan: 2, rowSpan: 2 },
+          maxSize: { colSpan: 5, rowSpan: 4 },
+        },
+      },
+    ]);
+    await flushPromises();
+    await choose('[data-plugin="demo"][data-widget="b"]');
+    expect(getPluginSettings).toHaveBeenCalledExactlyOnceWith('demo', { kind: 'workspace' });
+    wrapper.getComponent(UiSelect).vm.$emit('update:modelValue', 'window');
+    const speed = wrapper.findAllComponents(UiInput).find((input) => input.props('max') === 10)!;
+    expect(speed.props('modelValue')).toBe('4');
+    speed.vm.$emit('update:modelValue', '11');
+    await nextTick();
+    await confirm();
+    expect(created()).toBeUndefined();
+    speed.vm.$emit('update:modelValue', '8');
+    wrapper.getComponent(UiTabs).vm.$emit('update:modelValue', 'wide');
+    await nextTick();
+    wrapper
+      .findAllComponents(UiInput)
+      .find((input) => input.props('max') === 5)!
+      .vm.$emit('update:modelValue', '1');
+    await nextTick();
+    await confirm();
+    const payload = created()![0][0];
+    expect(payload).toMatchObject({
+      widgetConfig: { widgetId: 'b', pluginId: 'demo', openMode: 'window' },
+      pluginSettings: { speed: 8 },
+      responsiveSizes: { narrow: { colSpan: 2 }, standard: { colSpan: 3 }, wide: { colSpan: 2 } },
+    });
+    expect(payload.pluginSettings).toEqual({ speed: 8 });
+    expect(setPluginSetting).not.toHaveBeenCalled();
+    expect(execute).not.toHaveBeenCalled();
+    const insert = vi.fn();
+    await persistWidgetCreation(
+      async () => {
+        await saveWidgetSettings('demo', 'new-instance', payload.pluginSettings!, () => true);
+      },
+      () => true,
+      insert
+    );
+    expect(setPluginSetting).toHaveBeenCalledExactlyOnceWith('demo', 'speed', 8, {
+      kind: 'widget',
+      instanceId: 'new-instance',
+    });
+    expect(setPluginSetting.mock.invocationCallOrder[0]).toBeLessThan(
+      insert.mock.invocationCallOrder[0]
+    );
+    wrapper.unmount();
+  });
+
+  it('creates a validated public command shortcut and discards arguments on type changes', async () => {
+    const { wrapper, choose, confirm, created, execute } = setupCreator();
+    Object.assign(window.pluginHostApi, {
+      listPlugins: async () => [
+        {
+          enabled: true,
+          status: 'enabled',
+          manifest: {
+            id: 'demo',
+            name: 'Demo',
+            contributes: {
+              commands: [
+                { id: 'private', title: '禁止', visibility: 'widget' },
+                {
+                  id: 'public',
+                  title: '公开',
+                  visibility: 'public',
+                  arguments: [
+                    { name: 'count', type: 'integer', required: true, min: 1, max: 5 },
+                    { name: 'info', type: 'object' },
+                  ],
+                },
+              ],
+            },
+          },
+        },
+      ],
+    });
+    await choose('[data-type="shortcut"]');
+    const selects = () => wrapper.findAllComponents(UiSelect);
+    selects()[0].vm.$emit('update:modelValue', 'plugin_command');
+    await flushPromises();
+    selects()[1].vm.$emit('update:modelValue', 'demo');
+    await nextTick();
+    expect(selects()[2].props('options')).toEqual([{ value: 'public', label: '公开' }]);
+    selects()[2].vm.$emit('update:modelValue', 'public');
+    await nextTick();
+    await confirm();
+    expect(created()).toBeUndefined();
+    const inputs = wrapper.findAllComponents(UiInput);
+    inputs.find((input) => input.props('max') === 5)!.vm.$emit('update:modelValue', '3');
+    const objectInput = inputs.find((input) => input.props('placeholder') === 'JSON 对象')!;
+    objectInput.vm.$emit('update:modelValue', '[');
+    await nextTick();
+    await confirm();
+    expect(created()).toBeUndefined();
+    objectInput.vm.$emit('update:modelValue', '{"status":true}');
+    await nextTick();
+    await confirm();
+    expect(created()?.[0][0].action).toEqual({
+      type: 'plugin_command',
+      pluginId: 'demo',
+      commandId: 'public',
+      payload: { count: 3, info: { status: true } },
+    });
+    expect(execute).not.toHaveBeenCalled();
+    await choose('[data-type="date"]');
+    await confirm();
+    expect(created()?.[1][0].action).toBeUndefined();
+    expect(created()?.[1][0].widgetConfig).toEqual({
+      displayMode: 'today',
+      weekStartsOn: 'monday',
+      showWeekNumber: true,
+    });
+    wrapper.unmount();
+  });
+
+  it('saves webpage actions and independent sizes while keeping the current window size on creation', async () => {
+    vi.stubGlobal('innerWidth', 1280);
+    const { wrapper, choose, confirm, created } = setupCreator();
+    await choose('[data-type="shortcut"]');
+    wrapper.getComponent(UiSelect).vm.$emit('update:modelValue', 'open_webpage');
+    await nextTick();
+    await confirm();
+    expect(created()).toBeUndefined();
+    wrapper.findAllComponents(UiSelect)[1].vm.$emit('update:modelValue', 'new_window');
+    wrapper
+      .findAllComponents(UiInput)
+      .find((input) => input.props('placeholder').includes('URL'))!
+      .vm.$emit('update:modelValue', 'https://example.org');
+    wrapper.getComponent(UiCheckbox).vm.$emit('update:modelValue', false);
+    wrapper.getComponent(UiTabs).vm.$emit('update:modelValue', 'wide');
+    await nextTick();
+    wrapper
+      .findAllComponents(UiInput)
+      .find((input) => input.props('max') === 12)!
+      .vm.$emit('update:modelValue', '6');
+    wrapper.getComponent(UiRange).vm.$emit('update:modelValue', 42);
+    wrapper.getComponent(UiColorPicker).vm.$emit('update:modelValue', '#123456');
+    await nextTick();
+    expect(wrapper.text()).toContain('6 × 2 格');
+    await confirm();
+    expect(created()?.[0][0]).toMatchObject({
+      widgetType: 'shortcut',
+      action: { type: 'open_webpage', url: 'https://example.org', openMode: 'new_window' },
+      colSpan: 2,
+      rowSpan: 2,
+      responsiveSizes: { narrow: { colSpan: 2 }, standard: { colSpan: 2 }, wide: { colSpan: 6 } },
+      backgroundStyle: {
+        opacity: 0.42,
+        textColor: '#123456',
+        themeVariants: {
+          light: { backgroundStyle: { opacity: 0.42 } },
+          dark: { backgroundStyle: { opacity: 1 } },
+        },
+      },
+    });
     wrapper.unmount();
   });
 
@@ -203,6 +429,89 @@ describe('plugin home cards', () => {
       rowSpan: 2,
       widgetConfig: config,
       responsiveSizes: pluginWidgetSizes(fixed.contribution),
+    });
+    wrapper.unmount();
+  });
+
+  it.each([
+    { media: 'image' as const, fitMode: 'crop' as const },
+    { media: 'image' as const, fitMode: 'style' as const },
+    { media: 'video' as const, fitMode: 'crop' as const },
+    { media: 'video' as const, fitMode: 'style' as const },
+  ])('saves $fitMode mode for a card background $media', async ({ media, fitMode }) => {
+    const visible = ref(false);
+    const legacyImage = media === 'image' && fitMode === 'style';
+    const card: GridItem = {
+      ...item,
+      backgroundImage: media === 'image' ? '/card-image.jpg' : undefined,
+      backgroundVideo: media === 'video' ? '/card-video.webm' : undefined,
+      backgroundStyle: legacyImage
+        ? { backgroundSize: 'cover', backgroundPosition: 'top left', backgroundRepeat: 'repeat' }
+        : { fitMode: 'crop', backgroundSize: 'cover' },
+    };
+    const { wrapper } = setup(() => h(WidgetEditor, { visible: visible.value, item: card }));
+    const url = `/saved-${media}`;
+    const saveMedia = vi.fn(async () => ({ url, sizeBytes: 3 }));
+    vi.stubGlobal('homeLayoutApi', { saveMedia });
+    visible.value = true;
+    await flushPromises();
+
+    const tabs = wrapper.findAllComponents(UiTabs);
+    const editorTabs = tabs.find((tab) =>
+      (tab.props('items') as Array<{ key: string }>).some((option) => option.key === 'background')
+    )!;
+    editorTabs.vm.$emit('update:modelValue', 'background');
+    await nextTick();
+
+    const fitModeTabs = wrapper.findAllComponents(UiTabs).find((tab) =>
+      (tab.props('items') as Array<{ key: string }>).some((option) => option.key === 'crop')
+    )!;
+    expect(fitModeTabs.props('modelValue')).toBe(legacyImage ? 'style' : 'crop');
+    fitModeTabs.vm.$emit('update:modelValue', fitMode);
+    await nextTick();
+
+    if (fitMode === 'style') {
+      const data = new Uint8Array([1, 2, 3]);
+      const mimeType = media === 'image' ? 'image/png' : 'video/webm';
+      const fileName = media === 'image' ? 'card.png' : 'card.webm';
+      const file = Object.assign(new File([data], fileName, { type: mimeType }), {
+        arrayBuffer: async () => data.buffer,
+      });
+      wrapper.getComponent(UiFileInput).vm.$emit('change', { target: { files: [file] } });
+      await flushPromises();
+      expect(saveMedia).toHaveBeenCalledExactlyOnceWith({ data, mimeType, fileName });
+
+      const fillMode = wrapper.findAllComponents(UiSelect).find((select) =>
+        (select.props('options') as Array<{ value: string }>).some(
+          (option) => option.value === 'contain'
+        )
+      )!;
+      fillMode.vm.$emit('update:modelValue', 'contain');
+      await nextTick();
+
+      if (media === 'video') {
+        expect(wrapper.get<HTMLVideoElement>('video').element.style.objectFit).toBe('contain');
+      }
+    }
+
+    await wrapper.get('.widget-editor__footer gt-button:last-child').trigger('click');
+    const payload = wrapper.getComponent(WidgetEditor).emitted('confirm')?.[0][0];
+    if (fitMode === 'style') {
+      expect(payload).toHaveProperty(media === 'image' ? 'backgroundImage' : 'backgroundVideo', url);
+    }
+    expect(payload).toMatchObject({
+      backgroundStyle: {
+        themeVariants: {
+          light: {
+            backgroundStyle: {
+              fitMode,
+              backgroundSize: fitMode === 'style' ? 'contain' : 'cover',
+              backgroundPosition: legacyImage ? 'top left' : 'center',
+              backgroundRepeat: legacyImage ? 'repeat' : 'no-repeat',
+            },
+          },
+        },
+      },
     });
     wrapper.unmount();
   });
@@ -288,6 +597,43 @@ describe('plugin home cards', () => {
     wrapper.unmount();
   });
 
+  it('shows only an icon button and its caption for a responsive single-action card', async () => {
+    const card = {
+      ...fixed,
+      contribution: {
+        ...fixed.contribution,
+        layout: 'responsive',
+        actionIconPath: 'M12 2v10',
+        actionLabel: '息屏',
+      },
+    } satisfies HomePluginWidget;
+    const legacyItem: GridItem = {
+      ...item,
+      widgetConfig: { pluginId: 'demo', widgetId: 'a', layout: 'fixed' },
+      colSpan: 1,
+      rowSpan: 1,
+    };
+    const { wrapper, execute, change } = setup(() =>
+      h(PluginWidget, { item: legacyItem, interactive: true })
+    );
+    execute.mockResolvedValue({ accepted: true, result: {} });
+    change([card]);
+    await flushPromises();
+
+    expect(wrapper.find('header').exists()).toBe(false);
+    expect(wrapper.findAll('gt-icon-button')).toHaveLength(1);
+    expect(wrapper.get('[role="status"]').text()).toBe('息屏');
+    expect(wrapper.text()).toBe('息屏');
+    expect(execute).not.toHaveBeenCalled();
+    await wrapper.get('gt-icon-button[aria-label="息屏"]').trigger('click');
+    await flushPromises();
+    expect(execute.mock.calls).toEqual([
+      ['demo', 'a', 'instance', 'action', { colSpan: 1, rowSpan: 1 }],
+    ]);
+    expect(wrapper.text()).toBe('息屏');
+    wrapper.unmount();
+  });
+
   it('does not call commands while previewing', async () => {
     const { wrapper, execute } = setup(() => h(PluginWidget, { item, interactive: false }));
     await flushPromises();
@@ -360,10 +706,9 @@ describe('plugin card integration', () => {
     await flushPromises();
     execute.mockClear();
     const first = wrapper.findAllComponents(PluginWidget)[0];
-    await first
-      .findAll('gt-button')
-      .find((b) => b.text() === '打开')!
-      .trigger('click');
+    const openPage = first.get('gt-icon-button[aria-label="打开插件页面"]');
+    expect(openPage.text()).toBe('');
+    await openPage.trigger('gt-click');
     expect(first.emitted('open')).toHaveLength(1);
     await first.get('gt-icon-button[title="卡片菜单"]').trigger('click');
     expect(first.emitted('menu')).toHaveLength(1);

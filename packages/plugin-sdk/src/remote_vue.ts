@@ -39,6 +39,7 @@ function createSession(transport: RemoteWorkerApi, mount: Mount, forget: () => v
   let timer: ReturnType<typeof setTimeout> | undefined;
   let snapshot = true;
   const pending: RemoteOperation[] = [];
+  const invocations: Extract<RemoteOperation, { op: 'invoke' }>[] = [];
   const writes = new Map<string, number>();
   // Session-local diagnostics stay off the wire and never trigger component updates.
   const stats = { received: 0, committed: 0, dropped: 0, merged: 0, resynced: 0 };
@@ -49,6 +50,7 @@ function createSession(transport: RemoteWorkerApi, mount: Mount, forget: () => v
     pending.length = 0;
     writes.clear();
     snapshot = full;
+    if (full || closed) invocations.length = 0;
   }
 
   function dispose(defer = false) {
@@ -72,7 +74,14 @@ function createSession(transport: RemoteWorkerApi, mount: Mount, forget: () => v
   }
 
   function record(operation: RemoteOperation) {
-    if (closed || snapshot) return;
+    if (closed) return;
+    if (operation.op === 'invoke') {
+      if (!context.visible || !context.interactive || invocations.length >= 16) return false;
+      invocations.push(operation);
+      schedule();
+      return true;
+    }
+    if (snapshot) return;
     if (!context.visible || pending.length >= limits.nodes) {
       reset(true);
     } else if (
@@ -98,7 +107,13 @@ function createSession(transport: RemoteWorkerApi, mount: Mount, forget: () => v
   }
 
   function schedule() {
-    if (closed || !app || !context.visible || timer !== undefined || (!snapshot && !pending.length))
+    if (
+      closed ||
+      !app ||
+      !context.visible ||
+      timer !== undefined ||
+      (!snapshot && !pending.length && !invocations.length)
+    )
       return;
     if (revision - confirmed >= limits.inFlight) return;
     timer = setTimeout(flush, Math.max(0, nextSend - Date.now()));
@@ -108,15 +123,18 @@ function createSession(transport: RemoteWorkerApi, mount: Mount, forget: () => v
     timer = undefined;
     if (closed || !context.visible) return;
     try {
+      const calls = invocations.filter(({ nodeId }) => renderer.has(nodeId));
+      invocations.splice(0, invocations.length, ...calls);
+      if (!snapshot && !pending.length && !calls.length) return;
       const baseRevision = revision++;
       let frame: RemoteFrame = {
         type: 'patch',
         sessionId,
         baseRevision,
         revision,
-        operations: pending.slice(),
+        operations: [...pending, ...calls],
       };
-      if (snapshot || bytes(frame) > limits.patchBytes) {
+      if (snapshot || frame.operations.length > limits.nodes || bytes(frame) > limits.patchBytes) {
         if (baseRevision > 0) stats.resynced++;
         frame = {
           type: 'snapshot',
@@ -127,10 +145,13 @@ function createSession(transport: RemoteWorkerApi, mount: Mount, forget: () => v
         };
         if (bytes(frame) > limits.snapshotBytes)
           throw new Error('Remote widget snapshot too large');
+      } else {
+        invocations.length = 0;
       }
       reset(false);
       nextSend = Date.now() + interval;
       void transport.send(frame).catch(fail);
+      if (invocations.length) schedule();
     } catch (error) {
       fail(error);
     }
@@ -167,6 +188,7 @@ function createSession(transport: RemoteWorkerApi, mount: Mount, forget: () => v
         context.visible = input.visible;
         context.interactive = input.interactive;
         if (!input.visible) reset(true);
+        if (!input.interactive) invocations.length = 0;
         schedule();
         break;
       case 'event':
