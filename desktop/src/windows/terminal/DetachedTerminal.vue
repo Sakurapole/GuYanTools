@@ -377,6 +377,7 @@ onBeforeUnmount(() => {
         :enable-bell="enableBell"
         :enable-sixel="enableSixel"
         :color-scheme-id="colorSchemeId"
+        :surface-mode="appConfigStore.config.appearance.surfaceMode"
         :bg-type="termBgType"
         :bg-color="termBgColor"
         :bg-image="termBgImage"

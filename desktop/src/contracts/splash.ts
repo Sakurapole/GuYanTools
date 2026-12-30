@@ -1,4 +1,4 @@
-import type { AppLanguage, AppTheme } from './app_config';
+import type { AppLanguage, AppSurfaceMode, AppTheme } from './app_config';
 import type {
   PluginStartupAnimationEffect,
   PluginStartupAnimationContribution,
@@ -23,6 +23,7 @@ export interface SplashStartupProgressPayload {
 
 export interface SplashCreateOptions {
   theme: AppTheme;
+  surfaceMode?: AppSurfaceMode;
   language?: AppLanguage;
   animationMode?: SplashAnimationSelectionMode;
   animationId?: string;

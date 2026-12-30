@@ -89,7 +89,9 @@
 <script setup lang="ts">
 import PluginExtensionHost from '@/windows/shared/PluginExtensionHost.vue';
 import { onBeforeUnmount, onMounted, reactive, ref } from 'vue';
-import type { NotificationPayload, NotificationTheme } from '@/contracts/notification';
+import type { NotificationPayload, NotificationSurfaceMode, NotificationTheme } from '@/contracts/notification';
+import { normalizeSurfaceMode } from '@/contracts/app_config';
+import { applyAppSurface } from '@/windows/app_surface';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const ipc = (window as any).ipcRenderer as
@@ -111,13 +113,7 @@ const visible = ref(false);
 const paused = ref(false);
 const duration = ref(5000);
 const theme = ref<NotificationTheme>('dark');
-const surfaceMode = ref<'normal' | 'acrylic'>('normal');
-
-function applySurfaceMode(value: 'normal' | 'acrylic') {
-  const surfaceClass = `surface-${value}`;
-  document.documentElement.classList.remove('surface-normal', 'surface-acrylic');
-  document.documentElement.classList.add(surfaceClass);
-}
+const surfaceMode = ref<NotificationSurfaceMode>('normal');
 
 let autoCloseTimer: ReturnType<typeof setTimeout> | null = null;
 let remainingTime = 0;
@@ -181,8 +177,8 @@ onMounted(() => {
     Object.assign(data, payload);
     duration.value = payload.duration ?? 5000;
     theme.value = payload.theme ?? 'dark';
-    surfaceMode.value = payload.surfaceMode === 'acrylic' ? 'acrylic' : 'normal';
-    applySurfaceMode(surfaceMode.value);
+    surfaceMode.value = normalizeSurfaceMode(payload.surfaceMode);
+    applyAppSurface({ theme: theme.value, surfaceMode: surfaceMode.value });
 
     // 触发入场动画
     requestAnimationFrame(() => {
@@ -194,14 +190,15 @@ onMounted(() => {
 
   const removeAppearanceListener = ipc?.on(
     'notification:appearance',
-    (appearance: { theme?: NotificationTheme; surfaceMode?: 'normal' | 'acrylic' }) => {
+    (appearance: Pick<NotificationPayload, 'theme' | 'surfaceMode'>) => {
       theme.value = appearance.theme === 'dark' ? 'dark' : 'light';
-      surfaceMode.value = appearance.surfaceMode === 'acrylic' ? 'acrylic' : 'normal';
-      applySurfaceMode(surfaceMode.value);
+      surfaceMode.value = normalizeSurfaceMode(appearance.surfaceMode);
+      applyAppSurface({ theme: theme.value, surfaceMode: surfaceMode.value });
     }
   );
   const removeThemeListener = ipc?.on('notification:theme', (nextTheme: NotificationTheme) => {
     theme.value = nextTheme === 'dark' ? 'dark' : 'light';
+    applyAppSurface({ theme: theme.value, surfaceMode: surfaceMode.value });
   });
 
   // cleanup

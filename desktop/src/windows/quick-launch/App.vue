@@ -263,6 +263,7 @@ import PluginArguments from './PluginArguments.vue';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRaw, watch } from 'vue';
 import type { CSSProperties } from 'vue';
 import { createDefaultAppConfig, type AppConfig } from '@/contracts/app_config';
+import { applyAppSurface } from '@/windows/app_surface';
 import { resolveThemeBackground } from '@/contracts/background';
 import {
   QUICK_LAUNCH_PROVIDER_DISPLAY_ORDER,
@@ -282,9 +283,7 @@ import UiScrollbar from '@/windows/main/components/ui/UiScrollbar.vue';
 const appIconUrl = new URL('../../assets/icons/icon_64.png', import.meta.url).href;
 
 function applySurfaceMode(config: AppConfig) {
-  const root = document.documentElement;
-  root.classList.remove('light', 'dark', 'surface-normal', 'surface-acrylic');
-  root.classList.add(config.appearance.theme, `surface-${config.appearance.surfaceMode}`);
+  applyAppSurface(config.appearance);
 }
 
 const PROVIDER_FILTER_OPTIONS: Array<{
@@ -419,7 +418,9 @@ const selectedProviderFilters = ref<QuickLaunchProviderId[]>([]);
 const inputRef = ref<HTMLInputElement | null>(null);
 const resultButtonRefs = ref<Array<HTMLElement | null>>([]);
 const resultsScrollbarRef = ref<InstanceType<typeof UiScrollbar> | null>(null);
-const appConfig = ref<AppConfig>(createDefaultAppConfig());
+const initialConfig = createDefaultAppConfig();
+const defaultLaunchColors = initialConfig.features.quickLaunch;
+const appConfig = ref<AppConfig>(initialConfig);
 const api = computed(() => window.quickLaunchApi);
 const selectedProviderFilterOptions = computed(() =>
   selectedProviderFilters.value
@@ -594,6 +595,7 @@ const quickLaunchPanelStyle = computed<CSSProperties>(() => {
   const textColor = activeQuickLaunchBackground.value.backgroundStyle?.textColor;
   const config = quickLaunchConfig.value;
   const selectionOpacity = clampUnit(config.selectionOpacity, 0.14);
+  const glass = appConfig.value.appearance.surfaceMode === 'liquid-glass';
   const style: CSSProperties & Record<string, string> = {
     '--quick-launch-window-opacity': String(clampUnit(config.windowOpacity, 0.96, 0.2)),
     '--quick-launch-window-opacity-percent': toPercent(clampUnit(config.windowOpacity, 0.96, 0.2)),
@@ -601,8 +603,14 @@ const quickLaunchPanelStyle = computed<CSSProperties>(() => {
     '--quick-launch-selection-bg-opacity': toPercent(selectionOpacity),
     '--quick-launch-selection-border-opacity': toPercent(Math.min(1, selectionOpacity + 0.12)),
     '--quick-launch-selection-chip-opacity': toPercent(Math.min(1, selectionOpacity + 0.06)),
-    '--quick-launch-result-title-color': config.resultTitleColor || textColor || '#17202b',
-    '--quick-launch-result-subtitle-color': config.resultSubtitleColor || '#667385',
+    '--quick-launch-result-title-color':
+      glass && config.resultTitleColor === defaultLaunchColors.resultTitleColor
+        ? textColor || 'var(--ui-text-primary)'
+        : config.resultTitleColor || textColor || defaultLaunchColors.resultTitleColor,
+    '--quick-launch-result-subtitle-color':
+      glass && config.resultSubtitleColor === defaultLaunchColors.resultSubtitleColor
+        ? 'var(--ui-text-secondary)'
+        : config.resultSubtitleColor || defaultLaunchColors.resultSubtitleColor,
   };
 
   if (textColor) {
@@ -2003,6 +2011,36 @@ function formatError(error: unknown) {
   transform-origin: top center;
   transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
   will-change: transform;
+}
+
+html.surface-liquid-glass .quick-launch-panel {
+  --quick-launch-text-color: var(--ui-text-primary);
+  border-color: var(--ui-liquid-reflection);
+  border-radius: var(--ui-radius-lg);
+  background-image: var(--ui-liquid-sheen);
+  box-shadow: var(--ui-panel-shadow);
+  backdrop-filter: var(--ui-liquid-overlay-filter);
+
+  .quick-launch-search,
+  .quick-launch-results-scrollbar,
+  .quick-launch-progress,
+  .quick-launch-everything-prompt {
+    background: color-mix(
+      in srgb,
+      var(--ui-surface-panel-muted) var(--quick-launch-window-opacity-percent, 96%),
+      transparent
+    );
+  }
+
+  .quick-launch-search__input::placeholder,
+  .quick-launch-empty {
+    color: var(--ui-text-muted);
+  }
+
+  .quick-launch-result__provider {
+    background: var(--ui-surface-glass-strong);
+    color: var(--ui-text-secondary);
+  }
 }
 
 .quick-launch-shell--visible {

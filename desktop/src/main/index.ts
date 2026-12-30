@@ -261,6 +261,7 @@ class App {
         await this.splashWindowCreator.create(
           {
             theme: startupTheme,
+            surfaceMode: startupSurfaceMode,
             language: startupLanguage,
             animationMode: startupSplashAnimationMode,
             animationId: startupSplashAnimationId,

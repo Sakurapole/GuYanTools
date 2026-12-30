@@ -45,6 +45,8 @@ async function bootstrap() {
     i18n.global.locale.value = language;
   });
   appConfigStore.hydrate(initialConfig);
+  const offConfig = window.appConfigApi?.onDidChange(appConfigStore.hydrate);
+  if (offConfig) window.addEventListener('pagehide', offConfig, { once: true });
   await appConfigStore.loadLocalFonts();
 
   await router.isReady();

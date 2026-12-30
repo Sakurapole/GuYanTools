@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+import { applyAppSurface } from '@/windows/app_surface';
 import { computed, onBeforeUnmount, onMounted, ref, watchPostEffect } from 'vue';
 import { UiButton, UiCheckbox, UiIconButton } from '@guyantools/ui-vue';
 import type { ScreenRecordingSetup } from '@/contracts/screen_recording';
@@ -37,6 +38,7 @@ const action = computed(
 let session: RegionRecorder | undefined;
 let clock: number | undefined;
 let unsubscribe: (() => void) | undefined;
+let unsubscribeAppearance: (() => void) | undefined;
 let closed = false;
 
 // The controls only exist after setup has rendered, including on retry.
@@ -147,10 +149,12 @@ function sizePreview() {
 }
 
 function dispose() {
+  if (closed) return;
   closed = true;
   window.clearInterval(clock);
   session?.dispose();
   unsubscribe?.();
+  unsubscribeAppearance?.();
   if (playback.value) URL.revokeObjectURL(playback.value);
 }
 
@@ -164,8 +168,17 @@ onMounted(async () => {
     interrupt(reason);
     if (phase.value === 'idle') message.value = reason;
   });
-  setup.value = await window.screenRecording.setup();
-  document.documentElement.classList.add(setup.value.theme);
+  let appearanceUpdated = false;
+  unsubscribeAppearance = window.screenRecording.onAppearanceChanged((appearance) => {
+    appearanceUpdated = true;
+    applyAppSurface(appearance);
+  });
+  const initial = await window.screenRecording.setup();
+  if (closed) return;
+  setup.value = initial;
+  if (!appearanceUpdated) {
+    applyAppSurface({ theme: initial.theme, surfaceMode: initial.surfaceMode ?? 'normal' });
+  }
 });
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKey);

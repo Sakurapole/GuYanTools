@@ -6,6 +6,7 @@ import UiIconButton from '@/windows/main/components/ui/UiIconButton.vue';
 import UiPersonalizationConfig from '@/windows/main/components/ui/UiPersonalizationConfig.vue';
 import UiTagChip from '@/windows/main/components/ui/UiTagChip.vue';
 import type { AppConfig } from '@/contracts/app_config';
+import { applyAppSurface } from '@/windows/app_surface';
 import {
   createDefaultAppConfig,
   createDefaultKnowledgeQuickNoteWindowConfig,
@@ -83,6 +84,9 @@ const backgroundStyle = computed<CSSProperties>(() => {
     result.backgroundRepeat = style.backgroundRepeat || 'no-repeat';
   } else if (background.type === 'color' && background.color) {
     result.background = background.color;
+  } else if (appConfig.value.appearance.surfaceMode === 'liquid-glass') {
+    result.background =
+      'var(--ui-liquid-sheen), linear-gradient(160deg, color-mix(in srgb, var(--note-color-strong) 24%, var(--ui-surface-dialog)), var(--ui-surface-dialog))';
   } else {
     result.background =
       'linear-gradient(180deg, color-mix(in srgb, var(--note-color) 82%, var(--ui-surface-panel)) 0%, var(--ui-surface-panel) 100%)';
@@ -135,15 +139,7 @@ onBeforeUnmount(() => {
 
 function applyTheme(config: AppConfig) {
   appConfig.value = config;
-  const surfaceClass = `surface-${config.appearance.surfaceMode}`;
-  document.documentElement.classList.toggle('dark', config.appearance.theme === 'dark');
-  document.documentElement.classList.toggle('light', config.appearance.theme !== 'dark');
-  document.documentElement.classList.remove('surface-normal', 'surface-acrylic');
-  document.documentElement.classList.add(surfaceClass);
-  document.body.classList.toggle('dark', config.appearance.theme === 'dark');
-  document.body.classList.toggle('light', config.appearance.theme !== 'dark');
-  document.body.classList.remove('surface-normal', 'surface-acrylic');
-  document.body.classList.add(surfaceClass);
+  applyAppSurface(config.appearance);
 }
 
 async function applyInitialTheme() {
@@ -749,6 +745,18 @@ function closeWindow() {
   box-shadow:
     0 2px 8px rgba(15, 23, 42, 0.08),
     0 8px 18px rgba(15, 23, 42, 0.1);
+}
+
+html.surface-liquid-glass {
+  .quick-note-background:not(.quick-note-background--video) {
+    box-shadow: var(--ui-panel-shadow);
+    backdrop-filter: var(--ui-liquid-overlay-filter);
+  }
+
+  .quick-note-editor__title::placeholder,
+  .quick-note-editor__body::placeholder {
+    color: var(--ui-text-muted);
+  }
 }
 
 .quick-note-background--video {

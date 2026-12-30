@@ -1,5 +1,6 @@
 <script lang="ts" setup>
 import type { AppConfig } from '@/contracts/app_config';
+import { applyAppSurface } from '@/windows/app_surface';
 import type { MultiDeviceClipboardItem } from '@/contracts/multi_device_clipboard';
 import UiIconButton from '@/windows/main/components/ui/UiIconButton.vue';
 import UiInput from '@/windows/main/components/ui/UiInput.vue';
@@ -103,9 +104,7 @@ function formatSize(bytes: number) {
 }
 
 function applyTheme(config: AppConfig) {
-  const root = document.documentElement;
-  root.classList.remove('light', 'dark', 'surface-normal', 'surface-acrylic');
-  root.classList.add(config.appearance.theme, `surface-${config.appearance.surfaceMode}`);
+  applyAppSurface(config.appearance);
 }
 
 function closeWindow() {

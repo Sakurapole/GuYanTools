@@ -1,5 +1,6 @@
 <script lang="ts" setup>
 import type { AppConfig } from '@/contracts/app_config';
+import { applyAppSurface } from '@/windows/app_surface';
 import type {
   MultiDeviceClipboardDeviceStatus,
   MultiDeviceClipboardEvent,
@@ -272,9 +273,7 @@ function lastSeenLabel(device: MultiDeviceClipboardDeviceStatus) {
 }
 
 function applyTheme(config: AppConfig) {
-  const root = document.documentElement;
-  root.classList.remove('light', 'dark', 'surface-normal', 'surface-acrylic');
-  root.classList.add(config.appearance.theme, `surface-${config.appearance.surfaceMode}`);
+  applyAppSurface(config.appearance);
 }
 
 onMounted(() => {
@@ -694,7 +693,8 @@ body,
   --clipboard-surface-muted: var(--theme-surface-muted);
 }
 
-:global(.surface-acrylic) {
+:global(.surface-acrylic),
+:global(.surface-liquid-glass) {
   --clipboard-surface: var(--ui-surface-panel);
   --clipboard-surface-muted: var(--ui-surface-panel-muted);
 }

@@ -1,4 +1,4 @@
-import type { AppTheme } from './app_config';
+import type { AppAppearanceConfig, AppSurfaceMode, AppTheme } from './app_config';
 import type { ScreenshotRect } from './screenshot';
 
 export const SCREEN_RECORDING_CHANNELS = {
@@ -14,6 +14,7 @@ export interface ScreenRecordingSetup {
   displayWidth: number;
   displayHeight: number;
   theme: AppTheme;
+  surfaceMode?: AppSurfaceMode;
   canSave: boolean;
 }
 
@@ -22,4 +23,7 @@ export interface ScreenRecordingApi {
   toolbarReady(): void;
   preview(): Promise<void>;
   onDisplayChanged(listener: () => void): () => void;
+  onAppearanceChanged(
+    listener: (appearance: Pick<AppAppearanceConfig, 'theme' | 'surfaceMode'>) => void
+  ): () => void;
 }

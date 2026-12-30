@@ -196,7 +196,7 @@ export class NativeScreenshotHost {
 
   async record(
     input: NativeScreenshotRecordInput,
-    options: Pick<ScreenRecordingSetup, 'theme' | 'canSave'>
+    options: Pick<ScreenRecordingSetup, 'theme' | 'surfaceMode' | 'canSave'>
   ) {
     const session = this.getSession(input.sessionId);
     const asset = this.getAsset(session, input.assetId);

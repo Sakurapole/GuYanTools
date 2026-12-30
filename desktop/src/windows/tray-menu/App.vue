@@ -2,6 +2,7 @@
 import PluginExtensionHost from '@/windows/shared/PluginExtensionHost.vue';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
 import type { AppConfig } from '@/contracts/app_config';
+import { applyAppSurface } from '@/windows/app_surface';
 import { SYSTEM_FONT_OPTION_VALUE, SYSTEM_FONT_STACK } from '@/contracts/app_config';
 import type { PluginContributionsSummary } from '@/contracts/plugin_host';
 import type { PluginTrayNode } from '@guyantools/plugin-sdk';
@@ -96,8 +97,7 @@ function buildFontFamilyValue(fontFamily: string) {
 
 function applyRuntimeConfig(config: AppConfig) {
   const root = document.documentElement;
-  root.classList.remove('light', 'dark', 'surface-normal', 'surface-acrylic');
-  root.classList.add(config.appearance.theme, `surface-${config.appearance.surfaceMode}`);
+  applyAppSurface(config.appearance);
   root.style.fontSize = `${config.appearance.baseFontSize}px`;
   root.style.setProperty('--app-font-family', buildFontFamilyValue(config.appearance.fontFamily));
 }

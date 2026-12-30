@@ -139,7 +139,7 @@ describe('first splash navigation', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true }));
     const splash = createSplash();
     await splash.create(
-      { theme: 'light', language: 'en', animationMode: 'specific', animationId: 'builtin.aurora' },
+      { theme: 'light', surfaceMode: 'liquid-glass', language: 'en', animationMode: 'specific', animationId: 'builtin.aurora' },
       owner(),
       [plugin]
     );
@@ -147,6 +147,7 @@ describe('first splash navigation', () => {
     expect(trace.loads[0].pathname).toBe('/splash.html');
     expect(trace.loads[0].searchParams.get('lang')).toBe('en');
     expect(trace.loads[0].searchParams.get('animationId')).toBe('builtin.aurora');
+    expect(trace.loads[0].searchParams.get('surfaceMode')).toBe('liquid-glass');
     await splash.close();
   });
 

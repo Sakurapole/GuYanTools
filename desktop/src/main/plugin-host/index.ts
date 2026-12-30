@@ -1745,8 +1745,10 @@ export class PluginHost {
         return this.nativeScreenshotHost.capture(payload as NativeScreenshotCaptureInput);
       case NATIVE_SCREENSHOT_CHANNELS.record: {
         const { approvedPermissions } = this.screenshotPlugin();
+        const { theme, surfaceMode } = appConfigManager.getCachedConfig().appearance;
         return this.nativeScreenshotHost.record(payload as NativeScreenshotRecordInput, {
-          theme: appConfigManager.getCachedConfig().appearance.theme,
+          theme,
+          surfaceMode,
           canSave:
             approvedPermissions.includes('files.write') &&
             approvedPermissions.includes('system.dialog'),

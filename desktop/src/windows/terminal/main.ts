@@ -30,6 +30,8 @@ async function bootstrap() {
   // Hydrate app config so theme variables and terminal settings are available
   const appConfigStore = useAppConfigStore(pinia);
   appConfigStore.hydrate(initialConfig);
+  const offConfig = window.appConfigApi?.onDidChange(appConfigStore.hydrate);
+  if (offConfig) window.addEventListener('pagehide', offConfig, { once: true });
   await appConfigStore.loadLocalFonts();
 
   app.mount('#guyan-tools-terminal-window');

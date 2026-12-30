@@ -1,7 +1,7 @@
 import { app, BrowserWindow, ipcMain } from 'electron';
 import path from 'path';
 import { pathToFileURL } from 'node:url';
-import type { AppLanguage, AppTheme } from '@/contracts/app_config';
+import type { AppLanguage, AppSurfaceMode, AppTheme } from '@/contracts/app_config';
 import type {
   SplashAnimationCatalogPayload,
   SplashAnimationDescriptor,
@@ -80,7 +80,8 @@ export default () => {
     parent: BrowserWindow,
     theme: AppTheme,
     language: AppLanguage,
-    animationId: string
+    animationId: string,
+    surfaceMode: AppSurfaceMode
   ) => {
     const win = new BrowserWindow({
       ...createSplashWindowOptions(theme, parent),
@@ -88,6 +89,7 @@ export default () => {
     });
     const query = {
       theme,
+      surfaceMode,
       version: app.getVersion(),
       lang: language,
       animationMode: 'specific',
@@ -122,6 +124,7 @@ export default () => {
     unbindOwnerBounds = null;
     const {
       theme,
+      surfaceMode = 'normal',
       language = 'zh',
       animationMode = 'random',
       animationId,
@@ -150,7 +153,7 @@ export default () => {
     if (!win) {
       const builtinId = selected.source === 'builtin' ? selected.id : 'builtin.voxel';
       animationCatalog.animationId = builtinId;
-      win = await loadBuiltin(parentWindow, theme, language, builtinId);
+      win = await loadBuiltin(parentWindow, theme, language, builtinId, surfaceMode);
     }
     splashWindow = win;
     win.once('closed', clearExitFadeTimer);
