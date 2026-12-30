@@ -8,15 +8,55 @@
   flex: 0 0 $topbar-height;
   background-color: var(--topbar-bg-color);
   border-bottom: var(--ui-border-width-thin) solid var(--ui-border-accent);
-  backdrop-filter: var(--ui-backdrop-blur-md);
+  backdrop-filter: var(--ui-acrylic-filter);
+  -webkit-backdrop-filter: var(--ui-acrylic-filter);
   box-sizing: border-box;
   transition: background-color 0.4s ease;
+  app-region: drag;
+  -webkit-app-region: drag;
+  user-select: none;
+}
+
+.surface-acrylic #topbar-container {
+  background: linear-gradient(
+    105deg,
+    color-mix(in srgb, var(--primary-color) 16%, transparent),
+    transparent 40%,
+    color-mix(in srgb, #a78bfa 12%, transparent)
+  );
+  border-bottom-color: color-mix(in srgb, var(--primary-color) 28%, var(--ui-border-subtle));
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, white 18%, transparent),
+    0 8px 24px color-mix(in srgb, #0f172a 10%, transparent);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+#topbar-container.topbar--acrylic-overlay {
+  background: color-mix(in srgb, var(--theme-surface) 64%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--theme-border) 90%, rgba(255, 255, 255, 0.22));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 12px 32px rgba(15, 23, 42, 0.18);
+  backdrop-filter: blur(24px) saturate(155%);
+  -webkit-backdrop-filter: blur(24px) saturate(155%);
+}
+
+html.dark #topbar-container.topbar--acrylic-overlay {
+  background: color-mix(in srgb, var(--theme-surface) 56%, transparent);
+  border-bottom-color: rgba(255, 255, 255, 0.12);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 14px 36px rgba(0, 0, 0, 0.36);
 }
 
 .window-title-container {
   @include layout.flex-row($justify-content: space-between, $align-items: center);
   padding-left: 20px;
   height: 100%;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
 
   & .window-title {
     font-size: 20px;
@@ -26,6 +66,9 @@
   }
 
   & .window-subtitle {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
     font-size: 16px;
     color: var(--sub-title-text-color);
     user-select: none;
@@ -42,7 +85,6 @@
   min-width: 160px;
   flex: 0 0 auto;
   box-sizing: border-box;
-  -webkit-app-region: no-drag;
 
   > .home-profile-switcher,
   > .home-profile-switcher > .home-profile-switcher__trigger {
@@ -62,6 +104,7 @@
   display: flex;
   align-items: stretch;
   height: 100%;
+  app-region: no-drag;
   -webkit-app-region: no-drag;
 }
 
@@ -78,7 +121,7 @@
   border-top: 0;
   border-bottom: 0;
   border-radius: 0;
-  background: color-mix(in srgb, var(--ui-surface-glass-strong) 80%, transparent);
+  background: var(--ui-topbar-control-bg);
   color: var(--ui-text-primary);
   font: inherit;
   font-size: 13px;
@@ -113,9 +156,37 @@
 
   &:hover,
   &.active {
-    background: var(--ui-surface-glass-strong);
+    background: var(--ui-topbar-control-hover-bg);
     border-color: var(--ui-border-accent);
     box-shadow: var(--ui-shadow-sm);
+  }
+}
+
+.surface-acrylic {
+  .application-func-container > .home-profile-switcher,
+  .application-func-container > .home-profile-switcher > .home-profile-switcher__trigger {
+    height: 100%;
+    min-height: 0;
+    align-self: stretch;
+  }
+
+  .home-profile-switcher__trigger,
+  .home-profile-switcher__trigger.hydrated {
+    min-height: 0;
+    height: 100%;
+    border: 0;
+    border-left: 1px solid var(--ui-border-subtle);
+    border-right: 1px solid var(--ui-border-subtle);
+    border-radius: 0;
+    background: color-mix(in srgb, var(--theme-surface) 18%, transparent);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, white 18%, transparent);
+
+    &:hover,
+    &.active {
+      background: color-mix(in srgb, var(--primary-color) 16%, transparent);
+      border-color: var(--ui-border-accent);
+      box-shadow: 0 6px 18px color-mix(in srgb, var(--primary-color) 12%, transparent);
+    }
   }
 }
 
@@ -161,7 +232,6 @@
   padding: 12px;
   border: var(--ui-border-width-thin) solid var(--ui-border-subtle);
   border-radius: 0;
-  background: var(--ui-surface-glass-strong);
   box-shadow: var(--ui-shadow-xl);
   color: var(--ui-text-primary);
   -webkit-app-region: no-drag;
@@ -448,15 +518,23 @@
   height: 100%;
   min-height: 0;
   align-self: stretch;
+  app-region: drag;
   -webkit-app-region: drag;
+  user-select: none;
 }
 
 .window-btn-group {
   @include layout.flex-row($justify-content: flex-end, $align-items: stretch);
   height: 100%;
+  app-region: no-drag;
   -webkit-app-region: no-drag;
 
   & gt-icon-button.theme-btn,
+  & gt-icon-button.plugin-app-menu__trigger,
+  & gt-icon-button.home-locate-btn,
+  & gt-icon-button.home-btn,
+  & gt-icon-button.plugin-devtools-btn,
+  & gt-icon-button.main-inspector-btn,
   & gt-icon-button.workspace-detach-topbar-btn,
   & gt-icon-button.task-switcher__trigger,
   & gt-icon-button.task-manager-btn,
@@ -464,6 +542,11 @@
   & gt-icon-button.max-btn,
   & gt-icon-button.close-btn,
   & .theme-btn,
+  & .plugin-app-menu__trigger,
+  & .home-locate-btn,
+  & .home-btn,
+  & .plugin-devtools-btn,
+  & .main-inspector-btn,
   & .workspace-detach-topbar-btn,
   & .task-switcher__trigger,
   & .task-manager-btn,
@@ -491,6 +574,22 @@
     &:hover {
       background-color: var(--bar-btn-hover-bg-color);
     }
+  }
+}
+
+@media (max-width: 560px) {
+  #topbar-container .window-title-container {
+    padding-left: 12px;
+    > :not(.window-subtitle) {
+      display: none !important;
+    }
+    .window-subtitle {
+      font-size: 14px;
+    }
+  }
+  #topbar-container .window-btn-group gt-icon-button {
+    width: 32px !important;
+    min-width: 0;
   }
 }
 

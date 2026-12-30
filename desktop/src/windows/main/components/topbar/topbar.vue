@@ -8,6 +8,7 @@ import {
   notifyWarning,
 } from '@/windows/main/composables/useInAppNotification';
 import { useGlobalStore } from '@/windows/main/stores/global_store';
+import { homeCardLocator } from '../../composables/useHomeLocator';
 import { useHomeProfileStore } from '@/windows/main/stores/home_profile_store';
 import { computed, nextTick, onMounted, onUnmounted, ref, watch, type CSSProperties } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -16,12 +17,18 @@ import Spacer from '../Spacer.vue';
 import TaskSwitcher from '../taskswitcher/TaskSwitcher.vue';
 import { useBarStore } from '../../stores/bar_store';
 import { useAppConfigStore } from '../../stores/app_config_store';
-import { getSnapshotsForOverlay, captureMissingPageSnapshot } from '../../composables/useTabSnapshot';
+import {
+  getSnapshotsForOverlay,
+  captureMissingPageSnapshot,
+} from '../../composables/useTabSnapshot';
 import type { HostOverlayState, HostOverlayTaskSnapshot } from '@/contracts/host_overlay';
+import type { DevInspectorStatus } from '@/contracts/dev_inspector';
+import type { PluginDevToolsPoint } from '@/contracts/plugin_host';
 import UiButton from '../ui/UiButton.vue';
 import UiIconButton from '../ui/UiIconButton.vue';
 import UiInput from '../ui/UiInput.vue';
 import PluginAppMenu from './PluginAppMenu.vue';
+import { resolvePluginPageIdentity } from '../../pages/Plugins/plugin_runtime_identity';
 
 const { ipcRenderer } = window;
 const globalStore = useGlobalStore();
@@ -36,10 +43,12 @@ const props = withDefaults(
   defineProps<{
     canDetachCurrentPage?: boolean;
     detachedPageTitle?: string;
+    acrylicOverlay?: boolean;
   }>(),
   {
     canDetachCurrentPage: false,
     detachedPageTitle: '',
+    acrylicOverlay: false,
   }
 );
 const emit = defineEmits<{
@@ -80,8 +89,9 @@ function createTaskSnapshot(): HostOverlayTaskSnapshot {
 }
 
 function createOverlayAppearance() {
-  const { theme, fontFamily, codeFontFamily, baseFontSize } = appConfigStore.config.appearance;
-  return { theme, fontFamily, codeFontFamily, baseFontSize };
+  const { theme, surfaceMode, fontFamily, codeFontFamily, baseFontSize } =
+    appConfigStore.config.appearance;
+  return { theme, surfaceMode, fontFamily, codeFontFamily, baseFontSize };
 }
 
 function publishTaskSnapshot() {
@@ -140,7 +150,9 @@ async function openTaskManagerOverlay() {
   });
 }
 
-async function handleHostOverlayAction(action: import('@/contracts/host_overlay').HostOverlayAction) {
+async function handleHostOverlayAction(
+  action: import('@/contracts/host_overlay').HostOverlayAction
+) {
   if (action.type === 'activate-tab') {
     barStore.activateTabByUrl(action.url);
     await router.push(action.url);
@@ -149,7 +161,6 @@ async function handleHostOverlayAction(action: import('@/contracts/host_overlay'
   const fallbackUrl = barStore.closeTaskTab(action.tabId);
   if (fallbackUrl) await router.push(fallbackUrl);
 }
-
 
 const topbarStyle = computed(() => {
   if (!topbarColor.value) return {};
@@ -167,14 +178,61 @@ const showHomeProfileSwitcher = computed(() => route.path === '/home');
 const detachButtonTitle = computed(() =>
   props.detachedPageTitle ? `将${props.detachedPageTitle}分离为独立窗口` : '分离为独立窗口'
 );
+const pluginPage = computed(() => resolvePluginPageIdentity(route));
 const showPluginDevTools = computed(() =>
-  Boolean(route.meta.pluginId && route.meta.pageId && route.meta.showDevToolsButton === true)
+  Boolean(pluginPage.value.pluginId && pluginPage.value.pageId)
 );
+function pluginInspectPoint(pluginId: string, pageId: string): PluginDevToolsPoint | undefined {
+  const page = document.querySelector<HTMLElement>(
+    `.plugin-runtime-page[data-plugin-id="${CSS.escape(pluginId)}"][data-plugin-page-id="${CSS.escape(pageId)}"]`
+  );
+  const surface = page?.querySelector('.remote-plugin-page__surface') ?? page;
+  if (!surface) return;
+
+  const rect = surface.getBoundingClientRect();
+  const left = Math.max(0, rect.left);
+  const top = Math.max(0, rect.top);
+  const right = Math.min(window.innerWidth, rect.right);
+  const bottom = Math.min(window.innerHeight, rect.bottom);
+  if (right <= left || bottom <= top) return;
+
+  return [0.5, 0.25, 0.75]
+    .map((fraction) => ({
+      x: Math.floor(left + (right - left) * fraction),
+      y: Math.floor(top + (bottom - top) * fraction),
+    }))
+    .find(({ x, y }) => surface.contains(document.elementFromPoint(x, y)));
+}
+
 async function openPluginDevTools() {
+  const { pluginId, pageId } = pluginPage.value;
+  if (!pluginId || !pageId) return;
   try {
-    await window.pluginHostApi.openDevTools(String(route.meta.pluginId), String(route.meta.pageId));
+    await window.pluginHostApi.openDevTools(pluginId, pageId, pluginInspectPoint(pluginId, pageId));
   } catch (error) {
     notifyError(error, '插件 DevTools 打开失败');
+  }
+}
+
+const isDevMode = import.meta.env.DEV;
+const devInspectorStatus = ref<DevInspectorStatus | null>(null);
+let removeDevInspectorStatus: (() => void) | undefined;
+const showMainInspectorButton = computed(
+  () => isDevMode && Boolean(devInspectorStatus.value?.available)
+);
+const mainInspectorOpen = computed(() => Boolean(devInspectorStatus.value?.windowOpen));
+const mainInspectorButtonTitle = computed(() =>
+  mainInspectorOpen.value
+    ? '聚焦主进程 Inspector（控制台 / 网络）'
+    : '打开主进程 Inspector（控制台 / 网络）'
+);
+
+async function openMainInspector() {
+  if (!window.devInspectorApi) return;
+  try {
+    devInspectorStatus.value = await window.devInspectorApi.openMainInspector();
+  } catch (error) {
+    notifyError(error, '主进程 Inspector 打开失败');
   }
 }
 
@@ -364,6 +422,17 @@ onMounted(() => {
   removeHostOverlayAction = window.hostOverlayApi?.onAction((action) => {
     void handleHostOverlayAction(action);
   });
+  if (isDevMode && window.devInspectorApi) {
+    removeDevInspectorStatus = window.devInspectorApi.onStatusChanged((status) => {
+      devInspectorStatus.value = status;
+    });
+    void window.devInspectorApi
+      .getStatus()
+      .then((status) => {
+        devInspectorStatus.value = status;
+      })
+      .catch(() => {});
+  }
   window.addEventListener('pointerdown', handleDocumentPointerDown, true);
   window.addEventListener('keydown', handleWindowKeydown);
   window.addEventListener('resize', handleWindowResize);
@@ -372,6 +441,7 @@ onMounted(() => {
 onUnmounted(() => {
   removeHostOverlayState?.();
   removeHostOverlayAction?.();
+  removeDevInspectorStatus?.();
   window.removeEventListener('pointerdown', handleDocumentPointerDown, true);
   window.removeEventListener('keydown', handleWindowKeydown);
   window.removeEventListener('resize', handleWindowResize);
@@ -395,6 +465,7 @@ watch(
     () => [...barStore.activationHistory],
     () => route.fullPath,
     () => appConfigStore.config.appearance.theme,
+    () => appConfigStore.config.appearance.surfaceMode,
   ],
   () => {
     if (currentHostOverlayKind.value === 'task-switcher') publishTaskSnapshot();
@@ -427,7 +498,11 @@ watch(
 </script>
 
 <template>
-  <div id="topbar-container" :style="topbarStyle">
+  <div
+    id="topbar-container"
+    :class="{ 'topbar--acrylic-overlay': props.acrylicOverlay }"
+    :style="topbarStyle"
+  >
     <div class="window-title-container">
       <div class="window-title">GuYanTools</div>
       <Spacer :size="6" direction="horizontal" type="divider" />
@@ -480,7 +555,7 @@ watch(
           <div
             v-if="profilePanelOpen"
             ref="profilePanelSurfaceRef"
-            class="home-profile-panel"
+            class="home-profile-panel ui-acrylic-surface"
             :style="profilePanelStyle"
             role="menu"
           >
@@ -638,6 +713,44 @@ watch(
         :overlay-open="pluginAppMenuOverlayOpen"
         @open-host-overlay="openPluginAppMenuOverlay"
       />
+      <UiIconButton
+        v-if="showHomeProfileSwitcher"
+        class="home-locate-btn"
+        variant="ghost"
+        size="lg"
+        shape="square"
+        title="定位到卡片最多的区域"
+        aria-label="定位到卡片最多的区域"
+        :disabled="!homeCardLocator"
+        @click="homeCardLocator?.()"
+      >
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <g stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+            <circle cx="12" cy="12" r="7.5" />
+            <path d="M12 2v4m0 12v4M2 12h4m12 0h4" />
+          </g>
+          <circle cx="12" cy="12" r="2.5" fill="currentColor" />
+        </svg>
+      </UiIconButton>
+      <UiIconButton
+        class="home-btn"
+        variant="ghost"
+        size="lg"
+        shape="square"
+        title="返回首页"
+        aria-label="返回首页"
+        @click="router.push({ name: 'Home' })"
+      >
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path
+            d="m3 10 9-7 9 7v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM9 21v-7h6v7"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </svg>
+      </UiIconButton>
       <TaskSwitcher
         :host-overlay="true"
         :host-overlay-open="taskSwitcherOverlayOpen"
@@ -645,6 +758,7 @@ watch(
       />
       <UiIconButton
         v-if="showPluginDevTools"
+        class="plugin-devtools-btn"
         variant="ghost"
         size="lg"
         shape="square"
@@ -655,6 +769,36 @@ watch(
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
           <path
             d="m8 7-5 5 5 5m8-10 5 5-5 5m-3-12-2 14"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </svg>
+      </UiIconButton>
+      <UiIconButton
+        v-if="showMainInspectorButton"
+        class="main-inspector-btn"
+        variant="ghost"
+        size="lg"
+        shape="square"
+        :active="mainInspectorOpen"
+        :title="mainInspectorButtonTitle"
+        :aria-label="mainInspectorButtonTitle"
+        @click="openMainInspector"
+      >
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <rect
+            x="3"
+            y="4"
+            width="18"
+            height="16"
+            rx="2.5"
+            stroke="currentColor"
+            stroke-width="1.6"
+          />
+          <path
+            d="m7.5 10 3 2.5-3 2.5M12.5 15h4"
             stroke="currentColor"
             stroke-width="1.6"
             stroke-linecap="round"

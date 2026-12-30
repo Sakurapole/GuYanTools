@@ -6,11 +6,13 @@ import { dbManager } from '@/core/database';
 import { APP_CONFIG_FILE } from '../constants/paths';
 import type {
   AppAppearanceConfig,
+  AppCardPlacement,
   AppConfig,
   AppConfigPatch,
   AppFeaturesConfig,
   AppKnowledgeFeatureConfig,
   AppKnowledgeQuickNoteWindowConfig,
+  AppMusicConfig,
   AppPluginsConfig,
   AppSettingsFeatureConfig,
   AppSettingsTabId,
@@ -23,24 +25,7 @@ import type {
 } from '@/contracts/app_config';
 import type { AndroidInputConfig, AndroidInputPlacement } from '@/contracts/android-tools';
 import type { QuickLaunchFeatureConfig, QuickLaunchProviderId } from '@/contracts/quick_launch';
-import type {
-  AiAgentFeatureConfig,
-  AiAgentMode,
-  AiAssistantConfig,
-  AiAssistantKnowledgeMode,
-  AiAssistantMcpMode,
-  AiAssistantToolCallMode,
-  AiChatBackgroundConfig,
-  AiGeneralAgentTemplate,
-  AiMcpEnvironmentVariable,
-  AiMcpServerConfig,
-  AiMcpTransport,
-  AiModelConfig,
-  AiProviderConfig,
-  AiProviderKind,
-  AiReasoningEffort,
-} from '@/contracts/ai';
-import type { BackgroundStyleConfig, BackgroundType } from '@/contracts/background';
+import type { BackgroundStyleConfig } from '@/contracts/background';
 import type {
   LocalTerminalProfileConfig,
   TerminalBackgroundConfig,
@@ -48,15 +33,16 @@ import type {
 } from '@/contracts/terminal';
 import type { AppWebConfig, ChromeExtensionRecord, WebScriptRule } from '@/contracts/webview';
 import {
-  createDefaultAiAgentFeatureConfig,
   createDefaultAndroidInputConfig,
   createDefaultAppConfig,
   createDefaultKnowledgeQuickNoteWindowConfig,
   createDefaultSettingsTabPersonalization,
   getSystemDefaultFontOption,
+  CARD_SIZE_LIMITS,
   SYSTEM_FONT_OPTION_VALUE,
 } from '@/contracts/app_config';
 import { normalizeAccelerator } from '@/shared/shortcuts';
+import { normalizeMusicDspConfig } from '@/contracts/music_audio_effects';
 
 const SHORTCUTS_SETTING_KEY = 'app.shortcuts';
 const QUICK_LAUNCH_PROVIDER_IDS: QuickLaunchProviderId[] = [
@@ -83,7 +69,6 @@ const SETTINGS_TAB_IDS: AppSettingsTabId[] = [
   'general',
   'file-transfer',
   'web-security',
-  'ai-agent',
   'plugins',
   'terminal',
   'multi-device-clipboard',
@@ -107,6 +92,11 @@ function cloneConfig<T>(value: T): T {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function normalizeNumber(value: unknown, fallback?: number) {
+  const numeric = Number(value);
+  return Number.isFinite(numeric) ? numeric : fallback;
 }
 
 // Keep data URLs small enough that one config IPC round-trip cannot monopolize
@@ -154,8 +144,8 @@ function normalizeBackgroundBaseStyle(
       typeof value.backgroundRepeat === 'string'
         ? value.backgroundRepeat
         : fallback.backgroundRepeat,
-    opacity: normalizeAiNumber(value.opacity, fallback.opacity),
-    blur: normalizeAiNumber(value.blur, fallback.blur),
+    opacity: normalizeNumber(value.opacity, fallback.opacity),
+    blur: normalizeNumber(value.blur, fallback.blur),
     fitMode:
       value.fitMode === 'crop' || value.fitMode === 'style' ? value.fitMode : fallback.fitMode,
     textColor: typeof value.textColor === 'string' ? value.textColor.trim() : fallback.textColor,
@@ -222,6 +212,12 @@ function normalizeBaseFontSize(value: unknown): number {
   }
 
   return Math.min(24, Math.max(12, Math.round(numeric)));
+}
+
+function normalizeWindowOpacity(value: unknown, fallback = 1) {
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric)) return fallback;
+  return Math.min(1, Math.max(0.55, numeric));
 }
 
 function normalizePageManagement(value: unknown): AppConfig['pageManagement'] {
@@ -337,7 +333,6 @@ function normalizeShortcuts(value: unknown): AppShortcutsConfig {
         system.openDetachedTodo,
         defaults.system.openDetachedTodo
       ),
-      openDetachedAi: normalizeShortcutValue(system.openDetachedAi, defaults.system.openDetachedAi),
       openDetachedKnowledge: normalizeShortcutValue(
         system.openDetachedKnowledge,
         defaults.system.openDetachedKnowledge
@@ -353,573 +348,11 @@ function normalizeFeatures(value: unknown): AppFeaturesConfig {
   }
 
   return {
-    aiAgent: normalizeAiAgentFeature(value.aiAgent),
     settings: normalizeSettingsFeature(value.settings),
     terminal: normalizeTerminalFeature(value.terminal),
     multiDeviceClipboard: normalizeMultiDeviceClipboardFeature(value.multiDeviceClipboard),
     knowledge: normalizeKnowledgeFeature(value.knowledge),
     quickLaunch: normalizeQuickLaunchFeature(value.quickLaunch),
-  };
-}
-
-function normalizeAiProviderKind(value: unknown): AiProviderKind {
-  if (
-    value === 'openai' ||
-    value === 'anthropic' ||
-    value === 'google' ||
-    value === 'openai-compatible' ||
-    value === 'ollama' ||
-    value === 'vercel-gateway'
-  ) {
-    return value;
-  }
-
-  return 'openai-compatible';
-}
-
-function normalizeAiNumber(value: unknown, fallback?: number) {
-  const numeric = Number(value);
-  return Number.isFinite(numeric) ? numeric : fallback;
-}
-
-function normalizeAiChatBackground(
-  value: unknown,
-  fallback: AiChatBackgroundConfig
-): AiChatBackgroundConfig {
-  if (typeof value === 'string') {
-    return {
-      type: 'color',
-      color: value.trim(),
-      image: '',
-      video: '',
-      backgroundStyle: {},
-    };
-  }
-  if (!isRecord(value)) {
-    return structuredClone(fallback);
-  }
-
-  const type: BackgroundType =
-    value.type === 'image' || value.type === 'video' ? value.type : 'color';
-  const backgroundStyle = normalizeBackgroundStyle(value.backgroundStyle);
-
-  return {
-    type,
-    color: typeof value.color === 'string' ? value.color.trim() : '',
-    image: normalizeInlineMedia(value.image),
-    video: normalizeInlineMedia(value.video),
-    backgroundStyle,
-  };
-}
-
-function normalizeAiReasoningEffort(value: unknown): AiReasoningEffort {
-  return value === 'minimal' || value === 'low' || value === 'high' || value === 'xhigh'
-    ? value
-    : 'medium';
-}
-
-function normalizeAiModel(value: unknown): AiModelConfig | null {
-  if (!isRecord(value)) {
-    return null;
-  }
-
-  const id = typeof value.id === 'string' && value.id.trim() ? value.id.trim() : '';
-  const providerModelId =
-    typeof value.providerModelId === 'string' && value.providerModelId.trim()
-      ? value.providerModelId.trim()
-      : id;
-
-  if (!id || !providerModelId) {
-    return null;
-  }
-
-  const capabilities = isRecord(value.capabilities) ? value.capabilities : {};
-
-  return {
-    id,
-    displayName:
-      typeof value.displayName === 'string' && value.displayName.trim()
-        ? value.displayName.trim()
-        : providerModelId,
-    providerModelId,
-    capabilities: {
-      streaming: capabilities.streaming !== false,
-      vision: capabilities.vision === true,
-      toolCalling: capabilities.toolCalling === true,
-      structuredOutput: capabilities.structuredOutput === true,
-      reasoning: capabilities.reasoning === true,
-      embedding: capabilities.embedding === true,
-      nativeWebSearch: capabilities.nativeWebSearch === true,
-      nativeFileSearch: capabilities.nativeFileSearch === true,
-      maxContextTokens: normalizeAiNumber(capabilities.maxContextTokens),
-    },
-    contextWindow: normalizeAiNumber(value.contextWindow),
-    maxOutputTokens: normalizeAiNumber(value.maxOutputTokens),
-    defaultTemperature: normalizeAiNumber(value.defaultTemperature),
-  };
-}
-
-function normalizeAiProvider(value: unknown): AiProviderConfig | null {
-  if (!isRecord(value)) {
-    return null;
-  }
-
-  const id = typeof value.id === 'string' && value.id.trim() ? value.id.trim() : '';
-  if (!id) {
-    return null;
-  }
-
-  const models = Array.isArray(value.models)
-    ? value.models.map(normalizeAiModel).filter((model): model is AiModelConfig => Boolean(model))
-    : [];
-
-  return {
-    id,
-    kind: normalizeAiProviderKind(value.kind),
-    name: typeof value.name === 'string' && value.name.trim() ? value.name.trim() : id,
-    baseUrl:
-      typeof value.baseUrl === 'string' && value.baseUrl.trim() ? value.baseUrl.trim() : undefined,
-    apiKeyRef:
-      typeof value.apiKeyRef === 'string' && value.apiKeyRef.trim()
-        ? value.apiKeyRef.trim()
-        : undefined,
-    apiKey: typeof value.apiKey === 'string' && value.apiKey.trim() ? value.apiKey : undefined,
-    enabled: value.enabled !== false,
-    models,
-    createdAt: normalizeAiNumber(value.createdAt, Date.now()) ?? Date.now(),
-    updatedAt: normalizeAiNumber(value.updatedAt, Date.now()) ?? Date.now(),
-  };
-}
-
-function normalizeAiAssistant(
-  value: unknown,
-  fallback: AiAssistantConfig
-): AiAssistantConfig | null {
-  if (!isRecord(value)) {
-    return null;
-  }
-
-  const id = typeof value.id === 'string' && value.id.trim() ? value.id.trim() : '';
-  if (!id) {
-    return null;
-  }
-
-  return {
-    id,
-    name: typeof value.name === 'string' && value.name.trim() ? value.name.trim() : fallback.name,
-    emoji:
-      typeof value.emoji === 'string' && value.emoji.trim() ? value.emoji.trim() : fallback.emoji,
-    providerId:
-      typeof value.providerId === 'string' && value.providerId.trim()
-        ? value.providerId.trim()
-        : undefined,
-    modelId:
-      typeof value.modelId === 'string' && value.modelId.trim() ? value.modelId.trim() : undefined,
-    systemPrompt:
-      typeof value.systemPrompt === 'string' ? value.systemPrompt : fallback.systemPrompt,
-    knowledgeLibraryId:
-      typeof value.knowledgeLibraryId === 'string' && value.knowledgeLibraryId.trim()
-        ? value.knowledgeLibraryId.trim()
-        : undefined,
-    knowledgeSpaceId:
-      typeof value.knowledgeSpaceId === 'string' && value.knowledgeSpaceId.trim()
-        ? value.knowledgeSpaceId.trim()
-        : undefined,
-    knowledgeMode: normalizeAiAssistantKnowledgeMode(value.knowledgeMode, fallback.knowledgeMode),
-    mcpMode: normalizeAiAssistantMcpMode(value.mcpMode, fallback.mcpMode),
-    commonPhrases: normalizeStringList(value.commonPhrases),
-    memoryEnabled: value.memoryEnabled === true,
-    temperatureEnabled: value.temperatureEnabled === true,
-    temperature: Math.max(
-      0,
-      Math.min(
-        2,
-        normalizeAiNumber(value.temperature, fallback.temperature) ?? fallback.temperature
-      )
-    ),
-    topPEnabled: value.topPEnabled === true,
-    topP: Math.max(0, Math.min(1, normalizeAiNumber(value.topP, fallback.topP) ?? fallback.topP)),
-    contextMessages: Math.max(
-      0,
-      Math.min(
-        200,
-        Math.round(
-          normalizeAiNumber(value.contextMessages, fallback.contextMessages) ??
-            fallback.contextMessages
-        )
-      )
-    ),
-    maxOutputTokensEnabled: value.maxOutputTokensEnabled === true,
-    maxOutputTokens: normalizeAiNumber(value.maxOutputTokens),
-    streaming: value.streaming !== false,
-    toolCallMode: normalizeAiAssistantToolCallMode(value.toolCallMode, fallback.toolCallMode),
-    maxToolCallsEnabled: value.maxToolCallsEnabled === true,
-    maxToolCalls: Math.max(
-      1,
-      Math.min(
-        64,
-        Math.round(
-          normalizeAiNumber(value.maxToolCalls, fallback.maxToolCalls) ?? fallback.maxToolCalls
-        )
-      )
-    ),
-    customParameters: Array.isArray(value.customParameters)
-      ? value.customParameters
-          .map(normalizeAiAssistantCustomParameter)
-          .filter((item): item is AiAssistantConfig['customParameters'][number] => Boolean(item))
-      : [],
-    createdAt: normalizeAiNumber(value.createdAt, fallback.createdAt) ?? fallback.createdAt,
-    updatedAt: normalizeAiNumber(value.updatedAt, Date.now()) ?? Date.now(),
-  };
-}
-
-function normalizeAiAssistantCustomParameter(
-  value: unknown
-): AiAssistantConfig['customParameters'][number] | null {
-  if (!isRecord(value)) {
-    return null;
-  }
-
-  const key = typeof value.key === 'string' && value.key.trim() ? value.key.trim() : '';
-  if (!key) {
-    return null;
-  }
-
-  return {
-    id: typeof value.id === 'string' && value.id.trim() ? value.id.trim() : key,
-    key,
-    value: typeof value.value === 'string' ? value.value : '',
-  };
-}
-
-function normalizeAiAssistantKnowledgeMode(
-  value: unknown,
-  fallback: AiAssistantKnowledgeMode
-): AiAssistantKnowledgeMode {
-  return value === 'off' || value === 'intent' || value === 'force' ? value : fallback;
-}
-
-function normalizeAiAssistantMcpMode(
-  value: unknown,
-  fallback: AiAssistantMcpMode
-): AiAssistantMcpMode {
-  return value === 'auto' || value === 'manual' || value === 'disabled' ? value : fallback;
-}
-
-function normalizeAiAssistantToolCallMode(
-  value: unknown,
-  fallback: AiAssistantToolCallMode
-): AiAssistantToolCallMode {
-  return value === 'auto' || value === 'none' || value === 'function' ? value : fallback;
-}
-
-function normalizeAiMcpTransport(
-  value: unknown,
-  fallback: AiMcpTransport = 'stdio'
-): AiMcpTransport {
-  return value === 'sse' || value === 'http' || value === 'stdio' ? value : fallback;
-}
-
-function normalizeAiMcpEnvironmentVariable(value: unknown): AiMcpEnvironmentVariable | null {
-  if (!isRecord(value)) {
-    return null;
-  }
-
-  const key = typeof value.key === 'string' && value.key.trim() ? value.key.trim() : '';
-  if (!key) {
-    return null;
-  }
-
-  return {
-    id: typeof value.id === 'string' && value.id.trim() ? value.id.trim() : key,
-    key,
-    value: typeof value.value === 'string' ? value.value : '',
-    secret: value.secret === true,
-  };
-}
-
-function normalizeAiMcpServer(value: unknown): AiMcpServerConfig | null {
-  if (!isRecord(value)) {
-    return null;
-  }
-
-  const id = typeof value.id === 'string' && value.id.trim() ? value.id.trim() : '';
-  if (!id) {
-    return null;
-  }
-
-  const transport = normalizeAiMcpTransport(value.transport);
-  const command =
-    typeof value.command === 'string' && value.command.trim() ? value.command.trim() : undefined;
-  const url = typeof value.url === 'string' && value.url.trim() ? value.url.trim() : undefined;
-  if (transport === 'stdio' && !command) {
-    return null;
-  }
-  if (transport !== 'stdio' && !url) {
-    return null;
-  }
-
-  const timestamp = Date.now();
-  return {
-    id,
-    name: typeof value.name === 'string' && value.name.trim() ? value.name.trim() : id,
-    enabled: value.enabled !== false,
-    source: value.source === 'modelscope' ? 'modelscope' : 'manual',
-    sourceId:
-      typeof value.sourceId === 'string' && value.sourceId.trim()
-        ? value.sourceId.trim()
-        : undefined,
-    transport,
-    command,
-    args: normalizeStringList(value.args),
-    cwd: typeof value.cwd === 'string' && value.cwd.trim() ? value.cwd.trim() : undefined,
-    url,
-    env: Array.isArray(value.env)
-      ? value.env
-          .map(normalizeAiMcpEnvironmentVariable)
-          .filter((item): item is AiMcpEnvironmentVariable => Boolean(item))
-      : [],
-    autoStart: value.autoStart === true,
-    createdAt: normalizeAiNumber(value.createdAt, timestamp) ?? timestamp,
-    updatedAt: normalizeAiNumber(value.updatedAt, timestamp) ?? timestamp,
-  };
-}
-
-function normalizeAiAgentFeature(value: unknown): AiAgentFeatureConfig {
-  const defaults = createDefaultAiAgentFeatureConfig();
-  if (!isRecord(value)) {
-    return cloneConfig(defaults);
-  }
-
-  const chat = isRecord(value.chat) ? value.chat : {};
-  const agent = isRecord(value.agent) ? value.agent : {};
-  const codex = isRecord(agent.codex) ? agent.codex : {};
-  const general = isRecord(agent.general) ? agent.general : {};
-  const research = isRecord(value.research) ? value.research : {};
-  const mcp = isRecord(value.mcp) ? value.mcp : {};
-  const defaultAssistant = defaults.assistants[0];
-  const assistants = Array.isArray(value.assistants)
-    ? value.assistants
-        .map((assistant) => normalizeAiAssistant(assistant, defaultAssistant))
-        .filter((assistant): assistant is AiAssistantConfig => Boolean(assistant))
-    : [];
-  const normalizedAssistants = assistants.length ? assistants : [...defaults.assistants];
-
-  return {
-    enabled: value.enabled === true,
-    defaultMode:
-      value.defaultMode === 'chat' ||
-      value.defaultMode === 'general-agent' ||
-      value.defaultMode === 'code-agent'
-        ? value.defaultMode
-        : 'chat',
-    defaultProviderId:
-      typeof value.defaultProviderId === 'string' ? value.defaultProviderId : undefined,
-    defaultChatModelId:
-      typeof value.defaultChatModelId === 'string' ? value.defaultChatModelId : undefined,
-    defaultAssistantId:
-      typeof value.defaultAssistantId === 'string' &&
-      normalizedAssistants.some((assistant) => assistant.id === value.defaultAssistantId)
-        ? value.defaultAssistantId
-        : normalizedAssistants[0]?.id,
-    assistants: normalizedAssistants,
-    providers: Array.isArray(value.providers)
-      ? value.providers
-          .map(normalizeAiProvider)
-          .filter((provider): provider is AiProviderConfig => Boolean(provider))
-      : [],
-    chat: {
-      userAvatar:
-        typeof chat.userAvatar === 'string' && chat.userAvatar.trim()
-          ? chat.userAvatar.trim()
-          : defaults.chat.userAvatar,
-      backgrounds: {
-        sidebar: normalizeAiChatBackground(
-          isRecord(chat.backgrounds) ? chat.backgrounds.sidebar : undefined,
-          defaults.chat.backgrounds.sidebar
-        ),
-        conversation: normalizeAiChatBackground(
-          isRecord(chat.backgrounds) ? chat.backgrounds.conversation : undefined,
-          defaults.chat.backgrounds.conversation
-        ),
-        header: normalizeAiChatBackground(
-          isRecord(chat.backgrounds) ? chat.backgrounds.header : undefined,
-          defaults.chat.backgrounds.header
-        ),
-        composer: normalizeAiChatBackground(
-          isRecord(chat.backgrounds) ? chat.backgrounds.composer : undefined,
-          defaults.chat.backgrounds.composer
-        ),
-      },
-      defaultSystemPrompt:
-        typeof chat.defaultSystemPrompt === 'string'
-          ? chat.defaultSystemPrompt
-          : defaults.chat.defaultSystemPrompt,
-      maxHistoryMessages: Math.max(
-        1,
-        Math.min(
-          200,
-          Math.round(
-            normalizeAiNumber(chat.maxHistoryMessages, defaults.chat.maxHistoryMessages) ??
-              defaults.chat.maxHistoryMessages
-          )
-        )
-      ),
-      temperature: Math.max(
-        0,
-        Math.min(
-          2,
-          normalizeAiNumber(chat.temperature, defaults.chat.temperature) ??
-            defaults.chat.temperature
-        )
-      ),
-      maxOutputTokens: normalizeAiNumber(chat.maxOutputTokens),
-      reasoningEnabled: chat.reasoningEnabled === true,
-      reasoningEffort: normalizeAiReasoningEffort(chat.reasoningEffort),
-      reasoningBudgetTokens: normalizeAiNumber(chat.reasoningBudgetTokens),
-    },
-    agent: {
-      enabled: agent.enabled === true,
-      defaultAgentMode: normalizeAiAgentMode(
-        agent.defaultAgentMode,
-        defaults.agent.defaultAgentMode
-      ),
-      maxSteps: Math.max(
-        1,
-        Math.min(
-          32,
-          Math.round(
-            normalizeAiNumber(agent.maxSteps, defaults.agent.maxSteps) ?? defaults.agent.maxSteps
-          )
-        )
-      ),
-      requireApprovalForWriteTools: agent.requireApprovalForWriteTools !== false,
-      codex: {
-        enabled: codex.enabled === true,
-        lastWorkingDirectory:
-          typeof codex.lastWorkingDirectory === 'string'
-            ? codex.lastWorkingDirectory
-            : defaults.agent.codex.lastWorkingDirectory,
-        skipGitRepoCheck: codex.skipGitRepoCheck === true,
-        cliConfigJson:
-          typeof codex.cliConfigJson === 'string'
-            ? codex.cliConfigJson
-            : defaults.agent.codex.cliConfigJson,
-      },
-      general: {
-        enabled: general.enabled === true,
-        defaultAgentId:
-          typeof general.defaultAgentId === 'string' && general.defaultAgentId.trim()
-            ? general.defaultAgentId.trim()
-            : undefined,
-        agents: Array.isArray(general.agents)
-          ? general.agents
-              .map(normalizeAiGeneralAgentTemplate)
-              .filter((item): item is AiGeneralAgentTemplate => Boolean(item))
-          : [],
-      },
-    },
-    research: {
-      enabled: research.enabled === true,
-      maxSearchQueries: Math.max(
-        1,
-        Math.min(
-          50,
-          Math.round(
-            normalizeAiNumber(research.maxSearchQueries, defaults.research.maxSearchQueries) ??
-              defaults.research.maxSearchQueries
-          )
-        )
-      ),
-      maxSources: Math.max(
-        1,
-        Math.min(
-          200,
-          Math.round(
-            normalizeAiNumber(research.maxSources, defaults.research.maxSources) ??
-              defaults.research.maxSources
-          )
-        )
-      ),
-      webSearchEndpoint:
-        typeof research.webSearchEndpoint === 'string' && research.webSearchEndpoint.trim()
-          ? research.webSearchEndpoint.trim()
-          : undefined,
-      webSearchApiKey:
-        typeof research.webSearchApiKey === 'string' && research.webSearchApiKey.trim()
-          ? research.webSearchApiKey
-          : undefined,
-      allowedDomains: normalizeStringList(research.allowedDomains),
-      blockedDomains: normalizeStringList(research.blockedDomains),
-      defaultKnowledgeLibraryId:
-        typeof research.defaultKnowledgeLibraryId === 'string' &&
-        research.defaultKnowledgeLibraryId.trim()
-          ? research.defaultKnowledgeLibraryId.trim()
-          : undefined,
-      defaultKnowledgeSpaceId:
-        typeof research.defaultKnowledgeSpaceId === 'string' &&
-        research.defaultKnowledgeSpaceId.trim()
-          ? research.defaultKnowledgeSpaceId.trim()
-          : undefined,
-      embeddingProviderId:
-        typeof research.embeddingProviderId === 'string' && research.embeddingProviderId.trim()
-          ? research.embeddingProviderId.trim()
-          : undefined,
-      embeddingModelId:
-        typeof research.embeddingModelId === 'string' && research.embeddingModelId.trim()
-          ? research.embeddingModelId.trim()
-          : undefined,
-    },
-    mcp: {
-      enabled: mcp.enabled === true,
-      modelscopeApiToken:
-        typeof mcp.modelscopeApiToken === 'string' && mcp.modelscopeApiToken.trim()
-          ? mcp.modelscopeApiToken.trim()
-          : undefined,
-      servers: Array.isArray(mcp.servers)
-        ? mcp.servers
-            .map(normalizeAiMcpServer)
-            .filter((server): server is AiMcpServerConfig => Boolean(server))
-        : [],
-    },
-  };
-}
-
-function normalizeAiAgentMode(value: unknown, fallback: AiAgentMode): AiAgentMode {
-  return value === 'code-agent' || value === 'general-agent' ? value : fallback;
-}
-
-function normalizeAiGeneralAgentTemplate(value: unknown): AiGeneralAgentTemplate | null {
-  if (!isRecord(value)) {
-    return null;
-  }
-
-  const id = typeof value.id === 'string' && value.id.trim() ? value.id.trim() : '';
-  const name = typeof value.name === 'string' && value.name.trim() ? value.name.trim() : id;
-  if (!id || !name) {
-    return null;
-  }
-
-  const timestamp = Date.now();
-  return {
-    id,
-    name,
-    description:
-      typeof value.description === 'string' && value.description.trim()
-        ? value.description.trim()
-        : undefined,
-    systemPrompt: typeof value.systemPrompt === 'string' ? value.systemPrompt : '',
-    providerId:
-      typeof value.providerId === 'string' && value.providerId.trim()
-        ? value.providerId.trim()
-        : undefined,
-    modelId:
-      typeof value.modelId === 'string' && value.modelId.trim() ? value.modelId.trim() : undefined,
-    enabledTools: normalizeStringList(value.enabledTools),
-    temperature: normalizeAiNumber(value.temperature),
-    maxOutputTokens: normalizeAiNumber(value.maxOutputTokens),
-    createdAt: normalizeAiNumber(value.createdAt, timestamp) ?? timestamp,
-    updatedAt: normalizeAiNumber(value.updatedAt, timestamp) ?? timestamp,
   };
 }
 
@@ -933,16 +366,66 @@ function normalizeStringList(value: unknown): string[] {
   ].slice(0, 50);
 }
 
+function normalizeCardPlacement(raw: unknown): AppCardPlacement | undefined {
+  if (!isRecord(raw)) return;
+  const placement: AppCardPlacement = {};
+  if (isRecord(raw.position)) {
+    const { x, y } = raw.position;
+    if (
+      typeof x === 'number' &&
+      typeof y === 'number' &&
+      Number.isSafeInteger(x) &&
+      Number.isSafeInteger(y)
+    ) {
+      placement.position = { x, y };
+    }
+  }
+  if (isRecord(raw.size)) {
+    const { width, height } = raw.size;
+    const { minWidth, minHeight, maxWidth, maxHeight } = CARD_SIZE_LIMITS;
+    if (
+      typeof width === 'number' &&
+      Number.isInteger(width) &&
+      width >= minWidth &&
+      width <= maxWidth &&
+      typeof height === 'number' &&
+      Number.isInteger(height) &&
+      height >= minHeight &&
+      height <= maxHeight
+    ) {
+      placement.size = { width, height };
+    }
+  }
+  return placement.position || placement.size ? placement : undefined;
+}
+
 function normalizeSettingsFeature(value: unknown): AppSettingsFeatureConfig {
   const defaults = createDefaultAppConfig().features.settings;
-  const rawTabs = isRecord(value) && isRecord(value.tabs) ? value.tabs : {};
+  const settings = isRecord(value) ? value : {};
+  const rawTabs = isRecord(settings.tabs) ? settings.tabs : {};
+  const rawPlacements = isRecord(settings.cardPlacements) ? settings.cardPlacements : {};
+  const cardPlacements: AppSettingsFeatureConfig['cardPlacements'] = {};
   const tabs = {} as Record<AppSettingsTabId, AppSettingsTabPersonalizationConfig>;
 
   for (const tabId of SETTINGS_TAB_IDS) {
     tabs[tabId] = normalizeSettingsTabPersonalization(rawTabs[tabId], defaults.tabs[tabId]);
+    const placement = normalizeCardPlacement(rawPlacements[tabId]);
+    if (placement) cardPlacements[tabId] = placement;
   }
 
-  return { tabs };
+  const order = new Set<AppSettingsTabId>();
+  if (Array.isArray(settings.cardOrder)) {
+    for (const id of settings.cardOrder) {
+      if (SETTINGS_TAB_IDS.includes(id)) order.add(id);
+    }
+  }
+  for (const id of defaults.cardOrder) order.add(id);
+  return {
+    layout: settings.layout === 'tabs' ? 'tabs' : defaults.layout,
+    cardOrder: [...order],
+    cardPlacements,
+    tabs,
+  };
 }
 
 function normalizeSettingsTabPersonalization(
@@ -1217,9 +700,26 @@ function normalizeTerminalFeature(value: unknown): AppFeaturesConfig['terminal']
       )
     : cloneConfig(defaults.env);
   const localProfiles = normalizeLocalTerminalProfiles(value.localProfiles);
-  const systemProfileOverrides = normalizeSystemTerminalProfileOverrides(value.systemProfileOverrides);
+  const systemProfileOverrides = normalizeSystemTerminalProfileOverrides(
+    value.systemProfileOverrides
+  );
   const sshProfileGroups = normalizeSshProfileGroups(value.sshProfileGroups);
   const sshProfileGroupMap = normalizeStringRecord(value.sshProfileGroupMap);
+  // A pre-card installation already has a preferred classic layout.
+  const viewMode =
+    value.viewMode === 'classic' || value.viewMode === 'cards'
+      ? value.viewMode
+      : value.viewMode === undefined && value.layoutMode === layoutMode
+        ? 'classic'
+        : defaults.viewMode;
+  const profileCardPlacements: Record<string, AppCardPlacement> = {};
+  if (isRecord(value.profileCardPlacements)) {
+    for (const [key, raw] of Object.entries(value.profileCardPlacements)) {
+      if (!/^profile:(local|ssh):.+$/.test(key)) continue;
+      const placement = normalizeCardPlacement(raw);
+      if (placement) profileCardPlacements[key] = placement;
+    }
+  }
 
   return {
     defaultProfileId,
@@ -1230,6 +730,8 @@ function normalizeTerminalFeature(value: unknown): AppFeaturesConfig['terminal']
     sshProfileGroups,
     sshProfileGroupMap,
     rendererMode,
+    viewMode,
+    profileCardPlacements,
     layoutMode,
     enableBell,
     enableSixel,
@@ -1346,28 +848,45 @@ function normalizeLocalTerminalProfiles(value: unknown): LocalTerminalProfileCon
       cwd: typeof item.cwd === 'string' ? item.cwd.trim() : '',
       env: normalizeStringRecord(item.env),
       configFilePath: typeof item.configFilePath === 'string' ? item.configFilePath.trim() : '',
-      background: normalizeTerminalBackground(item.appearance && isRecord(item.appearance) ? item.appearance.background ?? item.background : item.background),
+      background: normalizeTerminalBackground(
+        item.appearance && isRecord(item.appearance)
+          ? (item.appearance.background ?? item.background)
+          : item.background
+      ),
       icon: typeof item.icon === 'string' ? item.icon.trim() : '',
       admin: item.admin === true,
-      appearance: normalizeTerminalProfileAppearance(item.appearance, normalizeTerminalBackground(item.background)),
+      appearance: normalizeTerminalProfileAppearance(
+        item.appearance,
+        normalizeTerminalBackground(item.background)
+      ),
     });
   }
 
   return profiles;
 }
 
-function normalizeTerminalProfileAppearance(value: unknown, fallbackBackground: TerminalBackgroundConfig) {
+function normalizeTerminalProfileAppearance(
+  value: unknown,
+  fallbackBackground: TerminalBackgroundConfig
+) {
   const appearance = isRecord(value) ? value : {};
   const hasConfiguredBackground = Boolean(
     fallbackBackground.color || fallbackBackground.image || fallbackBackground.video
   );
   return {
     fontFamily: typeof appearance.fontFamily === 'string' ? appearance.fontFamily : '',
-    fontSize: Number.isFinite(Number(appearance.fontSize)) ? Math.max(8, Math.min(48, Number(appearance.fontSize))) : 14,
-    fontWeight: Number.isFinite(Number(appearance.fontWeight)) ? Math.max(100, Math.min(900, Math.round(Number(appearance.fontWeight) / 100) * 100)) : 400,
-    backgroundMode: (appearance.backgroundMode === 'profile' || appearance.backgroundMode === 'global'
+    fontSize: Number.isFinite(Number(appearance.fontSize))
+      ? Math.max(8, Math.min(48, Number(appearance.fontSize)))
+      : 14,
+    fontWeight: Number.isFinite(Number(appearance.fontWeight))
+      ? Math.max(100, Math.min(900, Math.round(Number(appearance.fontWeight) / 100) * 100))
+      : 400,
+    backgroundMode: (appearance.backgroundMode === 'profile' ||
+    appearance.backgroundMode === 'global'
       ? appearance.backgroundMode
-      : hasConfiguredBackground ? 'profile' : 'global') as 'global' | 'profile',
+      : hasConfiguredBackground
+        ? 'profile'
+        : 'global') as 'global' | 'profile',
     background: normalizeTerminalBackground(appearance.background ?? fallbackBackground),
   };
 }
@@ -1383,26 +902,39 @@ function normalizeSystemTerminalProfileOverrides(value: unknown): LocalTerminalP
     if (!id || id.startsWith('local:') || !label || !command || seen.has(id)) return [];
     seen.add(id);
     const background = normalizeTerminalBackground(
-      isRecord(item.appearance) ? item.appearance.background ?? item.background : item.background
+      isRecord(item.appearance) ? (item.appearance.background ?? item.background) : item.background
     );
     const appearance = isRecord(item.appearance) ? item.appearance : {};
-    return [{
-      id, label, command, args: normalizeStringArray(item.args),
-      cwd: typeof item.cwd === 'string' ? item.cwd.trim() : '',
-      env: normalizeStringRecord(item.env),
-      configFilePath: typeof item.configFilePath === 'string' ? item.configFilePath.trim() : '',
-      background, icon: typeof item.icon === 'string' ? item.icon.trim() : '',
-      admin: item.admin === true,
-      appearance: {
-        fontFamily: typeof appearance.fontFamily === 'string' ? appearance.fontFamily : '',
-        fontSize: Number.isFinite(Number(appearance.fontSize)) ? Math.max(8, Math.min(48, Number(appearance.fontSize))) : 14,
-        fontWeight: Number.isFinite(Number(appearance.fontWeight)) ? Math.max(100, Math.min(900, Math.round(Number(appearance.fontWeight) / 100) * 100)) : 400,
-        backgroundMode: appearance.backgroundMode === 'profile' || appearance.backgroundMode === 'global'
-          ? appearance.backgroundMode
-          : background.color || background.image || background.video ? 'profile' : 'global',
-        background: normalizeTerminalBackground(appearance.background ?? background),
+    return [
+      {
+        id,
+        label,
+        command,
+        args: normalizeStringArray(item.args),
+        cwd: typeof item.cwd === 'string' ? item.cwd.trim() : '',
+        env: normalizeStringRecord(item.env),
+        configFilePath: typeof item.configFilePath === 'string' ? item.configFilePath.trim() : '',
+        background,
+        icon: typeof item.icon === 'string' ? item.icon.trim() : '',
+        admin: item.admin === true,
+        appearance: {
+          fontFamily: typeof appearance.fontFamily === 'string' ? appearance.fontFamily : '',
+          fontSize: Number.isFinite(Number(appearance.fontSize))
+            ? Math.max(8, Math.min(48, Number(appearance.fontSize)))
+            : 14,
+          fontWeight: Number.isFinite(Number(appearance.fontWeight))
+            ? Math.max(100, Math.min(900, Math.round(Number(appearance.fontWeight) / 100) * 100))
+            : 400,
+          backgroundMode:
+            appearance.backgroundMode === 'profile' || appearance.backgroundMode === 'global'
+              ? appearance.backgroundMode
+              : background.color || background.image || background.video
+                ? 'profile'
+                : 'global',
+          background: normalizeTerminalBackground(appearance.background ?? background),
+        },
       },
-    }];
+    ];
   });
 }
 function normalizeTerminalBackground(value: unknown): TerminalBackgroundConfig {
@@ -1435,10 +967,22 @@ function normalizeAppearance(value: unknown): AppAppearanceConfig {
 
   return {
     theme: normalizeTheme(value.theme),
+    surfaceMode: value.surfaceMode === 'acrylic' ? 'acrylic' : defaults.surfaceMode,
+    motionPreference:
+      value.motionPreference === 'reduced' || value.motionPreference === 'system'
+        ? value.motionPreference
+        : defaults.motionPreference,
+    windowOpacity: normalizeWindowOpacity(value.windowOpacity, defaults.windowOpacity),
     language: normalizeLanguage(value.language),
     fontFamily: normalizeFontFamily(value.fontFamily),
     codeFontFamily: normalizeFontFamily(value.codeFontFamily),
     baseFontSize: normalizeBaseFontSize(value.baseFontSize),
+    splashAnimationMode: value.splashAnimationMode === 'specific' ? 'specific' : 'random',
+    splashAnimationId:
+      typeof value.splashAnimationId === 'string' &&
+      /^[a-z0-9][a-z0-9._-]{0,127}$/i.test(value.splashAnimationId.trim())
+        ? value.splashAnimationId.trim().slice(0, 128)
+        : defaults.splashAnimationId,
   };
 }
 
@@ -1455,6 +999,8 @@ function normalizePlugins(value: unknown): AppPluginsConfig {
   return {
     unloadAfterMinutes,
     items: normalizePluginItems(value.items),
+    networkWhitelist: normalizeStringList(value.networkWhitelist),
+    networkIpWhitelist: normalizeStringList(value.networkIpWhitelist),
   };
 }
 
@@ -1582,6 +1128,17 @@ function normalizeWeb(value: unknown): AppWebConfig {
   return { security, scripts, keepAliveDomains, chromeExtensions };
 }
 
+function normalizeMusicConfig(value: unknown): AppMusicConfig {
+  const music = isRecord(value) ? value : {};
+  const quality = music.preferredQuality;
+  return {
+    audioEngine: music.audioEngine === 'chromium' ? 'chromium' : 'native',
+    preferredQuality:
+      quality === 'high' || quality === 'lossless' || quality === 'hires' ? quality : 'standard',
+    dsp: normalizeMusicDspConfig(music.dsp),
+  };
+}
+
 function normalizeAppConfig(value: unknown): AppConfig {
   const defaults = createDefaultAppConfig();
   if (!isRecord(value)) {
@@ -1597,6 +1154,7 @@ function normalizeAppConfig(value: unknown): AppConfig {
     plugins: normalizePlugins(value.plugins),
     tools: normalizeTools(value.tools),
     androidInput: normalizeAndroidInput(value.androidInput),
+    music: normalizeMusicConfig(value.music),
     web: normalizeWeb(value.web),
   };
 }
@@ -1604,10 +1162,10 @@ function normalizeAppConfig(value: unknown): AppConfig {
 function mergeConfig(current: AppConfig, patch: AppConfigPatch): AppConfig {
   const next: AppConfig = {
     version: current.version,
-    appearance: {
+    appearance: normalizeAppearance({
       ...current.appearance,
       ...(patch.appearance ?? {}),
-    },
+    }),
     pageManagement: normalizePageManagement({
       ...current.pageManagement,
       ...(patch.pageManagement ?? {}),
@@ -1617,36 +1175,9 @@ function mergeConfig(current: AppConfig, patch: AppConfigPatch): AppConfig {
       },
     }),
     features: {
-      aiAgent: normalizeAiAgentFeature({
-        ...current.features.aiAgent,
-        ...(patch.features?.aiAgent ?? {}),
-        chat: {
-          ...current.features.aiAgent.chat,
-          ...(patch.features?.aiAgent?.chat ?? {}),
-          backgrounds: {
-            ...current.features.aiAgent.chat.backgrounds,
-            ...(patch.features?.aiAgent?.chat?.backgrounds ?? {}),
-          },
-        },
-        agent: {
-          ...current.features.aiAgent.agent,
-          ...(patch.features?.aiAgent?.agent ?? {}),
-          codex: {
-            ...current.features.aiAgent.agent.codex,
-            ...(patch.features?.aiAgent?.agent?.codex ?? {}),
-          },
-          general: {
-            ...current.features.aiAgent.agent.general,
-            ...(patch.features?.aiAgent?.agent?.general ?? {}),
-          },
-        },
-        research: {
-          ...current.features.aiAgent.research,
-          ...(patch.features?.aiAgent?.research ?? {}),
-        },
-      }),
       settings: normalizeSettingsFeature({
         ...current.features.settings,
+        ...(patch.features?.settings ?? {}),
         tabs: {
           ...current.features.settings.tabs,
           ...(patch.features?.settings?.tabs ?? {}),
@@ -1687,6 +1218,10 @@ function mergeConfig(current: AppConfig, patch: AppConfigPatch): AppConfig {
     plugins: {
       unloadAfterMinutes: patch.plugins?.unloadAfterMinutes ?? current.plugins.unloadAfterMinutes,
       items: cloneConfig(current.plugins.items),
+      networkWhitelist: patch.plugins?.networkWhitelist ?? [...current.plugins.networkWhitelist],
+      networkIpWhitelist: patch.plugins?.networkIpWhitelist ?? [
+        ...current.plugins.networkIpWhitelist,
+      ],
     },
     tools: {
       ...current.tools,
@@ -1696,9 +1231,13 @@ function mergeConfig(current: AppConfig, patch: AppConfigPatch): AppConfig {
       ...current.androidInput,
       ...(patch.androidInput ?? {}),
     }),
+    music: current.music,
     web: patch.web
       ? {
-          security: patch.web.security ?? cloneConfig(current.web.security),
+          security: {
+            ...current.web.security,
+            ...(patch.web.security ?? {}),
+          },
           scripts: patch.web.scripts ?? cloneConfig(current.web.scripts),
           keepAliveDomains: patch.web.keepAliveDomains ?? cloneConfig(current.web.keepAliveDomains),
           chromeExtensions: patch.web.chromeExtensions ?? cloneConfig(current.web.chromeExtensions),
@@ -1718,6 +1257,7 @@ function mergeConfig(current: AppConfig, patch: AppConfigPatch): AppConfig {
 export class AppConfigManager {
   private config: AppConfig = createDefaultAppConfig();
   private initialized = false;
+  private diskWrite = Promise.resolve();
   private readonly listeners = new Set<AppConfigChangeListener>();
 
   async initialize() {
@@ -1740,6 +1280,17 @@ export class AppConfigManager {
 
   getCachedConfig(): AppConfig {
     return cloneConfig(this.config);
+  }
+
+  getMusicConfig(): AppMusicConfig {
+    return cloneConfig(this.config.music);
+  }
+
+  async updateMusicConfig(patch: Partial<AppMusicConfig>): Promise<AppMusicConfig> {
+    if (!this.initialized) await this.initialize();
+    this.config = { ...this.config, music: normalizeMusicConfig({ ...this.config.music, ...patch }) };
+    await this.persist();
+    return this.getMusicConfig();
   }
 
   async getConfig(): Promise<AppConfig> {
@@ -1861,9 +1412,10 @@ export class AppConfigManager {
   }
 
   private async persist(patch?: AppConfigPatch) {
-    const tasks: Array<Promise<unknown>> = [
-      fs.writeJSON(APP_CONFIG_FILE, this.serializeConfigForDisk(this.config), { spaces: 2 }),
-    ];
+    const payload = this.serializeConfigForDisk(this.config);
+    const diskWrite = this.diskWrite.then(() => fs.writeJSON(APP_CONFIG_FILE, payload, { spaces: 2 }));
+    this.diskWrite = diskWrite.catch((): void => undefined);
+    const tasks: Array<Promise<unknown>> = [diskWrite];
 
     if (patch?.shortcuts) {
       tasks.push(this.writeShortcutConfigToDb(this.config.shortcuts));

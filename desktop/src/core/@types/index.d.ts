@@ -1,3 +1,4 @@
+import type { HomeWallpaperApi } from '@/contracts/home_wallpaper';
 import type { HomeLayoutApi } from '@/contracts/home_layout';
 import type { AppConfigApi } from '@/contracts/app_config';
 import type { SyncApi } from '@/contracts/sync';
@@ -15,6 +16,7 @@ import type { MultiDeviceClipboardApi } from '@/contracts/multi_device_clipboard
 import type { TodoApi } from '@/contracts/todo';
 import type { KnowledgeApi, QuickNoteWindowApi } from '@/contracts/knowledge';
 import type { ScreenshotApi } from '@/contracts/screenshot';
+import type { MusicHostApi } from '@/contracts/music';
 
 // export * from './plugin.d.ts';
 export {};
@@ -43,6 +45,7 @@ declare global {
     ipcRenderer?: IpcRenderer;
     pluginAPI?: PluginAPI;
     homeLayoutApi?: HomeLayoutApi;
+    homeWallpaperApi?: HomeWallpaperApi;
     homeProfileApi?: HomeProfileApi;
     pluginHostApi?: PluginHostApi;
     hostOverlayApi?: HostOverlayApi;
@@ -57,7 +60,7 @@ declare global {
     knowledgeApi?: KnowledgeApi;
     quickNoteWindowApi?: QuickNoteWindowApi;
     screenshotApi?: ScreenshotApi;
-    pinImageApi?: import('@/contracts/pin_image').PinImageApi;
+    musicApi?: MusicHostApi;
     trayApi?: TrayApi;
     multiDeviceClipboardApi?: MultiDeviceClipboardApi;
     ftpApi: FtpApi;

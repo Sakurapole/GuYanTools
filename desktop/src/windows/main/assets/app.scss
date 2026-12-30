@@ -2,16 +2,43 @@
 
 html,
 body,
-#guyan-tools {
+#guyan-tools,
+#guyan-plugin-window {
   width: 100vw;
   height: 100vh;
   margin: 0;
   padding: 0;
   overflow: hidden;
-  background-color: var(--background-color);
+  background: var(--ui-acrylic-canvas, var(--background-color));
+}
+
+html.surface-acrylic,
+html.surface-acrylic body,
+html.surface-acrylic #guyan-tools,
+html.surface-acrylic #guyan-plugin-window {
+  background: transparent;
+}
+
+#guyan-tools,
+#guyan-plugin-window {
+  position: relative;
+  isolation: isolate;
+}
+
+html.surface-acrylic #guyan-tools::before,
+html.surface-acrylic #guyan-plugin-window::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: var(--theme-surface-page);
+  opacity: var(--ui-acrylic-tint-opacity, 0.18);
 }
 
 .app-shell {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   width: 100%;
@@ -20,7 +47,7 @@ body,
 }
 
 .page-container {
-  background: var(--background-color);
+  background: var(--ui-acrylic-canvas, var(--background-color));
   display: flex;
   flex-direction: row;
   flex: 1;
@@ -29,6 +56,13 @@ body,
   box-sizing: border-box;
   position: relative;
   overflow: hidden;
+}
+
+// Focus and scrollIntoView should move the page's lists only. The hidden
+// sidebar extends beyond the viewport and would otherwise scroll both pages.
+.page-container:has(> .page-router-viewport > .desktop-config),
+.page-container:has(> .page-router-viewport > .plugins-page) {
+  overflow: clip;
 }
 
 .page-router-viewport {

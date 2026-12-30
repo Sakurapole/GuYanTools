@@ -281,6 +281,12 @@ import UiScrollbar from '@/windows/main/components/ui/UiScrollbar.vue';
 
 const appIconUrl = new URL('../../assets/icons/icon_64.png', import.meta.url).href;
 
+function applySurfaceMode(config: AppConfig) {
+  const root = document.documentElement;
+  root.classList.remove('light', 'dark', 'surface-normal', 'surface-acrylic');
+  root.classList.add(config.appearance.theme, `surface-${config.appearance.surfaceMode}`);
+}
+
 const PROVIDER_FILTER_OPTIONS: Array<{
   value: QuickLaunchProviderId;
   label: string;
@@ -590,6 +596,7 @@ const quickLaunchPanelStyle = computed<CSSProperties>(() => {
   const selectionOpacity = clampUnit(config.selectionOpacity, 0.14);
   const style: CSSProperties & Record<string, string> = {
     '--quick-launch-window-opacity': String(clampUnit(config.windowOpacity, 0.96, 0.2)),
+    '--quick-launch-window-opacity-percent': toPercent(clampUnit(config.windowOpacity, 0.96, 0.2)),
     '--quick-launch-selection-color': config.selectionColor || '#3b82f6',
     '--quick-launch-selection-bg-opacity': toPercent(selectionOpacity),
     '--quick-launch-selection-border-opacity': toPercent(Math.min(1, selectionOpacity + 0.12)),
@@ -731,6 +738,7 @@ onMounted(async () => {
     await loadGameModeStatus();
     removeConfigListener = window.appConfigApi?.onDidChange((config) => {
       appConfig.value = config;
+      applySurfaceMode(config);
       const feature = config.features.quickLaunch;
       if (
         (!feature.enabled || !feature.enabledProviders.includes('plugin')) &&
@@ -767,6 +775,7 @@ async function loadAppConfig() {
   const config = await window.appConfigApi?.getConfig();
   if (config) {
     appConfig.value = config;
+    applySurfaceMode(config);
   }
 }
 
@@ -1600,7 +1609,7 @@ function canOpenDetachedWindow(result: QuickLaunchResult) {
 
   return (
     result.action.type === 'open-route' &&
-    ['/terminal', '/ftp', '/todo', '/ai', '/knowledge'].includes(result.action.route.split('?')[0])
+    ['/terminal', '/ftp', '/todo', '/knowledge'].includes(result.action.route.split('?')[0])
   );
 }
 
@@ -1981,7 +1990,14 @@ function formatError(error: unknown) {
   overflow: hidden;
   border: 1px solid rgba(23, 31, 43, 0.14);
   border-radius: 8px;
-  background: rgba(250, 252, 255, var(--quick-launch-window-opacity, 0.96));
+  background: color-mix(
+    in srgb,
+    var(--ui-surface-dialog, rgba(250, 252, 255, 0.96))
+      var(--quick-launch-window-opacity-percent, 96%),
+    transparent
+  );
+  -webkit-backdrop-filter: var(--ui-acrylic-filter, none);
+  backdrop-filter: var(--ui-acrylic-filter, none);
   box-shadow: 0 8px 18px rgba(15, 23, 42, 0.14);
   transform: translateY(-10px) scale(0.985);
   transform-origin: top center;
@@ -1997,7 +2013,7 @@ function formatError(error: unknown) {
   transform: translateY(0) scale(1);
 }
 
-@media (prefers-reduced-motion: reduce) {
+@container style(--gt-motion-preference: reduce) {
   .quick-launch-shell {
     transition: opacity 80ms linear;
   }

@@ -1,7 +1,6 @@
-import { BrowserWindow, ipcMain } from 'electron';
+import { BrowserWindow, ipcMain, type WebContents } from 'electron';
 import os from 'node:os';
 import type { AppConfig, AppConfigPatch, AppSettingsTabId } from '@/contracts/app_config';
-import type { AiProviderConfig } from '@/contracts/ai';
 import {
   createDefaultAppConfig,
   createDefaultSettingsTabPersonalization,
@@ -9,6 +8,7 @@ import {
 import { appConfigManager } from './manager';
 
 let registered = false;
+const motionSubscribers = new Set<WebContents>();
 
 export function registerAppConfigIpcHandlers() {
   if (registered) {
@@ -21,15 +21,29 @@ export function registerAppConfigIpcHandlers() {
   ipcMain.handle('app-config:update', async (_event, patch: AppConfigPatch) =>
     sanitizeConfigForRenderer(await appConfigManager.updateConfig(patch))
   );
+  ipcMain.handle('app-config:watch-motion', async ({ sender }) => {
+    if (!motionSubscribers.has(sender)) {
+      motionSubscribers.add(sender);
+      sender.once('destroyed', () => motionSubscribers.delete(sender));
+    }
+    return (await appConfigManager.getConfig()).appearance.motionPreference;
+  });
   ipcMain.handle('app-config:list-fonts', async (event) =>
     appConfigManager.listLocalFonts(event.sender)
   );
   ipcMain.handle('app-config:list-network-interfaces', async () => listNetworkInterfaces());
-  appConfigManager.subscribe((config) => {
+  appConfigManager.subscribe((config, patch) => {
     const safeConfig = sanitizeConfigForRenderer(config);
     for (const window of BrowserWindow.getAllWindows()) {
       if (!window.isDestroyed()) {
         window.webContents.send('app-config:changed', safeConfig);
+      }
+    }
+    if (!patch || patch.appearance?.motionPreference !== undefined) {
+      for (const contents of motionSubscribers) {
+        if (!contents.isDestroyed()) {
+          contents.send('app-config:motion-changed', config.appearance.motionPreference);
+        }
       }
     }
   });
@@ -45,17 +59,6 @@ function sanitizeConfigForRenderer(config: AppConfig): AppConfig {
       settings: {
         ...config.features.settings,
         tabs: sanitizeSettingsTabs(config.features.settings.tabs),
-      },
-      aiAgent: {
-        ...config.features.aiAgent,
-        research: {
-          ...config.features.aiAgent.research,
-          webSearchApiKey: undefined,
-        },
-        providers: config.features.aiAgent.providers.map((provider: AiProviderConfig) => ({
-          ...provider,
-          apiKey: undefined as string | undefined,
-        })),
       },
     },
   };

@@ -10,6 +10,18 @@ const routes: RouteRecordRaw[] = [
     meta: { title: '首页', keepAlive: true },
   },
   {
+    path: '/music',
+    name: 'Music',
+    component: () => import('../pages/Music/MusicPage.vue'),
+    meta: { title: '音乐', keepAlive: true, icon: 'iconify:mdi:music-note' },
+  },
+  {
+    path: '/desktop-widgets',
+    name: 'DesktopWidgets',
+    component: () => import('../pages/DesktopWidgets/DesktopWidgetsPage.vue'),
+    meta: { title: '桌面组件', icon: 'iconify:lucide:panels-top-left' },
+  },
+  {
     path: '/android-tools',
     name: 'AndroidTools',
     component: () => import('../pages/AndroidTools/AndroidTools.vue'),
@@ -27,6 +39,11 @@ const routes: RouteRecordRaw[] = [
     path: '/plugins/runtime/:pluginId/:pageId',
     component: () => import('../pages/Plugins/PluginRuntimePage.vue'),
     meta: { title: '插件页面' },
+  },
+  {
+    path: '/plugins/logs',
+    component: () => import('../pages/Plugins/PluginRuntimeLogs.vue'),
+    meta: { title: '插件运行日志', icon: 'iconify:lucide:logs' },
   },
   {
     path: '/plugins/docs',
@@ -67,12 +84,6 @@ const routes: RouteRecordRaw[] = [
     name: 'Knowledge',
     component: () => import('../pages/Knowledge/KnowledgePage.vue'),
     meta: { title: '知识库', keepAlive: true },
-  },
-  {
-    path: '/ai',
-    name: 'AI',
-    component: () => import('../pages/AI/AiChatPage.vue'),
-    meta: { title: 'AI', keepAlive: true },
   },
   {
     path: '/webview',

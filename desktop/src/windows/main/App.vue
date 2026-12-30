@@ -1,11 +1,16 @@
 <script setup lang="ts">
 import PluginExtensionHost from '@/windows/shared/PluginExtensionHost.vue';
 import { useElementSize } from '@vueuse/core';
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import AppNotificationHost from './components/AppNotificationHost.vue';
+import { useInAppNotificationStore } from './stores/in_app_notification_store';
+import type { NotificationPayload } from '@/contracts/notification';
 import ConfirmDialog from './components/ui/ConfirmDialog.vue';
+import WorkerRunDialog from './components/WorkerRunDialog.vue';
 import GlobalContextMenu from './components/ui/GlobalContextMenu.vue';
+import MainWindowPluginItem from './components/MainWindowPluginItem.vue';
+import { useScreenshotStore } from './stores/screenshot_store';
 import ScreenshotCapturePanel from './components/screenshot/ScreenshotCapturePanel.vue';
 import UiIconButton from './components/ui/UiIconButton.vue';
 import TextPromptDialog from './components/ui/TextPromptDialog.vue';
@@ -16,6 +21,7 @@ import WebViewKeepAlive from './components/webview/WebViewKeepAlive.vue';
 import {
   cancelScheduledPageSnapshot,
   captureMissingPageSnapshot,
+  invalidatePageSnapshots,
   schedulePageSnapshot,
 } from './composables/useTabSnapshot';
 import { useWebviewStore } from './stores/webview_store';
@@ -38,6 +44,8 @@ const { width: containerWidth, height: containerHeight } = useElementSize(pageCo
 let removeNavigationListener: (() => void) | undefined;
 const webviewStore = useWebviewStore();
 const appConfigStore = useAppConfigStore();
+const screenshot = useScreenshotStore();
+const inAppNotifications = useInAppNotificationStore();
 const pageTransitionName = 'ui-page-transition';
 const firstVisitProgressVisible = ref(false);
 const firstVisitProgress = ref(0);
@@ -49,6 +57,7 @@ let routeProgressInterval: number | undefined;
 let overnightSnapshotTimer: number | undefined;
 let initialSnapshotTimer: number | undefined;
 let removeWorkspaceWindowStateListener: (() => void) | undefined;
+let removePluginInAppNotificationListener: (() => void) | undefined;
 let routeFirstVisitStartedAt = 0;
 const visitedPagePaths = new Set<string>();
 const initialViewKey = resolveRouteViewKey(route);
@@ -72,6 +81,39 @@ const isCurrentPageDetached = computed(
     workspaceWindowContext.value.role === 'main' &&
     Boolean(detachedRouteKey.value && workspaceWindowState.value.detached[detachedRouteKey.value])
 );
+const isMusicAutoHideTopbar = computed(
+  () => route.path === '/music' && !isPopupMode.value && !isCurrentPageDetached.value
+);
+const musicTopbarRevealed = ref(false);
+const musicTopbarFocused = ref(false);
+let musicTopbarHideTimer: number | undefined;
+
+function revealMusicTopbar() {
+  window.clearTimeout(musicTopbarHideTimer);
+  if (isMusicAutoHideTopbar.value) musicTopbarRevealed.value = true;
+}
+
+function scheduleHideMusicTopbar() {
+  window.clearTimeout(musicTopbarHideTimer);
+  if (!isMusicAutoHideTopbar.value || musicTopbarFocused.value) return;
+  musicTopbarHideTimer = window.setTimeout(() => {
+    if (!musicTopbarFocused.value) musicTopbarRevealed.value = false;
+  }, 260);
+}
+
+function handleMusicTopbarFocusOut(event: FocusEvent) {
+  const next = event.relatedTarget;
+  if (!(next instanceof Node) || !(event.currentTarget as HTMLElement).contains(next)) {
+    musicTopbarFocused.value = false;
+    scheduleHideMusicTopbar();
+  }
+}
+
+watch(isMusicAutoHideTopbar, () => {
+  window.clearTimeout(musicTopbarHideTimer);
+  musicTopbarFocused.value = false;
+  musicTopbarRevealed.value = false;
+});
 const currentDetachedDefinition = computed(() =>
   detachedRouteKey.value ? WORKSPACE_WINDOW_DEFINITIONS[detachedRouteKey.value] : null
 );
@@ -216,7 +258,25 @@ function scheduleCurrentPageSnapshot() {
   );
 }
 
+watch(
+  [
+    () => appConfigStore.config.appearance.theme,
+    () => appConfigStore.config.appearance.surfaceMode,
+  ],
+  () => {
+    invalidatePageSnapshots();
+    scheduleCurrentPageSnapshot();
+  }
+);
+
 onMounted(() => {
+  removePluginInAppNotificationListener = ipcRenderer?.on(
+    'plugin-host:in-app-notification',
+    (payload: NotificationPayload) => {
+      if (!payload || typeof payload.message !== 'string') return;
+      inAppNotifications.notify(payload);
+    }
+  );
   removeNavigationListener = ipcRenderer?.on('plugin-host:navigate', (route: string) => {
     void router.push(route);
     ipcRenderer?.send('plugin-host:navigate-complete');
@@ -247,6 +307,8 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  removePluginInAppNotificationListener?.();
+  removePluginInAppNotificationListener = undefined;
   removeNavigationListener?.();
   removeWorkspaceWindowStateListener?.();
   removeBeforeEach?.();
@@ -257,6 +319,7 @@ onBeforeUnmount(() => {
   window.clearInterval(routeProgressInterval);
   window.clearInterval(overnightSnapshotTimer);
   window.clearTimeout(initialSnapshotTimer);
+  window.clearTimeout(musicTopbarHideTimer);
   cancelScheduledPageSnapshot();
   document.documentElement.classList.remove('app-rendering-busy');
 });
@@ -337,12 +400,35 @@ onBeforeUnmount(() => {
         </UiIconButton>
       </div>
     </div>
-    <Topbar
-      v-if="!isPopupMode"
-      :can-detach-current-page="Boolean(detachedRouteKey && !isCurrentPageDetached)"
-      :detached-page-title="currentDetachedDefinition?.title ?? ''"
-      @detach-current-page="openCurrentPageDetached"
+    <div
+      v-if="isMusicAutoHideTopbar"
+      class="music-topbar-hotzone"
+      aria-hidden="true"
+      @pointerenter="revealMusicTopbar"
+      @mouseenter="revealMusicTopbar"
     />
+    <div
+      v-if="!isPopupMode"
+      class="topbar-shell"
+      :class="{
+        'topbar-shell--auto-hide': isMusicAutoHideTopbar,
+        'topbar-shell--revealed': isMusicAutoHideTopbar && musicTopbarRevealed,
+      }"
+      @mouseenter="revealMusicTopbar"
+      @mouseleave="scheduleHideMusicTopbar"
+      @focusin="
+        musicTopbarFocused = true;
+        revealMusicTopbar();
+      "
+      @focusout="handleMusicTopbarFocusOut"
+    >
+      <Topbar
+        :acrylic-overlay="isMusicAutoHideTopbar"
+        :can-detach-current-page="Boolean(detachedRouteKey && !isCurrentPageDetached)"
+        :detached-page-title="currentDetachedDefinition?.title ?? ''"
+        @detach-current-page="openCurrentPageDetached"
+      />
+    </div>
     <div class="page-container" ref="pageContainerRef">
       <Sidebar
         v-if="!isPopupMode"
@@ -392,8 +478,7 @@ onBeforeUnmount(() => {
                   resolveRouteViewKey(route),
                   appConfigStore.config.pageManagement,
                   route.meta.keepAlive === true
-                ) &&
-                !isCurrentPageDetached
+                ) && !isCurrentPageDetached
               "
             >
               <component
@@ -418,10 +503,27 @@ onBeforeUnmount(() => {
     <PluginExtensionHost v-if="!isPopupMode" location="statusbar" />
     <GlobalContextMenu />
     <ConfirmDialog />
+    <WorkerRunDialog />
     <TextPromptDialog />
     <!-- Tray context menu (custom renderer-side popup) -->
     <TrayContextMenu />
     <AppNotificationHost :popup="isPopupMode" />
+    <PluginExtensionHost v-if="!isPopupMode" v-slot="{ items }" location="main.floating">
+      <div
+        v-if="items.length"
+        v-show="!screenshot.capturing && !screenshot.panelOpen"
+        class="main-window-extensions"
+        role="group"
+        aria-label="主窗口插件"
+      >
+        <MainWindowPluginItem
+          v-for="(item, index) in items"
+          :key="JSON.stringify([item.pluginId, item.id])"
+          :item="item"
+          :fallback-index="index"
+        />
+      </div>
+    </PluginExtensionHost>
     <ScreenshotCapturePanel v-if="!isPopupMode" />
   </div>
 </template>
@@ -603,6 +705,42 @@ onBeforeUnmount(() => {
   line-height: 1.6;
 }
 
+.topbar-shell {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.topbar-shell--auto-hide {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: var(--ui-z-topbar);
+  transform: translateY(-100%);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 220ms ease;
+}
+
+.topbar-shell--auto-hide.topbar-shell--revealed {
+  transform: translateY(0);
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.music-topbar-hotzone {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 8px;
+  z-index: calc(var(--ui-z-topbar) - 1);
+  background: transparent;
+  -webkit-app-region: no-drag;
+}
+
 .ui-page-transition-enter-active,
 .ui-page-transition-leave-active {
   transition:
@@ -622,5 +760,18 @@ onBeforeUnmount(() => {
 .ui-page-transition-leave-to {
   opacity: 0;
   transform: translateY(6px);
+}
+
+.main-window-extensions {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--ui-z-sticky) + 8);
+  overflow: visible;
+  pointer-events: none;
+
+  // Electron 会从标题栏扣除整个 no-drag 矩形，即使容器设置了 pointer-events: none。
+  > .main-window-plugin {
+    -webkit-app-region: no-drag;
+  }
 }
 </style>

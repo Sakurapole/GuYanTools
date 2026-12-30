@@ -10,7 +10,12 @@ import type {
   UpdateHomeWidgetPayload,
   HomeLayoutMediaPayload,
 } from '@/contracts/home_layout';
-import type { AppConfigApi } from '@/contracts/app_config';
+import {
+  DEFAULT_APP_MOTION_PREFERENCE,
+  type AppConfigApi,
+  type AppMotionPreference,
+} from '@/contracts/app_config';
+import { applyAppMotionPreference } from './windows/app_motion';
 import type { SyncApi, SyncEvent } from '@/contracts/sync';
 import type { ShortcutsApi } from '@/contracts/shortcuts';
 import type { QuickLaunchApi } from '@/contracts/quick_launch';
@@ -18,12 +23,13 @@ import type {
   WorkspaceWindowApi,
   WorkspaceDetachedWindowState,
 } from '@/contracts/workspace_window';
-import type { AiApi, AiCanvasPreviewPayload, AiResearchEvent, AiStreamEvent } from '@/contracts/ai';
 import type { PluginHostApi, PluginPageDescriptor } from '@/contracts/plugin_host';
 import type { HostOverlayApi, HostOverlayAction, HostOverlayState } from '@/contracts/host_overlay';
+import type { DevInspectorApi, DevInspectorStatus } from '@/contracts/dev_inspector';
 import type { NotificationApi, NotificationPayload } from '@/contracts/notification';
 import type { SaveFileOptions, SelectFileOptions, ShellApi } from '@/contracts/shell';
 import type { TabPreviewApi } from '@/contracts/tab_preview';
+import type { HomeWallpaperApi } from '@/contracts/home_wallpaper';
 import type { HomeProfileApi } from '@/contracts/home_profile';
 import type { HomeWorkspaceApi } from '@/contracts/home_workspace';
 import type { UpdateApi } from '@/contracts/updater';
@@ -39,6 +45,7 @@ import type {
 } from '@/contracts/todo';
 import type { KnowledgeApi } from '@/contracts/knowledge';
 import type { MediaApi, CompressImageOptions, CompressVideoOptions } from '@/contracts/media';
+import type { MusicHostApi } from '@/contracts/music';
 import type { ScreenshotApi } from '@/contracts/screenshot';
 import type {
   MultiDeviceClipboardApi,
@@ -118,6 +125,19 @@ contextBridge.exposeInMainWorld('homeLayoutApi', {
   saveMedia: (input: HomeLayoutMediaPayload) => ipcRenderer.invoke('home-layout:save-media', input),
 });
 
+const homeWallpaperApi: HomeWallpaperApi = {
+  list: () => ipcRenderer.invoke('home-wallpaper:list'),
+  thumbnail: (id) => ipcRenderer.invoke('home-wallpaper:thumbnail', id),
+  start: (lease, source) => ipcRenderer.invoke('home-wallpaper:start', lease, source),
+  stop: (lease) => ipcRenderer.invoke('home-wallpaper:stop', lease),
+  onRefresh: (listener) => {
+    const notify = (_event: Electron.IpcRendererEvent, lease: string) => listener(lease);
+    ipcRenderer.on('home-wallpaper:refresh', notify);
+    return () => ipcRenderer.removeListener('home-wallpaper:refresh', notify);
+  },
+};
+contextBridge.exposeInMainWorld('homeWallpaperApi', homeWallpaperApi);
+
 const homeProfileApi: HomeProfileApi = {
   listProfiles: () => ipcRenderer.invoke('home-profile:list'),
   getActiveProfileKey: () => ipcRenderer.invoke('home-profile:get-active'),
@@ -133,47 +153,87 @@ const pluginHostApi: PluginHostApi = {
   prepareDevelopmentDemo: () => ipcRenderer.invoke('plugin-host:prepare-development-demo'),
   getHostSummary: () => ipcRenderer.invoke('plugin-host:get-summary'),
   listPlugins: () => ipcRenderer.invoke('plugin-host:list-plugins'),
-  aiTools: {
-    list: (...args) => ipcRenderer.invoke('plugin-host:ai-list',...args),
-    setApproval: (...args) => ipcRenderer.invoke('plugin-host:ai-approval',...args),
-    setChatTools: (...args) => ipcRenderer.invoke('plugin-host:ai-chat-tools',...args),
-  },
+  listRuntimeLogDates: (pluginId) =>
+    ipcRenderer.invoke('plugin-host:list-runtime-log-dates', pluginId),
+  listRuntimeLogs: (query) => ipcRenderer.invoke('plugin-host:list-runtime-logs', query),
   workflows: {
     listDefinitions: () => ipcRenderer.invoke('plugin-host:workflow-list'),
-    saveDefinition: data => ipcRenderer.invoke('plugin-host:workflow-save',data),
-    deleteDefinition: id => ipcRenderer.invoke('plugin-host:workflow-delete',id),
-    validate: data => ipcRenderer.invoke('plugin-host:workflow-validate',data),
-    run: (id,inputs) => ipcRenderer.invoke('plugin-host:workflow-run',id,inputs),
-    trial: (definition,inputs) => ipcRenderer.invoke('plugin-host:workflow-trial',definition,inputs),
-    cancel: id => ipcRenderer.invoke('plugin-host:workflow-cancel',id),
-    listRuns: id => ipcRenderer.invoke('plugin-host:workflow-history',id),
-    getRun: id => ipcRenderer.invoke('plugin-host:workflow-status',id),
+    saveDefinition: (data) => ipcRenderer.invoke('plugin-host:workflow-save', data),
+    deleteDefinition: (id) => ipcRenderer.invoke('plugin-host:workflow-delete', id),
+    validate: (data) => ipcRenderer.invoke('plugin-host:workflow-validate', data),
+    run: (id, inputs) => ipcRenderer.invoke('plugin-host:workflow-run', id, inputs),
+    trial: (definition, inputs) =>
+      ipcRenderer.invoke('plugin-host:workflow-trial', definition, inputs),
+    cancel: (id) => ipcRenderer.invoke('plugin-host:workflow-cancel', id),
+    listRuns: (id) => ipcRenderer.invoke('plugin-host:workflow-history', id),
+    getRun: (id) => ipcRenderer.invoke('plugin-host:workflow-status', id),
   },
-  getMarketplaceOverview: input => ipcRenderer.invoke(marketplaceManagementChannels.getMarketplaceOverview,input),
-  checkMarketplaceUpdates: input => ipcRenderer.invoke(marketplaceManagementChannels.checkMarketplaceUpdates,input),
-  configureMarketplaceSource: input => ipcRenderer.invoke(marketplaceManagementChannels.configureMarketplaceSource,input),
-  setMarketplacePolicy: input => ipcRenderer.invoke(marketplaceManagementChannels.setMarketplacePolicy,input),
-  installMarketplaceRelease: input => ipcRenderer.invoke(marketplaceManagementChannels.installMarketplaceRelease,input),
-  getMarketplaceScreenshot: input => ipcRenderer.invoke(marketplaceManagementChannels.getMarketplaceScreenshot,input),
-  submitMarketplaceFeedback: input => ipcRenderer.invoke(marketplaceManagementChannels.submitMarketplaceFeedback,input),
-  listExtensions: (location, context) => ipcRenderer.invoke('plugin-host:list-extensions',location,context),
-  executeExtension: (...args) => ipcRenderer.invoke('plugin-host:execute-extension',...args),
+  getMarketplaceOverview: (input) =>
+    ipcRenderer.invoke(marketplaceManagementChannels.getMarketplaceOverview, input),
+  checkMarketplaceUpdates: (input) =>
+    ipcRenderer.invoke(marketplaceManagementChannels.checkMarketplaceUpdates, input),
+  configureMarketplaceSource: (input) =>
+    ipcRenderer.invoke(marketplaceManagementChannels.configureMarketplaceSource, input),
+  setMarketplacePolicy: (input) =>
+    ipcRenderer.invoke(marketplaceManagementChannels.setMarketplacePolicy, input),
+  installMarketplaceRelease: (input) =>
+    ipcRenderer.invoke(marketplaceManagementChannels.installMarketplaceRelease, input),
+  getMarketplaceScreenshot: (input) =>
+    ipcRenderer.invoke(marketplaceManagementChannels.getMarketplaceScreenshot, input),
+  submitMarketplaceFeedback: (input) =>
+    ipcRenderer.invoke(marketplaceManagementChannels.submitMarketplaceFeedback, input),
+  listExtensions: (location, context) =>
+    ipcRenderer.invoke('plugin-host:list-extensions', location, context),
+  executeExtension: (...args) => ipcRenderer.invoke('plugin-host:execute-extension', ...args),
   retryPluginRuntime: (id) => ipcRenderer.invoke('plugin-host:retry-runtime', id),
   stopPluginPlayback: (id) => ipcRenderer.invoke('plugin-host:stop-playback', id),
   listPluginRuntimeMetrics: () => ipcRenderer.invoke('plugin-host:runtime-metrics'),
-  setPluginSuspended: (pluginId, suspended) => ipcRenderer.invoke('plugin-host:runtime-suspension', pluginId, suspended),
-  getPluginStateStats: pluginId => ipcRenderer.invoke('plugin-host:state-stats',pluginId),
-  exportPluginState: pluginId => ipcRenderer.invoke('plugin-host:state-export',pluginId),
-  importPluginState: pluginId => ipcRenderer.invoke('plugin-host:state-import',pluginId),
-  resetPluginState: (pluginId,target) => ipcRenderer.invoke('plugin-host:state-reset',pluginId,target),
-  uninstallPluginWithState: (pluginId,retention) => ipcRenderer.invoke('plugin-host:uninstall-with-state',pluginId,retention),
+  setPluginSuspended: (pluginId, suspended) =>
+    ipcRenderer.invoke('plugin-host:runtime-suspension', pluginId, suspended),
+  getPluginStateStats: (pluginId) => ipcRenderer.invoke('plugin-host:state-stats', pluginId),
+  exportPluginState: (pluginId) => ipcRenderer.invoke('plugin-host:state-export', pluginId),
+  importPluginState: (pluginId) => ipcRenderer.invoke('plugin-host:state-import', pluginId),
+  resetPluginState: (pluginId, target) =>
+    ipcRenderer.invoke('plugin-host:state-reset', pluginId, target),
+  uninstallPluginWithState: (pluginId, retention) =>
+    ipcRenderer.invoke('plugin-host:uninstall-with-state', pluginId, retention),
   onWidgetUpdated: (listener) => {
-    const handler = (_event: Electron.IpcRendererEvent, target: Parameters<typeof listener>[0]) => listener(target);
-    ipcRenderer.on('plugin-host:widget-updated',handler);
-    return () => ipcRenderer.removeListener('plugin-host:widget-updated',handler);
+    const handler = (_event: Electron.IpcRendererEvent, target: Parameters<typeof listener>[0]) =>
+      listener(target);
+    ipcRenderer.on('plugin-host:widget-updated', handler);
+    return () => ipcRenderer.removeListener('plugin-host:widget-updated', handler);
   },
   listPages: () => ipcRenderer.invoke('plugin-host:list-pages'),
   listContributions: () => ipcRenderer.invoke('plugin-host:list-contributions'),
+  listSplashAnimations: () => ipcRenderer.invoke('plugin-host:list-splash-animations'),
+  motionProject: (sessionId, nodeId, request) =>
+    ipcRenderer.invoke('plugin-host:remote-ui:motion-project', sessionId, nodeId, request),
+  browserDirectory: () => ipcRenderer.invoke('plugin-host:browser-directory'),
+  browserAction: (bindingId: string, context: Record<string, unknown>) =>
+    ipcRenderer.invoke('plugin-host:browser-action', bindingId, context),
+  prepareBrowserHandoff: (pluginId: string, bindingId: string, ttlMs?: number) =>
+    ipcRenderer.invoke('plugin-host:browser-handoff:prepare', pluginId, bindingId, ttlMs),
+  transitionBrowserHandoff: (
+    id: string,
+    status: Exclude<import('@guyantools/plugin-sdk').BrowserHandoffStatus, 'prepared'>,
+    result?: unknown
+  ) => ipcRenderer.invoke('plugin-host:browser-handoff:transition', id, status, result),
+  recoverBrowserHandoff: (id: string) =>
+    ipcRenderer.invoke('plugin-host:browser-handoff:recover', id),
+  browserIntegration: {
+    descriptor: () => ipcRenderer.invoke('browser-integration:descriptor'),
+    listPending: () => ipcRenderer.invoke('browser-integration:list-pending'),
+    listPairings: () => ipcRenderer.invoke('browser-integration:list-pairings'),
+    approve: (requestId: string, workspaceId: string, browserProfile: string) =>
+      ipcRenderer.invoke('browser-integration:approve', requestId, workspaceId, browserProfile),
+    revoke: (key: unknown) => ipcRenderer.invoke('browser-integration:revoke', key),
+    listGrants: (key: unknown) => ipcRenderer.invoke('browser-integration:list-grants', key),
+    setGrant: (key: unknown, grant: unknown) =>
+      ipcRenderer.invoke('browser-integration:set-grant', key, grant),
+    setDefaultHandler: (key: unknown, trigger: string, bindingId?: string) =>
+      ipcRenderer.invoke('browser-integration:set-default-handler', key, trigger, bindingId),
+  },
+  listTrayContributions: () => ipcRenderer.invoke('plugin-host:list-tray-contributions'),
   listAuditEvents: (pluginId?: string) =>
     ipcRenderer.invoke('plugin-host:list-audit-events', pluginId),
   getPermissionCopy: () => ipcRenderer.invoke('plugin-host:get-permission-copy'),
@@ -191,10 +251,21 @@ const pluginHostApi: PluginHostApi = {
     return () => ipcRenderer.removeListener('plugin-host:settings-changed', handler);
   },
   listPluginJobs: (pluginId) => ipcRenderer.invoke('plugin-host:list-jobs', pluginId),
+  desktopControl: (request) => ipcRenderer.invoke('desktop:control', request),
+  desktopPins: (action) => ipcRenderer.invoke('desktop:pins', action),
+  onDesktopPinsChanged: (listener) => {
+    const refresh = () => listener();
+    ipcRenderer.on('desktop:pins-changed', refresh);
+    return () => ipcRenderer.removeListener('desktop:pins-changed', refresh);
+  },
   listNativeRuntimes: () => ipcRenderer.invoke('plugin-host:list-native-runtimes'),
-  controlNativeWindow: (pluginId, action) => ipcRenderer.invoke('plugin-host:control-native-window', pluginId, action),
+  controlNativeWindow: (pluginId, action) =>
+    ipcRenderer.invoke('plugin-host:control-native-window', pluginId, action),
   onNativeRuntimesChanged: (listener) => {
-    const handler = (_event: Electron.IpcRendererEvent, summaries: Parameters<typeof listener>[0]) => listener(summaries);
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      summaries: Parameters<typeof listener>[0]
+    ) => listener(summaries);
     ipcRenderer.on('plugin-host:native-runtimes-changed', handler);
     return () => ipcRenderer.removeListener('plugin-host:native-runtimes-changed', handler);
   },
@@ -211,6 +282,8 @@ const pluginHostApi: PluginHostApi = {
   sendRemoteWidget: (message) => ipcRenderer.invoke('plugin-host:remote-ui:input', message),
   readRemoteWidgetAsset: (sessionId, asset) =>
     ipcRenderer.invoke('plugin-host:remote-ui:asset', sessionId, asset),
+  runRemoteWidgetComponentAction: (sessionId, id, action) =>
+    ipcRenderer.invoke('plugin-host:remote-ui:component-action', sessionId, id, action),
   onRemoteWidgetFrame: (callback) => {
     const handler = (_event: Electron.IpcRendererEvent, frame: Parameters<typeof callback>[0]) =>
       callback(frame);
@@ -222,9 +295,19 @@ const pluginHostApi: PluginHostApi = {
   unmountWidget: (instanceId) => ipcRenderer.invoke('plugin-host:unmount-widget', instanceId),
   widgetVisibility: (...args) => ipcRenderer.invoke('plugin-host:widget-visibility', ...args),
   executeWidgetCommand: (pluginId, widgetId, instanceId, trigger, size, actionId) =>
-    ipcRenderer.invoke('plugin-host:execute-widget', pluginId, widgetId, instanceId, trigger, size, actionId),
+    ipcRenderer.invoke(
+      'plugin-host:execute-widget',
+      pluginId,
+      widgetId,
+      instanceId,
+      trigger,
+      size,
+      actionId
+    ),
   executePluginCommand: (pluginId, commandId, payload) =>
     ipcRenderer.invoke('plugin-host:execute-command', pluginId, commandId, payload),
+  executeTrayCommand: (pluginId, itemId, value) =>
+    ipcRenderer.invoke('plugin-host:execute-tray-command', pluginId, itemId, value),
   installPluginFromPackage: (
     packageName: string,
     approvedPermissions?: import('@/contracts/plugin_host').PluginPermission[]
@@ -233,7 +316,10 @@ const pluginHostApi: PluginHostApi = {
     inputPath: string,
     approvedPermissions?: import('@/contracts/plugin_host').PluginPermission[]
   ) => ipcRenderer.invoke('plugin-host:register-local', inputPath, approvedPermissions),
+  checkLocalPluginUpdates: () => ipcRenderer.invoke('plugin-host:check-local-updates'),
   pickLocalPluginPath: () => ipcRenderer.invoke('plugin-host:pick-local-path'),
+  pickPluginZip: () => ipcRenderer.invoke('plugin-host:pick-zip'),
+  installFromZip: (inputPath) => ipcRenderer.invoke('plugin-host:install-zip', inputPath),
   approvePermissions: (
     pluginId: string,
     approvedPermissions: import('@/contracts/plugin_host').PluginPermission[]
@@ -243,12 +329,20 @@ const pluginHostApi: PluginHostApi = {
   mountPage: (pluginId, pageId, bounds, knowledgeEditor) =>
     ipcRenderer.invoke('plugin-host:mount-page', pluginId, pageId, bounds, knowledgeEditor),
   mountKnowledgeEditor: (input) => ipcRenderer.invoke('plugin-host:mount-knowledge-editor', input),
+  issueKnowledgeEditorSessionToken: () =>
+    ipcRenderer.invoke('plugin-host:issue-knowledge-editor-session-token'),
   updateKnowledgeEditorView: (mountId, bounds, visible) =>
     ipcRenderer.invoke('plugin-host:update-knowledge-editor-view', mountId, bounds, visible),
   unmountKnowledgeEditor: (mountId) =>
     ipcRenderer.invoke('plugin-host:unmount-knowledge-editor', mountId),
   getKnowledgeEditorDirty: (mountId) =>
     ipcRenderer.invoke('plugin-host:get-knowledge-editor-dirty', mountId),
+  getKnowledgeEditorSessionState: (remoteSessionId) =>
+    ipcRenderer.invoke('plugin-host:get-knowledge-editor-session-state', remoteSessionId),
+  requestKnowledgeEditorClose: (remoteSessionId) =>
+    ipcRenderer.invoke('plugin-host:request-knowledge-editor-close', remoteSessionId),
+  forceCloseKnowledgeEditor: (remoteSessionId) =>
+    ipcRenderer.invoke('plugin-host:force-close-knowledge-editor', remoteSessionId),
   onKnowledgeEditorDirty: (listener) => {
     const handler = (
       _event: Electron.IpcRendererEvent,
@@ -271,11 +365,21 @@ const pluginHostApi: PluginHostApi = {
   updateMountedPageBounds: (bounds) => ipcRenderer.invoke('plugin-host:update-page-bounds', bounds),
   unmountPage: (pluginId?: string, pageId?: string) =>
     ipcRenderer.invoke('plugin-host:unmount-page', pluginId, pageId),
-  openDevTools: (pluginId, pageId) =>
-    ipcRenderer.invoke('plugin-host:open-devtools', pluginId, pageId),
+  openDevTools: (pluginId, pageId, point) =>
+    ipcRenderer.invoke('plugin-host:open-devtools', pluginId, pageId, point),
   listMarketplaces: () => ipcRenderer.invoke('plugin-host:marketplaces:list'),
   refreshMarketplace: (input) => ipcRenderer.invoke('plugin-host:marketplaces:refresh', input),
   searchMarketplace: (query) => ipcRenderer.invoke('plugin-host:marketplaces:search', query),
+  onWorkerRunPrompt: (listener) => {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      prompt: import('@/contracts/plugin_host').WorkerRunPrompt
+    ) => listener(prompt);
+    ipcRenderer.on('plugin-host:worker-run-prompt', handler);
+    return () => ipcRenderer.removeListener('plugin-host:worker-run-prompt', handler);
+  },
+  answerWorkerRunPrompt: (requestId, choice) =>
+    ipcRenderer.send('plugin-host:worker-run-answer', requestId, choice),
   onInstallProgress: (listener) => {
     const handler = (
       _event: Electron.IpcRendererEvent,
@@ -319,7 +423,112 @@ const appConfigApi: AppConfigApi = {
   },
 };
 
+// Each first-party window has its own document, including the hidden and preloaded windows.
+if (process.isMainFrame) {
+  let motionPreference: AppMotionPreference = DEFAULT_APP_MOTION_PREFERENCE;
+  let receivedConfigChange = false;
+  const systemMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const applyMotion = () => applyAppMotionPreference(motionPreference, systemMotion.matches);
+
+  ipcRenderer.on('app-config:motion-changed', (_event, preference: AppMotionPreference) => {
+    receivedConfigChange = true;
+    motionPreference = preference;
+    applyMotion();
+  });
+  systemMotion.addEventListener('change', applyMotion);
+  if (!document.documentElement) {
+    const rootObserver = new MutationObserver(() => {
+      if (!document.documentElement) return;
+      rootObserver.disconnect();
+      applyMotion();
+    });
+    rootObserver.observe(document, { childList: true });
+  }
+  applyMotion();
+  void ipcRenderer
+    .invoke('app-config:watch-motion')
+    .then((preference: AppMotionPreference) => {
+      if (receivedConfigChange) return;
+      motionPreference = preference;
+      applyMotion();
+    })
+    .catch((error: unknown) => {
+      console.warn('[Motion] Unable to read the app motion preference:', error);
+    });
+}
+
 contextBridge.exposeInMainWorld('pluginHostApi', pluginHostApi);
+
+const musicApi: MusicHostApi = {
+  listAudioDevices: () => ipcRenderer.invoke('music:audio:devices:list'),
+  setAudioDevice: (id) => ipcRenderer.invoke('music:audio:device:set', id),
+  getDspConfig: () => ipcRenderer.invoke('music:audio:dsp:get'),
+  setDspConfig: (config) => ipcRenderer.invoke('music:audio:dsp:set', config),
+  getAudioEngineStatus: () => ipcRenderer.invoke('music:audio:engine:get'),
+  setAudioEngineMode: (mode) => ipcRenderer.invoke('music:audio:engine:set', mode),
+  onAudioDevicesChanged: (listener) => {
+    const handler = () => listener();
+    ipcRenderer.on('music:audio:devices:changed', handler);
+    return () => ipcRenderer.removeListener('music:audio:devices:changed', handler);
+  },
+  listSources: () => ipcRenderer.invoke('music:sources:list'),
+  getSourceAuthState: (sourceId) => ipcRenderer.invoke('music:sources:auth-state', sourceId),
+  loginSource: (sourceId, method) => ipcRenderer.invoke('music:sources:login', sourceId, method),
+  logoutSource: (sourceId) => ipcRenderer.invoke('music:sources:logout', sourceId),
+  onSourcesChanged: (listener) => {
+    const handler = () => listener();
+    ipcRenderer.on('music:sources:changed', handler);
+    return () => ipcRenderer.removeListener('music:sources:changed', handler);
+  },
+  importFiles: () => ipcRenderer.invoke('music:library:import'),
+  listLocalSongs: () => ipcRenderer.invoke('music:library:list'),
+  getCollections: () => ipcRenderer.invoke('music:collections:get'),
+  updateCollections: (request) => ipcRenderer.invoke('music:collections:update', request),
+  queue: (request) => ipcRenderer.invoke('music:queue:update', request),
+  onQueueChange: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, queue: Parameters<typeof listener>[0]) =>
+      listener(queue);
+    ipcRenderer.on('music:queue:changed', handler);
+    return () => ipcRenderer.removeListener('music:queue:changed', handler);
+  },
+  search: (sourceId, query, page) =>
+    ipcRenderer.invoke('music:sources:search', sourceId, query, page),
+  listSourceCollections: (sourceId, section, page) =>
+    ipcRenderer.invoke('music:sources:collections', sourceId, section, page),
+  getSourceFavorite: (sourceId, songId) =>
+    ipcRenderer.invoke('music:sources:favorite', sourceId, songId),
+  mutateSourceCollection: (song, change) =>
+    ipcRenderer.invoke('music:sources:mutate', song, change),
+  getSourceCollectionDetail: (sourceId, collectionId, kind, page) =>
+    ipcRenderer.invoke('music:sources:collection-detail', sourceId, collectionId, kind, page),
+  getLyrics: (song) => ipcRenderer.invoke('music:sources:lyrics', song),
+  readCoverDataUrl: (url) => ipcRenderer.invoke('music:cover:data-url', url),
+  playSong: (song, quality) => ipcRenderer.invoke('music:playback:play-song', song, quality),
+  command: (action) => ipcRenderer.invoke('music:playback:command', action),
+  seek: (position) => ipcRenderer.invoke('music:playback:seek', position),
+  setVolume: (volume) => ipcRenderer.invoke('music:playback:volume', volume),
+  setMuted: (muted) => ipcRenderer.invoke('music:playback:muted', muted),
+  setQuality: (quality) => ipcRenderer.invoke('music:playback:quality', quality),
+  getPlaybackState: () => ipcRenderer.invoke('music:playback:state'),
+  onPlaybackError: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, code: string) => listener(code);
+    ipcRenderer.on('music:playback-error', handler);
+    return () => ipcRenderer.removeListener('music:playback-error', handler);
+  },
+  onPlaybackState: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, state: Parameters<typeof listener>[0]) =>
+      listener(state);
+    ipcRenderer.on('music:playback-state', handler);
+    return () => ipcRenderer.removeListener('music:playback-state', handler);
+  },
+  onAnalysis: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, frame: Parameters<typeof listener>[0]) =>
+      listener(frame);
+    ipcRenderer.on('music:analysis', handler);
+    return () => ipcRenderer.removeListener('music:analysis', handler);
+  },
+};
+contextBridge.exposeInMainWorld('musicApi', musicApi);
 window.addEventListener('online', () => ipcRenderer.send('plugin-host:network-state', true));
 window.addEventListener('offline', () => ipcRenderer.send('plugin-host:network-state', false));
 contextBridge.exposeInMainWorld('appConfigApi', appConfigApi);
@@ -419,85 +628,6 @@ const workspaceWindowApi: WorkspaceWindowApi = {
 
 contextBridge.exposeInMainWorld('workspaceWindowApi', workspaceWindowApi);
 
-const aiApi: AiApi = {
-  getConfig: () => ipcRenderer.invoke('ai:get-config'),
-  updateConfig: (patch) => ipcRenderer.invoke('ai:update-config', patch),
-  testProvider: (input) => ipcRenderer.invoke('ai:test-provider', input),
-  fetchProviderModels: (input) => ipcRenderer.invoke('ai:fetch-provider-models', input),
-  listModelScopeMcpServers: (input) => ipcRenderer.invoke('ai:list-modelscope-mcp-servers', input),
-  getModelScopeMcpServer: (input) => ipcRenderer.invoke('ai:get-modelscope-mcp-server', input),
-  getMcpServerStatuses: () => ipcRenderer.invoke('ai:get-mcp-server-statuses'),
-  startMcpServer: (serverId) => ipcRenderer.invoke('ai:start-mcp-server', serverId),
-  stopMcpServer: (serverId) => ipcRenderer.invoke('ai:stop-mcp-server', serverId),
-  listMcpTools: () => ipcRenderer.invoke('ai:list-mcp-tools'),
-  listConversations: () => ipcRenderer.invoke('ai:list-conversations'),
-  createConversation: (input) => ipcRenderer.invoke('ai:create-conversation', input),
-  updateConversation: (id, input) => ipcRenderer.invoke('ai:update-conversation', id, input),
-  deleteConversation: (id) => ipcRenderer.invoke('ai:delete-conversation', id),
-  listProjects: () => ipcRenderer.invoke('ai:list-projects'),
-  createProject: (input) => ipcRenderer.invoke('ai:create-project', input),
-  updateProject: (id, input) => ipcRenderer.invoke('ai:update-project', id, input),
-  deleteProject: (id) => ipcRenderer.invoke('ai:delete-project', id),
-  listMemories: (input) => ipcRenderer.invoke('ai:list-memories', input),
-  createMemory: (input) => ipcRenderer.invoke('ai:create-memory', input),
-  updateMemory: (id, input) => ipcRenderer.invoke('ai:update-memory', id, input),
-  deleteMemory: (id) => ipcRenderer.invoke('ai:delete-memory', id),
-  listMessages: (conversationId) => ipcRenderer.invoke('ai:list-messages', conversationId),
-  stageAttachment: (input) => ipcRenderer.invoke('ai:stage-attachment', input),
-  sendMessage: (input) => ipcRenderer.invoke('ai:send-message', input),
-  regenerateMessage: (input) => ipcRenderer.invoke('ai:regenerate-message', input),
-  stopRun: (runId) => ipcRenderer.invoke('ai:stop-run', runId),
-  getKnowledgeEmbeddingStats: (input) =>
-    ipcRenderer.invoke('ai:get-knowledge-embedding-stats', input),
-  rebuildKnowledgeEmbeddings: (input) =>
-    ipcRenderer.invoke('ai:rebuild-knowledge-embeddings', input),
-  listCanvasWorkspaces: (conversationId) =>
-    ipcRenderer.invoke('ai:list-canvas-workspaces', conversationId),
-  createCanvasWorkspace: (input) => ipcRenderer.invoke('ai:create-canvas-workspace', input),
-  updateCanvasWorkspace: (id, input) => ipcRenderer.invoke('ai:update-canvas-workspace', id, input),
-  deleteCanvasWorkspace: (id) => ipcRenderer.invoke('ai:delete-canvas-workspace', id),
-  listCanvasFiles: (workspaceId) => ipcRenderer.invoke('ai:list-canvas-files', workspaceId),
-  upsertCanvasFile: (input) => ipcRenderer.invoke('ai:upsert-canvas-file', input),
-  deleteCanvasFile: (workspaceId, path) =>
-    ipcRenderer.invoke('ai:delete-canvas-file', workspaceId, path),
-  listCanvasVersions: (workspaceId) => ipcRenderer.invoke('ai:list-canvas-versions', workspaceId),
-  createCanvasVersion: (input) => ipcRenderer.invoke('ai:create-canvas-version', input),
-  listCanvasOperations: (workspaceId) =>
-    ipcRenderer.invoke('ai:list-canvas-operations', workspaceId),
-  updateCanvasOperation: (id, input) => ipcRenderer.invoke('ai:update-canvas-operation', id, input),
-  applyCanvasOperation: (id) => ipcRenderer.invoke('ai:apply-canvas-operation', id),
-  rejectCanvasOperation: (id) => ipcRenderer.invoke('ai:reject-canvas-operation', id),
-  openCanvasPreview: (input) => ipcRenderer.invoke('ai:open-canvas-preview', input),
-  listResearchJobs: (input) => ipcRenderer.invoke('ai:list-research-jobs', input),
-  getResearchJob: (jobId) => ipcRenderer.invoke('ai:get-research-job', jobId),
-  listResearchSources: (jobId) => ipcRenderer.invoke('ai:list-research-sources', jobId),
-  startResearch: (input) => ipcRenderer.invoke('ai:start-research', input),
-  retryResearch: (input) => ipcRenderer.invoke('ai:retry-research', input),
-  cancelResearch: (jobId) => ipcRenderer.invoke('ai:cancel-research', jobId),
-  onStreamEvent: (listener) => {
-    const wrappedListener = (_event: Electron.IpcRendererEvent, payload: AiStreamEvent) =>
-      listener(payload);
-    ipcRenderer.on('ai:stream-event', wrappedListener);
-    return () => ipcRenderer.removeListener('ai:stream-event', wrappedListener);
-  },
-  onResearchEvent: (listener) => {
-    const wrappedListener = (_event: Electron.IpcRendererEvent, payload: AiResearchEvent) =>
-      listener(payload);
-    ipcRenderer.on('ai:research-event', wrappedListener);
-    return () => ipcRenderer.removeListener('ai:research-event', wrappedListener);
-  },
-};
-contextBridge.exposeInMainWorld('aiApi', aiApi);
-
-contextBridge.exposeInMainWorld('aiCanvasPreviewWindowApi', {
-  onPayload: (listener: (payload: AiCanvasPreviewPayload) => void) => {
-    const wrappedListener = (_event: Electron.IpcRendererEvent, payload: AiCanvasPreviewPayload) =>
-      listener(payload);
-    ipcRenderer.on('ai:canvas-preview-payload', wrappedListener);
-    return () => ipcRenderer.removeListener('ai:canvas-preview-payload', wrappedListener);
-  },
-} satisfies import('@/contracts/ai').AiCanvasPreviewWindowApi);
-
 const notificationApi: NotificationApi = {
   show: (payload: NotificationPayload) => ipcRenderer.invoke('notification:show', payload),
 };
@@ -525,25 +655,8 @@ const screenshotApi: ScreenshotApi = {
   saveToClipboard: (pngBase64) => ipcRenderer.invoke('screenshot:save-to-clipboard', pngBase64),
   saveToFile: (pngBase64, defaultName) =>
     ipcRenderer.invoke('screenshot:save-to-file', pngBase64, defaultName),
-  pinImage: (pngBase64) => ipcRenderer.invoke('pin-image:create', { pngBase64 }),
 };
 contextBridge.exposeInMainWorld('screenshotApi', screenshotApi);
-
-const pinImageApi: import('@/contracts/pin_image').PinImageApi = {
-  create: (config) => ipcRenderer.invoke('pin-image:create', config),
-  close: (pinId) => ipcRenderer.invoke('pin-image:close', pinId),
-  setOpacity: (pinId, opacity) => ipcRenderer.invoke('pin-image:set-opacity', pinId, opacity),
-  list: () => ipcRenderer.invoke('pin-image:list'),
-  onImagePayload: (listener) => {
-    const wrappedListener = (
-      _event: Electron.IpcRendererEvent,
-      payload: { pinId: number; pngBase64: string }
-    ) => listener(payload);
-    ipcRenderer.on('pin-image:payload', wrappedListener);
-    return () => ipcRenderer.removeListener('pin-image:payload', wrappedListener);
-  },
-};
-contextBridge.exposeInMainWorld('pinImageApi', pinImageApi);
 
 const updateApi: UpdateApi = {
   getStatus: () => ipcRenderer.invoke('updater:get-status'),
@@ -585,7 +698,7 @@ const shellApi: ShellApi = {
 contextBridge.exposeInMainWorld('shellApi', shellApi);
 
 const tabPreviewApi: TabPreviewApi = {
-  captureWindow: () => ipcRenderer.invoke('tab-preview:capture-window'),
+  captureWindow: (acrylicTheme) => ipcRenderer.invoke('tab-preview:capture-window', acrylicTheme),
 };
 contextBridge.exposeInMainWorld('tabPreviewApi', tabPreviewApi);
 
@@ -1097,7 +1210,11 @@ contextBridge.exposeInMainWorld('ftpApi', ftpApi);
 
 import type { TrayApi } from '@/contracts/tray';
 import type { ProcessManagerApi } from '@/contracts/process_manager';
-import type { SplashApi, SplashStartupProgressPayload } from '@/contracts/splash';
+import type {
+  SplashAnimationCatalogPayload,
+  SplashApi,
+  SplashStartupProgressPayload,
+} from '@/contracts/splash';
 
 const splashApi: SplashApi = {
   getProgress: () => ipcRenderer.invoke('splash:get-progress'),
@@ -1117,10 +1234,18 @@ const splashApi: SplashApi = {
   reportMainRendererProgress: (percent: number) =>
     ipcRenderer.send('splash:main-renderer-progress', percent),
   notifyMainRendererReady: () => ipcRenderer.send('splash:main-renderer-ready'),
+  getAnimationCatalog: () => ipcRenderer.invoke('splash:get-animation-catalog'),
+  onAnimationCatalog: (listener: (payload: SplashAnimationCatalogPayload) => void) => {
+    const wrapped = (_event: Electron.IpcRendererEvent, payload: SplashAnimationCatalogPayload) =>
+      listener(payload);
+    ipcRenderer.on('splash:animation-catalog', wrapped);
+    return () => ipcRenderer.removeListener('splash:animation-catalog', wrapped);
+  },
 };
 contextBridge.exposeInMainWorld('splashApi', splashApi);
 
 const trayApi: TrayApi = {
+  resize: (width, height) => ipcRenderer.send('tray-menu:resize', width, height),
   quit: () => ipcRenderer.send('tray:quit'),
   showWindow: () => ipcRenderer.send('tray:show-window'),
   onContextMenu: (listener: (x: number, y: number) => void) => {
@@ -1132,6 +1257,7 @@ const trayApi: TrayApi = {
 contextBridge.exposeInMainWorld('trayApi', trayApi);
 
 const processManagerApi: ProcessManagerApi = {
+  getTaskManagerSnapshot: () => ipcRenderer.invoke('process-manager:snapshot'),
   getProcessList: () => ipcRenderer.invoke('process-manager:list'),
   getGpuInfo: () => ipcRenderer.invoke('process-manager:gpu-info'),
   killProcess: (pid: number) => ipcRenderer.invoke('process-manager:kill', pid),
@@ -1145,14 +1271,28 @@ const hostOverlayApi: HostOverlayApi = {
   finish: () => ipcRenderer.invoke('host-overlay:finish'),
   dispatch: (action) => ipcRenderer.invoke('host-overlay:dispatch', action),
   onState: (listener) => {
-    const wrapped = (_event: Electron.IpcRendererEvent, state: HostOverlayState | null) => listener(state);
+    const wrapped = (_event: Electron.IpcRendererEvent, state: HostOverlayState | null) =>
+      listener(state);
     ipcRenderer.on('host-overlay:state', wrapped);
     return () => ipcRenderer.removeListener('host-overlay:state', wrapped);
   },
   onAction: (listener) => {
-    const wrapped = (_event: Electron.IpcRendererEvent, action: HostOverlayAction) => listener(action);
+    const wrapped = (_event: Electron.IpcRendererEvent, action: HostOverlayAction) =>
+      listener(action);
     ipcRenderer.on('host-overlay:action', wrapped);
     return () => ipcRenderer.removeListener('host-overlay:action', wrapped);
   },
 };
 contextBridge.exposeInMainWorld('hostOverlayApi', hostOverlayApi);
+
+const devInspectorApi: DevInspectorApi = {
+  getStatus: () => ipcRenderer.invoke('dev-inspector:get-status'),
+  openMainInspector: () => ipcRenderer.invoke('dev-inspector:open-main'),
+  onStatusChanged: (listener) => {
+    const wrapped = (_event: Electron.IpcRendererEvent, status: DevInspectorStatus) =>
+      listener(status);
+    ipcRenderer.on('dev-inspector:status-changed', wrapped);
+    return () => ipcRenderer.removeListener('dev-inspector:status-changed', wrapped);
+  },
+};
+contextBridge.exposeInMainWorld('devInspectorApi', devInspectorApi);

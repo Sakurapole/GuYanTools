@@ -1,5 +1,6 @@
 <script lang="ts" setup>
 import { computed } from 'vue';
+import { openCardPage } from '../../widgets/home/cardNavigation';
 import { useRoute, useRouter } from 'vue-router';
 import UiButton from '../ui/UiButton.vue';
 import UiIconButton from '../ui/UiIconButton.vue';
@@ -9,6 +10,7 @@ import { useWebviewStore, type WebviewInstance } from '../../stores/webview_stor
 const props = withDefaults(
   defineProps<{
     compact?: boolean;
+    homeWidgetId?: string;
     emptyText?: string;
   }>(),
   {
@@ -45,7 +47,7 @@ function statusText(instance: WebviewInstance) {
 function openInstance(instance: WebviewInstance) {
   const routePath = webviewRoute(instance.url);
   barStore.openTab(routePath, instanceTitle(instance), undefined);
-  void router.push(routePath);
+  void openCardPage(props.homeWidgetId, () => router.push(routePath));
 }
 
 function closeInstance(instance: WebviewInstance) {

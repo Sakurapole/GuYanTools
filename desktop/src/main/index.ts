@@ -1,4 +1,4 @@
-import './dev-env';
+import { startupTimings } from './dev-env';
 import { app, BrowserWindow, ipcMain, protocol } from 'electron';
 import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs/promises';
@@ -7,10 +7,9 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { Readable } from 'node:stream';
 import { dbManager } from '../core/database';
-import { aiChatService } from './ai/chat_service';
-import { registerAiIpcHandlers } from './ai/ipc';
 import { registerAppConfigIpcHandlers } from './app-config/ipc';
 import { appConfigManager } from './app-config/manager';
+import { registerHomeWallpaper } from './home-wallpaper/ipc';
 import { registerHomeLayoutIpcHandlers } from './home-layout/ipc';
 import { registerHomeProfileIpcHandlers } from './home-profile/ipc';
 import { registerHomeWorkspaceIpcHandlers } from './home-workspace/ipc';
@@ -31,7 +30,6 @@ import { registerNotificationIpcHandlers } from './notification/ipc';
 import { registerShellIpcHandlers } from './shell/ipc';
 import { registerScreenshotIpcHandlers, startScreenshotCaptureFromHost } from './screenshot/ipc';
 import { registerTabPreviewIpcHandlers } from './tab_preview/ipc';
-import { registerPinImageIpcHandlers } from './screenshot/pin_window';
 import { registerShortcutIpcHandlers } from './shortcuts/ipc';
 import { shortcutService } from './shortcuts/service';
 import { registerSyncIpcHandlers } from './sync/ipc';
@@ -45,6 +43,7 @@ import { registerTodoIpcHandlers, initializeTodoData } from './todo/ipc';
 import { startTodoScheduler, stopTodoScheduler } from './todo/scheduler';
 import { registerPluginHostIpcHandlers } from './plugin-host/ipc';
 import { pluginHost } from './plugin-host';
+import { BrowserIntegrationServer } from './browser-integration/loopback_server';
 import { registerWebviewIpcHandlers } from './webview/ipc';
 import { webViewManager } from './webview/manager';
 import { registerWebScriptBridge } from './webview/script-bridge';
@@ -75,7 +74,15 @@ import {
   setAndroidToolchainConfiguredPath,
   setAndroidToolchainPathPersistence,
 } from './android-tools';
-import { initializeProcessDiagnostics } from './diagnostics/process_diagnostics';
+import {
+  initializeProcessDiagnostics,
+  recordProcessDiagnostic,
+} from './diagnostics/process_diagnostics';
+import { closeDevInspectorIfActive } from './diagnostics/dev_inspector';
+import {
+  disposeMainInspectorWindow,
+  registerDevInspectorIpcHandlers,
+} from './diagnostics/dev_inspector_window';
 
 initializeProcessDiagnostics();
 
@@ -84,6 +91,7 @@ const MULTI_DEVICE_CLIPBOARD_ASSET_HOST = 'multi-device-clipboard-assets';
 const KNOWLEDGE_ASSET_HOST = 'knowledge-assets';
 const HOME_LAYOUT_ASSET_HOST = 'home-layout-assets';
 const TERMINAL_PROFILE_ASSET_HOST = 'terminal-profile-assets';
+const browserIntegrationServer = new BrowserIntegrationServer(pluginHost);
 
 type KnowledgeAssetProtocolRecord = {
   storagePath: string;
@@ -101,30 +109,18 @@ type FtpCliRelayResponse = {
 };
 
 class App {
+  private homeWallpaper?: ReturnType<typeof registerHomeWallpaper>;
   public mainWindowCreator: {
-    createShell: (theme?: import('@/contracts/app_config').AppTheme) => Promise<BrowserWindow>;
-    loadContent: (theme?: import('@/contracts/app_config').AppTheme) => Promise<void>;
-    init: (theme?: import('@/contracts/app_config').AppTheme) => Promise<void>;
+    createShell: (theme?: import('@/contracts/app_config').AppTheme, windowOpacity?: number, surfaceMode?: import('@/contracts/app_config').AppSurfaceMode) => Promise<BrowserWindow>;
+    loadContent: (theme?: import('@/contracts/app_config').AppTheme, windowOpacity?: number, surfaceMode?: import('@/contracts/app_config').AppSurfaceMode) => Promise<void>;
+    init: (theme?: import('@/contracts/app_config').AppTheme, windowOpacity?: number, surfaceMode?: import('@/contracts/app_config').AppSurfaceMode) => Promise<void>;
     getWindow: () => BrowserWindow;
     showWindow: () => void;
+    applyAppearance: (theme: import('@/contracts/app_config').AppTheme, windowOpacity: number, surfaceMode: import('@/contracts/app_config').AppSurfaceMode) => void;
     navigateToHash: (hashPath: string) => Promise<void>;
     prepareForQuit: () => void;
   };
-  private splashWindowCreator: {
-    create: (
-      themeOrOptions:
-        | import('@/contracts/app_config').AppTheme
-        | import('@/contracts/splash').SplashCreateOptions,
-      parentWindow: BrowserWindow
-    ) => Promise<BrowserWindow>;
-    updateProgress: (
-      stage: import('@/contracts/splash').SplashStartupStageId,
-      percent?: number
-    ) => void;
-    getProgress: () => import('@/contracts/splash').SplashStartupProgressPayload;
-    startExit: () => void;
-    close: () => Promise<void>;
-  };
+  private splashWindowCreator: ReturnType<typeof splash_window>;
   private pluginQuitCleanupStarted = false;
   private systemPlugins: any;
   private readonly cliRelayResponsePath = hasFtpCliArgs(process.argv)
@@ -146,7 +142,6 @@ class App {
     ]);
     this.mainWindowCreator = main_window();
     this.splashWindowCreator = splash_window();
-    registerAiIpcHandlers();
     registerAppConfigIpcHandlers();
     registerHomeProfileIpcHandlers();
     registerHomeLayoutIpcHandlers();
@@ -166,7 +161,6 @@ class App {
     registerShellIpcHandlers();
     registerScreenshotIpcHandlers();
     registerTabPreviewIpcHandlers();
-    registerPinImageIpcHandlers();
     registerShortcutIpcHandlers();
     registerSyncIpcHandlers();
     registerQuickLaunchIpcHandlers();
@@ -194,9 +188,16 @@ class App {
     });
     registerWorkspaceWindowIpcHandlers();
     registerWebScriptBridge();
-    registerProcessManagerIpcHandlers(() => pluginHost.pluginProcessLabels());
+    registerProcessManagerIpcHandlers(() => pluginHost.pluginProcessLabels(), pluginHost);
     registerAndroidToolsIpcHandlers();
     registerAndroidInputIpcHandlers();
+    registerDevInspectorIpcHandlers(() => {
+      try {
+        return this.mainWindowCreator.getWindow();
+      } catch {
+        return null;
+      }
+    });
 
     const singleLock = app.requestSingleInstanceLock(
       this.cliRelayResponsePath ? { ftpCliResponsePath: this.cliRelayResponsePath } : undefined
@@ -206,6 +207,7 @@ class App {
         void this.awaitCliRelayAndExit(this.cliRelayResponsePath);
         return;
       }
+      closeDevInspectorIfActive(app.isPackaged);
       app.quit();
     } else {
       this.beforeReady();
@@ -224,13 +226,21 @@ class App {
   onReady() {
     const readyFunc = async () => {
       try {
+        startupTimings?.mark('Electron 主进程初始化');
         this.registerAppProtocolHandlers();
         if (!dbManager.isInitialized()) {
           await dbManager.initialize();
         }
         await appConfigManager.initialize();
 
-        const { theme: startupTheme, language: startupLanguage } =
+        const {
+          theme: startupTheme,
+          language: startupLanguage,
+          splashAnimationMode: startupSplashAnimationMode,
+          splashAnimationId: startupSplashAnimationId,
+          windowOpacity: startupWindowOpacity,
+          surfaceMode: startupSurfaceMode,
+        } =
           appConfigManager.getCachedConfig().appearance;
         const enterAppPromise = new Promise<void>((resolve) => {
           const onEnter = () => {
@@ -242,14 +252,25 @@ class App {
           ipcMain.on('splash-enter-app', onEnter);
         });
 
-        // Create hidden main window shell and present splash immediately before running host initialization stages.
-        const mainWindow = await this.mainWindowCreator.createShell(startupTheme);
+        // Resolve the startup catalog while the hidden owner is being created.
+        const [mainWindow, splashAnimations] = await Promise.all([
+          this.mainWindowCreator.createShell(startupTheme, startupWindowOpacity, startupSurfaceMode),
+          pluginHost.prepareSplashAnimationSources(),
+        ]);
+        this.homeWallpaper = registerHomeWallpaper(mainWindow);
         await this.splashWindowCreator.create(
-          { theme: startupTheme, language: startupLanguage },
-          mainWindow
+          {
+            theme: startupTheme,
+            language: startupLanguage,
+            animationMode: startupSplashAnimationMode,
+            animationId: startupSplashAnimationId,
+          },
+          mainWindow,
+          splashAnimations
         );
 
         // Stage 2: Android toolchain and window manager bindings
+        startupTimings?.mark('数据库、配置与启动窗口');
         this.splashWindowCreator.updateProgress('android-toolchain');
         setAndroidToolchainConfiguredPath(
           appConfigManager.getCachedConfig().tools.androidToolchainPath
@@ -259,6 +280,14 @@ class App {
         });
         appConfigManager.subscribe((config) => {
           setAndroidToolchainConfiguredPath(config.tools.androidToolchainPath);
+          const target = this.mainWindowCreator.getWindow();
+          if (target && !target.isDestroyed()) {
+            this.mainWindowCreator.applyAppearance(
+              config.appearance.theme,
+              config.appearance.windowOpacity,
+              config.appearance.surfaceMode
+            );
+          }
         });
         try {
           const androidToolStatus = await initializeAndroidTools();
@@ -316,6 +345,7 @@ class App {
         });
 
         // Stage 3: Todo system data, SSH host, and FTP host/scheduler
+        startupTimings?.mark('Android 工具链与窗口绑定');
         this.splashWindowCreator.updateProgress('core-services');
         await initializeTodoData();
         sshHost.initialize();
@@ -323,14 +353,22 @@ class App {
         await ftpSchedulerService.initialize();
 
         // Stage 4: Plugin host discovery and extension manifests
+        startupTimings?.mark('待办、SSH 与 FTP 服务');
         this.splashWindowCreator.updateProgress('plugin-host');
         await pluginHost.initialize();
-        aiChatService.setPluginAiTools(pluginHost.aiTools);
-        await pluginHost.prewarmNativeScreenshot().catch((error) => {
+        const browserEndpoint = await browserIntegrationServer.start();
+        if (!browserEndpoint) {
+          void recordProcessDiagnostic('browser-integration-unavailable', {
+            origin: browserIntegrationServer.descriptor().origin,
+            reason: 'EADDRINUSE',
+          });
+        }
+        void pluginHost.prewarmNativeScreenshot().catch((error) => {
           console.warn('[screenshot] native runtime prewarm unavailable:', error);
         });
 
         // Stage 5: Multi-device clipboard, global shortcuts, and quick launch prewarm
+        startupTimings?.mark('插件宿主');
         this.splashWindowCreator.updateProgress('clipboard-shortcuts');
         await multiDeviceClipboardService.initialize();
         await shortcutService.initialize(
@@ -346,18 +384,14 @@ class App {
           captureClipboardToQuickNoteWindow,
           toggleQuickLaunchWindow,
           () => {
-            void startScreenshotCaptureFromHost({ mode: 'region' }).catch(
-              (error) => {
-                console.error('[screenshot] Failed to open capture window:', error);
-              }
-            );
+            void startScreenshotCaptureFromHost({ mode: 'region' }).catch((error) => {
+              console.error('[screenshot] Failed to open capture window:', error);
+            });
           },
           () => {
-            void startScreenshotCaptureFromHost({ mode: 'region' }).catch(
-              (error) => {
-                console.error('[screenshot] Failed to open annotation window:', error);
-              }
-            );
+            void startScreenshotCaptureFromHost({ mode: 'region' }).catch((error) => {
+              console.error('[screenshot] Failed to open annotation window:', error);
+            });
           },
           (key) => {
             void workspaceWindowManager.openDetached(key).catch((error) => {
@@ -372,6 +406,7 @@ class App {
         void preloadQuickLaunchWindow();
 
         // Stage 6: Shared WebView session and auto-updater setup
+        startupTimings?.mark('剪贴板、快捷键与快速启动');
         this.splashWindowCreator.updateProgress('webview-updater');
         await webViewManager.initSharedSession();
 
@@ -390,6 +425,7 @@ class App {
 
         try {
           // Stage 7: Load main window renderer bundle behind the splash window
+          startupTimings?.mark('WebView 与更新服务');
           this.splashWindowCreator.updateProgress('main-window-load');
           let removeMainRendererReadyListener: (() => void) | undefined;
           const onMainRendererProgress = (event: Electron.IpcMainEvent, value: unknown) => {
@@ -412,7 +448,11 @@ class App {
             ipcMain.on('splash:main-renderer-ready', onReady);
           });
 
-          await this.mainWindowCreator.loadContent(startupTheme);
+          await this.mainWindowCreator.loadContent(
+            startupTheme,
+            startupWindowOpacity,
+            startupSurfaceMode
+          );
 
           // Stage 8: Wait for Vue router, stores, and root component mount
           this.splashWindowCreator.updateProgress('main-renderer-mount', 89);
@@ -420,6 +460,7 @@ class App {
             removeMainRendererReadyListener?.();
             ipcMain.removeListener('splash:main-renderer-progress', onMainRendererProgress);
             this.splashWindowCreator.updateProgress('ready');
+            startupTimings?.ready();
           });
           const rendererReadyInTime = await Promise.race([
             mainRendererReadyPromise.then(() => true),
@@ -433,6 +474,9 @@ class App {
           // The renderer may finish after the splash timeout. Wait for its router before opening tabs.
           void mainRendererReadyPromise.then(() => {
             if (!mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed()) {
+              void pluginHost
+                .runStartupPlugins()
+                .catch((error) => console.warn('[plugin-host] Startup launch failed', error));
               mainWindow.webContents.send(
                 'plugin-host:startup-pages',
                 pluginHost.listStartupPages()
@@ -479,12 +523,12 @@ class App {
           startTodoScheduler();
           await this.processLaunchArgs(process.argv, { printOutput: true });
         } catch (error) {
-          console.error('Failed to initialize main window after splash:', error);
+          await recordProcessDiagnostic('startup-main-window-failed', error);
           void this.splashWindowCreator.close();
           app.quit();
         }
       } catch (error) {
-        console.error('Failed during app ready sequence:', error);
+        await recordProcessDiagnostic('startup-app-ready-failed', error);
         void this.splashWindowCreator.close();
         app.quit();
       }
@@ -540,22 +584,28 @@ class App {
       event.preventDefault();
       stopTodoScheduler();
       disconnectNativeEvents();
-      aiChatService.setPluginAiTools(undefined);
       shortcutService.dispose();
       destroyTray();
       syncWorkerClient.dispose();
       void (async () => {
         const results = await Promise.allSettled([
+          this.homeWallpaper?.dispose(),
+          browserIntegrationServer.dispose(),
           pluginHost.dispose(),
           multiDeviceClipboardService.dispose(),
           disposeAndroidTools(),
           disposeAndroidInput(),
         ]);
         for (const result of results) {
-          if (result.status === 'rejected') console.error('[shutdown] Cleanup failed', result.reason);
+          if (result.status === 'rejected')
+            console.error('[shutdown] Cleanup failed', result.reason);
         }
         // Leave the cancelled will-quit event before asking Electron to quit again.
-        setImmediate(() => app.quit());
+        setImmediate(() => {
+          disposeMainInspectorWindow();
+          closeDevInspectorIfActive(app.isPackaged);
+          app.quit();
+        });
       })();
     });
   }

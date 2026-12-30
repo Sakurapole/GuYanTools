@@ -1,26 +1,53 @@
 import type { AppWebConfig } from './webview';
 import type { TerminalFeatureConfig } from './terminal';
 import type { BackgroundStyleConfig } from './background';
-import type { AiAgentFeatureConfig } from './ai';
 import type { QuickLaunchFeatureConfig, QuickLaunchProviderId } from './quick_launch';
 import type { AndroidInputConfig } from './android-tools';
+import {
+  normalizeMusicDspConfig,
+  type MusicAudioEngineMode,
+  type MusicDspConfig,
+} from './music_audio_effects';
+import type { MusicAudioQuality } from './music';
 
 export type AppTheme = 'light' | 'dark';
+export type AppSurfaceMode = 'normal' | 'acrylic';
+export type AppMotionPreference = 'enabled' | 'reduced' | 'system';
+export const DEFAULT_APP_MOTION_PREFERENCE: AppMotionPreference = 'enabled';
 export type AppLanguage = 'zh' | 'en';
-export type AppSettingsTabId =
-  | 'general'
-  | 'file-transfer'
-  | 'web-security'
-  | 'ai-agent'
-  | 'plugins'
-  | 'terminal'
-  | 'multi-device-clipboard'
-  | 'sync-center'
-  | 'knowledge'
-  | 'quick-launch'
-  | 'shortcuts';
+export type SplashAnimationSelectionMode = 'random' | 'specific';
+export type AppSettingsLayout = 'cards' | 'tabs';
+export const DEFAULT_SETTINGS_CARD_ORDER = [
+  'general',
+  'file-transfer',
+  'shortcuts',
+  'plugins',
+  'terminal',
+  'web-security',
+  'multi-device-clipboard',
+  'sync-center',
+  'knowledge',
+  'quick-launch',
+] as const;
+export type AppSettingsTabId = (typeof DEFAULT_SETTINGS_CARD_ORDER)[number];
+export interface AppCardPlacement {
+  position?: { x: number; y: number };
+  size?: { width: number; height: number };
+}
+export type AppSettingsCardPlacement = AppCardPlacement;
+export type AppSettingsCardPlacements = Partial<Record<AppSettingsTabId, AppSettingsCardPlacement>>;
+export const CARD_SIZE_LIMITS = {
+  minWidth: 180,
+  minHeight: 88,
+  maxWidth: 4096,
+  maxHeight: 4096,
+} as const;
+export const SETTINGS_CARD_SIZE_LIMITS = CARD_SIZE_LIMITS;
+
 export type AppPageId =
   | 'home'
+  | 'desktop-widgets'
+  | 'music'
   | 'android-tools'
   | 'terminal'
   | 'settings'
@@ -28,7 +55,6 @@ export type AppPageId =
   | 'plugins'
   | 'todo'
   | 'knowledge'
-  | 'ai'
   | 'script-editor'
   | 'devtools'
   | 'ui-migration';
@@ -53,6 +79,20 @@ export const APP_INTERNAL_FUNCTIONS: AppInternalFunctionDefinition[] = [
     route: '/home',
     icon: 'iconify:lucide:house',
     description: '工具组件、快捷入口和工作区。',
+  },
+  {
+    id: 'music',
+    label: '音乐',
+    route: '/music',
+    icon: 'iconify:mdi:music-note',
+    description: '搜索音源、播放音乐和查看歌词。',
+  },
+  {
+    id: 'desktop-widgets',
+    label: '桌面组件',
+    route: '/desktop-widgets',
+    icon: 'iconify:lucide:panels-top-left',
+    description: '管理桌面图标、收纳盒、壁纸和扩展组件。',
   },
   {
     id: 'android-tools',
@@ -104,13 +144,6 @@ export const APP_INTERNAL_FUNCTIONS: AppInternalFunctionDefinition[] = [
     description: '本地资料、笔记、附件和检索入口。',
   },
   {
-    id: 'ai',
-    label: 'AI',
-    route: '/ai',
-    icon: 'iconify:lucide:sparkles',
-    description: 'AI 问答、模型配置和后续 Agent 入口。',
-  },
-  {
     id: 'script-editor',
     label: '脚本编辑器',
     route: '/script-editor',
@@ -137,10 +170,15 @@ export const APP_INTERNAL_FUNCTIONS: AppInternalFunctionDefinition[] = [
 
 export interface AppAppearanceConfig {
   theme: AppTheme;
+  surfaceMode: AppSurfaceMode;
+  motionPreference: AppMotionPreference;
+  windowOpacity: number;
   language: AppLanguage;
   fontFamily: string;
   codeFontFamily: string;
   baseFontSize: number;
+  splashAnimationMode: SplashAnimationSelectionMode;
+  splashAnimationId: string;
 }
 
 export interface AppInternalShortcutsConfig {
@@ -163,7 +201,6 @@ export interface AppSystemShortcutsConfig {
   openDetachedTerminal: string;
   openDetachedFtp: string;
   openDetachedTodo: string;
-  openDetachedAi: string;
   openDetachedKnowledge: string;
 }
 
@@ -173,7 +210,6 @@ export interface AppShortcutsConfig {
 }
 
 export interface AppFeaturesConfig {
-  aiAgent: AiAgentFeatureConfig;
   settings: AppSettingsFeatureConfig;
   terminal: TerminalFeatureConfig;
   multiDeviceClipboard: MultiDeviceClipboardFeatureConfig;
@@ -190,6 +226,9 @@ export interface AppSettingsTabPersonalizationConfig {
 }
 
 export interface AppSettingsFeatureConfig {
+  layout: AppSettingsLayout;
+  cardOrder: AppSettingsTabId[];
+  cardPlacements: AppSettingsCardPlacements;
   tabs: Record<AppSettingsTabId, AppSettingsTabPersonalizationConfig>;
 }
 
@@ -245,12 +284,20 @@ export interface LocalNetworkInterfaceOption {
 export interface AppPluginsConfig {
   unloadAfterMinutes: number;
   items: Record<string, Record<string, unknown>>;
+  networkWhitelist: string[];
+  networkIpWhitelist: string[];
 }
 
 export interface AppToolsConfig {
   ffmpegPath: string;
   /** Optional directory containing platform-tools/ and scrcpy/. */
   androidToolchainPath: string;
+}
+
+export interface AppMusicConfig {
+  audioEngine: MusicAudioEngineMode;
+  preferredQuality: MusicAudioQuality;
+  dsp: MusicDspConfig;
 }
 
 export interface AppConfig {
@@ -262,6 +309,7 @@ export interface AppConfig {
   plugins: AppPluginsConfig;
   tools: AppToolsConfig;
   androidInput: AndroidInputConfig;
+  music: AppMusicConfig;
   web: AppWebConfig;
 }
 
@@ -274,8 +322,7 @@ export interface AppConfigPatch {
   appearance?: Partial<AppAppearanceConfig>;
   pageManagement?: Partial<AppPageManagementConfig>;
   features?: {
-    aiAgent?: Partial<AiAgentFeatureConfig>;
-    settings?: {
+    settings?: Partial<Omit<AppSettingsFeatureConfig, 'tabs'>> & {
       tabs?: Partial<Record<AppSettingsTabId, Partial<AppSettingsTabPersonalizationConfig>>>;
     };
     terminal?: Partial<TerminalFeatureConfig>;
@@ -294,10 +341,14 @@ export interface AppConfigPatch {
   plugins?: {
     unloadAfterMinutes?: number;
     items?: Record<string, Record<string, unknown>>;
+    networkWhitelist?: string[];
+    networkIpWhitelist?: string[];
   };
   tools?: Partial<AppToolsConfig>;
   androidInput?: Partial<AndroidInputConfig>;
-  web?: Partial<AppWebConfig>;
+  web?: Partial<Omit<AppWebConfig, 'security'>> & {
+    security?: Partial<AppWebConfig['security']>;
+  };
 }
 
 export interface AppConfigApi {
@@ -308,104 +359,33 @@ export interface AppConfigApi {
   onDidChange: (listener: (config: AppConfig) => void) => () => void;
 }
 
-export function createDefaultAiAgentFeatureConfig(): AiAgentFeatureConfig {
-  const timestamp = Date.now();
-  return {
-    enabled: false,
-    defaultMode: 'chat',
-    defaultAssistantId: 'default-assistant',
-    assistants: [
-      {
-        id: 'default-assistant',
-        name: '默认助手',
-        emoji: '助',
-        systemPrompt: '',
-        knowledgeMode: 'off',
-        mcpMode: 'disabled',
-        commonPhrases: [],
-        memoryEnabled: false,
-        temperatureEnabled: false,
-        temperature: 0.7,
-        topPEnabled: false,
-        topP: 1,
-        contextMessages: 5,
-        maxOutputTokensEnabled: false,
-        streaming: true,
-        toolCallMode: 'function',
-        maxToolCallsEnabled: true,
-        maxToolCalls: 20,
-        customParameters: [],
-        createdAt: timestamp,
-        updatedAt: timestamp,
-      },
-    ],
-    providers: [],
-    chat: {
-      userAvatar: '你',
-      backgrounds: {
-        sidebar: { type: 'color', color: '', image: '', video: '', backgroundStyle: {} },
-        conversation: { type: 'color', color: '', image: '', video: '', backgroundStyle: {} },
-        header: { type: 'color', color: '', image: '', video: '', backgroundStyle: {} },
-        composer: { type: 'color', color: '', image: '', video: '', backgroundStyle: {} },
-      },
-      defaultSystemPrompt: '',
-      maxHistoryMessages: 20,
-      temperature: 0.7,
-      reasoningEnabled: false,
-      reasoningEffort: 'medium',
-    },
-    agent: {
-      enabled: false,
-      defaultAgentMode: 'general-agent',
-      maxSteps: 5,
-      requireApprovalForWriteTools: true,
-      codex: {
-        enabled: false,
-        lastWorkingDirectory: '',
-        skipGitRepoCheck: false,
-        cliConfigJson: '',
-      },
-      general: {
-        enabled: false,
-        defaultAgentId: undefined,
-        agents: [],
-      },
-    },
-    research: {
-      enabled: false,
-      maxSearchQueries: 8,
-      maxSources: 20,
-      allowedDomains: [],
-      blockedDomains: [],
-    },
-    mcp: {
-      enabled: false,
-      servers: [],
-    },
-  };
-}
-
 export function createDefaultAppConfig(): AppConfig {
   return {
     version: APP_CONFIG_VERSION,
     appearance: {
       theme: 'light',
+      surfaceMode: 'normal',
+      motionPreference: DEFAULT_APP_MOTION_PREFERENCE,
+      windowOpacity: 1,
       language: 'zh',
       fontFamily: SYSTEM_FONT_OPTION_VALUE,
       codeFontFamily: SYSTEM_FONT_OPTION_VALUE,
       baseFontSize: 16,
+      splashAnimationMode: 'random',
+      splashAnimationId: 'builtin.voxel',
     },
     pageManagement: {
       pages: {},
     },
     features: {
-      aiAgent: createDefaultAiAgentFeatureConfig(),
       settings: {
+        layout: 'cards',
+        cardOrder: [...DEFAULT_SETTINGS_CARD_ORDER],
+        cardPlacements: {},
         tabs: {
           general: createDefaultSettingsTabPersonalization(),
           'file-transfer': createDefaultSettingsTabPersonalization(),
           'web-security': createDefaultSettingsTabPersonalization(),
-          'ai-agent': createDefaultSettingsTabPersonalization(),
           plugins: createDefaultSettingsTabPersonalization(),
           terminal: createDefaultSettingsTabPersonalization(),
           'multi-device-clipboard': createDefaultSettingsTabPersonalization(),
@@ -424,6 +404,8 @@ export function createDefaultAppConfig(): AppConfig {
         sshProfileGroups: [],
         sshProfileGroupMap: {},
         rendererMode: 'auto',
+        viewMode: 'cards',
+        profileCardPlacements: {},
         layoutMode: 'tabbed',
         enableBell: false,
         enableSixel: true,
@@ -504,19 +486,25 @@ export function createDefaultAppConfig(): AppConfig {
         openDetachedTerminal: 'CommandOrControl+Shift+T',
         openDetachedFtp: '',
         openDetachedTodo: '',
-        openDetachedAi: '',
         openDetachedKnowledge: '',
       },
     },
     plugins: {
       unloadAfterMinutes: 0,
       items: {},
+      networkWhitelist: [],
+      networkIpWhitelist: [],
     },
     tools: {
       ffmpegPath: '',
       androidToolchainPath: '',
     },
     androidInput: createDefaultAndroidInputConfig(),
+    music: {
+      audioEngine: 'native',
+      preferredQuality: 'standard',
+      dsp: normalizeMusicDspConfig(),
+    },
     web: {
       security: {
         whitelist: [],
