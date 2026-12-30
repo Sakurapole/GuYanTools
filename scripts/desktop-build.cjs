@@ -78,11 +78,33 @@ function builtinNativeTask(id) {
   };
 }
 
+function nativeCoreTask(debug) {
+  const commands = [
+    ['pnpm', ['--dir', 'multi_platform_core', 'run', debug ? 'build:debug' : 'build']],
+  ];
+  if (process.platform === 'win32') {
+    commands.push(
+      [
+        'cargo',
+        [
+          'build', '--locked', '--manifest-path', 'multi_platform_core/Cargo.toml',
+          '--bin', 'guyantools_terminal_broker', '--features', 'desktop-native',
+          ...(debug ? [] : ['--release']),
+        ],
+      ],
+      [process.execPath, ['multi_platform_core/scripts/sync-terminal-broker.cjs', debug ? 'debug' : 'release']]
+    );
+  }
+  // Cargo tracks its own inputs. A cached .node file may come from a debug build.
+  return { id: 'native-core', cache: false, commands };
+}
+
 function buildPlan(mode, args = []) {
   const includeNative =
     process.platform === 'win32' && ['dev', 'app', 'package', 'dist'].includes(mode);
   const nativeTargets = includeNative ? Object.keys(builtinApps) : [];
   const tasks = [
+    nativeCoreTask(mode === 'debug'),
     ...nativeTargets.map(builtinNativeTask),
     packageTask(
       'ui-core',
@@ -154,10 +176,10 @@ function buildPlan(mode, args = []) {
     knowledge: ['knowledge'],
     demo: ['demo'],
     app: ['demo', ...nativeTargets, ...bundles],
-    package: [...plugins, ...nativeTargets],
-    dist: [...plugins, ...nativeTargets, ...bundles],
-    debug: [],
-    release: [],
+    package: ['native-core', ...plugins, ...nativeTargets],
+    dist: ['native-core', ...plugins, ...nativeTargets, ...bundles],
+    debug: ['native-core'],
+    release: ['native-core'],
   }[mode];
   if (!Array.isArray(targets)) throw new Error('Unknown desktop build mode: ' + mode);
   // Production builds always prepare packages once, but can warm the next development run.

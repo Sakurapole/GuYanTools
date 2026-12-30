@@ -110,7 +110,7 @@ pnpm --dir desktop run typecheck:ts7
 # 桌面端构建
 pnpm --dir desktop run build:app
 
-# Windows x64 本地安装包，不发布
+# Windows x64 本地安装包，会从源码构建 Release 版 N-API 核心和终端代理，不发布
 pnpm run desktop:dist:win
 
 # Rust 核心测试

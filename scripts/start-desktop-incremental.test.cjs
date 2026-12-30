@@ -56,6 +56,27 @@ test('builds on first run and skips when inputs and outputs are unchanged', asyn
   assert.deepEqual(calls, ['sample']);
 });
 
+test('retries a transient Windows lock when publishing the build state', {
+  skip: process.platform !== 'win32',
+}, async (t) => {
+  const { root, stateFile } = createWorkspace();
+  const rename = fs.renameSync;
+  let blocked = false;
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    if (to === stateFile && !blocked) {
+      blocked = true;
+      throw Object.assign(new Error('file in use'), { code: 'EPERM' });
+    }
+    return rename(from, to);
+  });
+  const run = () => runBuildTasks({
+    root, stateFile, tasks: [createTask()], execute: () => writeOutput(root), log() {},
+  });
+  assert.deepEqual((await run()).built, ['sample']);
+  assert.ok(blocked);
+  assert.deepEqual((await run()).skipped, ['sample']);
+});
+
 test('rebuilds only the task whose input fingerprint changed', async () => {
   const { root, stateFile } = createWorkspace();
   const firstTask = createTask('first');
@@ -101,6 +122,26 @@ test('rebuilds when a required output is missing', async () => {
 
   assert.deepEqual(result.built, ['sample']);
   assert.deepEqual(calls, ['sample', 'sample']);
+});
+
+test('packaging builds the release core and stages the matching Windows broker', () => {
+  for (const mode of ['dist', 'package', 'release', 'debug']) {
+    const plan = buildPlan(mode);
+    assert.ok(plan.targets.includes('native-core'));
+    const task = plan.tasks.find((item) => item.id === 'native-core');
+    assert.equal(task.cache, false);
+    const debug = mode === 'debug';
+    assert.deepEqual(task.commands[0], [
+      'pnpm', ['--dir', 'multi_platform_core', 'run', debug ? 'build:debug' : 'build'],
+    ]);
+    if (process.platform === 'win32') {
+      assert.ok(task.commands[1][1].includes('guyantools_terminal_broker'));
+      assert.equal(task.commands[1][1].includes('--release'), !debug);
+      assert.deepEqual(task.commands[2][1], [
+        'multi_platform_core/scripts/sync-terminal-broker.cjs', debug ? 'debug' : 'release',
+      ]);
+    }
+  }
 });
 
 test('Windows startup and packaging prepare both built-in native features without building standalone plugins', () => {
