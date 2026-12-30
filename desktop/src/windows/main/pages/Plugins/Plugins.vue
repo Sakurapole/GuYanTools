@@ -37,7 +37,7 @@ import UiTooltip from '../../components/ui/UiTooltip.vue';
 import UiScrollbar from '../../components/ui/UiScrollbar.vue';
 import PluginPagination from './PluginPagination.vue';
 import PluginActionIcon from './PluginActionIcon.vue';
-import { notifyError } from '../../composables/useInAppNotification';
+import { notifyError, notifySuccess } from '../../composables/useInAppNotification';
 import PluginUninstallDialog from './PluginUninstallDialog.vue';
 import type { PluginStateRetention } from '@/contracts/plugin_state_management';
 import PluginPermissionDialog from './PluginPermissionDialog.vue';
@@ -179,7 +179,7 @@ const _pendingDeclaredPermissions = ref<import('@/contracts/plugin_host').Plugin
 const _pendingPermissionTitle = ref('');
 const installProgress = ref<PluginInstallProgress | null>(null);
 const devSessions = ref<PluginDevSession[]>([]);
-const activeInstallPluginId = ref<string | null>(null);
+let activeMarketPluginId: string | undefined;
 const debugPluginId = ref<string | null>(null);
 let removeInstallProgressListener: (() => void) | undefined;
 
@@ -589,27 +589,28 @@ async function reconnectLocalDevSession(plugin: InstalledPluginRecord) {
   });
 }
 
-async function runMutation(task: () => Promise<void>) {
+async function runMutation(task: () => Promise<void>, failureTitle = '插件操作失败') {
   isBusy.value = true;
   try {
     await task();
-    await refresh();
+    await refresh().catch((error) => notifyError(error, '刷新插件列表失败'));
   } catch (error) {
     if (error instanceof Error && error.message.endsWith('已取消插件安装')) {
       installProgress.value = null;
-    } else notifyError(error, '插件操作失败');
+    } else notifyError(error, failureTitle);
   } finally {
     isBusy.value = false;
   }
 }
 
-async function runInstall(task: () => Promise<void>, pluginId?: string) {
+async function runInstall(task: () => Promise<void>, marketPluginId?: string) {
   installProgress.value = null;
-  activeInstallPluginId.value = pluginId ?? null;
+  activeMarketPluginId = marketPluginId;
   try {
-    await runMutation(task);
+    await runMutation(task, marketPluginId ? '插件安装失败' : undefined);
   } finally {
-    activeInstallPluginId.value = null;
+    if (marketPluginId) installProgress.value = null;
+    activeMarketPluginId = undefined;
   }
 }
 
@@ -843,20 +844,17 @@ async function confirmMarketplaceInstall(
   if (!plugin || !selection || !window.pluginHostApi) return;
   pendingMarketplacePlugin.value = null;
   installSelection.value = null;
-  let installed = false;
   await runInstall(async () => {
     await window.pluginHostApi!.installMarketplaceRelease({
       ...selection,
       switchFrom: selection.switchFrom ? { ...selection.switchFrom } : undefined,
       approvedPermissions: serializeApprovedPermissions(approvedPermissions),
     });
-    installed = true;
+    notifySuccess(
+      `${plugin.name} v${plugin.version} 已安装，可在「已安装插件」中启用。`,
+      '插件安装完成'
+    );
   }, plugin.id);
-  const current = plugins.value.find((item) => item.manifest.id === plugin.id);
-  if (installed && current?.installSource.marketplaceId === selection.marketplaceId) {
-    activeTab.value = 'installed';
-    openPluginDetails(current);
-  }
 }
 
 async function updatePlugin(plugin: InstalledPluginRecord) {
@@ -867,7 +865,7 @@ async function updatePlugin(plugin: InstalledPluginRecord) {
   if (!window.pluginHostApi) return;
   await runInstall(async () => {
     await window.pluginHostApi!.updatePlugin(plugin.manifest.id);
-  }, plugin.manifest.id);
+  });
 }
 
 async function rollbackPlugin(plugin: InstalledPluginRecord) {
@@ -925,6 +923,15 @@ onMounted(() => {
     }
   });
   removeInstallProgressListener = window.pluginHostApi?.onInstallProgress((progress) => {
+    // The market install promise owns the result, including failures before download starts.
+    if (
+      activeMarketPluginId &&
+      (!progress.pluginId || progress.pluginId === activeMarketPluginId) &&
+      (progress.phase === 'completed' || progress.phase === 'failed')
+    ) {
+      installProgress.value = null;
+      return;
+    }
     installProgress.value = progress;
     if (progress.phase === 'failed' && progress.error) notifyError(progress.error, '插件安装失败');
   });

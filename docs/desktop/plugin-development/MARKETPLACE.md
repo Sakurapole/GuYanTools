@@ -6,7 +6,7 @@
 2. 搜索插件名或 ID。打开详情，检查版本、运行平台、来源、声明的权限和包摘要。不兼容的旧 HTML 插件仍可查看来源，安装按钮禁用。
 3. 本地目录或 ZIP 已安装同 ID 插件时，先勾选切换来源。仅允许切换到运行类型和信任级别一致的市场发行包。版本回退需要另外确认。内置插件、其他市场和不同仓库不能通过这一步覆盖。
 4. 核对权限。安装 Worker 时还要选择运行方式。受限模式只支持部分宿主调用，批准权限不会解除运行方式的限制。运行本机服务、原生核心或原生窗口需要单独授权。来源切换会重新请求授权，同一市场同一仓库更新只预选之前批准且新版仍声明的权限。
-5. 安装后会打开详情，手动启用插件。签名通过不代表已信任发布者。切换来源会保留本地工程、原 ZIP 和插件设置，已连接的开发会话会断开。切换后由市场管理版本。
+5. 安装完成后，应用内通知会显示插件名和版本，当前页面保持不变。前往「已安装插件」手动启用。签名通过不代表已信任发布者。切换来源会保留本地工程、原 ZIP 和插件设置，已连接的开发会话会断开。切换后由市场管理版本。
 
 默认市场是 [Sakurapole/guyantools-plugin-marketplace](https://github.com/Sakurapole/guyantools-plugin-marketplace)，ID 为 `sakurapole`，分支为 `main`。默认目录地址为 [catalog.json](https://raw.githubusercontent.com/Sakurapole/guyantools-plugin-marketplace/main/catalog.json)。桌面端只下载所选插件的 Release ZIP。仅提供 Git 固定提交的早期目录仍用 Git 安装。
 
