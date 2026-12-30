@@ -230,7 +230,7 @@
     transform: translateY(0) scale(1);
   }
 }
-@media (prefers-reduced-motion: reduce) {
+@container style(--gt-motion-preference: reduce) {
   [data-gt-overlay='date-picker'] [part='panel'] {
     animation: none;
   }

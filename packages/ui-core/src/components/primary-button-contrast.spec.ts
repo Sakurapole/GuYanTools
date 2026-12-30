@@ -52,7 +52,7 @@ describe('primary action contrast', () => {
       const block = themeBlock(desktopTheme, theme);
       const foreground = token(block, '--ui-button-primary-text');
       expect(token(block, '--ui-button-primary-bg').toLowerCase()).toBe('#66ccff');
-      expect(token(block, '--ui-button-primary-hover-bg').toLowerCase()).toBe('#8ad9ff');
+      expect(token(block, '--ui-button-primary-hover-bg').toLowerCase()).toBe('#55bdf2');
 
       for (const state of ['--ui-button-primary-bg', '--ui-button-primary-hover-bg']) {
         expect(

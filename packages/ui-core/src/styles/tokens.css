@@ -1,3 +1,13 @@
 @import './tokens.generated.css';
 @import './themes/light.css';
 @import './themes/dark.css';
+
+:root {
+  --gt-motion-preference: no-preference;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --gt-motion-preference: reduce;
+  }
+}

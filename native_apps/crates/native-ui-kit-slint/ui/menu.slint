@@ -1,4 +1,4 @@
-import { NativeButton, NativeText, NativeToolIcon, Surface, UiTheme } from "base.slint";
+import { NativeButton, NativeMotion, NativeText, NativeToolIcon, Surface, UiTheme } from "base.slint";
 
 export struct MenuRow {
     index: int, y: length, height: length, label: string, icon: string,
@@ -16,6 +16,12 @@ export component NativeMenu inherits Rectangle {
     in property <string> label: "Menu";
     in property <bool> disabled;
     in property <bool> focused;
+    in property <bool> context-style;
+    in property <float> acrylic-level;
+    in property <image> main-backdrop;
+    in property <image> submenu-backdrop;
+    private property <color> context-border: #1e465a1f.mix(#d9edf71f, 1 - UiTheme.darkness);
+    private property <color> context-tint: #ffffff7a.mix(#172632d1, 1 - UiTheme.darkness);
     // Rebuilding a row after a hover can deliver another move at the same address.
     private property <string> last-hover;
     callback send(string, string);
@@ -28,7 +34,7 @@ export component NativeMenu inherits Rectangle {
         else { trigger.focus(); root.closed(); }
     }
     trigger := NativeButton {
-        visible: !root.open;
+        visible: !root.open && !root.context-style;
         width: min(240px, max(0px, parent.width - 36px)); height: 38px;
         label: root.label; disabled: root.disabled || root.open; focused: root.focused;
         clicked => { root.send("open", ""); }
@@ -55,9 +61,33 @@ export component NativeMenu inherits Rectangle {
     if root.open: Rectangle {
         TouchArea { clicked => { root.send("close", "outside"); } }
         for panel[depth] in root.panels: Surface {
+            property <image> backdrop: depth == 0 ? root.main-backdrop : root.submenu-backdrop;
+            property <bool> frosted: root.context-style && root.acrylic-level > 0 && self.backdrop.width > 0;
             x: panel.x; y: panel.y; width: panel.width; height: panel.height;
-            drop-shadow-blur: 12px; drop-shadow-offset-y: 4px; drop-shadow-color: UiTheme.overlay;
+            border-radius: root.context-style ? 10px : UiTheme.radius-md;
+            border-color: root.context-style ? root.context-border : UiTheme.border;
+            // The renderer derives the shadow from the surface. The opaque
+            // blurred pixels cover its fill, not the shadow outside the panel.
+            background: UiTheme.surface;
+            drop-shadow-blur: root.context-style ? 20px : 12px;
+            drop-shadow-offset-y: root.context-style ? 8px : 4px;
+            drop-shadow-color: root.context-style
+                ? #0926401f.mix(#0000004d, 1 - UiTheme.darkness) : UiTheme.overlay;
             accessible-role: list; accessible-label: root.label;
+            if self.frosted: Rectangle {
+                border-radius: 10px;
+                clip: true;
+                Image {
+                    source: depth == 0 ? root.main-backdrop : root.submenu-backdrop;
+                    width: parent.width; height: parent.height; image-fit: fill;
+                }
+                Rectangle { background: UiTheme.surface.mix(root.context-tint, 1 - root.acrylic-level); }
+                Rectangle {
+                    border-radius: 10px;
+                    border-width: 1px;
+                    border-color: root.context-border;
+                }
+            }
             // Padding, dividers and disabled rows must absorb clicks above other panels.
             TouchArea { clicked => { keys.focus(); } }
             Rectangle {
@@ -68,24 +98,45 @@ export component NativeMenu inherits Rectangle {
                 for row in panel.rows: Rectangle {
                     x: UiTheme.space-xs; y: row.y;
                     width: max(0px, parent.width - 2 * self.x); height: row.height;
-                    if row.divider: Rectangle { height: 1px; background: UiTheme.border; }
+                    if row.divider: Rectangle {
+                        y: root.context-style ? (parent.height - 1phx) / 2 : 0px;
+                        height: 1phx;
+                        background: root.context-style ? #66ccff40.mix(#66ccff33, 1 - UiTheme.darkness) : UiTheme.border;
+                    }
                     if !row.divider: Rectangle {
                         private property <bool> blocked: root.disabled || row.disabled;
                         private property <bool> hot: !self.blocked && (row.active || row.expanded || hit.pressed);
-                        private property <color> ink: self.blocked ? UiTheme.text-muted : row.danger ? UiTheme.danger : UiTheme.text;
+                        private property <color> ink: self.blocked ? UiTheme.text-muted :
+                            row.danger ? (root.context-style ? #dc2626.mix(#ff9c9c, 1 - UiTheme.darkness) : UiTheme.danger) :
+                            root.context-style ? #1e465ae6.mix(#dcf0ffe6, 1 - UiTheme.darkness) : UiTheme.text;
                         border-radius: UiTheme.radius-sm;
-                        background: !self.hot ? transparent : row.danger ? UiTheme.danger-soft : UiTheme.primary.transparentize(0.84);
+                        background: !self.hot ? transparent :
+                            row.danger ? (root.context-style ? #ef44441f.mix(#ef44442e, 1 - UiTheme.darkness) : UiTheme.danger-soft) :
+                            root.context-style ? #66ccff47.mix(#66ccff52, 1 - UiTheme.darkness) : UiTheme.primary.transparentize(0.84);
+                        animate background { duration: root.context-style && NativeMotion.color-time > 0ms ? 150ms : 0ms; easing: NativeMotion.ease; }
                         opacity: self.blocked ? 0.62 : 1;
-                        if row.icon != "": NativeToolIcon { icon: row.icon; x: 10px; width: 18px; height: 18px; }
+                        if row.icon != "": NativeToolIcon {
+                            icon: row.icon; x: 10px;
+                            y: (parent.height - self.height) / 2;
+                            width: root.context-style ? 16px : 18px; height: self.width;
+                            line-width: root.context-style ? 1.25px : max(1.5px, self.width / 12);
+                            ink: parent.ink;
+                        }
                         NativeText {
-                            x: panel.has-icons ? 38px : 10px;
+                            x: panel.has-icons ? (root.context-style ? 36px : 38px) : 10px;
                             width: max(0px, parent.width - self.x - (row.branch ? 30px : 10px));
                             text: row.label; color: parent.ink;
+                            font-size: root.context-style ? UiTheme.font-size-sm : UiTheme.font-size-md;
+                            font-weight: root.context-style ? 500 : 400;
                         }
                         if row.branch: Path {
-                            x: parent.width - 18px; width: 6px; height: 10px;
+                            x: parent.width - 18px;
+                            width: root.context-style ? 4px : 6px;
+                            height: root.context-style ? 7px : 10px;
+                            viewbox-width: 6; viewbox-height: 10;
                             commands: row.left ? "M6 0 L1 5 L6 10" : "M0 0 L5 5 L0 10";
-                            stroke: parent.ink; stroke-width: 1.5px;
+                            stroke: root.context-style ? parent.ink.transparentize(0.25) : parent.ink;
+                            stroke-width: root.context-style ? 1px : 1.5px;
                         }
                         accessible-role: list-item; accessible-label: row.label; accessible-enabled: !self.blocked;
                         accessible-expandable: row.branch; accessible-expanded: row.expanded;

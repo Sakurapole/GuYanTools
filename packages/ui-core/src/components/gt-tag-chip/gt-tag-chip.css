@@ -83,7 +83,7 @@
   background: color-mix(in srgb, var(--tag-chip-color) 18%, transparent);
 }
 
-@media (prefers-reduced-motion: reduce) {
+@container style(--gt-motion-preference: reduce) {
   .ui-tag-chip__remove {
     transition: none;
   }

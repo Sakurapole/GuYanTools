@@ -96,7 +96,7 @@ input:focus-visible + .mark {
   font-size: var(--ui-font-size-sm, 0.82rem);
 }
 
-@media (prefers-reduced-motion: reduce) {
+@container style(--gt-motion-preference: reduce) {
   :host,
   *,
   *::before,

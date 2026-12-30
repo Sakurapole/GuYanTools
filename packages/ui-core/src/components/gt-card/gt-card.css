@@ -101,7 +101,7 @@ footer:not(:empty) {
   border-top-width: 1px;
 }
 
-@media (prefers-reduced-motion: reduce) {
+@container style(--gt-motion-preference: reduce) {
   :host,
   *,
   *::before,

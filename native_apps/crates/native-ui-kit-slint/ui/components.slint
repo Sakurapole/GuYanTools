@@ -1,62 +1,61 @@
-import { UiTheme, Surface, NativeText } from "base.slint";
+import { UiTheme, NativeMotion, Surface, NativeText, Pressable } from "base.slint";
 import { NativeMenu, MenuPanel, MenuRow } from "menu.slint";
 export { UiTheme, MenuPanel, MenuRow }
 
-component NativeButton inherits Surface {
+component NativeButton inherits Rectangle {
     in property <string> label;
     in property <string> aria-label: label;
     in property <string> variant: "primary";
+    in property <float> material;
     in property <string> size: "md";
     in property <bool> disabled: false;
     in property <bool> active: false;
     in property <bool> focused: false;
     in property <image> icon;
     callback clicked();
-    private property <bool> highlighted: !disabled && (active || touch.has-hover || touch.pressed);
-    private property <bool> ring: !disabled && (focused || keys.has-focus);
+    public function focus-action() { touch.focus-from-keyboard(); }
+    out property <bool> action-focused: touch.focused;
+    private property <bool> highlighted: !disabled && (active || touch.has-hover || touch.pressing);
+    private property <bool> ring: !disabled && (focused || touch.keyboard-focus);
     private property <color> ink: disabled ? UiTheme.text-muted : variant == "primary" ? UiTheme.primary-action-text : UiTheme.text;
-    accessible-role: button;
-    accessible-label: aria-label;
-    accessible-enabled: !disabled;
-    accessible-action-default => { if (!root.disabled) { root.clicked(); } }
-    forward-focus: keys;
+    forward-focus: touch;
     height: size == "sm" ? 30px : size == "lg" ? UiTheme.control-height-lg : UiTheme.control-height-md;
-    background: variant == "ghost" ? (highlighted ? UiTheme.border : transparent)
-        : disabled ? UiTheme.surface-muted : (highlighted ? UiTheme.primary-action-hover : UiTheme.primary-action);
-    border-color: ring ? UiTheme.primary : variant == "ghost" ? transparent : UiTheme.border;
-    border-width: ring ? 2px : 1px;
-    animate background { duration: 120ms; }
-    HorizontalLayout {
-        alignment: center;
-        spacing: UiTheme.space-xs;
-        if root.icon.width > 0 : Image {
-            source: root.icon;
-            width: 18px;
-            image-fit: contain;
-            colorize: root.ink;
-        }
-        if root.label != "" : NativeText {
-            text: root.label;
-            color: root.ink;
-            font-size: root.size == "sm" ? UiTheme.font-size-sm : UiTheme.font-size-md;
-            font-weight: 600;
-            vertical-alignment: center;
-        }
-    }
-    keys := FocusScope {
-        enabled: !root.disabled;
-        key-pressed(event) => {
-            if (event.text == Key.Return || event.text == " ") {
-                if (!event.repeat) { root.clicked(); }
-                return accept;
+    animate ink { duration: NativeMotion.color-time; easing: NativeMotion.ease; }
+    Surface {
+        y: UiTheme.reduced-motion || touch.pressing || root.active || root.disabled ? 0px : touch.has-hover ? -1px : 0px;
+        background: root.variant == "ghost" ? (root.highlighted ? UiTheme.surface-muted : transparent)
+            : root.variant == "secondary" ? UiTheme.primary.with-alpha(root.highlighted ? 0.20 : 0.12)
+                .mix(root.highlighted ? UiTheme.surface-muted.mix(UiTheme.primary, 0.85) : UiTheme.surface-muted, root.material)
+            : root.disabled ? UiTheme.surface-muted : (root.highlighted ? UiTheme.primary-action-hover : UiTheme.primary-action);
+        border-color: root.ring || (root.active && root.variant == "secondary")
+            ? UiTheme.primary : root.variant == "ghost" ? transparent : UiTheme.border;
+        border-width: root.ring ? 2px : 1px;
+        opacity: root.disabled ? 0.48 : 1;
+        animate background, border-color { duration: NativeMotion.color-time; easing: NativeMotion.ease; }
+        animate y, border-width, opacity { duration: NativeMotion.action-time; easing: NativeMotion.ease; }
+        HorizontalLayout {
+            alignment: center;
+            spacing: UiTheme.space-xs;
+            if root.icon.width > 0 : Image {
+                source: root.icon;
+                width: UiTheme.reduced-motion || !touch.pressing ? 18px : 16.2px;
+                animate width { duration: NativeMotion.press-time; easing: NativeMotion.settle; }
+                image-fit: contain;
+                colorize: root.ink;
             }
-            return reject;
+            if root.label != "" : NativeText {
+                text: root.label;
+                color: root.ink;
+                font-size: root.size == "sm" ? UiTheme.font-size-sm : UiTheme.font-size-md;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
         }
     }
-    touch := TouchArea {
+    touch := Pressable {
         enabled: !root.disabled;
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
+        accessible-label: root.aria-label;
+        activate => { root.clicked(); }
     }
 }
 
@@ -73,6 +72,10 @@ component NativeCard inherits Surface {
     in property <bool> focused: false;
     height: 80px;
     border-width: bordered ? (focused ? 2px : 1px) : 0px;
+    animate border-color, border-width, drop-shadow-blur {
+        duration: UiTheme.reduced-motion ? 0ms : 160ms;
+        easing: ease-out;
+    }
 }
 
 component NativePanelHeader inherits Rectangle {
@@ -90,27 +93,52 @@ component NativePanelHeader inherits Rectangle {
 component NativeInput inherits Surface {
     in-out property <string> value;
     in property <string> placeholder;
+    in property <string> label;
     in property <bool> disabled: false;
     in property <bool> read-only: false;
     in property <bool> focused: false;
+    in property <bool> invalid: false;
     callback input(string);
     callback changed(string);
+    callback accepted();
+    public function focus-editor() { field.focus(); }
+    public function select-all() { field.select-all(); }
+    out property <bool> editing-focus: field.has-focus;
+    forward-focus: field;
+    clip: true;
     height: UiTheme.control-height-md;
-    border-color: focused ? UiTheme.primary : UiTheme.border;
-    border-width: focused ? 2px : 1px;
-    TextInput {
-        text: root.value;
+    background: disabled ? UiTheme.surface-muted : UiTheme.surface;
+    border-color: invalid ? UiTheme.danger : focused || field.has-focus ? UiTheme.primary : UiTheme.border;
+    border-width: focused || field.has-focus ? 2px : 1px;
+    opacity: disabled ? 0.55 : 1;
+    animate border-color { duration: NativeMotion.color-time; easing: NativeMotion.ease; }
+    animate border-width, opacity { duration: NativeMotion.action-time; easing: NativeMotion.ease; }
+    if root.value == "" && root.placeholder != "" : NativeText {
+        x: UiTheme.space-md;
+        width: max(0px, parent.width - 2 * self.x);
+        text: root.placeholder;
+        tone: "muted";
+    }
+    field := TextInput {
+        x: 12px;
+        y: 6px;
+        width: parent.width - 24px;
+        height: parent.height - 12px;
+        text <=> root.value;
+        accessible-label: root.label;
         enabled: !root.disabled;
         read-only: root.read-only;
+        single-line: true;
+        wrap: no-wrap;
+        vertical-alignment: center;
         color: UiTheme.text;
         font-size: UiTheme.font-size-md;
         font-family: UiTheme.font-family;
-        edited => {
-            root.value = self.text;
-            root.input(self.text);
-        }
+        selection-background-color: UiTheme.primary-action;
+        selection-foreground-color: UiTheme.primary-action-text;
+        edited => { root.input(self.text); }
+        accepted => { root.accepted(); }
     }
-    if root.value == "" : NativeText { text: root.placeholder; tone: "muted"; x: UiTheme.space-md; y: UiTheme.space-xs; }
 }
 
 component NativeCheckbox inherits Rectangle {
@@ -131,6 +159,10 @@ component NativeCheckbox inherits Rectangle {
             border-width: focused ? 2px : 1px;
             border-color: focused ? UiTheme.primary : UiTheme.border;
             background: root.checked ? UiTheme.primary : UiTheme.surface;
+            animate background, border-color, border-width {
+                duration: UiTheme.reduced-motion ? 0ms : 150ms;
+                easing: ease-out;
+            }
             Text {
                 text: root.indeterminate ? "-" : (root.checked ? "✓" : "");
                 color: #ffffff;
@@ -146,6 +178,7 @@ component NativeCheckbox inherits Rectangle {
 }
 
 component NativeSwitch inherits Rectangle {
+    in property <duration> transition-duration: 160ms;
     in-out property <bool> checked: false;
     in property <bool> disabled: false;
     in property <bool> focused: false;
@@ -157,8 +190,13 @@ component NativeSwitch inherits Rectangle {
     background: root.checked ? UiTheme.primary : UiTheme.border;
     border-width: focused ? 2px : 0px;
     border-color: UiTheme.primary;
+    animate background, border-color, border-width {
+        duration: UiTheme.reduced-motion ? 0ms : root.transition-duration;
+        easing: ease-out;
+    }
     Rectangle {
         x: root.checked ? 24px : 2px;
+        animate x { duration: UiTheme.reduced-motion ? 0ms : root.transition-duration; easing: ease-out; }
         y: 2px;
         width: 22px;
         height: 22px;
@@ -173,17 +211,28 @@ component NativeSwitch inherits Rectangle {
 component NativeTabs inherits Surface {
     in-out property <string> value;
     in property <[string]> items;
-    in property <string> variant: "default";
+    in property <string> variant: "segmented";
     in property <bool> focused: false;
     callback changed(string);
     height: UiTheme.control-height-md;
+    background: root.variant == "segmented" ? UiTheme.surface-muted : transparent;
+    animate background { duration: UiTheme.reduced-motion ? 0ms : 150ms; easing: ease-out; }
     HorizontalLayout {
         padding: UiTheme.space-xs;
         spacing: UiTheme.space-xs;
         for item[index] in root.items : Rectangle {
             background: item == root.value ? UiTheme.primary-action : transparent;
             border-radius: UiTheme.radius-sm;
-            Text { text: item; color: UiTheme.text; horizontal-alignment: center; vertical-alignment: center; }
+            horizontal-stretch: 1;
+            animate background { duration: UiTheme.reduced-motion ? 0ms : 150ms; easing: ease-out; }
+            Text {
+                text: item;
+                color: item == root.value ? UiTheme.primary-action-text : UiTheme.text-muted;
+                font-weight: item == root.value ? 650 : 550;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                animate color { duration: UiTheme.reduced-motion ? 0ms : 150ms; }
+            }
             TouchArea {
                 clicked => { root.value = item; root.changed(item); }
             }
@@ -239,6 +288,7 @@ component NativeSelect inherits Surface {
     callback blur-requested();
     height: UiTheme.control-height-md;
     border-color: focused ? UiTheme.primary : UiTheme.border;
+    animate background, border-color { duration: UiTheme.reduced-motion ? 0ms : 160ms; easing: ease-out; }
     Text { text: root.value == "" ? root.placeholder : root.value; color: UiTheme.text; x: UiTheme.space-md; vertical-alignment: center; }
     TouchArea {
         clicked => {

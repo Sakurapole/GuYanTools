@@ -80,7 +80,7 @@ input:disabled {
   display: none;
 }
 
-@media (prefers-reduced-motion: no-preference) {
+@container style(--gt-motion-preference: no-preference) {
   input::-webkit-slider-thumb {
     transition: scale var(--gt-motion-press) var(--gt-motion-settle);
   }

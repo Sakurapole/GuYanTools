@@ -52,7 +52,7 @@ textarea:disabled {
   cursor: not-allowed;
 }
 
-@media (prefers-reduced-motion: reduce) {
+@container style(--gt-motion-preference: reduce) {
   :host,
   *,
   *::before,

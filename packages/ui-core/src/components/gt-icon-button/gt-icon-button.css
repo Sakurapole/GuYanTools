@@ -163,7 +163,7 @@ button:disabled {
   fill: currentColor;
 }
 
-@media (prefers-reduced-motion: no-preference) {
+@container style(--gt-motion-preference: no-preference) {
   .icon {
     transition: scale var(--gt-motion-press) var(--gt-motion-settle);
   }
@@ -172,7 +172,7 @@ button:disabled {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
+@container style(--gt-motion-preference: reduce) {
   :host,
   *,
   *::before,

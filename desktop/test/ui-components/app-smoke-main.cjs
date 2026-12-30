@@ -33,6 +33,41 @@ app.on('browser-window-created', (_event, window) => {
 require(path.resolve(__dirname, '../../.vite/build/index.js'));
 Module._load = originalLoad;
 
+function checkTitlebarRegions() {
+  const shell = document.querySelector('.app-shell');
+  const dragArea = shell.querySelector('#topbar-container .drag-area');
+  // Reproduce a late main.floating contribution without installing a plugin.
+  const layer = document.createElement('div');
+  layer.className = 'main-window-extensions';
+  const item = document.createElement('div');
+  item.className = 'main-window-plugin';
+  layer.append(item);
+  shell.append(layer);
+  try {
+    const { x, y, width, height } = dragArea.getBoundingClientRect();
+    if (!width || !height || getComputedStyle(dragArea).webkitAppRegion !== 'drag') {
+      throw new Error('Missing native titlebar drag region');
+    }
+    // elementFromPoint skips pointer-events:none, but Electron still subtracts no-drag rectangles.
+    const centerX = x + width / 2;
+    const centerY = y + height / 2;
+    const blocked = [...document.body.querySelectorAll('*')].find((el) => {
+      if (getComputedStyle(el).webkitAppRegion !== 'no-drag') return false;
+      const { left, right, top, bottom } = el.getBoundingClientRect();
+      return left <= centerX && centerX < right && top <= centerY && centerY < bottom;
+    });
+    if (blocked) throw new Error('Native titlebar blocked by ' + blocked.className);
+    const controls = [item, shell.querySelector('.home-profile-switcher'), shell.querySelector('.window-btn-group')];
+    for (const control of controls) {
+      if (getComputedStyle(control).webkitAppRegion !== 'no-drag') {
+        throw new Error('Missing no-drag on ' + control.className);
+      }
+    }
+  } finally {
+    layer.remove();
+  }
+}
+
 const delay = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 let timeout = setTimeout(() => { fs.writeFileSync(path.join(output, 'app-smoke.json'), JSON.stringify({ passed: false, error: 'Production application startup timed out' })); app.exit(1); }, 55000);
 
@@ -61,6 +96,7 @@ app.whenReady().then(async () => {
         await delay(100);
       }
       if (!await evaluate(`Boolean(document.querySelector(${JSON.stringify(pages[route])})?.getClientRects().length)`)) throw new Error(`Route content missing or hidden: ${route}`);
+      if (route === '/home') await evaluate(`(${checkTitlebarRegions.toString()})()`);
       const snapshot = await evaluate(`(() => { const hosts=[...document.querySelectorAll('*')].filter(e=>e.localName.startsWith('gt-')); return { hash:location.hash, title:document.title, text:document.body.innerText.slice(0,180), hosts:hosts.length, unhydrated:hosts.filter(e=>!e.shadowRoot).map(e=>e.localName), overflow:document.documentElement.scrollWidth>innerWidth+1, vueWarnings:window.__uiWarnings??[] }; })()`);
       if (!snapshot.hosts || snapshot.unhydrated.length) throw new Error(`Unhydrated route ${route}: ${JSON.stringify(snapshot)}`);
       if (snapshot.overflow) throw new Error(`Page overflows viewport: ${route}`);

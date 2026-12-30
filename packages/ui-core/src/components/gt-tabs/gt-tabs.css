@@ -113,6 +113,82 @@ button:disabled {
     transform var(--gt-motion-normal) var(--gt-motion-settle),
     opacity var(--gt-motion-normal) var(--gt-motion-ease);
 }
+
+:host([variant='line']) .indicator {
+  transform: translate3d(0, 0, 0) scaleX(0);
+}
+
+:host([variant='scrollable']) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  container-type: inline-size;
+}
+
+.scroll-strip {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.viewport {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  scroll-behavior: smooth;
+}
+
+.viewport [role='tablist'] {
+  display: flex;
+  width: max-content;
+  gap: 4px;
+  padding-block: 2px;
+}
+
+:host([variant='scrollable']) button {
+  flex: none;
+  min-height: 24px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  padding: 2px 7px;
+}
+
+:host([variant='scrollable'][size='sm']) button {
+  font-size: var(--ui-font-size-xs, 0.75rem);
+}
+
+:host([variant='scrollable']) [role='tab'] {
+  max-width: clamp(40px, calc(100cqi - 48px), 140px);
+}
+
+.tab-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:host([variant='scrollable']) [aria-selected='true'] {
+  border-color: var(--ui-tabs-border, var(--gt-color-border));
+  background: var(--ui-tabs-active-bg, var(--gt-color-overlay));
+}
+
+:host([variant='scrollable']) .scroll-button {
+  width: 22px;
+  min-height: 22px;
+  padding: 0;
+  color: var(--ui-tabs-active-text, var(--gt-color-text));
+}
+
+.scroll-button:hover:not(:disabled) {
+  background: var(--ui-tabs-active-bg, var(--gt-color-overlay));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .viewport {
+    scroll-behavior: auto;
+  }
+}
 :host([variant='segmented']) .indicator {
   transition-property: transform, opacity, width;
   top: calc(var(--gt-tabs-segmented-padding) + var(--gt-tabs-segmented-border-width));
@@ -125,7 +201,7 @@ button:disabled {
   );
 }
 
-@media (prefers-reduced-motion: reduce) {
+@container style(--gt-motion-preference: reduce) {
   button,
   .indicator {
     transition: none;

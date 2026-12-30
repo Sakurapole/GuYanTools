@@ -15,6 +15,8 @@ async function previewInteraction(story, props) {
   const token = ++revision;
   preview?.dispose();
   preview = null;
+  if (props.reducedMotion) stage.style.setProperty('--gt-motion-preference', 'reduce');
+  else stage.style.removeProperty('--gt-motion-preference');
   if (
     !generatedStories.includes(story.id) ||
     props.disabled ||

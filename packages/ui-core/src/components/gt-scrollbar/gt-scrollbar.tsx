@@ -1,4 +1,5 @@
 import { Component, Element, Event, h, Host, Method, Prop, type EventEmitter } from '@stencil/core';
+import { reduced } from '../../utils/motion';
 
 interface ThumbDragState {
   axis: 'x' | 'y';
@@ -161,7 +162,7 @@ export class GtScrollbar {
       Math.abs(event.deltaX) > Math.abs(event.deltaY)
     )
       return;
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    if (reduced(this.host)) return;
 
     const viewport = this.viewport();
     if (!viewport) return;

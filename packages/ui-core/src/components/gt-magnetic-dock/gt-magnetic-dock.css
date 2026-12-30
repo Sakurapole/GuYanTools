@@ -31,7 +31,7 @@ span {
 button:is(:hover, :focus-visible) span {
   box-shadow: var(--gt-focus-ring);
 }
-@media (prefers-reduced-motion: no-preference) {
+@container style(--gt-motion-preference: no-preference) {
   :host(:not([data-reduced-motion])) span {
     transform: translateY(calc(-8px * var(--weight, 0))) scale(calc(1 + 0.3 * var(--weight, 0)));
   }

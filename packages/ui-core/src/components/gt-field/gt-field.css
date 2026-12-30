@@ -47,7 +47,7 @@ label {
   grid-column: 2;
 }
 
-@media (prefers-reduced-motion: no-preference) {
+@container style(--gt-motion-preference: no-preference) {
   .error {
     animation: explain var(--gt-motion-fast) var(--gt-motion-settle);
   }

@@ -4,6 +4,7 @@ import {
   Event,
   h,
   Host,
+  Method,
   Prop,
   State,
   Watch,
@@ -11,6 +12,7 @@ import {
 } from '@stencil/core';
 
 import { OverlayPortal } from '../../utils/overlay-controller';
+import { reduced } from '../../utils/motion';
 import { isEventOutside } from '../../utils/outside-click';
 
 export interface GtSelectOption {
@@ -30,6 +32,7 @@ export class GtSelect {
   @Prop({ reflect: true }) disabled = false;
   @Prop({ reflect: true }) size: 'sm' | 'md' | 'lg' = 'md';
   @Prop() placeholder = '请选择…';
+  @Prop({ attribute: 'aria-label' }) ariaLabel = '';
   @Prop({ reflect: true }) animation: 'fade' | 'slide' | 'scale' | 'slideScale' = 'slideScale';
   @Prop({ attribute: 'close-on-outside' }) closeOnOutside = true;
   @Element() host!: HTMLElement;
@@ -80,6 +83,7 @@ export class GtSelect {
     if (this.globalListenersBound) return;
     document.addEventListener('mousedown', this.handleOutside, true);
     document.addEventListener('pointerdown', this.handleOutside, true);
+    document.addEventListener('gt-scroll', this.handleCustomScroll, true);
     window.addEventListener('resize', this.repositionPortal);
     window.addEventListener('scroll', this.repositionPortal, true);
     this.globalListenersBound = true;
@@ -89,6 +93,7 @@ export class GtSelect {
     if (!this.globalListenersBound) return;
     document.removeEventListener('mousedown', this.handleOutside, true);
     document.removeEventListener('pointerdown', this.handleOutside, true);
+    document.removeEventListener('gt-scroll', this.handleCustomScroll, true);
     window.removeEventListener('resize', this.repositionPortal);
     window.removeEventListener('scroll', this.repositionPortal, true);
     this.globalListenersBound = false;
@@ -117,6 +122,11 @@ export class GtSelect {
   @Watch('disabled')
   disabledChanged(): void {
     if (this.disabled) this.close(false);
+  }
+
+  @Method()
+  async closeOptions(): Promise<void> {
+    this.close(false);
   }
 
   private syncSlots = (): void => {
@@ -160,6 +170,7 @@ export class GtSelect {
     this.portal.element.id = `${this.host.id || 'gt-select'}-listbox`;
     this.portal.element.dataset.animation = this.animation;
     this.portal.element.addEventListener('gt-overlay-reposition', this.repositionPortal);
+    this.portal.element.addEventListener('animationend', this.repositionAfterEntrance);
     this.scrollbar = this.createScrollbar();
     this.renderOptions();
     this.repositionPortal();
@@ -231,6 +242,12 @@ export class GtSelect {
     const panel = this.portal?.element.querySelector<HTMLElement>('[part="panel"]');
     if (!isEventOutside(event, [this.host, panel])) return;
     this.close(false);
+  };
+
+  private handleCustomScroll = (): void => {
+    if (!this.isOpen) return;
+    this.repositionPortal();
+    this.scheduleReposition();
   };
 
   private renderOptions(): void {
@@ -327,7 +344,7 @@ export class GtSelect {
 
   private beginClose(): void {
     if (!this.portal || this.portal.element.dataset.state === 'closing') return;
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+    if (reduced(this.host)) {
       this.finishClose();
       return;
     }
@@ -341,6 +358,11 @@ export class GtSelect {
 
   private handleExitEnd = (event: Event): void => {
     if (event.target === this.closingPanel) this.finishClose();
+  };
+
+  private repositionAfterEntrance = (event: Event): void => {
+    if (this.isOpen && event.target === this.portal?.element.querySelector('[part="panel"]'))
+      this.repositionPortal();
   };
 
   private cancelClose(): void {
@@ -363,7 +385,8 @@ export class GtSelect {
   private optionNode(index: number): { node: HTMLElement; slot: string } | undefined {
     const slot = `option-${index}`;
     const existing = this.movedOptionNodes.get(index);
-    if (existing) return existing;
+    if (existing?.node.parentNode && existing.node.getAttribute('slot') === slot) return existing;
+    if (existing) this.movedOptionNodes.delete(index);
     const node = Array.from(this.host.children).find(
       (child) => child.getAttribute('slot') === slot
     );
@@ -375,6 +398,7 @@ export class GtSelect {
 
   private restoreOptionNodes(): void {
     for (const { node, slot } of this.movedOptionNodes.values()) {
+      if (!node.parentNode) continue;
       node.setAttribute('slot', slot);
       this.host.append(node);
     }
@@ -419,21 +443,22 @@ export class GtSelect {
       : 0;
     const verticalBorder =
       pixels(panelStyles.borderTopWidth) + pixels(panelStyles.borderBottomWidth);
-    const measuredHeight = panel.getBoundingClientRect().height || 260;
-    const openUpward =
-      availableBelow < Math.min(measuredHeight, 280) && availableAbove > availableBelow;
-    const availableSpace = openUpward ? availableAbove : availableBelow || 280;
-    const maxPanelHeight = Math.max(46, Math.min(280, availableSpace));
-    const naturalPanelHeight = optionList
+    // The panel's previous height may be clipped or mid-animation. Always
+    // choose a side using the list's intrinsic height before limiting it.
+    const naturalPanelHeight = optionList?.scrollHeight
       ? optionList.scrollHeight + verticalPadding + verticalBorder
-      : maxPanelHeight;
+      : 46;
+    const openUpward =
+      availableBelow < Math.min(naturalPanelHeight, 280) && availableAbove > availableBelow;
+    const availableSpace = openUpward ? availableAbove : availableBelow;
+    const maxPanelHeight = Math.max(46, Math.min(280, availableSpace));
     panel.dataset.placement = openUpward ? 'top' : 'bottom';
     panel.style.position = 'fixed';
-    panel.style.left = `${Math.max(8, anchor.left)}px`;
+    panel.style.minWidth = `${Math.min(anchor.width, Math.max(0, window.innerWidth - 16))}px`;
+    panel.style.left = `${Math.max(8, Math.min(anchor.left, window.innerWidth - panel.offsetWidth - 8))}px`;
     panel.style.top = openUpward
       ? `${Math.max(8, anchor.top - Math.min(naturalPanelHeight, maxPanelHeight) - 6)}px`
       : `${anchor.bottom + 6}px`;
-    panel.style.minWidth = `${anchor.width}px`;
     panel.style.height = `${Math.min(maxPanelHeight, Math.max(46, naturalPanelHeight))}px`;
     panel.style.maxHeight = `${maxPanelHeight}px`;
   };
@@ -450,6 +475,7 @@ export class GtSelect {
             part="trigger"
             type="button"
             disabled={this.disabled}
+            aria-label={this.ariaLabel || undefined}
             aria-haspopup="listbox"
             aria-expanded={String(this.isOpen)}
             aria-controls={this.isOpen ? `${this.host.id || 'gt-select'}-listbox` : undefined}

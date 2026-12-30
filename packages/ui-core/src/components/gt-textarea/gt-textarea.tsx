@@ -6,6 +6,7 @@ import type { GtValueChangeDetail } from '../gt-input/gt-input';
 export class GtTextarea {
   @Prop({ mutable: true, reflect: true }) value = '';
   @Prop() placeholder = '';
+  @Prop({ attribute: 'aria-label' }) ariaLabel = '';
   @Prop({ reflect: true }) disabled = false;
   @Prop({ attribute: 'readonly', reflect: true }) readOnly = false;
   @Prop() rows?: number;
@@ -60,6 +61,7 @@ export class GtTextarea {
               this.textareaElement = element;
             }}
             disabled={this.disabled}
+            aria-label={this.ariaLabel || undefined}
             id={this.host.id || undefined}
             maxLength={this.maxLength}
             placeholder={this.placeholder}

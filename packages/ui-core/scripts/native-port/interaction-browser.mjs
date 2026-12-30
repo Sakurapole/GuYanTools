@@ -199,6 +199,9 @@ export function measureInteractions(batch, palettes, isAction) {
     item.sample.interaction = {};
     return { ...probe, read, sample: item.sample };
   });
+  const documentStyle = document.documentElement.style;
+  const motionPreference = documentStyle.getPropertyValue('--gt-motion-preference');
+  documentStyle.setProperty('--gt-motion-preference', 'no-preference');
   try {
     // Write the entire batch before reading computed style. No pointer events or synthetic clicks.
     for (const [key, state] of Object.entries(pointerStates)) {
@@ -207,5 +210,7 @@ export function measureInteractions(batch, palettes, isAction) {
     }
   } finally {
     for (const probe of probes) probe.dispose();
+    if (motionPreference) documentStyle.setProperty('--gt-motion-preference', motionPreference);
+    else documentStyle.removeProperty('--gt-motion-preference');
   }
 }

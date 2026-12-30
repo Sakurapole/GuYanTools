@@ -45,6 +45,14 @@ describe('Stencil style contract', () => {
     expect(overlay).toContain('align-items: center;');
   });
 
+  it('restores pointer input for modal dialogs inside transparent Remote UI overlay hosts', () => {
+    const overlay = readFileSync(join(sourceRoot, 'styles/overlay-layer.css'), 'utf8');
+
+    expect(cssDeclarations(overlay, '[data-gt-overlay="dialog"]')).toContainEqual(
+      expect.objectContaining({ 'pointer-events': 'auto' })
+    );
+  });
+
   it('uses 8px corners for popup dialog panels', () => {
     const overlay = readFileSync(join(sourceRoot, 'styles/overlay-layer.css'), 'utf8');
     expect(
@@ -59,7 +67,7 @@ describe('Stencil style contract', () => {
     expect(cssSelectors(overlay)).toContain(
       '[data-gt-overlay="popup"][data-variant="dialog"] [part="panel"]'
     );
-    expect(overlay).toContain('@media (prefers-reduced-motion: reduce)');
+    expect(overlay).toContain('@container style(--gt-motion-preference: reduce)');
   });
 
   it('keeps body-level date and time picker portals styled in the shared layer', () => {

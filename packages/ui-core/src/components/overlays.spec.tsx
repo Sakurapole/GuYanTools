@@ -2,7 +2,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { h, render } from '@stencil/vitest';
 
+import './gt-button/gt-button';
 import './gt-dialog/gt-dialog';
+import './gt-field/gt-field';
 import './gt-drawer/gt-drawer';
 import './gt-tooltip/gt-tooltip';
 import { computeOverlayPlacement } from '../utils/overlay-controller';
@@ -97,6 +99,56 @@ describe('overlay components', () => {
     expect((root as unknown as { open: boolean }).open).toBe(true);
   });
 
+  it('keeps the dialog open when a nested control has consumed Escape', async () => {
+    const { root } = await render(<gt-dialog open>Settings</gt-dialog>);
+    const escape = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
+    escape.preventDefault();
+    document.dispatchEvent(escape);
+    expect((root as HTMLGtDialogElement).open).toBe(true);
+    root.remove();
+  });
+
+  it('cycles through slotted shadow controls without tabbing into an inert preview', async () => {
+    const { root, waitForChanges } = await render(
+      <gt-dialog open>
+        <div data-preview>
+          <button>Preview</button>
+        </div>
+        <gt-field label="Type">
+          <gt-button>Choose</gt-button>
+        </gt-field>
+        <gt-button>Save</gt-button>
+      </gt-dialog>
+    );
+    await waitForChanges();
+    const panel = document.querySelector('[data-gt-overlay="dialog"] [part="panel"]')!;
+    panel.querySelector('[data-preview]')!.setAttribute('inert', '');
+    const [first, last] = Array.from(panel.querySelectorAll('gt-button')).map((button) =>
+      button.shadowRoot!.querySelector('button')!
+    );
+    // Stencil's mock DOM has no implicit tab index for native buttons.
+    first.tabIndex = last.tabIndex = panel.querySelector('button')!.tabIndex = 0;
+    const focusFirst = vi.spyOn(first, 'focus');
+    const focusLast = vi.spyOn(last, 'focus');
+    const tab = (target: Element, shiftKey = false) =>
+      target.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'Tab',
+          bubbles: true,
+          composed: true,
+          cancelable: true,
+          shiftKey,
+        })
+      );
+    tab(panel);
+    expect(focusFirst).toHaveBeenCalledOnce();
+    tab(first, true);
+    expect(focusLast).toHaveBeenCalledOnce();
+    tab(last);
+    expect(focusFirst).toHaveBeenCalledTimes(2);
+    root.remove();
+  });
+
   it('prevents Tab from escaping an open dialog', async () => {
     await render(<gt-dialog open>Content</gt-dialog>);
     const tab = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Tab' });
@@ -153,5 +205,15 @@ describe('overlay components', () => {
       readFileSync(new URL('../utils/overlay-controller.ts', import.meta.url), 'utf8')
     ).not.toMatch(/innerHTML|<style/);
     expect(root.shadowRoot?.querySelector('[part="base"]')).not.toBeNull();
+  });
+
+  it('keeps select portals above drawer overlays', () => {
+    const overlayController = readFileSync(
+      new URL('../utils/overlay-controller.ts', import.meta.url),
+      'utf8'
+    );
+    expect(overlayController).toContain(
+      "'--gt-select-z-index': 'var(--ui-z-critical, var(--gt-z-overlay))'"
+    );
   });
 });

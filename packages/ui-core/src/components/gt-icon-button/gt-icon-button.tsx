@@ -13,6 +13,7 @@ export class GtIconButton {
   @Prop({ reflect: true }) active = false;
   @Prop({ reflect: true }) label = '';
   @Prop({ attribute: 'aria-label' }) ariaLabel = '';
+  @Prop({ attribute: 'aria-pressed' }) ariaPressed = '';
   @Prop() type: 'button' | 'submit' | 'reset' = 'button';
   @Element() host!: HTMLElement;
   @State() private nativeTitle = '';
@@ -64,6 +65,7 @@ export class GtIconButton {
         <button
           part="base"
           aria-label={accessibleLabel}
+          aria-pressed={this.ariaPressed || undefined}
           disabled={this.disabled}
           title={this.nativeTitle}
           type={this.type}

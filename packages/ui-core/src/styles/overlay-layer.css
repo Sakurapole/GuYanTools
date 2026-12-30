@@ -33,6 +33,15 @@
   animation: gt-dialog-mask-in 180ms var(--gt-motion-ease, ease-out) both;
 }
 
+/*
+ * Remote plugin overlays are pointer-transparent at their outer host so the
+ * rest of the shell remains usable. A modal dialog must opt its own overlay
+ * back into hit testing, including the mask that prevents clicks behind it.
+ */
+[data-gt-overlay='dialog'] {
+  pointer-events: auto;
+}
+
 [data-gt-overlay] [part='panel'] {
   position: relative;
   box-sizing: border-box;
@@ -47,8 +56,20 @@
   color: var(--gt-color-text);
 }
 
+/* Only the surface samples the backdrop. The mask and slotted content stay independent. */
+[data-gt-overlay]:not([data-gt-overlay='tooltip'], [data-gt-overlay='menu'])
+  > [part='layer']
+  > [part='panel'] {
+  backdrop-filter: var(--ui-acrylic-filter, none);
+  -webkit-backdrop-filter: var(--ui-acrylic-filter, none);
+}
+
 [data-gt-overlay='dialog'] [part='panel'] {
-  width: min(var(--gt-dialog-width, 560px), calc(100vw - 48px));
+  width: min(
+    var(--gt-dialog-width, 560px),
+    var(--gt-dialog-max-width, calc(100vw - 48px)),
+    calc(100vw - 48px)
+  );
   max-height: calc(100vh - 48px);
   margin: 0;
   animation: gt-dialog-panel-in 220ms var(--gt-motion-ease, ease-out) both;
@@ -327,7 +348,7 @@
   overflow: hidden;
   border: 1px solid var(--ui-border-subtle, var(--gt-color-border));
   border-radius: var(--ui-radius-md, var(--gt-radius-md));
-  background: var(--ui-surface-glass-strong, var(--gt-color-surface));
+  background: var(--ui-select-dropdown-bg, var(--ui-surface-glass-strong, var(--gt-color-surface)));
   box-shadow: var(--ui-menu-shadow, var(--gt-shadow-lg));
   color: var(--ui-text-primary, var(--gt-color-text));
 }
@@ -563,7 +584,7 @@
     transform: translateY(0) scale(1);
   }
 }
-@media (prefers-reduced-motion: reduce) {
+@container style(--gt-motion-preference: reduce) {
   [data-gt-overlay='date-picker'] [part='panel'],
   [data-gt-overlay='time-picker'] [part='panel'] {
     animation: none;
@@ -650,8 +671,8 @@
   border: 1px solid var(--ui-border-subtle, var(--gt-color-border));
   border-radius: var(--ui-radius-sm, var(--gt-radius-sm));
   background: var(--ui-menu-bg, var(--gt-color-surface));
-  backdrop-filter: blur(16px) saturate(1.6);
-  -webkit-backdrop-filter: blur(16px) saturate(1.6);
+  backdrop-filter: var(--ui-acrylic-filter, blur(16px) saturate(1.6));
+  -webkit-backdrop-filter: var(--ui-acrylic-filter, blur(16px) saturate(1.6));
   box-shadow: var(--ui-menu-shadow, var(--gt-shadow-lg));
   animation: gt-popup-fade-in 120ms var(--gt-motion-ease, ease-out) both;
 }
@@ -722,7 +743,7 @@
   animation: gt-select-slide-scale-out 180ms var(--gt-motion-ease, ease-in) both;
 }
 
-@media (prefers-reduced-motion: reduce) {
+@container style(--gt-motion-preference: reduce) {
   [data-gt-overlay='select'] [part='panel'] {
     animation: none;
   }
@@ -884,7 +905,7 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
+@container style(--gt-motion-preference: reduce) {
   [data-gt-overlay='menu'] [part='panel'],
   [data-gt-overlay='dialog'] [part='mask'],
   [data-gt-overlay='dialog'] [part='panel'],

@@ -1,6 +1,7 @@
 import { Component, Element, Event, h, Host, Prop, Watch, type EventEmitter } from '@stencil/core';
 
 import { OverlayPortal } from '../../utils/overlay-controller';
+import { deepestActiveElement, overlayScope } from '../../utils/overlay-scope';
 import { isEventOutside } from '../../utils/outside-click';
 
 export type GtPopupVariant = 'dialog' | 'drawer' | 'floating';
@@ -49,6 +50,7 @@ export class GtPopupSurface {
 
   private portal?: OverlayPortal;
   private contentNodes: Node[] = [];
+  private trigger?: HTMLElement | null;
 
   componentDidLoad(): void {
     document.addEventListener('keydown', this.handleKeydown, true);
@@ -90,6 +92,14 @@ export class GtPopupSurface {
       this.portal.element.dataset.placement = this.placement;
       this.applyPortalClasses();
       this.applyPanelAttributes();
+      if (overlayScope(this.host) && this.variant !== 'floating') {
+        this.trigger = deepestActiveElement();
+        const panel = this.panel();
+        if (panel) {
+          panel.tabIndex = -1;
+          queueMicrotask(() => panel.focus());
+        }
+      }
       this.openEvent.emit();
     }
     this.applyPortalClasses();
@@ -97,6 +107,8 @@ export class GtPopupSurface {
   }
 
   private resolveTarget(): HTMLElement {
+    const scope = overlayScope(this.host);
+    if (scope) return scope.target();
     if (!this.teleported) return this.host.parentElement ?? document.body;
     if (this.teleportTo === 'body') return document.body;
     return document.querySelector<HTMLElement>(this.teleportTo) ?? document.body;
@@ -184,10 +196,12 @@ export class GtPopupSurface {
 
   private removePortal(): void {
     if (!this.portal) return;
-    this.portal.destroy();
+    const restored = this.portal.destroy();
     this.portal = undefined;
-    this.host.append(...this.contentNodes);
+    if (!restored) this.host.append(...this.contentNodes);
     this.contentNodes = [];
+    this.trigger?.focus();
+    this.trigger = undefined;
   }
 
   private close(reason: GtPopupCloseReason): void {
@@ -198,14 +212,14 @@ export class GtPopupSurface {
   }
 
   private handleKeydown = (event: KeyboardEvent): void => {
-    if (this.modelValue && this.closeOnEsc && event.key === 'Escape') {
+    if (this.modelValue && this.closeOnEsc && event.key === 'Escape' && this.portal?.acceptsKey(event)) {
       event.preventDefault();
       this.close('escape');
     }
   };
 
   private handleOutside = (event: Event): void => {
-    if (!this.modelValue || this.hasOverlay() || !this.closeOnOutside) return;
+    if (!this.modelValue || !this.portal?.interactive || this.hasOverlay() || !this.closeOnOutside) return;
     const panel = this.panel();
     if (!isEventOutside(event, [this.host, panel])) return;
     this.outsideClick.emit();

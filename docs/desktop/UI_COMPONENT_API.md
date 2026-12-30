@@ -72,13 +72,16 @@ Variables: `--gt-motion-accent`, `--gt-motion-duration`, `--gt-motion-curve`.
 | Prop | `active` | `inferred` | `false` |  |
 | Prop | `block` | `inferred` | `false` |  |
 | Prop | `type` | `'button' \| 'submit' \| 'reset'` | `'button'` |  |
+| Prop | `ariaLabel` | `inferred` | `''` | `aria-label` |
+| Prop | `ariaCurrent` | `inferred` | `''` | `aria-current` |
+| Prop | `ariaPressed` | `inferred` | `''` | `aria-pressed` |
 | Event | `gt-click` | `EventEmitter<GtButtonClickDetail>` | `—` |  |
 
 Slots: `prefix`, `default`, `suffix`.
 
 Parts: `base`, `icon`, `label`.
 
-Variables: `--gt-button-background`, `--gt-button-border-color`, `--gt-button-color`, `--gt-button-shadow`.
+Variables: `--gt-button-background`, `--gt-button-border-color`, `--gt-button-color`, `--gt-button-shadow`, `--gt-button-justify-content`, `--gt-button-label-flex`.
 
 ## gt-card
 
@@ -383,6 +386,7 @@ Variables: .
 | Prop | `active` | `inferred` | `false` |  |
 | Prop | `label` | `inferred` | `''` |  |
 | Prop | `ariaLabel` | `inferred` | `''` | `aria-label` |
+| Prop | `ariaPressed` | `inferred` | `''` | `aria-pressed` |
 | Prop | `type` | `'button' \| 'submit' \| 'reset'` | `'button'` |  |
 | Event | `gt-click` | `EventEmitter<GtIconButtonClickDetail>` | `—` |  |
 
@@ -399,6 +403,7 @@ Variables: `--gt-icon-button-size`, `--gt-icon-button-background`, `--gt-icon-bu
 | Prop | `value` | `inferred` | `''` |  |
 | Prop | `type` | `inferred` | `'text'` |  |
 | Prop | `placeholder` | `inferred` | `''` |  |
+| Prop | `ariaLabel` | `inferred` | `''` | `aria-label` |
 | Prop | `disabled` | `inferred` | `false` |  |
 | Prop | `readOnly` | `inferred` | `false` | `readonly` |
 | Prop | `size` | `'sm' \| 'md' \| 'lg'` | `'md'` |  |
@@ -679,11 +684,13 @@ Variables: `--gt-scrollbar-track`, `--gt-color-border`, `--gt-scrollbar-size`, `
 | Prop | `disabled` | `inferred` | `false` |  |
 | Prop | `size` | `'sm' \| 'md' \| 'lg'` | `'md'` |  |
 | Prop | `placeholder` | `inferred` | `'请选择…'` |  |
+| Prop | `ariaLabel` | `inferred` | `''` | `aria-label` |
 | Prop | `animation` | `'fade' \| 'slide' \| 'scale' \| 'slideScale'` | `'slideScale'` |  |
 | Prop | `closeOnOutside` | `inferred` | `true` | `close-on-outside` |
 | Event | `gt-change` | `EventEmitter<GtSelectChangeDetail>` | `—` |  |
 | Event | `gt-focus` | `EventEmitter<void>` | `—` |  |
 | Event | `gt-blur` | `EventEmitter<void>` | `—` |  |
+| Method | `closeOptions` | `Promise<void>` | `—` |  |
 
 Slots: `prefix`, `suffix`.
 
@@ -852,14 +859,15 @@ Variables: `--gt-switch-background`, `--gt-switch-thumb-background`, `--gt-switc
 | --- | --- | --- | --- | --- |
 | Prop | `value` | `inferred` | `''` |  |
 | Prop | `items` | `GtTabItem[]` | `[]` |  |
-| Prop | `variant` | `'line' \| 'segmented'` | `'line'` |  |
+| Prop | `variant` | `'line' \| 'segmented' \| 'scrollable'` | `'line'` |  |
 | Prop | `size` | `'sm' \| 'md' \| 'lg'` | `'md'` |  |
 | Prop | `stretch` | `inferred` | `false` |  |
+| Prop | `ariaLabel` | `inferred` | `''` | `aria-label` |
 | Event | `gt-change` | `EventEmitter<GtTabChangeDetail>` | `—` |  |
 
 Slots: none.
 
-Parts: `base`, `tab`, `selected-tab`, `indicator`.
+Parts: `base`, `tab`, `selected-tab`, `indicator`, `viewport`, `scroll-button`.
 
 Variables: `--gt-tabs-indicator-color`.
 
@@ -885,6 +893,7 @@ Variables: `--tag-chip-color`.
 | --- | --- | --- | --- | --- |
 | Prop | `value` | `inferred` | `''` |  |
 | Prop | `placeholder` | `inferred` | `''` |  |
+| Prop | `ariaLabel` | `inferred` | `''` | `aria-label` |
 | Prop | `disabled` | `inferred` | `false` |  |
 | Prop | `readOnly` | `inferred` | `false` | `readonly` |
 | Prop | `rows` | `number` | `—` |  |

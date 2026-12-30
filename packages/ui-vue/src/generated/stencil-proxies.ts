@@ -105,6 +105,9 @@ export const GtButton: StencilVueComponent<JSX.GtButton> = /*@__PURE__*/ defineC
   'active',
   'block',
   'type',
+  'ariaLabel',
+  'ariaCurrent',
+  'ariaPressed',
   'gt-click'
 ], [
   'gt-click'
@@ -310,6 +313,7 @@ export const GtIconButton: StencilVueComponent<JSX.GtIconButton> = /*@__PURE__*/
   'active',
   'label',
   'ariaLabel',
+  'ariaPressed',
   'type',
   'gt-click'
 ], [
@@ -321,6 +325,7 @@ export const GtInput: StencilVueComponent<JSX.GtInput> = /*@__PURE__*/ defineCon
   'value',
   'type',
   'placeholder',
+  'ariaLabel',
   'disabled',
   'readOnly',
   'size',
@@ -509,6 +514,7 @@ export const GtSelect: StencilVueComponent<JSX.GtSelect> = /*@__PURE__*/ defineC
   'disabled',
   'size',
   'placeholder',
+  'ariaLabel',
   'animation',
   'closeOnOutside',
   'gt-change',
@@ -618,6 +624,7 @@ export const GtTabs: StencilVueComponent<JSX.GtTabs> = /*@__PURE__*/ defineConta
   'variant',
   'size',
   'stretch',
+  'ariaLabel',
   'gt-change'
 ], [
   'gt-change'
@@ -638,6 +645,7 @@ export const GtTagChip: StencilVueComponent<JSX.GtTagChip> = /*@__PURE__*/ defin
 export const GtTextarea: StencilVueComponent<JSX.GtTextarea> = /*@__PURE__*/ defineContainer<JSX.GtTextarea>('gt-textarea', defineGtTextarea, [
   'value',
   'placeholder',
+  'ariaLabel',
   'disabled',
   'readOnly',
   'rows',

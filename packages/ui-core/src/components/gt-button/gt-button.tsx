@@ -16,6 +16,9 @@ export class GtButton {
   @Prop({ reflect: true }) active = false;
   @Prop({ reflect: true }) block = false;
   @Prop({ reflect: true }) type: 'button' | 'submit' | 'reset' = 'button';
+  @Prop({ attribute: 'aria-label' }) ariaLabel = '';
+  @Prop({ attribute: 'aria-current' }) ariaCurrent = '';
+  @Prop({ attribute: 'aria-pressed' }) ariaPressed = '';
   @State() private hasPrefix = false;
   @State() private hasSuffix = false;
   @State() private hasLabel = false;
@@ -48,7 +51,15 @@ export class GtButton {
   render() {
     return (
       <Host class={{ 'icon-only': !this.hasLabel }}>
-        <button part="base" disabled={this.disabled} type={this.type} onClick={this.handleClick}>
+        <button
+          part="base"
+          disabled={this.disabled}
+          type={this.type}
+          aria-label={this.ariaLabel || undefined}
+          aria-current={this.ariaCurrent || undefined}
+          aria-pressed={this.ariaPressed || undefined}
+          onClick={this.handleClick}
+        >
           <span part="icon" class="prefix" hidden={!this.hasPrefix}>
             <slot
               name="prefix"

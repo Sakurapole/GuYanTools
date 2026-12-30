@@ -12,6 +12,7 @@ import {
 import { computeMenuPosition, OverlayPortal } from '../../utils/overlay-controller';
 import { getSubmenu, menuItemForEvent } from '../../utils/menu';
 import { isEventOutside } from '../../utils/outside-click';
+import { overlayScope } from '../../utils/overlay-scope';
 
 export type GtMenuCloseReason = 'outside' | 'escape' | 'programmatic' | 'select';
 export interface GtMenuCloseDetail {
@@ -71,6 +72,11 @@ export class GtMenu {
         this.panelResizeObserver = new ResizeObserver(this.boundReposition);
       }
       this.addLevel(this.host);
+      if (overlayScope(this.host)) {
+        queueMicrotask(() => {
+          if (this.levels[0]?.portal.interactive) this.focusItem(this.items(0)[0]);
+        });
+      }
       document.addEventListener('mousedown', this.handleOutside, true);
       document.addEventListener('pointerdown', this.handleOutside, true);
       document.addEventListener('keydown', this.handleKeydown, true);
@@ -112,8 +118,7 @@ export class GtMenu {
       panel.removeEventListener('mouseleave', this.scheduleLeave);
       panel.removeEventListener('animationend', this.boundReposition);
       portal.element.removeEventListener('gt-overlay-reposition', this.boundReposition);
-      portal.destroy();
-      source.append(...nodes);
+      if (!portal.destroy()) source.append(...nodes);
     }
     if (from === 0) {
       this.returnFocus = undefined;
@@ -248,7 +253,7 @@ export class GtMenu {
   private handleKeydown = (event: KeyboardEvent): void => {
     const { key } = event;
     const last = this.levels.length - 1;
-    if (last < 0) return;
+    if (last < 0 || !this.levels.some(({ portal }) => portal.acceptsKey(event))) return;
     if (key === 'Escape' || (key === 'ArrowLeft' && last > 0)) {
       event.preventDefault();
       const { trigger } = this.levels[last];
@@ -285,7 +290,7 @@ export class GtMenu {
   };
 
   private handleOutside = (event: Event): void => {
-    if (!this.visible || !this.closeOnClickOutside) return;
+    if (!this.visible || !this.levels[0]?.portal.interactive || !this.closeOnClickOutside) return;
     if (!isEventOutside(event, [this.host, ...this.levels.map(({ panel }) => panel)])) return;
     const target = event.target as Node | null;
     const targetElement = target instanceof HTMLElement ? target : target?.parentElement;

@@ -6,7 +6,7 @@ withDefaults(
   defineProps<{
     modelValue: string;
     items: UiTabItem[];
-    variant?: 'line' | 'segmented';
+    variant?: 'line' | 'segmented' | 'scrollable';
     size?: 'sm' | 'md';
     stretch?: boolean;
   }>(),

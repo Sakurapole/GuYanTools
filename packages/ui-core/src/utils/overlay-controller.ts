@@ -1,3 +1,5 @@
+import { overlayScope, type OverlayContentTargets, type OverlayScope } from './overlay-scope';
+
 export type OverlayPlacement = 'top' | 'right' | 'bottom' | 'left';
 export type OverlayType = 'dialog' | 'drawer' | 'tooltip' | 'select' | 'popup';
 
@@ -36,7 +38,7 @@ const overlayVariableDefaults: Partial<Record<OverlayType, Record<string, string
     '--gt-tooltip-z-index': 'var(--gt-z-tooltip)',
   },
   select: {
-    '--gt-select-z-index': 'var(--gt-z-overlay)',
+    '--gt-select-z-index': 'var(--ui-z-critical, var(--gt-z-overlay))',
   },
 };
 export interface OverlayPortalOptions {
@@ -147,6 +149,8 @@ export class OverlayPortal {
   readonly element: HTMLElement;
   private readonly source: HTMLElement;
   private readonly styleObserver?: MutationObserver;
+  private readonly scope?: OverlayScope;
+  private readonly contentTargets?: OverlayContentTargets;
 
   private readonly reposition = (): void => {
     this.element.dispatchEvent(new Event('gt-overlay-reposition'));
@@ -160,6 +164,7 @@ export class OverlayPortal {
     options: OverlayPortalOptions = {}
   ) {
     this.source = source;
+    this.scope = overlayScope(source);
     this.element = document.createElement('div');
     this.element.dataset.gtOverlay = type;
     const layer = document.createElement('div');
@@ -171,7 +176,9 @@ export class OverlayPortal {
       mask.dataset.overlayMask = '';
       mask.setAttribute('part', 'mask');
       layer.append(mask);
-      mask.addEventListener('click', () => onMask?.());
+      mask.addEventListener('click', () => {
+        if (this.interactive) onMask?.();
+      });
     }
 
     const panel = document.createElement(
@@ -219,6 +226,10 @@ export class OverlayPortal {
         else if (slot === 'footer') footer.append(node);
         else (drawerScrollbar ?? body).append(node);
       }
+      if (this.scope && ['gt-dialog', 'gt-drawer', 'gt-menu', 'gt-popup-surface'].includes(source.localName)) {
+        this.contentTargets = { header, body: drawerScrollbar ?? body, footer };
+        this.scope.content(source, this.contentTargets);
+      }
     }
 
     this.copyVariables();
@@ -233,16 +244,36 @@ export class OverlayPortal {
         attributeFilter: ['class', 'style'],
       });
     }
-    (options.target ?? document.body).append(this.element);
+    (this.scope?.target() ?? options.target ?? document.body).append(this.element);
     window.addEventListener('resize', this.reposition);
     window.addEventListener('scroll', this.reposition, true);
   }
 
-  destroy(): void {
+  get interactive() {
+    return this.scope?.interactive() ?? true;
+  }
+
+  acceptsKey(event: KeyboardEvent) {
+    if (!this.scope) return true;
+    const path = event.composedPath();
+    return this.interactive && (path.includes(this.element) || path.includes(this.source));
+  }
+
+  destroy(): boolean {
     window.removeEventListener('resize', this.reposition);
     window.removeEventListener('scroll', this.reposition, true);
     this.styleObserver?.disconnect();
+    if (this.contentTargets) {
+      const { header, body, footer } = this.contentTargets;
+      this.source.append(
+        ...Array.from(header.childNodes),
+        ...Array.from(body.childNodes),
+        ...Array.from(footer.childNodes)
+      );
+      this.scope!.content(this.source);
+    }
     this.element.remove();
+    return !!this.contentTargets;
   }
 
   private copyVariables(): void {

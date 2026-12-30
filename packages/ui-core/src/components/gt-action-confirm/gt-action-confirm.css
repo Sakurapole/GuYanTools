@@ -28,7 +28,7 @@ i {
 }
 
 /* A full fill would incorrectly imply completion before the hold threshold. */
-@media (prefers-reduced-motion: reduce) {
+@container style(--gt-motion-preference: reduce) {
   .holding i {
     display: none;
   }

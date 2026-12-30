@@ -59,13 +59,13 @@ button:disabled {
   opacity: 0.58;
 }
 
-@media (prefers-reduced-motion: no-preference) {
+@container style(--gt-motion-preference: no-preference) {
   button:active:not(:disabled) span {
     scale: 1 0.9;
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
+@container style(--gt-motion-preference: reduce) {
   :host,
   *,
   *::before,

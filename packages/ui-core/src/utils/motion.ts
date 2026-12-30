@@ -1,8 +1,10 @@
 export function reduced(host: HTMLElement) {
-  return (
-    host.hasAttribute('data-reduced-motion') ||
-    !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-  );
+  if (host.hasAttribute('data-reduced-motion')) return true;
+  const preference = getComputedStyle(host).getPropertyValue('--gt-motion-preference').trim();
+  if (preference === 'reduce' || preference === 'no-preference') {
+    return preference === 'reduce';
+  }
+  return !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 }
 export function clamp(n: number, max = 100) {
   return Number.isFinite(n) ? Math.max(0, Math.min(n, max)) : 0;

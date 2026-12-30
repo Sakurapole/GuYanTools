@@ -118,6 +118,18 @@ export namespace Components {
          */
         "active": boolean;
         /**
+          * @default ''
+         */
+        "ariaCurrent": string;
+        /**
+          * @default ''
+         */
+        "ariaLabel": string;
+        /**
+          * @default ''
+         */
+        "ariaPressed": string;
+        /**
           * @default false
          */
         "block": boolean;
@@ -502,6 +514,10 @@ export namespace Components {
          */
         "ariaLabel": string;
         /**
+          * @default ''
+         */
+        "ariaPressed": string;
+        /**
           * @default false
          */
         "disabled": boolean;
@@ -527,6 +543,10 @@ export namespace Components {
         "variant": 'primary' | 'secondary' | 'ghost' | 'danger';
     }
     interface GtInput {
+        /**
+          * @default ''
+         */
+        "ariaLabel": string;
         "autoCorrect"?: string;
         /**
           * @default ''
@@ -885,9 +905,14 @@ export namespace Components {
          */
         "animation": 'fade' | 'slide' | 'scale' | 'slideScale';
         /**
+          * @default ''
+         */
+        "ariaLabel": string;
+        /**
           * @default true
          */
         "closeOnOutside": boolean;
+        "closeOptions": () => Promise<void>;
         /**
           * @default false
          */
@@ -1071,6 +1096,10 @@ export namespace Components {
     }
     interface GtTabs {
         /**
+          * @default ''
+         */
+        "ariaLabel": string;
+        /**
           * @default []
          */
         "items": GtTabItem[];
@@ -1089,7 +1118,7 @@ export namespace Components {
         /**
           * @default 'line'
          */
-        "variant": 'line' | 'segmented';
+        "variant": 'line' | 'segmented' | 'scrollable';
     }
     interface GtTagChip {
         /**
@@ -1110,6 +1139,10 @@ export namespace Components {
         "subtle": boolean;
     }
     interface GtTextarea {
+        /**
+          * @default ''
+         */
+        "ariaLabel": string;
         "autoCorrect"?: string;
         /**
           * @default ''
@@ -2358,6 +2391,18 @@ declare namespace LocalJSX {
          */
         "active"?: boolean;
         /**
+          * @default ''
+         */
+        "ariaCurrent"?: string;
+        /**
+          * @default ''
+         */
+        "ariaLabel"?: string;
+        /**
+          * @default ''
+         */
+        "ariaPressed"?: string;
+        /**
           * @default false
          */
         "block"?: boolean;
@@ -2753,6 +2798,10 @@ declare namespace LocalJSX {
          */
         "ariaLabel"?: string;
         /**
+          * @default ''
+         */
+        "ariaPressed"?: string;
+        /**
           * @default false
          */
         "disabled"?: boolean;
@@ -2779,6 +2828,10 @@ declare namespace LocalJSX {
         "variant"?: 'primary' | 'secondary' | 'ghost' | 'danger';
     }
     interface GtInput {
+        /**
+          * @default ''
+         */
+        "ariaLabel"?: string;
         "autoCorrect"?: string;
         /**
           * @default ''
@@ -3155,6 +3208,10 @@ declare namespace LocalJSX {
          */
         "animation"?: 'fade' | 'slide' | 'scale' | 'slideScale';
         /**
+          * @default ''
+         */
+        "ariaLabel"?: string;
+        /**
           * @default true
          */
         "closeOnOutside"?: boolean;
@@ -3349,6 +3406,10 @@ declare namespace LocalJSX {
     }
     interface GtTabs {
         /**
+          * @default ''
+         */
+        "ariaLabel"?: string;
+        /**
           * @default []
          */
         "items"?: GtTabItem[];
@@ -3368,7 +3429,7 @@ declare namespace LocalJSX {
         /**
           * @default 'line'
          */
-        "variant"?: 'line' | 'segmented';
+        "variant"?: 'line' | 'segmented' | 'scrollable';
     }
     interface GtTagChip {
         /**
@@ -3390,6 +3451,10 @@ declare namespace LocalJSX {
         "subtle"?: boolean;
     }
     interface GtTextarea {
+        /**
+          * @default ''
+         */
+        "ariaLabel"?: string;
         "autoCorrect"?: string;
         /**
           * @default ''
@@ -3603,6 +3668,9 @@ declare namespace LocalJSX {
         "active": boolean;
         "block": boolean;
         "type": 'button' | 'submit' | 'reset';
+        "ariaLabel": string;
+        "ariaCurrent": string;
+        "ariaPressed": string;
     }
     interface GtCardAttributes {
         "variant": 'default' | 'muted' | 'elevated';
@@ -3724,12 +3792,14 @@ declare namespace LocalJSX {
         "active": boolean;
         "label": string;
         "ariaLabel": string;
+        "ariaPressed": string;
         "type": 'button' | 'submit' | 'reset';
     }
     interface GtInputAttributes {
         "value": string;
         "type": string;
         "placeholder": string;
+        "ariaLabel": string;
         "disabled": boolean;
         "readOnly": boolean;
         "size": 'sm' | 'md' | 'lg';
@@ -3841,6 +3911,7 @@ declare namespace LocalJSX {
         "disabled": boolean;
         "size": 'sm' | 'md' | 'lg';
         "placeholder": string;
+        "ariaLabel": string;
         "animation": 'fade' | 'slide' | 'scale' | 'slideScale';
         "closeOnOutside": boolean;
     }
@@ -3897,9 +3968,10 @@ declare namespace LocalJSX {
     }
     interface GtTabsAttributes {
         "value": string;
-        "variant": 'line' | 'segmented';
+        "variant": 'line' | 'segmented' | 'scrollable';
         "size": 'sm' | 'md' | 'lg';
         "stretch": boolean;
+        "ariaLabel": string;
     }
     interface GtTagChipAttributes {
         "label": string;
@@ -3910,6 +3982,7 @@ declare namespace LocalJSX {
     interface GtTextareaAttributes {
         "value": string;
         "placeholder": string;
+        "ariaLabel": string;
         "disabled": boolean;
         "readOnly": boolean;
         "rows": number;

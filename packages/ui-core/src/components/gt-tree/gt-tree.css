@@ -43,7 +43,7 @@
   transform: translateY(-4px);
 }
 
-@media (prefers-reduced-motion: reduce) {
+@container style(--gt-motion-preference: reduce) {
   .ui-tree-list-move,
   .ui-tree-list-enter-active,
   .ui-tree-list-leave-active {

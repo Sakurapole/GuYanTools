@@ -9,6 +9,7 @@ export class GtInput {
   @Prop({ mutable: true, reflect: true }) value = '';
   @Prop() type = 'text';
   @Prop() placeholder = '';
+  @Prop({ attribute: 'aria-label' }) ariaLabel = '';
   @Prop({ reflect: true }) disabled = false;
   @Prop({ attribute: 'readonly', reflect: true }) readOnly = false;
   @Prop({ reflect: true }) size: 'sm' | 'md' | 'lg' = 'md';
@@ -107,6 +108,7 @@ export class GtInput {
               this.inputElement = element;
             }}
             disabled={this.disabled}
+            aria-label={this.ariaLabel || undefined}
             id={this.host.id || undefined}
             list={this.list}
             max={this.max}

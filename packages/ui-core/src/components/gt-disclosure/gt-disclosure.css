@@ -40,7 +40,7 @@ details[open] [part='summary']::after {
   display: none;
 }
 
-@media (prefers-reduced-motion: no-preference) {
+@container style(--gt-motion-preference: no-preference) {
   details[open] [part='body'] {
     animation: reveal var(--gt-motion-fast) var(--gt-motion-settle);
   }
@@ -52,7 +52,7 @@ details[open] [part='summary']::after {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
+@container style(--gt-motion-preference: reduce) {
   :host,
   *,
   *::before,

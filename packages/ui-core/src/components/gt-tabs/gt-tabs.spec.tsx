@@ -8,6 +8,23 @@ const items = [
   { value: 'three', label: 'Three' },
 ];
 
+describe('tabs indicator', () => {
+  it('scales the full tab list down to the selected button at fractional pixel widths', async () => {
+    const { root, waitForChanges } = await render(<gt-tabs items={items} value="one" />);
+    const list = root.shadowRoot!.querySelector<HTMLElement>('[role="tablist"]')!;
+    const tab = list.querySelector<HTMLButtonElement>('[data-value="three"]')!;
+    Object.defineProperty(list, 'clientLeft', { value: 0 });
+    list.getBoundingClientRect = () => ({ left: 20, width: 358.5 }) as DOMRect;
+    tab.getBoundingClientRect = () => ({ left: 288.875, width: 89.625 }) as DOMRect;
+    tab.click();
+    await waitForChanges();
+
+    const indicator = list.querySelector<HTMLElement>('[part="indicator"]')!;
+    expect(indicator.style.width).toBe('100%');
+    expect(indicator.style.transform).toBe('translate3d(75%, 0, 0) scaleX(0.25)');
+  });
+});
+
 describe('tabs keyboard navigation', () => {
   it('keeps one tab stop and selects enabled tabs with arrows, Home and End', async () => {
     const { root, spyOnEvent, waitForChanges } = await render(

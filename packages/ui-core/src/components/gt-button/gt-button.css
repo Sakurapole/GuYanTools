@@ -59,7 +59,7 @@ button {
   appearance: none;
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: var(--gt-button-justify-content, center);
   gap: var(--gt-space-sm);
   width: 100%;
   height: 100%;
@@ -184,9 +184,10 @@ button:disabled {
   align-items: center;
   justify-content: center;
   min-width: 0;
+  flex: var(--gt-button-label-flex, 0 1 auto);
 }
 
-@media (prefers-reduced-motion: no-preference) {
+@container style(--gt-motion-preference: no-preference) {
   button {
     transition: scale var(--gt-motion-press) var(--gt-motion-settle);
   }
@@ -195,7 +196,7 @@ button:disabled {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
+@container style(--gt-motion-preference: reduce) {
   :host,
   *,
   *::before,

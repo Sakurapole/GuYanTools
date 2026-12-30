@@ -46,7 +46,7 @@ button:not(:disabled):hover {
   transition: none !important;
   animation: none !important;
 }
-@media (prefers-reduced-motion: reduce) {
+@container style(--gt-motion-preference: reduce) {
   *,
   *::before,
   *::after {

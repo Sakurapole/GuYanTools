@@ -202,7 +202,7 @@ describe('gt-select', () => {
     expect(overlayCss).toContain("[data-gt-overlay='select'][data-animation='slide']");
     expect(overlayCss).toContain("[data-gt-overlay='select'][data-animation='scale']");
     expect(overlayCss).toContain("[data-gt-overlay='select'][data-animation='slideScale']");
-    expect(overlayCss).toContain('prefers-reduced-motion: reduce');
+    expect(overlayCss).toContain('@container style(--gt-motion-preference: reduce)');
     expect(css).toContain('button {');
   });
 
@@ -283,6 +283,63 @@ describe('gt-select', () => {
     Object.defineProperty(list, 'scrollHeight', { configurable: true, value: 500 });
     window.dispatchEvent(new Event('resize'));
     expect(panel?.style.height).toBe('280px');
+  });
+
+  it('keeps desktop sorting options above a low trigger after a clipped or scaled frame', async () => {
+    const { root, waitForChanges } = await render(<gt-select options={options} />);
+    const trigger = root.shadowRoot!.querySelector<HTMLButtonElement>('[part="trigger"]')!;
+    const top = window.innerHeight - 252;
+    trigger.getBoundingClientRect = () =>
+      ({ left: 32, top, bottom: top + 34, width: 260, height: 34 }) as DOMRect;
+    trigger.click();
+    await waitForChanges();
+    const portal = document.body.querySelector<HTMLElement>('[data-gt-overlay="select"]')!;
+    const panel = portal.querySelector<HTMLElement>('[part="panel"]')!;
+    const list = panel.querySelector<HTMLElement>('[data-select-options]')!;
+    // Previous framed height is smaller than the actual list of six sorting options.
+    panel.getBoundingClientRect = () => ({ height: 196 }) as DOMRect;
+    Object.defineProperty(list, 'scrollHeight', { configurable: true, value: 252 });
+    for (const event of ['resize', 'resize', 'scroll']) {
+      window.dispatchEvent(new Event(event));
+      expect(panel.dataset.placement).toBe('top');
+      expect(panel.style.height).toBe('252px');
+      expect(Number.parseFloat(panel.style.top) + 252).toBeLessThanOrEqual(top - 6);
+    }
+    Object.defineProperty(list, 'scrollHeight', { configurable: true, value: 84 });
+    window.dispatchEvent(new Event('resize'));
+    expect(panel.dataset.placement).toBe('bottom');
+    expect(panel.style.height).toBe('84px');
+  });
+
+  it('repositions the body portal when a custom scrollbar emits gt-scroll', async () => {
+    const { root, waitForChanges } = await render(<gt-select options={options} />);
+    const trigger = root.shadowRoot?.querySelector<HTMLButtonElement>('[part="trigger"]');
+    let top = 100;
+    if (trigger) {
+      trigger.getBoundingClientRect = () =>
+        ({
+          x: 40,
+          y: top,
+          top,
+          right: 160,
+          bottom: top + 30,
+          left: 40,
+          width: 120,
+          height: 30,
+          toJSON: () => ({}),
+        }) as DOMRect;
+      trigger.click();
+    }
+    await waitForChanges();
+
+    const panel = document.body
+      .querySelector<HTMLElement>('[data-gt-overlay="select"]')
+      ?.querySelector<HTMLElement>('[part="panel"]');
+    expect(panel?.style.top).toBe('136px');
+
+    top = 220;
+    document.dispatchEvent(new Event('gt-scroll', { bubbles: true, composed: true }));
+    expect(panel?.style.top).toBe('256px');
   });
 
   it('keeps the listbox mounted until its exit animation finishes', async () => {

@@ -1,6 +1,8 @@
 import { Component, Element, Event, h, Host, Prop, Watch, type EventEmitter } from '@stencil/core';
 
 import { OverlayPortal } from '../../utils/overlay-controller';
+import { reduced } from '../../utils/motion';
+import { deepestActiveElement, overlayTabStops } from '../../utils/overlay-scope';
 import type { GtOpenChangeDetail, GtOverlayCloseReason } from '../gt-dialog/gt-dialog';
 
 @Component({ tag: 'gt-drawer', shadow: true, styleUrl: 'gt-drawer.css' })
@@ -50,7 +52,7 @@ export class GtDrawer {
       return;
     }
 
-    this.trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    this.trigger = deepestActiveElement();
     const content = document.createDocumentFragment();
     this.contentNodes = Array.from(this.host.childNodes);
     content.append(...this.contentNodes);
@@ -71,7 +73,7 @@ export class GtDrawer {
   }
 
   private handleKeydown = (event: KeyboardEvent): void => {
-    if (!this.open) return;
+    if (!this.open || event.defaultPrevented || !this.portal?.acceptsKey(event)) return;
     if (event.key === 'Tab') {
       this.trapFocus(event);
       return;
@@ -85,18 +87,14 @@ export class GtDrawer {
   private trapFocus(event: KeyboardEvent): void {
     const panel = this.portal?.element.querySelector<HTMLElement>('.panel');
     if (!panel) return;
-    const focusable = Array.from(
-      panel.querySelectorAll<HTMLElement>(
-        'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])'
-      )
-    );
+    const focusable = overlayTabStops(panel);
     if (focusable.length === 0) {
       event.preventDefault();
       panel.focus();
       return;
     }
 
-    const currentIndex = focusable.indexOf(document.activeElement as HTMLElement);
+    const currentIndex = focusable.indexOf(event.composedPath()[0] as HTMLElement);
     if (currentIndex === -1 || (!event.shiftKey && currentIndex === focusable.length - 1)) {
       event.preventDefault();
       focusable[0].focus();
@@ -114,7 +112,7 @@ export class GtDrawer {
 
   private beginClose(): void {
     if (!this.portal || this.portal.element.dataset.state === 'closing') return;
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+    if (reduced(this.host)) {
       this.finishClose();
       return;
     }
@@ -146,9 +144,9 @@ export class GtDrawer {
   private removePortal(): void {
     this.cancelClose();
     if (!this.portal) return;
-    this.portal.destroy();
+    const restored = this.portal.destroy();
     this.portal = undefined;
-    this.host.append(...this.contentNodes);
+    if (!restored) this.host.append(...this.contentNodes);
     this.contentNodes = [];
     this.trigger?.focus();
     this.trigger = undefined;

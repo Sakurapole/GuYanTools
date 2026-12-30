@@ -122,7 +122,7 @@ input:focus-visible + .box {
   font-size: 0.82rem;
 }
 
-@media (prefers-reduced-motion: reduce) {
+@container style(--gt-motion-preference: reduce) {
   :host,
   *,
   *::before,
