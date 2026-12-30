@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { WebContents } from 'electron';
+import type { DesktopWebAppearance } from '@/contracts/desktop_widgets';
 import {
   applyRemoteFrame,
   validateRemoteInput,
@@ -59,7 +60,7 @@ interface Options {
   worker(pluginId: string): Endpoint | undefined;
   record(pluginId: string): InstalledPluginRecord | undefined;
   workspaceKey(): string;
-  appearance(): { theme: 'light' | 'dark'; surfaceMode: 'normal' | 'acrylic'; locale: string };
+  appearance(): DesktopWebAppearance & { locale: string };
   workspace: Pick<WorkspaceService, 'requireWidgetOwner' | 'requireActive'>;
   activation: Pick<PluginActivationManager, 'acquire'>;
   audit: Pick<PluginAuditStore, 'record'>;

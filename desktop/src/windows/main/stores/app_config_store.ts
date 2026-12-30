@@ -1,5 +1,6 @@
 import { acceptHMRUpdate, defineStore } from 'pinia';
 import { ref } from 'vue';
+import { applyAppSurface } from '@/windows/app_surface';
 import { buildCodeFontFamilyValue } from '../utils/code_font';
 import type {
   AppAppearanceConfig,
@@ -44,8 +45,7 @@ export const useAppConfigStore = defineStore('app-config', () => {
     }
 
     const root = document.documentElement;
-    root.classList.remove('light', 'dark', 'surface-normal', 'surface-acrylic');
-    root.classList.add(nextConfig.appearance.theme, `surface-${nextConfig.appearance.surfaceMode}`);
+    applyAppSurface(nextConfig.appearance);
     root.style.fontSize = `${nextConfig.appearance.baseFontSize}px`;
     root.style.setProperty(
       '--app-font-family',
@@ -55,13 +55,12 @@ export const useAppConfigStore = defineStore('app-config', () => {
       '--app-code-font-family',
       buildCodeFontFamilyValue(nextConfig.appearance.codeFontFamily)
     );
-    const acrylicTintOpacity =
-      nextConfig.appearance.surfaceMode === 'acrylic'
-        ? nextConfig.appearance.theme === 'dark'
-          ? Math.min(0.86, 0.46 + nextConfig.appearance.windowOpacity * 0.4)
-          : Math.min(0.14, 0.03 + nextConfig.appearance.windowOpacity * 0.11)
-        : 0;
-    root.style.setProperty('--ui-acrylic-tint-opacity', acrylicTintOpacity.toFixed(2));
+    const { cardRadius } = nextConfig.appearance;
+    if (cardRadius == null) {
+      root.style.removeProperty('--ui-layout-card-radius');
+    } else {
+      root.style.setProperty('--ui-layout-card-radius', `${cardRadius}px`);
+    }
     applyLanguage?.(nextConfig.appearance.language);
   }
 

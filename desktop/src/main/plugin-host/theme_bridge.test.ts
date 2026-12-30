@@ -22,6 +22,8 @@ describe('plugin theme bridge', () => {
       motionPreference: 'enabled',
     });
     expect(toNativePluginThemeDescriptor({ theme: 'dark', surfaceMode: 'normal' }).surfaceMode).toBe('normal');
+    expect(toNativePluginThemeDescriptor({ theme: 'light', surfaceMode: 'liquid-glass' }))
+      .toMatchObject({ mode: 'light', surfaceMode: 'liquid-glass' });
   });
 
   it('keeps motion preference independent of the color and material modes', () => {

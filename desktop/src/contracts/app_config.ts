@@ -11,7 +11,13 @@ import {
 import type { MusicAudioQuality } from './music';
 
 export type AppTheme = 'light' | 'dark';
-export type AppSurfaceMode = 'normal' | 'acrylic';
+export type AppSurfaceMode = 'normal' | 'acrylic' | 'liquid-glass';
+export const MAX_LAYOUT_CARD_RADIUS = 32;
+
+export function normalizeSurfaceMode(value: unknown): AppSurfaceMode {
+  return value === 'acrylic' || value === 'liquid-glass' ? value : 'normal';
+}
+
 export type AppMotionPreference = 'enabled' | 'reduced' | 'system';
 export const DEFAULT_APP_MOTION_PREFERENCE: AppMotionPreference = 'enabled';
 export type AppLanguage = 'zh' | 'en';
@@ -173,6 +179,8 @@ export interface AppAppearanceConfig {
   surfaceMode: AppSurfaceMode;
   motionPreference: AppMotionPreference;
   windowOpacity: number;
+  /** A null radius follows each layout's default. Zero explicitly selects square corners. */
+  cardRadius: number | null;
   language: AppLanguage;
   fontFamily: string;
   codeFontFamily: string;
@@ -367,6 +375,7 @@ export function createDefaultAppConfig(): AppConfig {
       surfaceMode: 'normal',
       motionPreference: DEFAULT_APP_MOTION_PREFERENCE,
       windowOpacity: 1,
+      cardRadius: null,
       language: 'zh',
       fontFamily: SYSTEM_FONT_OPTION_VALUE,
       codeFontFamily: SYSTEM_FONT_OPTION_VALUE,

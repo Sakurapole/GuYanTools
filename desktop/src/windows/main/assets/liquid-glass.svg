@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" preserveAspectRatio="none" fill="none">
+  <defs>
+    <linearGradient id="water" x1="0" y1="0" x2=".18" y2="1">
+      <stop stop-color="#0aaaff" stop-opacity=".72"/>
+      <stop offset=".17" stop-color="#1675dc" stop-opacity=".56"/>
+      <stop offset=".32" stop-color="#3be1ff" stop-opacity=".46"/>
+      <stop offset=".53" stop-color="#3d8cef" stop-opacity=".16"/>
+      <stop offset=".76" stop-color="#6bdcff" stop-opacity=".22"/>
+      <stop offset="1" stop-color="#3383ec" stop-opacity=".34"/>
+    </linearGradient>
+    <linearGradient id="crest" x1=".04" y1=".7" x2=".94" y2=".2">
+      <stop stop-color="#e0faff" stop-opacity=".15"/>
+      <stop offset=".18" stop-color="#a3f7ff" stop-opacity=".7"/>
+      <stop offset=".5" stop-color="#fff" stop-opacity=".12"/>
+      <stop offset=".87" stop-color="#eaffff" stop-opacity=".84"/>
+      <stop offset="1" stop-color="#7bc8ff" stop-opacity=".12"/>
+    </linearGradient>
+    <linearGradient id="fold" x1=".1" y1="0" x2=".8" y2="1">
+      <stop stop-color="#126ded" stop-opacity=".7"/>
+      <stop offset=".26" stop-color="#54d5eb" stop-opacity=".26"/>
+      <stop offset=".44" stop-color="#32c9ed" stop-opacity=".38"/>
+      <stop offset=".64" stop-color="#fcffff" stop-opacity=".51"/>
+      <stop offset=".81" stop-color="#70b4fd" stop-opacity=".4"/>
+      <stop offset="1" stop-color="#1654bd" stop-opacity=".7"/>
+    </linearGradient>
+    <radialGradient id="glint" cx=".68" cy=".4" r=".57">
+      <stop stop-color="#fff" stop-opacity=".9"/>
+      <stop offset=".56" stop-color="#a6fcff" stop-opacity=".3"/>
+      <stop offset="1" stop-color="#6cf3fa" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <path d="M-40 173C427 249 491 776 991 358C1240 150 1412 94 1640 155V1040H-40Z" fill="url(#water)" stroke="url(#crest)" stroke-width="2"/>
+  <path d="M-40 174C425 238 512 799 1008 340C559 844 342 328-40 295Z" fill="url(#glint)"/>
+  <path d="M-40 852C402 782 534 355 938 414C1234 457 1418 766 1640 636V1040H-40Z" fill="url(#fold)" stroke="url(#crest)" stroke-width="2"/>
+  <path d="M-40 854C407 795 538 306 983 426C581 380 454 875-40 962Z" fill="url(#glint)"/>
+  <path d="M474 1040C1030 785 1080 59 1640 148V1040Z" fill="url(#water)" stroke="url(#crest)" stroke-width="1.5"/>
+  <path d="M871 1040C1294 820 1188 269 1640 149V1040Z" fill="url(#fold)" stroke="url(#crest)" stroke-width="1.5"/>
+  <path d="M810 1040C1162 734 1163 238 1640 149C1362 265 1445 908 810 1040Z" fill="url(#glint)" opacity=".48"/>
+</svg>

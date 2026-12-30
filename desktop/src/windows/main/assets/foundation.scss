@@ -5,6 +5,9 @@
   --ui-radius-lg: 18px;
   --ui-radius-xl: 24px;
   --ui-radius-full: 999px;
+  /* No override until the user chooses a single radius for card layouts. */
+  --ui-layout-card-radius: initial;
+  --ui-card-board-radius: var(--ui-layout-card-radius, 0px);
 
   --ui-border-width-thin: 1px;
   --ui-border-width-strong: 2px;

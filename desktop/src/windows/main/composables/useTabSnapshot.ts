@@ -79,7 +79,8 @@ function capturePageSnapshot(key: string, isCurrent: IsCurrentPage): Promise<boo
   const revision = appearanceRevision;
   const surface = document.documentElement.classList;
   const theme = surface.contains('dark') ? 'dark' : 'light';
-  const acrylicTheme = surface.contains('surface-acrylic') ? theme : undefined;
+  const acrylicTheme =
+    surface.contains('surface-acrylic') || surface.contains('surface-liquid-glass') ? theme : undefined;
   const promise = window.tabPreviewApi
     .captureWindow(acrylicTheme)
     .then((dataUrl) => {

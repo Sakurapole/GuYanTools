@@ -18,7 +18,12 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
-  document.documentElement.classList.remove('app-rendering-busy', 'dark', 'surface-acrylic');
+  document.documentElement.classList.remove(
+    'app-rendering-busy',
+    'dark',
+    'surface-acrylic',
+    'surface-liquid-glass'
+  );
   document.body.replaceChildren();
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -70,23 +75,26 @@ describe('tab preview capture', () => {
     expect(snapshots.getSnapshot('/webview?url=https%3A%2F%2Fexample.org')).toBeNull();
   });
 
-  it('clears cached thumbnails and rejects a pending capture after an appearance change', async () => {
-    document.documentElement.classList.add('surface-acrylic', 'dark');
-    await snapshots.captureMissingPageSnapshot('/home', () => true);
-    expect(captureWindow).toHaveBeenLastCalledWith('dark');
-    expect(snapshots.getSnapshotsForOverlay()).toEqual({ '/home': image });
+  it.each(['surface-acrylic', 'surface-liquid-glass'])(
+    'rejects stale captures after a %s appearance change',
+    async (surface) => {
+      document.documentElement.classList.add(surface, 'dark');
+      await snapshots.captureMissingPageSnapshot('/home', () => true);
+      expect(captureWindow).toHaveBeenLastCalledWith('dark');
+      expect(snapshots.getSnapshotsForOverlay()).toEqual({ '/home': image });
 
-    let finish!: (value: string) => void;
-    captureWindow.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
-    const pending = snapshots.captureMissingPageSnapshot('/terminal', () => true);
-    document.documentElement.classList.remove('dark');
-    snapshots.invalidatePageSnapshots();
-    finish(image);
-    await pending;
-    expect(snapshots.getSnapshotsForOverlay()).toEqual({});
+      let finish!: (value: string) => void;
+      captureWindow.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+      const pending = snapshots.captureMissingPageSnapshot('/terminal', () => true);
+      document.documentElement.classList.remove('dark');
+      snapshots.invalidatePageSnapshots();
+      finish(image);
+      await pending;
+      expect(snapshots.getSnapshotsForOverlay()).toEqual({});
 
-    await snapshots.captureMissingPageSnapshot('/terminal', () => true);
-    expect(captureWindow).toHaveBeenLastCalledWith('light');
-    expect(snapshots.getSnapshotsForOverlay()).toEqual({ '/terminal': image });
-  });
+      await snapshots.captureMissingPageSnapshot('/terminal', () => true);
+      expect(captureWindow).toHaveBeenLastCalledWith('light');
+      expect(snapshots.getSnapshotsForOverlay()).toEqual({ '/terminal': image });
+    }
+  );
 });

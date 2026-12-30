@@ -1,3 +1,5 @@
+@use './liquid-glass';
+
 .light {
   /* Shared light theme palette: blue actions with blue-gray ink. */
   --theme-ink: #1e465a;
@@ -606,6 +608,7 @@
 }
 
 .surface-acrylic {
+  --ui-acrylic-tint-opacity: 0.14;
   --background-color: transparent;
   --gt-color-background: transparent;
   --ui-acrylic-canvas:
@@ -664,6 +667,7 @@
 }
 
 .dark.surface-acrylic {
+  --ui-acrylic-tint-opacity: 0.86;
   --ui-acrylic-saturation: 1.12;
   --ui-acrylic-canvas:
     radial-gradient(72% 62% at 8% 0%, color-mix(in srgb, var(--primary-color) 5%, transparent), transparent 72%),

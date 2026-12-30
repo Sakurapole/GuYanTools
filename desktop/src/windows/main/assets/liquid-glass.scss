@@ -1,0 +1,374 @@
+// Glass is a material, independent of the light/dark ink palette.
+// Use the existing surface aliases so custom elements and body portals inherit it.
+html.surface-liquid-glass {
+  --ui-card-board-radius: var(--ui-layout-card-radius, var(--ui-radius-lg));
+  --ui-liquid-density: 1;
+  --ui-liquid-ink: #123449;
+  --ui-liquid-base: #f7fbff;
+  --ui-liquid-sky: rgb(129 201 255 / 86%);
+  --ui-liquid-haze: rgb(255 242 216 / 96%);
+  --ui-liquid-water: rgb(136 207 251 / 72%);
+  --ui-liquid-veil: rgb(255 255 255 / 9%);
+  --ui-liquid-rim: rgb(255 255 255 / 94%);
+  --ui-liquid-reflection: rgb(255 255 255 / 54%);
+  --ui-liquid-shade: rgb(15 69 115 / 20%);
+  --ui-liquid-glow: rgb(255 255 255 / 32%);
+  --ui-liquid-strength: calc(34% * var(--ui-liquid-density));
+  --ui-liquid-saturation: 1.28;
+  --ui-liquid-brightness: 1.03;
+
+  &.dark {
+    --ui-liquid-ink: #ebf7ff;
+    --ui-liquid-base: #0b1726;
+    --ui-liquid-sky: rgb(37 99 165 / 84%);
+    --ui-liquid-haze: rgb(27 49 84 / 80%);
+    --ui-liquid-water: rgb(9 58 110 / 68%);
+    --ui-liquid-veil: rgb(3 17 39 / 48%);
+    --ui-liquid-rim: rgb(216 243 255 / 52%);
+    --ui-liquid-reflection: rgb(173 227 255 / 20%);
+    --ui-liquid-shade: rgb(0 9 24 / 35%);
+    --ui-liquid-glow: rgb(181 230 255 / 13%);
+    --ui-liquid-strength: calc(46% * var(--ui-liquid-density));
+    --ui-liquid-saturation: 1.22;
+    --ui-liquid-brightness: 0.98;
+  }
+
+  --ui-liquid-scene:
+    linear-gradient(var(--ui-liquid-veil), var(--ui-liquid-veil)),
+    url('./liquid-glass.svg?inline') center / 100% 100% no-repeat,
+    radial-gradient(ellipse 78% 52% at 78% -6%, var(--ui-liquid-haze), transparent),
+    linear-gradient(152deg, var(--ui-liquid-sky), transparent 55%, var(--ui-liquid-water)),
+    color-mix(
+      in srgb,
+      var(--ui-liquid-base) calc(55% + 36% * var(--ui-liquid-density)),
+      transparent
+    );
+  --ui-liquid-sheen:
+    radial-gradient(ellipse 69% 82% at 0% 0%, var(--ui-liquid-glow), transparent 76%),
+    linear-gradient(149deg, transparent 60%, var(--ui-liquid-glow) 134%);
+  --ui-liquid-edge:
+    inset 1.5px 1.5px 1.5px -1px var(--ui-liquid-rim),
+    inset -1.5px -1.5px 1.5px -1px var(--ui-liquid-reflection),
+    inset 0 0 3px var(--ui-liquid-reflection), inset 0 0 14px var(--ui-liquid-glow);
+  --ui-liquid-shadow: 0 7px 22px -7px var(--ui-liquid-shade), 0 2px 5px -2px var(--ui-liquid-shade);
+  --ui-liquid-control:
+    inset 0 1px 1px var(--ui-liquid-rim), inset 0 -1px 1px var(--ui-liquid-reflection);
+  --ui-liquid-optics: saturate(var(--ui-liquid-saturation)) brightness(var(--ui-liquid-brightness));
+  --ui-acrylic-filter: blur(4px) var(--ui-liquid-optics);
+  --ui-liquid-panel-filter: var(--ui-acrylic-filter);
+  --ui-liquid-bar-filter: var(--ui-acrylic-filter);
+  --ui-liquid-rail-filter: var(--ui-acrylic-filter);
+  --ui-liquid-overlay-filter: blur(14px) var(--ui-liquid-optics);
+
+  &[data-glass-lenses] {
+    --ui-liquid-panel-filter: var(--ui-acrylic-filter) url('#gt-liquid-panel');
+    --ui-liquid-rail-filter: var(--ui-acrylic-filter) url('#gt-liquid-rail');
+    --ui-liquid-bar-filter: blur(4px) var(--ui-liquid-optics) url('#gt-liquid-bar');
+    --ui-liquid-overlay-filter: blur(14px) var(--ui-liquid-optics) url('#gt-liquid-panel');
+  }
+
+  --background-color: transparent;
+  --gt-color-background: transparent;
+  --ui-text-primary: var(--ui-liquid-ink);
+  --ui-text-secondary: color-mix(in srgb, var(--ui-liquid-ink) 86%, transparent);
+  --ui-text-tertiary: color-mix(in srgb, var(--ui-liquid-ink) 78%, transparent);
+  --ui-text-muted: var(--ui-text-tertiary);
+  --ui-input-placeholder: var(--ui-text-tertiary);
+  --ui-select-placeholder: var(--ui-text-tertiary);
+  --ui-field-hint: var(--ui-text-tertiary);
+  --ui-field-label: var(--ui-text-primary);
+  --gt-color-text: var(--ui-text-primary);
+  --gt-color-text-muted: var(--ui-text-muted);
+  --ui-surface-base: color-mix(in srgb, var(--ui-liquid-base) 12%, transparent);
+  --ui-surface-base-muted: var(--ui-surface-base);
+  --ui-surface-panel: color-mix(
+    in srgb,
+    var(--theme-surface) var(--ui-liquid-strength),
+    transparent
+  );
+  --ui-surface-panel-muted: color-mix(
+    in srgb,
+    var(--ui-liquid-base) calc(var(--ui-liquid-strength) * 0.7),
+    transparent
+  );
+  --ui-surface-glass: var(--ui-surface-panel);
+  --ui-surface-glass-strong: color-mix(in srgb, var(--theme-surface) 40%, var(--ui-surface-panel));
+  --ui-surface-dialog: color-mix(in srgb, var(--theme-surface) 60%, var(--ui-surface-panel));
+  --ui-acrylic-inset: var(--ui-surface-panel-muted);
+  --gt-color-surface: var(--ui-surface-panel);
+  --gt-color-surface-muted: var(--ui-surface-panel-muted);
+  --ui-panel-shadow: var(--ui-liquid-shadow), var(--ui-liquid-edge);
+  --ui-panel-shadow-hover: 0 12px 30px -7px var(--ui-liquid-shade), var(--ui-liquid-edge);
+  --surface-color: var(--ui-surface-panel);
+  --home-panel-bg-color: transparent;
+  --todo-panel-bg: var(--ui-surface-panel);
+  --todo-panel-shadow: var(--ui-panel-shadow);
+  --sidebar-bg-color: var(--ui-surface-panel);
+  --topbar-bg-color: var(--ui-surface-panel);
+  --ui-topbar-control-bg: var(--ui-surface-panel-muted);
+  --ui-topbar-control-hover-bg: var(--ui-surface-glass-strong);
+  --ui-card-border: var(--ui-liquid-reflection);
+  --ui-menu-bg: var(--ui-surface-dialog);
+  --ui-menu-shadow: var(--ui-panel-shadow-hover);
+  --modal-bg-color: var(--ui-surface-dialog);
+  --ui-select-dropdown-bg: var(--ui-surface-dialog);
+  --ui-select-dropdown-shadow: var(--ui-menu-shadow);
+  --gt-dialog-header-background: var(--ui-surface-panel-muted);
+  --gt-dialog-footer-background: var(--ui-surface-panel-muted);
+  --ui-input-bg: var(--ui-surface-panel);
+  --ui-select-bg: var(--ui-input-bg);
+  --ui-checkbox-bg: var(--ui-surface-glass-strong);
+  --ui-tabs-segmented-bg: var(--ui-surface-panel-muted);
+  --ui-tabs-active-bg: color-mix(in srgb, var(--primary-color) 32%, var(--ui-surface-glass-strong));
+  --ui-button-primary-bg: color-mix(in srgb, var(--primary-color) 92%, transparent);
+  --ui-button-primary-shadow: var(--ui-liquid-control), 0 3px 8px var(--ui-liquid-shade);
+  --ui-button-secondary-bg: var(--ui-surface-panel);
+  --ui-button-secondary-hover-bg: var(--ui-surface-glass-strong);
+  --ui-button-secondary-shadow: var(--ui-liquid-control), 0 2px 6px -3px var(--ui-liquid-shade);
+  --ui-icon-button-secondary-bg: var(--ui-button-secondary-bg);
+  --ui-icon-button-secondary-hover-bg: var(--ui-button-secondary-hover-bg);
+  --gt-switch-thumb-background: var(--theme-surface);
+  --gt-range-thumb-border-color: var(--theme-surface);
+
+  // Paint the backdrop once, behind the shell. A page's custom wallpaper stays above it.
+  #guyan-tools,
+  #guyan-plugin-window,
+  #guyan-workspace-window,
+  #guyan-tools-terminal-window {
+    background: var(--ui-liquid-scene);
+  }
+
+  // Do not put a filter on the router viewport or on overlay hosts. It would
+  // create a new containing block for fixed descendants and clip menus.
+  .ui-acrylic-surface,
+  .ui-glass-surface,
+  .settings-group,
+  .settings-tile,
+  .grid-item:not(.grid-item--with-image),
+  .terminal-canvas .terminal-card--profile,
+  .android-tools-collection,
+  .plugin-logs__panel,
+  .installed-card,
+  .marketplace-card {
+    border-color: var(--ui-liquid-reflection);
+    background-color: var(--ui-surface-panel);
+    background-image: var(--ui-liquid-sheen);
+    box-shadow: var(--ui-panel-shadow);
+    backdrop-filter: var(--ui-liquid-panel-filter);
+  }
+
+  .grid-item:hover,
+  .installed-card:hover,
+  .marketplace-card:hover {
+    box-shadow: var(--ui-panel-shadow-hover);
+  }
+
+  // Home's outer card is just the wallpaper viewport. Keep it clear so
+  // each tile can sample the original backdrop at its own position.
+  :where(gt-card:not(.comp-area-panel)) {
+    background-image: var(--ui-liquid-sheen);
+    backdrop-filter: var(--ui-liquid-panel-filter);
+  }
+
+  .task-switcher__card {
+    background-image: var(--ui-liquid-sheen);
+    box-shadow: var(--ui-panel-shadow);
+    backdrop-filter: var(--ui-liquid-panel-filter);
+  }
+
+  .grid-item {
+    border-radius: var(--ui-card-board-radius);
+  }
+
+  .home-profile-panel {
+    border-radius: var(--ui-radius-lg);
+  }
+
+  // A solid widget colour becomes the tint. User images and videos keep
+  // their original opacity, with a rim over the artwork.
+  .grid-item:not(.grid-item--with-image) {
+    --widget-text-primary: var(--ui-text-primary);
+    --widget-text-secondary: var(--ui-text-secondary);
+    --widget-text-muted: var(--ui-text-muted);
+    --widget-text-subtle: var(--ui-text-subtle);
+
+    .grid-item__background {
+      filter: opacity(32%);
+    }
+  }
+
+  .home-widget-area--media .grid-item:not(.grid-item--with-image),
+  .settings-page--custom-background .settings-tile,
+  .settings-page--custom-background .settings-group {
+    background-color: var(--ui-surface-dialog);
+  }
+
+  .grid-item::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    border-radius: inherit;
+    box-shadow: var(--ui-liquid-edge);
+  }
+
+  .settings-tile[inert] {
+    visibility: hidden;
+    backdrop-filter: none;
+    filter: none;
+  }
+
+  .settings-block {
+    --settings-block-radius: var(--ui-layout-card-radius, var(--ui-radius-md));
+    box-shadow: var(--ui-liquid-control);
+    background-image: var(--ui-liquid-sheen);
+  }
+
+  .todo-content,
+  .todo-sidebar {
+    background-image: var(--ui-liquid-sheen);
+    backdrop-filter: var(--ui-liquid-panel-filter);
+  }
+
+  #topbar-container,
+  .workspace-window-titlebar,
+  .detached-titlebar,
+  .settings-page > .page-header,
+  .plugins-commandbar,
+  .component-library__header,
+  .plugin-docs__header,
+  .dw-head,
+  .terminal-toolbar,
+  .terminal-pane__header,
+  .knowledge-toolbar,
+  .terminal-statusbar {
+    background-color: var(--ui-surface-panel);
+    background-image: var(--ui-liquid-sheen);
+    box-shadow: var(--ui-liquid-control);
+    backdrop-filter: var(--ui-liquid-bar-filter);
+  }
+
+  .main-page-shell__sidebar,
+  .sidebar-panel,
+  .sidebar-container.visible,
+  .component-library__sidebar,
+  .plugin-docs__sidebar,
+  .se-sidebar,
+  .knowledge-sidebar,
+  .android-tools-sidebar,
+  .ftp-sidebar {
+    background-color: var(--ui-surface-panel);
+    background-image: var(--ui-liquid-sheen);
+    box-shadow: var(--ui-liquid-edge);
+    backdrop-filter: var(--ui-liquid-rail-filter);
+  }
+
+  .sidebar-container:not(.visible) {
+    backdrop-filter: none;
+  }
+
+  .music-page {
+    // The cover palette is bound inline. Keep its ink and accent colours.
+    .pillar-shell,
+    .capsule-player {
+      background-image: var(--ui-liquid-sheen);
+      box-shadow: var(--ui-liquid-edge), var(--music-panel-shadow);
+      backdrop-filter: var(--ui-liquid-overlay-filter);
+    }
+
+    .capsule-player:not(.capsule-player--expanded),
+    .corner-btn,
+    .capsule-quality-btn {
+      backdrop-filter: var(--ui-liquid-bar-filter);
+    }
+  }
+
+  &[data-music-theme] #topbar-container.topbar--acrylic-overlay {
+    background-image: var(--ui-liquid-sheen);
+    backdrop-filter: var(--ui-liquid-bar-filter);
+  }
+
+  #splash-window .enter-btn,
+  #splash-window .interact-hint {
+    background-image: var(--ui-liquid-sheen);
+    box-shadow: var(--ui-liquid-edge);
+    backdrop-filter: var(--ui-liquid-bar-filter);
+  }
+
+  #screen-recording {
+    background: var(--ui-liquid-scene);
+    main {
+      background: var(--ui-liquid-sheen), var(--ui-surface-glass-strong);
+      box-shadow: var(--ui-liquid-edge);
+      backdrop-filter: var(--ui-liquid-bar-filter);
+    }
+  }
+
+  // Transparent utility windows keep their native corners and hit regions.
+  .tray-menu,
+  .notification-card,
+  .clipboard-shell,
+  .text-preview {
+    background: var(--ui-liquid-sheen), var(--ui-surface-dialog);
+    border-color: var(--ui-liquid-reflection);
+    box-shadow: var(--ui-panel-shadow);
+    backdrop-filter: var(--ui-liquid-overlay-filter);
+  }
+
+  .home-profile-panel,
+  .task-manager-panel {
+    background-color: var(--ui-surface-glass-strong);
+    backdrop-filter: var(--ui-liquid-overlay-filter);
+  }
+
+  // The host already paints the card. A second copy on its public base part
+  // would double the tint and cover the inner rim.
+  gt-card::part(base) {
+    background: transparent;
+  }
+
+  gt-input::part(base),
+  gt-select::part(trigger),
+  gt-button[variant='primary'],
+  gt-button[variant='secondary'],
+  gt-icon-button[variant='secondary'],
+  gt-switch::part(control) {
+    background-image: var(--ui-liquid-sheen);
+  }
+
+  [data-gt-overlay]:not([data-gt-overlay='tooltip']) > [part='layer'] > [part='panel'] {
+    box-shadow: var(--ui-menu-shadow);
+    background-image: var(--ui-liquid-sheen);
+    backdrop-filter: var(--ui-liquid-overlay-filter);
+  }
+}
+
+// The edge and the same ink palette remain available without backdrop sampling.
+@mixin solid-glass {
+  --ui-liquid-scene: var(--theme-surface-page);
+  --ui-liquid-sheen: none;
+  --ui-liquid-strength: 100%;
+  --ui-surface-base: var(--theme-surface-page);
+  --ui-surface-panel-muted: var(--theme-surface-muted);
+  --ui-acrylic-filter: none;
+  --ui-liquid-panel-filter: none;
+  --ui-liquid-bar-filter: none;
+  --ui-liquid-rail-filter: none;
+  --ui-liquid-overlay-filter: none;
+  --gt-dialog-backdrop-filter: none;
+}
+
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  html.surface-liquid-glass,
+  html.surface-liquid-glass.dark,
+  html.surface-liquid-glass[data-glass-lenses] {
+    @include solid-glass;
+  }
+}
+
+@supports not (backdrop-filter: blur(1px)) {
+  html.surface-liquid-glass,
+  html.surface-liquid-glass.dark {
+    @include solid-glass;
+  }
+}

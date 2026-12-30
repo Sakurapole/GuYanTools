@@ -15,8 +15,10 @@ import type {
 import {
   APP_INTERNAL_FUNCTIONS,
   DEFAULT_SETTINGS_CARD_ORDER,
+  MAX_LAYOUT_CARD_RADIUS,
   createDefaultAppConfig,
   createDefaultSettingsTabPersonalization,
+  normalizeSurfaceMode,
 } from '@/contracts/app_config';
 import type { BackgroundConfirmPayload } from '@/contracts/background';
 import { resolveThemeBackground, withThemeBackground } from '@/contracts/background';
@@ -319,6 +321,7 @@ const themeOptions = [
 const surfaceModeOptions = [
   { label: '正常模式', value: 'normal' },
   { label: '亚克力模式', value: 'acrylic' },
+  { label: '液态玻璃', value: 'liquid-glass' },
 ];
 const motionPreferenceOptions = [
   { label: '开启', value: 'enabled' },
@@ -703,8 +706,20 @@ const quickLaunchWindowOpacityLabel = computed(
 const quickLaunchSelectionOpacityLabel = computed(
   () => `${Math.round(quickLaunchSelectionOpacityInput.value * 100)}%`
 );
-const mainWindowOpacityLabel = computed(
-  () => `${Math.round(appConfigStore.config.appearance.windowOpacity * 100)}%`
+const mainWindowOpacityPercent = computed(
+  () => Math.round(appConfigStore.config.appearance.windowOpacity * 100)
+);
+const surfaceOpacityTitle = computed(() =>
+  appConfigStore.config.appearance.surfaceMode === 'liquid-glass' ? '玻璃浓度' : '主窗口透明度'
+);
+const surfaceOpacityHints = {
+  normal: '调整整个桌面窗口的不透明度。',
+  acrylic: '调整整个主窗口的不透明度。数值越低，越容易看见窗口后面的内容。',
+  'liquid-glass': '调低可透出更多背景，调高可增强文字对比度。与主窗口透明度共用此设置。',
+};
+const cardRadius = computed(() => appConfigStore.config.appearance.cardRadius);
+const defaultCardRadius = computed(() =>
+  appConfigStore.config.appearance.surfaceMode === 'liquid-glass' ? 18 : 0
 );
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -948,19 +963,22 @@ async function handleThemeChange(value: string) {
 async function handleSurfaceModeChange(value: string) {
   await appConfigStore.updateConfig({
     appearance: {
-      surfaceMode: value === 'acrylic' ? 'acrylic' : 'normal',
+      surfaceMode: normalizeSurfaceMode(value),
     },
   });
 }
 
-async function handleMainWindowOpacityChange(value: string | number) {
-  const numeric = Math.min(1, Math.max(0.55, Number(value)));
-  if (!Number.isFinite(numeric)) return;
+async function handleMainWindowOpacityChange(percent: number) {
+  if (!Number.isFinite(percent)) return;
   await appConfigStore.updateConfig({
     appearance: {
-      windowOpacity: numeric,
+      windowOpacity: Math.min(100, Math.max(55, percent)) / 100,
     },
   });
+}
+
+async function handleCardRadiusChange(value: number | null) {
+  await appConfigStore.updateConfig({ appearance: { cardRadius: value } });
 }
 
 async function handleMotionPreferenceChange(value: string) {
@@ -3031,7 +3049,15 @@ function scriptTypeLabel(type: string) {
 </script>
 
 <template>
-  <div class="settings-page" :style="settingsOverview ? undefined : activeSettingsPageStyle">
+  <div
+    class="settings-page"
+    :class="{
+      'settings-page--custom-background':
+        !settingsOverview &&
+        (activeSettingsPageStyle.background || activeSettingsPageStyle.backgroundImage || activeSettingsBackgroundVideo),
+    }"
+    :style="settingsOverview ? undefined : activeSettingsPageStyle"
+  >
     <video
       v-if="activeSettingsBackgroundVideo && !isSearchingSettings && !settingsOverview"
       class="settings-page__background-video"
@@ -3160,7 +3186,7 @@ function scriptTypeLabel(type: string) {
                 <div class="settings-row">
                   <div class="settings-row__label">
                     <span>表面模式</span>
-                    <small>正常模式使用实色面板，亚克力模式使用半透明模糊面板。</small>
+                    <small>选择实色面板、柔和模糊的亚克力，或带边缘折射和高光的液态玻璃。</small>
                   </div>
                   <div class="settings-row__control">
                     <UiSelect
@@ -3168,6 +3194,51 @@ function scriptTypeLabel(type: string) {
                       :options="surfaceModeOptions"
                       @update:modelValue="handleSurfaceModeChange"
                     />
+                  </div>
+                </div>
+                <div class="settings-row">
+                  <div class="settings-row__label">
+                    <span>{{ surfaceOpacityTitle }}</span>
+                    <small>{{
+                      surfaceOpacityHints[appConfigStore.config.appearance.surfaceMode]
+                    }}</small>
+                  </div>
+                  <div class="settings-row__control">
+                    <UiSliderField
+                      :model-value="mainWindowOpacityPercent"
+                      :min="55"
+                      :max="100"
+                      :step="1"
+                      unit="%"
+                      :aria-label="surfaceOpacityTitle"
+                      @change="handleMainWindowOpacityChange"
+                    />
+                  </div>
+                </div>
+                <div class="settings-row">
+                  <div class="settings-row__label">
+                    <span>卡片圆角</span>
+                    <small>适用于首页、设置、终端、插件等卡片。设为 0 显示直角。</small>
+                  </div>
+                  <div class="settings-row__control settings-row__control--radius">
+                    <UiSliderField
+                      :model-value="cardRadius ?? defaultCardRadius"
+                      :min="0"
+                      :max="MAX_LAYOUT_CARD_RADIUS"
+                      :step="1"
+                      :value-text="cardRadius == null ? '默认' : `${cardRadius} px`"
+                      aria-label="卡片圆角"
+                      @change="handleCardRadiusChange"
+                    />
+                    <UiButton
+                      size="sm"
+                      variant="ghost"
+                      aria-label="恢复默认卡片圆角"
+                      :disabled="cardRadius == null"
+                      @click="handleCardRadiusChange(null)"
+                    >
+                      恢复默认
+                    </UiButton>
                   </div>
                 </div>
                 <div class="settings-row">
@@ -3212,27 +3283,6 @@ function scriptTypeLabel(type: string) {
                       :options="splashAnimationOptions"
                       aria-label="指定启动动画"
                       @update:modelValue="handleSplashAnimationIdChange"
-                    />
-                  </div>
-                </div>
-                <div class="settings-row">
-                  <div class="settings-row__label">
-                    <span>主窗口透明度</span>
-                    <small>{{
-                      appConfigStore.config.appearance.surfaceMode === 'acrylic'
-                        ? '亚克力模式保留整窗透明度配置，并通过前景色层调整浓度，避免桌面文字穿透造成重影。'
-                        : '调整整个桌面窗口的不透明度。'
-                    }}</small>
-                  </div>
-                  <div class="settings-row__control">
-                    <UiSliderField
-                      :model-value="appConfigStore.config.appearance.windowOpacity"
-                      :min="0.55"
-                      :max="1"
-                      :step="0.01"
-                      :value-text="mainWindowOpacityLabel"
-                      aria-label="主窗口透明度"
-                      @change="handleMainWindowOpacityChange"
                     />
                   </div>
                 </div>
@@ -6836,6 +6886,21 @@ function scriptTypeLabel(type: string) {
   width: 100%;
 }
 
+.settings-row__control--radius {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+
+  gt-slider-field {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  gt-button {
+    flex: 0 0 auto;
+  }
+}
+
 .clipboard-device-panel,
 .quick-launch-provider-list,
 .network-priority-panel {
@@ -8545,7 +8610,7 @@ function scriptTypeLabel(type: string) {
   }
 
   .settings-card {
-    border-radius: 0;
+    border-radius: var(--ui-layout-card-radius, 0px);
     background: var(--ui-surface-panel);
     box-shadow: none;
     padding: 12px;

@@ -30,7 +30,7 @@ export function normalizeDesktopColor(input: string): string | undefined {
 
 export interface DesktopLook {
   colorMode: 'followApp' | 'light' | 'dark';
-  material: 'followApp' | 'normal' | 'acrylic';
+  material: 'followApp' | AppAppearanceConfig['surfaceMode'];
   palette: number;
   customColor?: string;
   opacity: number;

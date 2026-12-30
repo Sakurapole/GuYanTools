@@ -2,7 +2,7 @@ import type { BrowserWindow } from 'electron';
 import type { AppSurfaceMode, AppTheme } from '@/contracts/app_config';
 
 export function windowBackground(theme: AppTheme, surfaceMode: AppSurfaceMode) {
-  return surfaceMode === 'acrylic' ? '#00000000' : theme === 'dark' ? '#101923' : '#f7fbff';
+  return surfaceMode !== 'normal' ? '#00000000' : theme === 'dark' ? '#101923' : '#f7fbff';
 }
 
 export function applyWindowAppearance(
@@ -11,13 +11,14 @@ export function applyWindowAppearance(
   windowOpacity: number,
   surfaceMode: AppSurfaceMode
 ) {
-  const acrylic = surfaceMode === 'acrylic';
-  // Lowering the window opacity after DWM composition can expose unblurred desktop content.
-  window.setOpacity(acrylic ? 1 : Math.min(1, Math.max(0.55, windowOpacity)));
-  window.setBackgroundColor(windowBackground(theme, surfaceMode));
+  const useBackdrop = surfaceMode !== 'normal';
   try {
-    window.setBackgroundMaterial(acrylic ? 'acrylic' : 'none');
+    window.setBackgroundMaterial(useBackdrop ? 'acrylic' : 'none');
   } catch {
-    // Keep the renderer's acrylic surface on platforms without system background material.
+    // The renderer also supplies a tinted backdrop on platforms without system material.
   }
+  // Electron resets the window colour when clearing the Windows backdrop.
+  window.setBackgroundColor(windowBackground(theme, surfaceMode));
+  // Only liquid glass uses this preference to control the renderer's tint.
+  window.setOpacity(surfaceMode === 'liquid-glass' ? 1 : Math.min(1, Math.max(0.55, windowOpacity)));
 }

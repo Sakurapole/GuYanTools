@@ -38,7 +38,9 @@ import {
   createDefaultKnowledgeQuickNoteWindowConfig,
   createDefaultSettingsTabPersonalization,
   getSystemDefaultFontOption,
+  normalizeSurfaceMode,
   CARD_SIZE_LIMITS,
+  MAX_LAYOUT_CARD_RADIUS,
   SYSTEM_FONT_OPTION_VALUE,
 } from '@/contracts/app_config';
 import { normalizeAccelerator } from '@/shared/shortcuts';
@@ -967,12 +969,16 @@ function normalizeAppearance(value: unknown): AppAppearanceConfig {
 
   return {
     theme: normalizeTheme(value.theme),
-    surfaceMode: value.surfaceMode === 'acrylic' ? 'acrylic' : defaults.surfaceMode,
+    surfaceMode: normalizeSurfaceMode(value.surfaceMode),
     motionPreference:
       value.motionPreference === 'reduced' || value.motionPreference === 'system'
         ? value.motionPreference
         : defaults.motionPreference,
     windowOpacity: normalizeWindowOpacity(value.windowOpacity, defaults.windowOpacity),
+    cardRadius:
+      typeof value.cardRadius === 'number' && Number.isFinite(value.cardRadius)
+        ? Math.max(0, Math.min(MAX_LAYOUT_CARD_RADIUS, Math.round(value.cardRadius)))
+        : defaults.cardRadius,
     language: normalizeLanguage(value.language),
     fontFamily: normalizeFontFamily(value.fontFamily),
     codeFontFamily: normalizeFontFamily(value.codeFontFamily),

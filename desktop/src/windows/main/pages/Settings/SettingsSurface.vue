@@ -467,7 +467,7 @@ defineExpose({ recenter, showLocations });
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  border-radius: 0;
+  border-radius: var(--ui-card-board-radius);
   interpolate-size: allow-keywords;
   border: 1px solid var(--ui-border-subtle);
   background: var(--ui-surface-panel);

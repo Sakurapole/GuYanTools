@@ -24,6 +24,7 @@ function setup(fromFtp = false) {
   if (fromFtp) settings.setActiveSettingsTab('file-transfer');
   const config = createDefaultAppConfig();
   const updateConfig = vi.fn(async (patch: AppConfigPatch) => {
+    Object.assign(config.appearance, patch.appearance);
     Object.assign(config.features.settings, patch.features?.settings);
     return structuredClone(config);
   });
@@ -56,6 +57,64 @@ function setup(fromFtp = false) {
   };
   return { page, settings, updateConfig, switchLayout, appConfig: useAppConfigStore(pinia) };
 }
+
+it('applies liquid glass from the general controls, then restores the previous material', async () => {
+  const { page, appConfig, updateConfig } = setup();
+  await page.get('[data-tab="general"] button').trigger('click');
+  await page.get('summary[aria-label="常规"]').trigger('click');
+  const select = page.findAll('.settings-row').find(row => row.text().includes('表面模式'))!.get('gt-select');
+  for (const value of ['liquid-glass', 'acrylic', 'normal']) {
+    select.element.dispatchEvent(new CustomEvent('gt-change', { detail: { value } }));
+    await flushPromises();
+    expect(updateConfig).toHaveBeenCalledWith({ appearance: { surfaceMode: value } });
+    expect(appConfig.config.appearance.surfaceMode).toBe(value);
+    expect(document.documentElement.classList.contains(`surface-${value}`)).toBe(true);
+    expect(page.text().includes('玻璃浓度')).toBe(value === 'liquid-glass');
+    if (value === 'liquid-glass') {
+      const slider = page.get('gt-slider-field[aria-label="玻璃浓度"]');
+      slider.element.dispatchEvent(new CustomEvent('gt-change', { detail: { value: 63 } }));
+      await flushPromises();
+      expect(updateConfig).toHaveBeenCalledWith({ appearance: { windowOpacity: 0.63 } });
+      expect(document.documentElement.style.getPropertyValue('--ui-liquid-density')).toBe('0.63');
+    }
+  }
+});
+
+it('updates acrylic opacity and keeps the card radius independent of material and layout', async () => {
+  const { page, appConfig, updateConfig, switchLayout } = setup();
+  await page.get('[data-tab="general"] button').trigger('click');
+  await page.get('summary[aria-label="常规"]').trigger('click');
+  const surface = page
+    .findAll('.settings-row')
+    .find((row) => row.text().includes('表面模式'))!
+    .get('gt-select');
+  const change = async (element: Element, value: number | string) => {
+    element.dispatchEvent(new CustomEvent('gt-change', { detail: { value } }));
+    await flushPromises();
+  };
+  const radius = () => page.get('gt-slider-field[aria-label="卡片圆角"]').element;
+  const token = () => document.documentElement.style.getPropertyValue('--ui-layout-card-radius');
+  await change(surface.element, 'acrylic');
+  await change(page.get('gt-slider-field[aria-label="主窗口透明度"]').element, 77);
+  expect(updateConfig).toHaveBeenCalledWith({ appearance: { windowOpacity: 0.77 } });
+  await change(radius(), 24);
+  expect(token()).toBe('24px');
+  await change(surface.element, 'liquid-glass');
+  expect(token()).toBe('24px');
+  await change(radius(), 0);
+  expect(token()).toBe('0px');
+  await switchLayout('tabs');
+  expect(token()).toBe('0px');
+  await page.get('[aria-label="恢复默认卡片圆角"]').trigger('click');
+  await flushPromises();
+  expect(token()).toBe('');
+  expect(appConfig.config.appearance).toMatchObject({
+    cardRadius: null,
+    surfaceMode: 'liquid-glass',
+    windowOpacity: 0.77,
+  });
+  appConfig.hydrate(createDefaultAppConfig());
+});
 
 it('keeps playback selection in general settings and leaves editing to the plugin', async () => {
   const { page, appConfig } = setup();

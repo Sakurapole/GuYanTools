@@ -5,13 +5,16 @@
 - 新增主进程统一配置管理器，配置文件固定为 `app.getPath('userData')/guyantools.config.json`，不再把应用设置写入 SQLite，也不再依赖渲染层 `localStorage` 保存真实配置。
 - 应用启动时先在主进程加载并缓存配置，再由渲染进程在 `bootstrap()` 早期读取配置快照，立即应用主题、语言、字体族和基础字号。
 - 设置页默认显示卡片，可在顶部切换到原有的标签布局。两种布局共用分类、表单、搜索和保存逻辑。
-- 卡片按分类唯一展示。宽窗口首屏采用左三、中二、右侧通高的排布，其余分类接在下方。窄窗口自动调整为两列或一列。外层分类与内层分组均为直角卡片，间距为 6 px。
+- 卡片按分类唯一展示。宽窗口首屏采用左三、中二、右侧通高的排布，其余分类接在下方。窄窗口自动调整为两列或一列。卡片间距为 6 px。默认情况下，正常和亚克力模式的设置卡片使用直角，液态玻璃模式使用圆角。可在「基础设置 → 常规 → 卡片圆角」统一调整。
 
 ## Key Changes
 
 - 配置模型统一为 `AppConfig`，至少包含：
   - `version`
   - `appearance.theme`: `'light' | 'dark'`
+  - `appearance.surfaceMode` 可选 `normal`、`acrylic` 或 `liquid-glass`。缺省和未知值回退为 `normal`。
+  - `appearance.windowOpacity` 在配置中为 0.55 至 1，界面用 55% 至 100% 表示。正常和亚克力模式调整整个主窗口的不透明度，亚克力保留系统背景材质。液态玻璃模式保持整窗不透明度为 1，使用该数值调整玻璃浓度。切换表面模式保留该数值。
+  - `appearance.cardRadius` 为 0 至 32 的整数，单位为 CSS 像素。0 强制使用直角，缺省或 `null` 沿用各页面的默认圆角。点击「恢复默认」只清除圆角覆盖，不改卡片顺序、坐标、尺寸或布局模式。
   - `appearance.language`: `'zh' | 'en'`
   - `appearance.fontFamily`: `string`，支持保留值 `system-default`
   - `appearance.baseFontSize`: `number`

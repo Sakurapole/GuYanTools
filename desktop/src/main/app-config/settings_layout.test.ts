@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, unlinkSync, writeFileSync, rmdirSync } from 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, expect, it, vi } from 'vitest';
-import { DEFAULT_SETTINGS_CARD_ORDER } from '@/contracts/app_config';
+import { DEFAULT_SETTINGS_CARD_ORDER, MAX_LAYOUT_CARD_RADIUS } from '@/contracts/app_config';
 import { AppConfigManager } from './manager';
 
 const paths = vi.hoisted(() => ({ APP_CONFIG_FILE: '' }));
@@ -14,6 +14,44 @@ paths.APP_CONFIG_FILE = join(directory, 'config.json');
 afterAll(() => {
   unlinkSync(paths.APP_CONFIG_FILE);
   rmdirSync(directory);
+});
+
+it('round trips liquid glass and falls back safely for unknown material values', async () => {
+  writeFileSync(paths.APP_CONFIG_FILE, JSON.stringify({ appearance: { surfaceMode: 'unknown' } }));
+  const manager = new AppConfigManager();
+  expect((await manager.getConfig()).appearance.surfaceMode).toBe('normal');
+  for (const surfaceMode of ['liquid-glass', 'acrylic', 'normal'] as const) {
+    await manager.updateConfig({ appearance: { surfaceMode } });
+    await manager.updateConfig({ appearance: { theme: 'dark', windowOpacity: 0.65 } });
+    expect((await new AppConfigManager().getConfig()).appearance).toMatchObject({
+      surfaceMode,
+      theme: 'dark',
+      windowOpacity: 0.65,
+    });
+  }
+});
+
+it('round trips a custom card radius, including square corners and restoring defaults', async () => {
+  writeFileSync(paths.APP_CONFIG_FILE, JSON.stringify({ appearance: { surfaceMode: 'acrylic' } }));
+  const manager = new AppConfigManager();
+  expect((await manager.getConfig()).appearance.cardRadius).toBeNull();
+  for (const [input, expected] of [
+    [13.6, 14],
+    [99, MAX_LAYOUT_CARD_RADIUS],
+    [-1, 0],
+    [0, 0],
+    [null, null],
+  ] as const) {
+    await manager.updateConfig({ appearance: { cardRadius: input } });
+    await manager.updateConfig({ appearance: { windowOpacity: 0.77 } });
+    expect((await new AppConfigManager().getConfig()).appearance).toMatchObject({
+      surfaceMode: 'acrylic',
+      windowOpacity: 0.77,
+      cardRadius: expected,
+    });
+  }
+  writeFileSync(paths.APP_CONFIG_FILE, JSON.stringify({ appearance: { cardRadius: 'oops' } }));
+  expect((await new AppConfigManager().getConfig()).appearance.cardRadius).toBeNull();
 });
 
 it('upgrades old settings and preserves order, layout and backgrounds across independent writes', async () => {

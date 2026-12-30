@@ -481,16 +481,33 @@ const categoryBgStyle = computed(() => {
   return style;
 });
 
-const categoryTextStyle = computed(() =>
-  buildBackgroundTextVars(catBgTextColor.value, {
+const hasBackdropMedia = computed(() =>
+  Boolean(props.wallpaperActive || catBgImage.value || catBgVideo.value)
+);
+const categoryTextStyle = computed(() => {
+  let ink = catBgTextColor.value;
+  // Estimate the composite colour without reading pixels from a wallpaper.
+  // An explicit text colour on the category or on a widget always wins.
+  if (
+    !ink &&
+    appConfigStore.config.appearance.surfaceMode === 'liquid-glass' &&
+    !hasBackdropMedia.value &&
+    catBgColor.value &&
+    globalThis.CSS?.supports?.('color', 'contrast-color(white)') &&
+    CSS.supports('color', catBgColor.value)
+  ) {
+    const backdrop = `color-mix(in srgb, ${catBgColor.value} ${catBgOpacity.value * 100}%, var(--ui-liquid-base))`;
+    ink = `contrast-color(color-mix(in srgb, var(--theme-surface) var(--ui-liquid-strength), ${backdrop}))`;
+  }
+  return buildBackgroundTextVars(ink, {
     aliases: {
       primary: ['--ui-text-primary'],
       secondary: ['--ui-text-secondary'],
       muted: ['--ui-text-muted'],
       subtle: ['--ui-text-subtle'],
     },
-  })
-);
+  });
+});
 
 function toObjectFit(backgroundSizeValue: string): 'contain' | 'cover' | 'fill' | 'none' {
   switch (backgroundSizeValue) {
@@ -603,7 +620,12 @@ onDeactivated(disableCategoryVideoAutoplay);
 </script>
 
 <template>
-  <div class="home-widget-area" :style="categoryTextStyle" @contextmenu="handleAreaContextMenu">
+  <div
+    class="home-widget-area"
+    :class="{ 'home-widget-area--media': hasBackdropMedia }"
+    :style="categoryTextStyle"
+    @contextmenu="handleAreaContextMenu"
+  >
     <!-- 类别背景层 -->
     <div
       v-if="hasCategoryBackground && !wallpaperActive"

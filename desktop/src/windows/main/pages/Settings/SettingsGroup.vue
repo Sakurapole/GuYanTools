@@ -65,10 +65,11 @@ function disableLeavingControls(element: Element) {
 
 <style lang="scss" scoped>
 .settings-block {
+  --settings-block-radius: var(--ui-layout-card-radius, 0px);
   min-width: 0;
   box-sizing: border-box;
   border: 1px solid var(--ui-border-subtle);
-  border-radius: 0;
+  border-radius: var(--settings-block-radius);
   background: var(--ui-surface-panel);
   color: var(--ui-text-primary);
   overflow-wrap: anywhere;
@@ -87,6 +88,7 @@ function disableLeavingControls(element: Element) {
 
   summary {
     display: flex;
+    border-radius: var(--settings-block-radius);
     align-items: center;
     justify-content: space-between;
     gap: 12px;
@@ -141,6 +143,8 @@ function disableLeavingControls(element: Element) {
   &:has(.group-reveal-leave-from) summary {
     min-height: 46px;
     padding-block: 10px;
+    border-bottom-right-radius: 0;
+    border-bottom-left-radius: 0;
     background: color-mix(in srgb, var(--primary-color) 10%, var(--ui-surface-panel));
     box-shadow: inset 3px 0 var(--gt-color-primary);
 

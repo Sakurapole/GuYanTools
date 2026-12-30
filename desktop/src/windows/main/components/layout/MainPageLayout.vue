@@ -166,7 +166,8 @@ defineExpose({
   padding: 0;
 }
 
-.surface-acrylic {
+.surface-acrylic,
+.surface-liquid-glass {
   .main-page-shell,
   .main-page-shell__main,
   .main-page-shell__stage {

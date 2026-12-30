@@ -262,6 +262,7 @@ watch(
   [
     () => appConfigStore.config.appearance.theme,
     () => appConfigStore.config.appearance.surfaceMode,
+    () => appConfigStore.config.appearance.cardRadius,
   ],
   () => {
     invalidatePageSnapshots();

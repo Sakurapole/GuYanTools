@@ -1,3 +1,5 @@
+import type { AppSurfaceMode } from './app_config';
+
 /** 通知内容类型 */
 export type NotificationType = 'text' | 'image' | 'richText';
 
@@ -5,7 +7,7 @@ export type NotificationType = 'text' | 'image' | 'richText';
 export type NotificationSize = 'sm' | 'md' | 'lg';
 
 export type NotificationTheme = 'light' | 'dark';
-export type NotificationSurfaceMode = 'normal' | 'acrylic';
+export type NotificationSurfaceMode = AppSurfaceMode;
 export type NotificationTone = 'info' | 'success' | 'warning' | 'error';
 
 /** 图片来源：系统通知会在主进程内归一化成本窗口可直接渲染的地址 */
