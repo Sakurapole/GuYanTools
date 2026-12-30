@@ -7,9 +7,9 @@ import { FusesPlugin } from '@electron-forge/plugin-fuses';
 import { VitePlugin } from '@electron-forge/plugin-vite';
 import type { ForgeConfig } from '@electron-forge/shared-types';
 import { FuseV1Options, FuseVersion } from '@electron/fuses';
-import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { checkDesktopResources, copyBuiltinPrograms } from './scripts/electron-builder-hooks.cjs';
 
 async function copyNativeCorePackage({ buildPath }: { buildPath: string }) {
   const coreRoot = path.resolve(__dirname, '..', 'multi_platform_core');
@@ -55,23 +55,20 @@ async function copyAndroidTools({ buildPath }: { buildPath: string }) {
 const config: ForgeConfig = {
   outDir: process.env.FORGE_OUT_DIR || undefined,
   hooks: {
-    prePackage: async (_config, platform) => {
-      if (platform === 'win32') {
-        execFileSync(process.execPath, [path.resolve(__dirname, '../scripts/native-app.cjs'), 'build-all', '--release'], { stdio: 'inherit' });
-      }
+    postPackage: async (_config, { platform, outputPaths }) => {
+      if (platform === 'win32') await Promise.all(outputPaths.map(checkDesktopResources));
     },
   },
   packagerConfig: {
     asar: true,
     extraResource: [
       path.resolve(__dirname, 'src', 'assets', 'icons'),
-      ...(process.platform === 'win32' ? [path.resolve(__dirname, '../native_apps/target/package/native-plugins')] : []),
       path.resolve(__dirname, 'resources', 'model-plugins'),
       path.resolve(__dirname, 'resources', 'knowledge-plugins'),
       path.resolve(__dirname, 'resources', 'plugin-development-demo'),
       ...(process.platform === 'win32' ? [path.resolve(__dirname, 'resources', 'guyantools-terminal-broker.exe')] : []),
     ],
-    afterCopy: [copyNativeCorePackage, copyAndroidTools],
+    afterCopy: [copyNativeCorePackage, copyAndroidTools, copyBuiltinPrograms],
   },
   rebuildConfig: {},
   makers: [
@@ -119,36 +116,51 @@ const config: ForgeConfig = {
         {
           // `entry` is just an alias for `build.lib.entry` in the corresponding file of `config`.
           entry: 'src/main/index.ts',
-          config: 'vite.main.config.ts',
+          config: 'vite.main.config.mts',
           target: 'main',
         },
         {
           entry: 'src/main/sync/sync_worker_entry.ts',
-          config: 'vite.sync-worker.config.ts',
+          config: 'vite.sync-worker.config.mts',
           // Forge's Vite plugin only supports main/preload targets. The
           // worker config uses SSR mode and keeps its own output filename.
           target: 'main',
         },
         {
           entry: 'src/main/plugin-host/utility_worker_entry.ts',
-          config: 'vite.plugin-worker.config.ts',
+          config: 'vite.plugin-worker.config.mts',
           target: 'main',
         },
         {
           entry: 'src/preload.ts',
-          config: 'vite.preload.config.ts',
+          config: 'vite.preload.config.mts',
           target: 'preload',
         },
         {
           entry: 'src/core/plugin_core/preload.plugin.ts',
-          config: 'vite.preload-plugin.config.ts',
+          config: 'vite.preload-plugin.config.mts',
+          target: 'preload',
+        },
+        {
+          entry: 'src/windows/screen-recording/preload.ts',
+          config: 'vite.preload-recording.config.mts',
+          target: 'preload',
+        },
+        {
+          entry: 'src/windows/desktop-widget/preload.ts',
+          config: 'vite.preload-desktop-widget.config.mts',
+          target: 'preload',
+        },
+        {
+          entry: 'src/preload_splash.ts',
+          config: 'vite.preload-splash.config.mts',
           target: 'preload',
         }
       ],
       renderer: [
         {
           name: 'main_window',
-          config: 'vite.renderer.config.ts',
+          config: 'vite.renderer.config.mts',
         }
       ],
     }),

@@ -1,6 +1,7 @@
 const path = require('node:path');
-const { main: nativeApp } = require('../scripts/native-app.cjs');
-const { beforePack } = require('./scripts/electron-builder-hooks.cjs');
+const { afterPack } = require('./scripts/electron-builder-hooks.cjs');
+const { bundles } = require('../scripts/desktop-build.cjs');
+const { builtinApps } = require('../scripts/stage-builtin-native.cjs');
 
 module.exports = {
   appId: 'com.sakurapole.guyantools',
@@ -9,14 +10,41 @@ module.exports = {
     output: 'out',
   },
   files: [
-    '.vite/build/**/*',
-    '.vite/renderer/**/*',
+    ...bundles.map((target) => ({
+      from: path.resolve(__dirname, '.vite/package', target),
+      to: target === 'renderer' ? '.vite/renderer/main_window' : '.vite/build',
+    })),
     'package.json',
     'node_modules/**/*',
+    '!node_modules/@guyantools/core/**/*',
     '!node_modules/.cache/**/*',
     '!node_modules/**/{test,tests,__tests__}/**/*',
+    {
+      from: path.resolve(__dirname, '../multi_platform_core'),
+      to: 'node_modules/@guyantools/core',
+      filter: ['index.js', 'index.d.ts', 'package.json', 'multi-platform-core.*.node'],
+    },
   ],
   extraResources: [
+    {
+      from: path.resolve(__dirname, 'src/windows/main/music/visualizers/folia'),
+      to: 'licenses/folia',
+      filter: [
+        'THIRD_PARTY_NOTICE.md',
+        'LICENSE.AGPL-3.0.txt',
+        'components/visualizer/nebbia/nebbiaRaindrop.LICENSE.txt',
+        'components/visualizer/cappella/avatar/README.md',
+        'components/visualizer/cappella/emo/README.md',
+      ],
+    },
+    {
+      from: path.resolve(__dirname, 'src/windows/main/widgets/home/motion/THIRD_PARTY_NOTICE.md'),
+      to: 'licenses/motion/THIRD_PARTY_NOTICE.md',
+    },
+    {
+      from: path.resolve(__dirname, '../node_modules/mediabunny/LICENSE'),
+      to: 'licenses/motion/Mediabunny.LICENSE.txt',
+    },
     {
       from: path.resolve(__dirname, 'src', 'assets', 'icons'),
       to: 'icons',
@@ -39,13 +67,9 @@ module.exports = {
     },
   ],
   asar: true,
-  asarUnpack: [
-    'node_modules/@guyantools/core/*.node',
-  ],
-  async beforePack(context) {
-    if (context.electronPlatformName === 'win32') nativeApp(['build-all', '--release']);
-    await beforePack(context);
-  },
+  asarUnpack: ['**/*.node'],
+  async beforePack() {},
+  afterPack,
   publish: [
     {
       provider: 'github',
@@ -56,9 +80,14 @@ module.exports = {
   ],
   win: {
     extraResources: [
+      ...Object.entries(builtinApps).map(([name, { files, entry }]) => ({
+        from: path.resolve(__dirname, 'resources', name),
+        to: name,
+        filter: [...files, entry],
+      })),
       {
-        from: path.resolve(__dirname, '../native_apps/target/package/native-plugins'),
-        to: 'native-plugins',
+        from: path.resolve(__dirname, 'resources/guyantools-terminal-broker.exe'),
+        to: 'guyantools-terminal-broker.exe',
       },
     ],
     target: [

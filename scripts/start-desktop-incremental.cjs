@@ -1,15 +1,12 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
-const { catalog } = require('./native-app.cjs');
+const { spawn } = require('node:child_process');
 
 const root = path.resolve(__dirname, '..');
 const stateFile = path.join(root, '.cache', 'guyantools-start-desktop.json');
-const stateVersion = 1;
-const command = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm';
-
-const defaultIgnoredDirectories = new Set([
+const stateVersion = 2;
+const ignored = new Set([
   '.git',
   '.cache',
   '.stencil',
@@ -18,324 +15,371 @@ const defaultIgnoredDirectories = new Set([
   'dist',
   'node_modules',
   'target',
+  '__pycache__',
 ]);
 
-const nativePlugins = catalog();
-const tasks = [
-  {
-    id: 'ui-vue',
-    label: 'UI Core, Vue, and React packages',
-    inputPaths: ['packages/ui-core', 'packages/ui-vue', 'packages/plugin-ui', 'pnpm-lock.yaml'],
-    outputPaths: [
-      'packages/ui-core/dist/loader.js',
-      'packages/ui-core/dist/tokens.css',
-      'packages/ui-vue/dist/index.js',
-      'packages/plugin-ui/dist/vue.js',
-      'packages/plugin-ui/dist/react.js',
-    ],
-    commands: [['pnpm', ['run', 'build:ui-vue']]],
-  },
-  {
-    id: 'image-enhancement-ui',
-    label: 'image enhancement plugin UI',
-    inputPaths: [
-      'desktop/resources/model-plugins/image-enhancement',
-      'packages/plugin-ui',
-      'packages/plugin-cli',
-      'packages/plugin-vite',
-      'pnpm-lock.yaml',
-    ],
-    outputPaths: ['desktop/resources/model-plugins/image-enhancement/dist/worker.js','desktop/resources/model-plugins/image-enhancement/dist/worker.bundle.json'],
-    commands: [['pnpm', ['run', 'build:image-enhancement']]],
-  },
-  {
-    id: 'knowledge-plugins',
-    label: 'knowledge plugins',
-    inputPaths: [
-      'scripts/build-knowledge-plugins.cjs',
-      'examples/knowledge-excalidraw',
-      'examples/knowledge-drawio',
-      'examples/knowledge-text',
-      'packages/plugin-sdk',
-      'packages/plugin-ui',
-      'packages/plugin-vite',
-      'packages/plugin-cli',
-      'packages/ui-core',
-      'packages/ui-vue',
-      'pnpm-lock.yaml',
-    ],
-    outputPaths: [
-      'packages/plugin-sdk/dist/index.js',
-      'packages/plugin-sdk/dist/index.d.ts',
-      'desktop/resources/knowledge-plugins/knowledge-excalidraw/guyantools.plugin.json',
-      'desktop/resources/knowledge-plugins/knowledge-excalidraw/dist/worker.js',
-      'desktop/resources/knowledge-plugins/knowledge-excalidraw/dist/worker.bundle.json',
-      'desktop/resources/knowledge-plugins/knowledge-drawio/guyantools.plugin.json',
-      'desktop/resources/knowledge-plugins/knowledge-drawio/dist/worker.js',
-      'desktop/resources/knowledge-plugins/knowledge-drawio/dist/worker.bundle.json',
-      'desktop/resources/knowledge-plugins/knowledge-text/guyantools.plugin.json',
-      'desktop/resources/knowledge-plugins/knowledge-text/dist/worker.js',
-      'desktop/resources/knowledge-plugins/knowledge-text/dist/worker.bundle.json',
-    ],
-    commands: [['pnpm', ['run', 'build:knowledge-plugins']]],
-  },
-  {
-    id: 'plugin-development-demo',
-    label: 'plugin development demo runtime',
-    inputPaths: [
-      'scripts/build-plugin-development-demo.cjs',
-      'examples/hello-plugin',
-      'packages/plugin-sdk',
-      'packages/plugin-ui',
-      'packages/plugin-vite',
-      'packages/plugin-cli',
-      'packages/ui-core',
-      'packages/ui-vue',
-      'pnpm-lock.yaml',
-    ],
-    outputPaths: [
-      'desktop/resources/plugin-development-demo/guyantools.plugin.json',
-      'desktop/resources/plugin-development-demo/dist/worker.js',
-      'desktop/resources/plugin-development-demo/dist/worker.bundle.json',
-    ],
-    commands: [['pnpm', ['run', 'build:plugin-development-demo']]],
-  },
-  {
-    id: 'native-core',
-    label: 'native core and terminal broker',
-    inputPaths: [
-      'multi_platform_core/src',
-      'multi_platform_core/migrations',
-      'multi_platform_core/native',
-      'multi_platform_core/scripts',
-      'multi_platform_core/vendor',
-      'multi_platform_core/build.rs',
-      'multi_platform_core/Cargo.toml',
-      'multi_platform_core/Cargo.lock',
-      'multi_platform_core/package.json',
-    ],
-    outputPaths: [
-      'multi_platform_core/*.node',
-      'multi_platform_core/index.js',
-      'multi_platform_core/index.d.ts',
-      'desktop/node_modules/@guyantools/core/*.node',
-      'desktop/node_modules/@guyantools/core/index.js',
-      'desktop/node_modules/@guyantools/core/index.d.ts',
-      'desktop/resources/guyantools-terminal-broker.exe',
-    ],
-    commands: [
-      ['pnpm', ['--dir', 'multi_platform_core', 'run', 'build:debug']],
-      [
-        'cargo.exe',
-        [
-          'build',
-          '--manifest-path',
-          'multi_platform_core/Cargo.toml',
-          '--bin',
-          'guyantools_terminal_broker',
-          '--features',
-          'desktop-native',
-        ],
-      ],
-      [process.execPath, ['multi_platform_core/scripts/sync-desktop-artifacts.cjs']],
-      [process.execPath, ['multi_platform_core/scripts/sync-terminal-broker.cjs', 'debug']],
-    ],
-  },
-  {
-    id: 'native-apps',
-    label: 'built-in native apps',
-    inputPaths: [
-      'scripts/native-app.cjs',
-      'desktop/resources/native-plugins/catalog.json',
-      'native_apps/Cargo.toml',
-      'native_apps/crates',
-      ...nativePlugins.flatMap(({ app, id }) => [
-        `native_apps/apps/${app}`,
-        `desktop/resources/native-plugins/${id}/guyantools.plugin.json`,
-      ]),
-    ],
-    outputPaths: nativePlugins.flatMap(({ app, id }) => [
-      `desktop/resources/native-plugins/${id}/bin/${app}.exe`,
-      `desktop/resources/native-plugins/${id}/bin/integrity.json`,
-    ]),
-    commands: [['pnpm', ['--dir', 'desktop', 'run', 'build:native-apps:debug']]],
-  },
-];
-
-function collectFiles(rootPath, relativePath) {
-  const absolutePath = path.resolve(rootPath, relativePath);
-  if (!fs.existsSync(absolutePath)) return [{ path: relativePath, missing: true }];
-
-  const stat = fs.statSync(absolutePath);
-  if (stat.isFile()) {
-    return [{ path: relativePath, size: stat.size, mtimeMs: stat.mtimeMs }];
-  }
-
+function collectFiles(workspace, relative, outputs = false) {
   const files = [];
-  const visit = (directory, directoryRelativePath) => {
-    for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
-      if (entry.isDirectory() && defaultIgnoredDirectories.has(entry.name)) continue;
-      const entryPath = path.join(directory, entry.name);
-      const entryRelativePath = path.join(directoryRelativePath, entry.name);
-      if (entry.isDirectory()) visit(entryPath, entryRelativePath);
-      else if (entry.isFile()) {
-        const entryStat = fs.statSync(entryPath);
-        files.push({ path: entryRelativePath, size: entryStat.size, mtimeMs: entryStat.mtimeMs });
-      }
+  function visit(name) {
+    const full = path.resolve(workspace, name);
+    const stat = fs.statSync(full, { throwIfNoEntry: false });
+    if (!stat) return;
+    if (stat.isFile()) {
+      files.push(name);
+      return;
     }
-  };
-  visit(absolutePath, relativePath);
-  return files;
+    for (const entry of fs.readdirSync(full, { withFileTypes: true })) {
+      if (entry.isSymbolicLink() || (!outputs && ignored.has(entry.name))) continue;
+      visit(path.join(name, entry.name));
+    }
+  }
+  visit(relative);
+  return files.sort();
 }
 
-function fingerprintTask(task, workspaceRoot) {
-  const entries = task.inputPaths
-    .flatMap((inputPath) => collectFiles(workspaceRoot, inputPath))
-    .sort((left, right) => left.path.localeCompare(right.path));
+function digest(workspace, files, binaryMetadata = false) {
   const hash = crypto.createHash('sha256');
-  hash.update('state-version:' + stateVersion + '\n');
-  hash.update('task:' + task.id + '\n');
-  hash.update('commands:' + JSON.stringify(task.commands) + '\n');
-  for (const entry of entries) hash.update(JSON.stringify(entry) + '\n');
+  for (const name of files) {
+    const file = path.resolve(workspace, name);
+    const stat = fs.statSync(file);
+    hash.update(JSON.stringify([name, stat.size]));
+    if (binaryMetadata && /\.(node|exe)$/i.test(name)) hash.update(String(stat.mtimeMs));
+    else hash.update(fs.readFileSync(file));
+  }
   return hash.digest('hex');
 }
 
-function globToRegExp(pattern) {
-  const escaped = pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*');
-  return new RegExp('^' + escaped + '$', 'i');
+function fingerprintTask(task, workspace, dependencies = []) {
+  const files = task.inputPaths.flatMap((p) => collectFiles(workspace, p));
+  const inputs = [
+    process.platform,
+    process.arch,
+    process.version,
+    task.id,
+    task.commands,
+    task.context,
+    dependencies,
+    digest(workspace, files),
+  ];
+  return crypto.createHash('sha256').update(JSON.stringify(inputs)).digest('hex');
 }
 
-function outputExists(workspaceRoot, outputPath) {
-  if (!outputPath.includes('*')) return fs.existsSync(path.resolve(workspaceRoot, outputPath));
-
-  const separatorIndex = Math.max(outputPath.lastIndexOf(path.sep), outputPath.lastIndexOf('/'));
-  const directory = separatorIndex >= 0 ? outputPath.slice(0, separatorIndex) : '.';
-  const pattern = separatorIndex >= 0 ? outputPath.slice(separatorIndex + 1) : outputPath;
-  const absoluteDirectory = path.resolve(workspaceRoot, directory);
-  if (!fs.existsSync(absoluteDirectory)) return false;
-  const matcher = globToRegExp(pattern);
-  return fs.readdirSync(absoluteDirectory).some((name) => matcher.test(name));
+function outputExists(workspace, file) {
+  if (!file.includes('*'))
+    return fs.statSync(path.resolve(workspace, file), { throwIfNoEntry: false })?.isFile() ?? false;
+  const dir = path.resolve(workspace, path.dirname(file));
+  const pattern = path
+    .basename(file)
+    .replace(/[.+^$(){}|[\]\\]/g, '\\$&')
+    .replace(/\*/g, '.*');
+  const regex = new RegExp('^' + pattern + '$', 'i');
+  return fs.existsSync(dir) && fs.readdirSync(dir).some((name) => regex.test(name));
 }
 
-function outputsExist(task, workspaceRoot) {
-  return task.outputPaths.every((outputPath) => outputExists(workspaceRoot, outputPath));
+function outputSignature(task, workspace) {
+  if (!task.outputPaths.every((p) => outputExists(workspace, p))) return null;
+  // Stencil tests can remove custom elements without touching the loader.
+  const files = [
+    ...task.outputPaths.filter((p) => !p.includes('*')),
+    ...(task.outputDirs || []).flatMap((p) => collectFiles(workspace, p, true)),
+  ];
+  return digest(workspace, files, true);
 }
 
-function readState(filePath) {
-  if (!fs.existsSync(filePath)) return { version: stateVersion, tasks: {} };
+function readState(file) {
   try {
-    const state = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-    if (state.version !== stateVersion || !state.tasks || typeof state.tasks !== 'object') {
-      return { version: stateVersion, tasks: {} };
-    }
-    return state;
+    const state = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (state?.version === stateVersion && state.tasks && typeof state.tasks === 'object')
+      return state;
   } catch {
-    return { version: stateVersion, tasks: {} };
+    // Missing or incomplete state means a cold build.
+  }
+  return { version: stateVersion, tasks: {} };
+}
+
+function writeState(file, state) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const pending = file + '.' + process.pid + '.tmp';
+  fs.writeFileSync(pending, JSON.stringify(state, null, 2) + '\n');
+  // Windows can briefly hold the previous state open. Keep replacement atomic
+  // and synchronous so parallel build completions cannot publish older state.
+  for (let attempt = 0; ; attempt++) {
+    try {
+      fs.renameSync(pending, file);
+      return;
+    } catch (error) {
+      if (
+        process.platform !== 'win32' ||
+        !['EPERM', 'EACCES', 'EBUSY'].includes(error.code) ||
+        attempt >= 5
+      ) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10 * (attempt + 1));
+    }
   }
 }
 
-function writeState(filePath, state) {
-  fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  const temporaryPath = filePath + '.' + process.pid + '.tmp';
-  fs.writeFileSync(temporaryPath, JSON.stringify(state, null, 2) + '\n');
-  fs.renameSync(temporaryPath, filePath);
-}
-
-function runBuildTasks({
-  root: workspaceRoot,
-  stateFile: statePath,
-  tasks: buildTasks,
-  execute,
-  log,
+async function runBuildTasks({
+  root: workspace = root,
+  stateFile: file = stateFile,
+  tasks,
+  targets = tasks.map((t) => t.id),
+  execute = executeTask,
+  log = console.log,
   force = false,
 }) {
-  const state = readState(statePath);
+  const state = readState(file);
+  const index = new Map(tasks.map((t) => [t.id, t]));
+  const running = new Map();
+  const timings = new Map();
   const built = [];
   const skipped = [];
 
-  for (const task of buildTasks) {
-    const fingerprint = fingerprintTask(task, workspaceRoot);
-    const previous = state.tasks[task.id];
-    const canSkip =
-      !force && previous?.fingerprint === fingerprint && outputsExist(task, workspaceRoot);
-    if (canSkip) {
-      skipped.push(task.id);
-      log('[incremental] skip ' + task.label);
+  function schedule(id, ancestors = []) {
+    if (ancestors.includes(id)) throw new Error('Cyclic build dependency: ' + id);
+    if (running.has(id)) return running.get(id);
+    const task = index.get(id);
+    if (!task) throw new Error('Unknown build task: ' + id);
+    const deps = [...(task.deps || []), ...(task.after || [])].map((dep) =>
+      schedule(dep, [...ancestors, id])
+    );
+    const work = Promise.all(deps).then(async (keys) => {
+      const started = performance.now();
+      const cached = task.cache !== false;
+      const key = cached && fingerprintTask(task, workspace, keys.slice(0, task.deps?.length || 0));
+      const previous = state.tasks[id];
+      if (
+        cached &&
+        !force &&
+        !task.always &&
+        previous?.key === key &&
+        previous.outputs &&
+        previous.outputs === outputSignature(task, workspace)
+      ) {
+        skipped.push(id);
+        timings.set(id, { id, cached: true, ms: performance.now() - started });
+        log('[build] skip ' + id);
+        return key;
+      }
+      if (previous) {
+        delete state.tasks[id];
+        writeState(file, state);
+      }
+      log('[build] run ' + id);
+      await execute(task);
+      built.push(id);
+      if (cached) {
+        const outputs = outputSignature(task, workspace);
+        if (!outputs) throw new Error('BUILD_OUTPUT_MISSING: ' + id);
+        state.tasks[id] = { key, outputs };
+        writeState(file, state);
+      }
+      const ms = performance.now() - started;
+      timings.set(id, { id, cached: false, ms });
+      log('[build] done ' + id + ' ' + Math.round(ms) + 'ms');
+      return key;
+    });
+    running.set(id, work);
+    return work;
+  }
+  targets.forEach((id) => schedule(id));
+  // Allow sibling writers to finish before returning a failure to the next command.
+  const results = await Promise.allSettled(running.values());
+  const failed = results.find((result) => result.status === 'rejected');
+  if (failed) throw failed.reason;
+  // Dependency order stays stable even when parallel tasks finish in different orders.
+  return { built, skipped, timings: Array.from(running.keys(), (id) => timings.get(id)) };
+}
+
+function runCommand(program, args, cwd = root, env = process.env) {
+  if (
+    program === 'pnpm' &&
+    process.env.npm_execpath &&
+    /pnpm\.[cm]?js$/i.test(process.env.npm_execpath)
+  ) {
+    args = [process.env.npm_execpath, ...args];
+    program = process.execPath;
+  }
+  const useCmd = program === 'pnpm' && process.platform === 'win32';
+  if (useCmd && !args.every((arg) => /^[\w:./@-]+$/.test(arg)))
+    throw new Error('Unsupported pnpm argument');
+  return new Promise((resolve, reject) => {
+    const child = spawn(
+      useCmd ? 'cmd.exe' : program,
+      useCmd ? ['/d', '/c', 'pnpm', ...args] : args,
+      { cwd, env, stdio: 'inherit', windowsHide: true }
+    );
+    child.on('error', reject);
+    child.on('close', (code, signal) => {
+      if (code === 0) resolve();
+      else reject(new Error(program + ' ' + args.join(' ') + ' failed (' + (signal || code) + ')'));
+    });
+  });
+}
+
+async function executeTask(task) {
+  for (const [program, args, cwd] of task.commands) await runCommand(program, args, cwd);
+}
+
+function validateInspectTarget(value, flag) {
+  if (/^\d{1,5}$/.test(value)) {
+    const port = Number(value);
+    if (port >= 1 && port <= 65535) return value;
+  } else {
+    const hostPortMatch = /^([\w.-]+):(\d{1,5})$/.exec(value);
+    if (hostPortMatch) {
+      const port = Number(hostPortMatch[2]);
+      if (port >= 1 && port <= 65535) return value;
+    }
+  }
+  throw new Error(`Invalid ${flag} target: ${value}. Expected <port> or <host>:<port> (1-65535).`);
+}
+
+function appendUnique(target, items) {
+  for (const item of items) {
+    if (!target.includes(item)) target.push(item);
+  }
+}
+
+function resolveLaunchPlan(args) {
+  const doubleDashIndex = args.indexOf('--');
+  const beforeDash = doubleDashIndex === -1 ? args : args.slice(0, doubleDashIndex);
+  const electronArgs = doubleDashIndex === -1 ? [] : args.slice(doubleDashIndex + 1);
+  const forgeOptions = [];
+
+  let inspectEnabled = false;
+  let inspectBrk = false;
+  let inspectValue;
+  let inspectWorkers = true;
+
+  for (const arg of beforeDash) {
+    if (arg === '--force' || arg === '--with-plugin-builds' || arg === '--no-start') {
       continue;
     }
-
-    log('[incremental] build ' + task.label);
-    execute(task);
-    if (!outputsExist(task, workspaceRoot)) throw new Error('BUILD_OUTPUT_MISSING: ' + task.id);
-    state.tasks[task.id] = { fingerprint, builtAt: new Date().toISOString() };
-    writeState(statePath, state);
-    built.push(task.id);
+    if (arg === '--no-inspect-workers') {
+      inspectWorkers = false;
+      continue;
+    }
+    if (arg === '--inspect') {
+      inspectEnabled = true;
+      inspectBrk = false;
+      inspectValue = undefined;
+      continue;
+    }
+    if (arg.startsWith('--inspect=')) {
+      const value = arg.slice('--inspect='.length);
+      inspectEnabled = true;
+      inspectBrk = false;
+      inspectValue = validateInspectTarget(value, '--inspect');
+      continue;
+    }
+    if (arg === '--inspect-brk') {
+      inspectEnabled = true;
+      inspectBrk = true;
+      inspectValue = undefined;
+      continue;
+    }
+    if (arg.startsWith('--inspect-brk=')) {
+      const value = arg.slice('--inspect-brk='.length);
+      inspectEnabled = true;
+      inspectBrk = true;
+      inspectValue = validateInspectTarget(value, '--inspect-brk');
+      continue;
+    }
+    forgeOptions.push(arg);
   }
 
-  return { built, skipped };
+  const finalElectronArgs = [...electronArgs];
+  const workers = inspectEnabled && inspectWorkers;
+  const target = inspectValue
+    ? inspectValue.includes(':')
+      ? inspectValue
+      : `127.0.0.1:${inspectValue}`
+    : '127.0.0.1:9229';
+
+  if (inspectEnabled) {
+    const inspectFlag = `${inspectBrk ? '--inspect-brk' : '--inspect'}${
+      inspectValue ? `=${inspectValue}` : ''
+    }`;
+    const debugArgs = [inspectFlag, '--experimental-network-inspection', '--enable-source-maps'];
+    appendUnique(finalElectronArgs, debugArgs);
+  } else {
+    // Allow on-demand Inspector window in regular dev runs to capture fetch/http/https requests.
+    appendUnique(finalElectronArgs, ['--experimental-network-inspection']);
+  }
+
+  const forgeArgs =
+    finalElectronArgs.length > 0 ? [...forgeOptions, '--', ...finalElectronArgs] : forgeOptions;
+  const envOverrides = inspectEnabled
+    ? {
+        GUYANTOOLS_DEV_INSPECT: '1',
+        GUYANTOOLS_DEV_INSPECT_WORKERS: workers ? '1' : '0',
+      }
+    : {};
+
+  return {
+    forgeArgs,
+    envOverrides,
+    inspect: {
+      enabled: inspectEnabled,
+      brk: inspectBrk,
+      target,
+      workers,
+    },
+  };
 }
 
-function runCommand(program, args) {
-  const result = spawnSync(program === 'pnpm' ? command : program, args, {
-    cwd: root,
-    env: process.env,
-    shell: process.platform === 'win32',
-    stdio: 'inherit',
+function resolveElectronForgeCli() {
+  const pkgPath = require.resolve('@electron-forge/cli/package.json', {
+    paths: [path.join(root, 'desktop'), root],
   });
-  if (result.error) throw result.error;
-  if (result.status !== 0)
-    throw new Error('BUILD_COMMAND_FAILED: ' + program + ' ' + args.join(' '));
+  return path.join(path.dirname(pkgPath), 'dist', 'electron-forge.js');
 }
 
-function executeTask(task) {
-  for (const commandEntry of task.commands) runCommand(commandEntry[0], commandEntry[1]);
-}
-
-function main() {
-  const taskOrder = [
-    'ui-vue',
-    'image-enhancement-ui',
-    'knowledge-plugins',
-    'plugin-development-demo',
-    'native-core',
-    'native-apps',
-  ];
-  const withPluginBuilds = process.argv.includes('--with-plugin-builds');
-  const startupTasks = withPluginBuilds
-    ? tasks
-    : tasks.filter(
-        ({ id }) =>
-          !['image-enhancement-ui', 'knowledge-plugins', 'plugin-development-demo'].includes(id)
-      );
-  runBuildTasks({
+async function start(args) {
+  const startedAt = Date.now();
+  const { prepare } = require('./desktop-build.cjs');
+  const { timings } = await prepare('dev', args);
+  if (args.includes('--no-start')) return;
+  const { forgeArgs, envOverrides, inspect } = resolveLaunchPlan(args);
+  if (inspect.enabled) {
+    console.log(
+      [
+        '[dev-inspector] 已启用开发态 Node Inspector（含网络请求与 Source Map）。',
+        `[dev-inspector] 请在 Chrome 打开 chrome://inspect -> 点击 "Open dedicated DevTools for Node" 或 Remote Target 下的 inspect。`,
+        `[dev-inspector] 主进程目标: ${inspect.target}${inspect.brk ? ' (启动时断点暂停)' : ''}`,
+        inspect.workers
+          ? '[dev-inspector] Worker 端口: 127.0.0.1:9230 (Sync), 127.0.0.1:9231+ (Plugin)'
+          : '[dev-inspector] Worker Inspector 已关闭 (--no-inspect-workers)',
+      ].join('\n')
+    );
+  }
+  const env = {
+    ...process.env,
+    ...envOverrides,
+    GUYANTOOLS_DEV_START: JSON.stringify({ startedAt, forgeAt: Date.now(), timings }),
+  };
+  if (
+    process.platform === 'win32' &&
+    !process.env.npm_execpath &&
+    forgeArgs.some((arg) => arg.includes('='))
+  ) {
+    const forgeCli = resolveElectronForgeCli();
+    await runCommand(process.execPath, [forgeCli, 'start', ...forgeArgs], path.join(root, 'desktop'), env);
+    return;
+  }
+  await runCommand(
+    'pnpm',
+    ['--dir', 'desktop', 'exec', 'electron-forge', 'start', ...forgeArgs],
     root,
-    stateFile,
-    tasks: [...startupTasks].sort(
-      (left, right) => taskOrder.indexOf(left.id) - taskOrder.indexOf(right.id)
-    ),
-    execute: executeTask,
-    log: console.log,
-    force: process.argv.includes('--force'),
-  });
-  if (!process.argv.includes('--no-start')) {
-    runCommand('pnpm', ['--dir', 'desktop', 'exec', 'electron-forge', 'start']);
-  }
+    env
+  );
 }
+
+module.exports = { runBuildTasks, runCommand, fingerprintTask, outputExists, resolveLaunchPlan };
 
 if (require.main === module) {
-  try {
-    main();
-  } catch (error) {
-    console.error(error instanceof Error ? error.message : error);
+  start(process.argv.slice(2)).catch((error) => {
+    console.error(error.message);
     process.exitCode = 1;
-  }
+  });
 }
-
-module.exports = {
-  tasks,
-  collectFiles,
-  fingerprintTask,
-  outputExists,
-  outputsExist,
-  runBuildTasks,
-};

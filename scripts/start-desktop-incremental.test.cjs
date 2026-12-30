@@ -4,8 +4,8 @@ const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 
-const { outputExists, runBuildTasks, tasks } = require('./start-desktop-incremental.cjs');
-const { plugins } = require('../desktop/resources/native-plugins/catalog.json');
+const { outputExists, resolveLaunchPlan, runBuildTasks } = require('./start-desktop-incremental.cjs');
+const { buildPlan } = require('./desktop-build.cjs');
 
 function createWorkspace() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'guyantools-start-incremental-'));
@@ -31,7 +31,7 @@ function writeOutput(root) {
   fs.writeFileSync(output, 'built');
 }
 
-test('builds on first run and skips when inputs and outputs are unchanged', () => {
+test('builds on first run and skips when inputs and outputs are unchanged', async () => {
   const { root, stateFile } = createWorkspace();
   const calls = [];
   const execute = (task) => {
@@ -39,15 +39,24 @@ test('builds on first run and skips when inputs and outputs are unchanged', () =
     writeOutput(root);
   };
 
-  const first = runBuildTasks({ root, stateFile, tasks: [createTask()], execute, log() {} });
-  const second = runBuildTasks({ root, stateFile, tasks: [createTask()], execute, log() {} });
+  const first = await runBuildTasks({ root, stateFile, tasks: [createTask()], execute, log() {} });
+  const second = await runBuildTasks({ root, stateFile, tasks: [createTask()], execute, log() {} });
 
   assert.deepEqual(first.built, ['sample']);
   assert.deepEqual(second.skipped, ['sample']);
+  for (const [result, cached] of [
+    [first, false],
+    [second, true],
+  ]) {
+    assert.equal(result.timings.length, 1);
+    assert.equal(result.timings[0].id, 'sample');
+    assert.equal(result.timings[0].cached, cached);
+    assert.ok(result.timings[0].ms >= 0);
+  }
   assert.deepEqual(calls, ['sample']);
 });
 
-test('rebuilds only the task whose input fingerprint changed', () => {
+test('rebuilds only the task whose input fingerprint changed', async () => {
   const { root, stateFile } = createWorkspace();
   const firstTask = createTask('first');
   const secondTask = { ...createTask('second'), inputPaths: ['other'] };
@@ -63,9 +72,9 @@ test('rebuilds only the task whose input fingerprint changed', () => {
   firstTask.outputPaths = ['dist/first.js'];
   secondTask.outputPaths = ['dist/second.js'];
 
-  runBuildTasks({ root, stateFile, tasks: [firstTask, secondTask], execute, log() {} });
+  await runBuildTasks({ root, stateFile, tasks: [firstTask, secondTask], execute, log() {} });
   fs.writeFileSync(path.join(root, 'src', 'input.ts'), 'changed');
-  const result = runBuildTasks({
+  const result = await runBuildTasks({
     root,
     stateFile,
     tasks: [firstTask, secondTask],
@@ -78,7 +87,7 @@ test('rebuilds only the task whose input fingerprint changed', () => {
   assert.deepEqual(calls, ['first', 'second', 'first']);
 });
 
-test('rebuilds when a required output is missing', () => {
+test('rebuilds when a required output is missing', async () => {
   const { root, stateFile } = createWorkspace();
   const calls = [];
   const execute = (task) => {
@@ -86,49 +95,119 @@ test('rebuilds when a required output is missing', () => {
     writeOutput(root);
   };
 
-  runBuildTasks({ root, stateFile, tasks: [createTask()], execute, log() {} });
+  await runBuildTasks({ root, stateFile, tasks: [createTask()], execute, log() {} });
   fs.rmSync(path.join(root, 'dist', 'index.js'));
-  const result = runBuildTasks({ root, stateFile, tasks: [createTask()], execute, log() {} });
+  const result = await runBuildTasks({ root, stateFile, tasks: [createTask()], execute, log() {} });
 
   assert.deepEqual(result.built, ['sample']);
   assert.deepEqual(calls, ['sample', 'sample']);
 });
 
-test('incremental startup requires every catalog app and tracks its source and manifest', () => {
-  const { root, stateFile } = createWorkspace();
-  const task = tasks.find(({ id }) => id === 'native-apps');
-  assert.deepEqual(task.commands, [['pnpm', ['--dir', 'desktop', 'run', 'build:native-apps:debug']]]);
-  const write = (file) => {
-    const dest = path.join(root, file);
-    fs.mkdirSync(path.dirname(dest), { recursive: true });
-    fs.writeFileSync(dest, 'test');
-  };
-  const run = () =>
-    runBuildTasks({
-      root,
-      stateFile,
-      tasks: [task],
-      log() {},
-      execute: () => task.outputPaths.forEach(write),
-    });
-
-  assert.deepEqual(run().built, [task.id]);
-  assert.deepEqual(run().skipped, [task.id]);
-  for (const { app, id } of plugins) {
-    const resource = `desktop/resources/native-plugins/${id}`;
-    fs.rmSync(path.join(root, resource, 'bin', app + '.exe'));
-    assert.deepEqual(run().built, [task.id]);
-    write(`native_apps/apps/${app}/src/main.rs`);
-    assert.deepEqual(run().built, [task.id]);
-    write(`${resource}/guyantools.plugin.json`);
-    assert.deepEqual(run().built, [task.id]);
+test('Windows startup and packaging prepare both built-in native features without building standalone plugins', () => {
+  for (const mode of ['dev', 'app', 'package', 'dist']) {
+    const plan = buildPlan(mode);
+    assert.doesNotMatch(JSON.stringify(plan), /native-app\.cjs|native-plugins/);
+    assert.doesNotMatch(
+      JSON.stringify(plan),
+      /desktop-plugins|examples[\\/]desktop-|wallpaper-engine|desktop-lyrics/
+    );
+    assert.equal(plan.targets.includes('desktop-widgets'), process.platform === 'win32');
+    assert.equal(plan.targets.includes('screenshot-native'), process.platform === 'win32');
+    if (process.platform === 'win32') {
+      const task = plan.tasks.find((task) => task.id === 'desktop-widgets');
+      assert.ok(task.inputPaths.includes('desktop/src/windows/main/assets/theme.scss'));
+      assert.match(JSON.stringify(task.commands), /stage-builtin-desktop-widgets/);
+      assert.ok(task.inputPaths.includes('native_apps/apps/desktop-widgets/src'));
+      assert.ok(!task.inputPaths.includes('native_apps/apps/desktop-widgets/bin'));
+      const capture = plan.tasks.find((task) => task.id === 'screenshot-native');
+      assert.deepEqual(capture.deps, ['plugin-cli', 'ui-core']);
+      assert.match(JSON.stringify(capture.commands), /stage-builtin-screenshot-native/);
+      assert.equal(Boolean(capture.always), mode !== 'dev');
+      assert.ok(!capture.inputPaths.includes('native_apps/apps/screenshot-native/bin'));
+      assert.ok(!plan.targets.includes('image-viewer'));
+    }
   }
-  write('native_apps/crates/app-sdk/src/lib.rs');
-  assert.deepEqual(run().built, [task.id]);
-  assert.deepEqual(run().skipped, [task.id]);
+  for (const mode of ['ui', 'tools', 'test-main']) {
+    assert.ok(!buildPlan(mode).targets.includes('screenshot-native'));
+  }
 });
 
-test('recognizes wildcard output paths', () => {
+test('screenshot startup detects source, UI, model and contract changes and restores missing outputs',
+  { skip: process.platform !== 'win32' }, async (t) => {
+    const { root, stateFile } = createWorkspace();
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const { tasks } = buildPlan('dev');
+    const task = tasks.find((item) => item.id === 'screenshot-native');
+    const write = (name) => {
+      const file = path.join(root, name);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, 'fixture');
+    };
+    const run = () => runBuildTasks({
+      root,
+      stateFile,
+      tasks: [{ ...task, deps: [] }],
+      execute: async () => task.outputPaths.forEach(write),
+      log() {},
+    });
+    const rebuilt = async () => assert.deepEqual((await run()).built, [task.id]);
+    await rebuilt();
+    write('native_apps/apps/screenshot-native/bin/screenshot-native.exe');
+    assert.deepEqual((await run()).skipped, [task.id]);
+    for (const input of [
+      'native_apps/apps/screenshot-native/src/main.rs',
+      'native_apps/apps/screenshot-native/ui/toolbar.slint',
+      'native_apps/apps/screenshot-native/models/ocr/det/inference.onnx',
+      'native_apps/apps/screenshot-native/guyantools.plugin.json',
+      'native_apps/crates/native-screenshot-contract/src/lib.rs',
+      'native_apps/crates/native-ui-kit-slint/ui/base.slint',
+      'scripts/stage-builtin-native.cjs',
+    ]) {
+      write(input);
+      await rebuilt();
+    }
+    fs.unlinkSync(path.join(root, 'desktop/resources/screenshot-native/bin/screenshot-native.exe'));
+    await rebuilt();
+    assert.deepEqual((await run()).skipped, [task.id]);
+  }
+);
+
+test('staging preserves loaded images and rolls back a failed replacement', async (t) => {
+  const { stageExecutable } = require('./stage-builtin-desktop-widgets.cjs');
+  const { root } = createWorkspace();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const exe = path.join(root, 'staged.exe');
+  const source = path.join(root, 'release.exe');
+  const cache = path.join(root, '.cache');
+  fs.writeFileSync(source, 'new');
+  fs.writeFileSync(exe, 'old');
+  const rename = fs.promises.rename;
+  let attempts = 0;
+  t.mock.method(fs.promises, 'rename', async (from, to) => {
+    if (from.endsWith('.tmp') && ++attempts === 1)
+      throw Object.assign(new Error('in use'), { code: 'EPERM' });
+    return rename(from, to);
+  });
+  await stageExecutable(source, exe, cache);
+  expectFile(exe, 'new');
+  const [directory] = fs.readdirSync(cache);
+  expectFile(path.join(cache, directory, 'staged.exe'), 'old');
+  await stageExecutable(source, exe, cache);
+  assert.equal(attempts, 2, 'identical content is not replaced');
+  t.mock.restoreAll();
+  fs.writeFileSync(source, 'next');
+  t.mock.method(fs.promises, 'rename', async (from, to) => {
+    if (from.endsWith('.tmp')) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+    return rename(from, to);
+  });
+  await assert.rejects(stageExecutable(source, exe, cache), /busy/);
+  expectFile(exe, 'new');
+  function expectFile(file, content) {
+    assert.equal(fs.readFileSync(file, 'utf8'), content);
+  }
+});
+
+test('recognizes wildcard output paths', async () => {
   const { root } = createWorkspace();
   const output = path.join(root, 'native', 'artifact.node');
   fs.mkdirSync(path.dirname(output), { recursive: true });
@@ -138,21 +217,288 @@ test('recognizes wildcard output paths', () => {
   assert.equal(outputExists(root, 'native/*.dll'), false);
 });
 
-test('does not persist a successful fingerprint when a build fails', () => {
+test('does not persist a successful fingerprint when a build fails', async () => {
   const { root, stateFile } = createWorkspace();
 
-  assert.throws(
-    () =>
-      runBuildTasks({
-        root,
-        stateFile,
-        tasks: [createTask()],
-        execute() {
-          throw new Error('build failed');
-        },
-        log() {},
-      }),
+  await assert.rejects(
+    runBuildTasks({
+      root,
+      stateFile,
+      tasks: [createTask()],
+      execute() {
+        throw new Error('build failed');
+      },
+      log() {},
+    }),
     /build failed/
   );
   assert.equal(fs.existsSync(stateFile), false);
+});
+
+test('content keys survive mtime-only writes and invalidate changed files and descendants', async () => {
+  const { root, stateFile } = createWorkspace();
+  const source = path.join(root, 'src/input.ts');
+  const parent = createTask('parent');
+  const child = {
+    ...createTask('child'),
+    inputPaths: [],
+    deps: ['parent'],
+    outputPaths: ['dist/child.js'],
+  };
+  const other = {
+    ...createTask('other'),
+    inputPaths: [],
+    after: ['parent'],
+    outputPaths: ['dist/other.js'],
+  };
+  const execute = (task) => {
+    fs.mkdirSync(path.join(root, 'dist'), { recursive: true });
+    fs.writeFileSync(path.join(root, task.outputPaths[0]), task.id);
+  };
+  const run = (force) =>
+    runBuildTasks({ root, stateFile, tasks: [parent, child, other], execute, force, log() {} });
+  assert.equal((await run()).built.length, 3);
+  fs.utimesSync(source, 1, 1);
+  assert.equal((await run()).skipped.length, 3);
+  fs.writeFileSync(source, 'changed');
+  fs.utimesSync(source, 1, 1);
+  assert.deepEqual((await run()).built, ['parent', 'child']);
+  parent.context = ['release'];
+  assert.deepEqual((await run()).built, ['parent', 'child']);
+  assert.equal((await run(true)).built.length, 3);
+});
+
+test('checks generated files and invalidates the old state after a failed forced build', async () => {
+  const { root, stateFile } = createWorkspace();
+  const task = { ...createTask(), outputDirs: ['dist'] };
+  const build = () => {
+    writeOutput(root);
+    fs.writeFileSync(path.join(root, 'dist/part.js'), 'part');
+  };
+  const run = (execute = build, force = false) =>
+    runBuildTasks({ root, stateFile, tasks: [task], log() {}, execute, force });
+  await run();
+  fs.unlinkSync(path.join(root, 'dist/part.js'));
+  assert.deepEqual((await run()).built, ['sample']);
+  await assert.rejects(
+    run(() => {
+      throw Error('failed');
+    }, true),
+    /failed/
+  );
+  assert.deepEqual((await run()).built, ['sample']);
+});
+
+test('app builds each package and target exactly once after its dependencies', async () => {
+  const { root, stateFile } = createWorkspace();
+  const done = new Set();
+  const plan = buildPlan('app');
+  await runBuildTasks({
+    ...plan,
+    root,
+    stateFile,
+    log() {},
+    async execute(task) {
+      for (const dep of task.deps || []) assert.ok(done.has(dep));
+      assert.ok(!done.has(task.id));
+      for (const output of task.outputPaths || []) {
+        const dest = path.resolve(root, output);
+        fs.mkdirSync(path.dirname(dest), { recursive: true });
+        fs.writeFileSync(dest, task.id);
+      }
+      done.add(task.id);
+    },
+  });
+  assert.equal(done.size, process.platform === 'win32' ? 18 : 16);
+  for (const id of [
+    'plugin-sdk',
+    'plugin-cli',
+    'ui-core',
+    'demo',
+    'renderer',
+    'preload-plugin',
+    'preload-splash',
+    'preload-recording',
+    'preload-desktop-widget',
+  ]) {
+    assert.ok(done.has(id));
+  }
+});
+
+test('release packaging isolates desktop bundles and checks every native resource', async (t) => {
+  const builder = require('../desktop/electron-builder.config.cjs');
+  const { bundles } = require('./desktop-build.cjs');
+  const staged = builder.files.filter((file) => typeof file === 'object');
+  for (const target of bundles) {
+    assert.ok(
+      staged.some(
+        (file) =>
+          file.from.endsWith(path.join('.vite', 'package', target)) &&
+          file.to === (target === 'renderer' ? '.vite/renderer/main_window' : '.vite/build')
+      )
+    );
+  }
+  assert.ok(
+    builder.win.extraResources.some((item) => item.to === 'guyantools-terminal-broker.exe')
+  );
+  const { root: appOutDir } = createWorkspace();
+  t.after(() => {
+    assert.equal(path.dirname(fs.realpathSync(appOutDir)), fs.realpathSync(os.tmpdir()));
+    fs.rmSync(appOutDir, { recursive: true });
+  });
+  const check = () => builder.afterPack({ appOutDir, electronPlatformName: 'win32' });
+  const write = (file, contents = file.endsWith('.json') ? '{}' : 'fixture') => {
+    const dest = path.join(appOutDir, 'resources', file);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.writeFileSync(dest, contents);
+  };
+  await assert.rejects(check, /guyantools-terminal-broker/);
+  write('guyantools-terminal-broker.exe');
+  await assert.rejects(check, /multi-platform-core/);
+  write('app.asar.unpacked/node_modules/@guyantools/core/multi-platform-core.win32-x64-msvc.node');
+  assert.ok(builder.win.extraResources.some((item) => item.to === 'desktop-widgets'));
+  await assert.rejects(check, /guyantools\.plugin\.json/);
+  write('desktop-widgets/guyantools.plugin.json');
+  write('desktop-widgets/windows.manifest');
+  await assert.rejects(check, /desktop-widgets\.exe/);
+  write('desktop-widgets/bin/desktop-widgets.exe');
+  const capture = builder.win.extraResources.find((item) => item.to === 'screenshot-native');
+  assert.ok(capture.from.endsWith(path.join('resources', 'screenshot-native')));
+  assert.deepEqual(capture.filter, [
+    'guyantools.plugin.json',
+    'THIRD_PARTY_NOTICES.md',
+    'bin/screenshot-native.exe',
+  ]);
+  await assert.rejects(check, /screenshot-native[\\/]guyantools\.plugin\.json/);
+  write('screenshot-native/guyantools.plugin.json');
+  await assert.rejects(check, /THIRD_PARTY_NOTICES/);
+  write('screenshot-native/THIRD_PARTY_NOTICES.md');
+  await assert.rejects(check, /screenshot-native\.exe/);
+  write('screenshot-native/bin/screenshot-native.exe');
+  assert.doesNotMatch(JSON.stringify(builder), /native-plugins/);
+  await check();
+  write(
+    'arbitrary/third-party/guyantools.plugin.json',
+    JSON.stringify({ contributes: { desktopWidgets: [{ id: 'example', render: 'card' }] } })
+  );
+  await assert.rejects(check, /Desktop plugins must be distributed separately/);
+  write('arbitrary/third-party/guyantools.plugin.json');
+  write('desktop-plugins/legacy.zip');
+  await assert.rejects(check, /Unexpected bundled plugin directory/);
+});
+
+test('resolveLaunchPlan enables on-demand network inspection on default launch and strips build-only flags', () => {
+  const plan = resolveLaunchPlan(['--force', '--with-plugin-builds', '--no-start']);
+  assert.deepEqual(plan, {
+    forgeArgs: ['--', '--experimental-network-inspection'],
+    envOverrides: {},
+    inspect: {
+      enabled: false,
+      brk: false,
+      target: '127.0.0.1:9229',
+      workers: false,
+    },
+  });
+});
+
+test('resolveLaunchPlan configures inspect and inspect-brk with network inspection and source maps', () => {
+  const defaultPlan = resolveLaunchPlan(['--inspect']);
+  assert.deepEqual(defaultPlan, {
+    forgeArgs: ['--', '--inspect', '--experimental-network-inspection', '--enable-source-maps'],
+    envOverrides: {
+      GUYANTOOLS_DEV_INSPECT: '1',
+      GUYANTOOLS_DEV_INSPECT_WORKERS: '1',
+    },
+    inspect: {
+      enabled: true,
+      brk: false,
+      target: '127.0.0.1:9229',
+      workers: true,
+    },
+  });
+
+  const customPlan = resolveLaunchPlan(['--inspect=9235']);
+  assert.deepEqual(customPlan, {
+    forgeArgs: ['--', '--inspect=9235', '--experimental-network-inspection', '--enable-source-maps'],
+    envOverrides: {
+      GUYANTOOLS_DEV_INSPECT: '1',
+      GUYANTOOLS_DEV_INSPECT_WORKERS: '1',
+    },
+    inspect: {
+      enabled: true,
+      brk: false,
+      target: '127.0.0.1:9235',
+      workers: true,
+    },
+  });
+
+  const brkPlan = resolveLaunchPlan(['--inspect-brk']);
+  assert.deepEqual(brkPlan, {
+    forgeArgs: ['--', '--inspect-brk', '--experimental-network-inspection', '--enable-source-maps'],
+    envOverrides: {
+      GUYANTOOLS_DEV_INSPECT: '1',
+      GUYANTOOLS_DEV_INSPECT_WORKERS: '1',
+    },
+    inspect: {
+      enabled: true,
+      brk: true,
+      target: '127.0.0.1:9229',
+      workers: true,
+    },
+  });
+
+  const brkCustomPlan = resolveLaunchPlan(['--inspect-brk=9236']);
+  assert.deepEqual(brkCustomPlan, {
+    forgeArgs: [
+      '--',
+      '--inspect-brk=9236',
+      '--experimental-network-inspection',
+      '--enable-source-maps',
+    ],
+    envOverrides: {
+      GUYANTOOLS_DEV_INSPECT: '1',
+      GUYANTOOLS_DEV_INSPECT_WORKERS: '1',
+    },
+    inspect: {
+      enabled: true,
+      brk: true,
+      target: '127.0.0.1:9236',
+      workers: true,
+    },
+  });
+});
+
+test('resolveLaunchPlan supports disabling worker inspection and merges Forge and Electron args', () => {
+  const noWorkers = resolveLaunchPlan(['--inspect', '--no-inspect-workers']);
+  assert.equal(noWorkers.inspect.workers, false);
+  assert.equal(noWorkers.envOverrides.GUYANTOOLS_DEV_INSPECT_WORKERS, '0');
+
+  const merged = resolveLaunchPlan([
+    '--enable-logging',
+    '--inspect=127.0.0.1:9240',
+    '--force',
+    '--',
+    '--custom-flag',
+    '--enable-source-maps',
+  ]);
+  assert.deepEqual(merged.forgeArgs, [
+    '--enable-logging',
+    '--',
+    '--custom-flag',
+    '--enable-source-maps',
+    '--inspect=127.0.0.1:9240',
+    '--experimental-network-inspection',
+  ]);
+  assert.equal(merged.forgeArgs.filter((arg) => arg === '--').length, 1);
+  assert.equal(merged.inspect.target, '127.0.0.1:9240');
+});
+
+test('resolveLaunchPlan rejects invalid inspect targets', () => {
+  assert.throws(() => resolveLaunchPlan(['--inspect=abc']), /Invalid --inspect target/);
+  assert.throws(() => resolveLaunchPlan(['--inspect=99999']), /Invalid --inspect target/);
+  assert.throws(() => resolveLaunchPlan(['--inspect-brk=0']), /Invalid --inspect-brk target/);
+  assert.throws(
+    () => resolveLaunchPlan(['--inspect=127.0.0.1:70000']),
+    /Invalid --inspect target/
+  );
 });
