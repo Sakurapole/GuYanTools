@@ -10,6 +10,7 @@ import type {
 } from '@/contracts/plugin_host';
 import { isDomainIdentifier } from './domain_events';
 import { PluginApiError } from './plugin_api_error';
+import { capturePluginConsole, type PluginLogSink } from './runtime_logs';
 import {
   getPluginResourceRoot,
   getSandboxedPluginWebPreferences,
@@ -46,6 +47,7 @@ export interface PluginWidgetRuntimeOptions {
   ) => Promise<void> | void;
   registerContext: (webContentsId: number, context: PluginWidgetRuntimeContext) => void;
   unregisterContext: (webContentsId: number) => void;
+  logForPlugin?: (pluginId: string) => PluginLogSink;
   onVisibilityChange?: (context: PluginWidgetRuntimeContext, visible: boolean) => void;
   maxViews?: number;
 }
@@ -270,6 +272,8 @@ export class PluginWidgetRuntime {
     view.setVisible(false);
     clip.setVisible(false);
     securePluginWebContents(contents, slot.root, null);
+    const log = this.options.logForPlugin?.(pluginId);
+    if (log) capturePluginConsole(contents, log);
     contents.on('will-navigate', (event) => event.preventDefault());
     contents.once('destroyed', () => this.remove(slot));
     contents.once('render-process-gone', () => this.remove(slot));

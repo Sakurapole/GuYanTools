@@ -3,15 +3,23 @@ import type { WebContents } from 'electron';
 import {
   applyRemoteFrame,
   validateRemoteInput,
+  isRemoteExternalUrl,
   REMOTE_UI_LIMITS,
   type RemoteFrame,
   type RemoteInput,
   type RemoteHostMessage,
   type RemoteMountInput,
+  type RemoteKnowledgeEditorMount,
   type RemoteTree,
   type RemoteNode,
+  type RemoteComponentAction,
+  type RemoteFileSelection,
 } from '@guyantools/plugin-sdk';
-import { isEmbeddedOnlyPluginPage, type InstalledPluginRecord } from '@/contracts/plugin_host';
+import {
+  isEmbeddedOnlyPluginPage,
+  type InstalledPluginRecord,
+  type PluginSplashAnimationSourceDescriptor,
+} from '@/contracts/plugin_host';
 import type { RemoteSessionMetrics } from '@/contracts/plugin_runtime_metrics';
 import {
   lifecycleClock,
@@ -35,6 +43,7 @@ import type { PluginQuotaService } from './quota';
 import type { WorkspaceService } from './services/workspace_service';
 import { PluginApiError } from './plugin_api_error';
 import { readRemoteAsset } from './remote_widget_assets';
+import type { MotionProjectRequest, MotionProjectResult } from '../../contracts/splash';
 
 type Endpoint = Pick<WebContents, 'id' | 'send' | 'isDestroyed'>;
 interface Options {
@@ -43,28 +52,70 @@ interface Options {
   snapshotVersion?(pluginId: string, instanceId: string): string | number;
   canCache?(pluginId: string, instanceId: string): boolean;
   host(): Endpoint | undefined;
+  /** Additional trusted host shells, such as standalone plugin windows. */
+  hosts?(): readonly Endpoint[];
+  /** Only host-created desktop windows may own a desktop instance. */
+  desktopOwner?(host: Endpoint, input: RemoteMountInput): boolean;
   worker(pluginId: string): Endpoint | undefined;
   record(pluginId: string): InstalledPluginRecord | undefined;
   workspaceKey(): string;
-  appearance(): { theme: 'light' | 'dark'; locale: string };
+  appearance(): { theme: 'light' | 'dark'; surfaceMode: 'normal' | 'acrylic'; locale: string };
   workspace: Pick<WorkspaceService, 'requireWidgetOwner' | 'requireActive'>;
   activation: Pick<PluginActivationManager, 'acquire'>;
   audit: Pick<PluginAuditStore, 'record'>;
   quota: Pick<PluginQuotaService, 'remoteSession'>;
+  openLink?(url: string): Promise<void>;
+  motionSource?(
+    record: InstalledPluginRecord,
+    pageId: string
+  ): PluginSplashAnimationSourceDescriptor | undefined;
+  motionAccess?(
+    hostId: number,
+    source: PluginSplashAnimationSourceDescriptor,
+    request: MotionProjectRequest,
+    active: () => boolean
+  ): Promise<MotionProjectResult>;
+  pickFiles?(
+    pluginId: string,
+    hostId: number,
+    options: { accept: string; multiple: boolean },
+    authorize: () => Promise<unknown>
+  ): Promise<RemoteFileSelection[]>;
+  onPageSessionCreated?: (info: RemotePageSessionInfo) => void | Promise<void>;
+  onClosed?: (
+    remoteSessionId: string,
+    reason?: string,
+    knowledgeEditor?: RemoteKnowledgeEditorMount
+  ) => void;
+}
+export interface RemotePageSessionInfo {
+  remoteSessionId: string;
+  pluginId: string;
+  pageId: string;
+  pageTarget?: string;
+  hostId: number;
+  workerRuntimeId: number;
+  workspaceKey: string;
+  knowledgeEditor?: RemoteKnowledgeEditorMount;
 }
 interface PageMountInput {
   pluginId: string;
   pageId: string;
+  pageTarget?: string;
   width: number;
   height: number;
+  knowledgeEditor?: RemoteKnowledgeEditorMount;
 }
 interface Session {
+  desktop?: boolean;
   pageId?: string;
+  pageTarget?: string;
   lifetime: AbortController;
   id: string;
   input: RemoteMountInput;
   workspace: string;
   host: Endpoint;
+  hostId: number;
   worker?: Endpoint;
   binding?: string;
   scope?: SnapshotScope;
@@ -106,11 +157,24 @@ function references(node: RemoteNode, asset: string): boolean {
     !!node.children?.some((child) => references(child, asset))
   );
 }
+function hasMotionCanvas(node: RemoteNode): boolean {
+  return node.tag === 'gt-motion-canvas' || !!node.children?.some(hasMotionCanvas);
+}
+function enabledNode(node: RemoteNode, id: number): RemoteNode | undefined {
+  if ([node.props?.disabled, node.props?.hidden, node.props?.['aria-disabled']]
+    .some((value) => value === true || value === 'true' || value === '')) return;
+  if (node.id === id) return node;
+  for (const child of node.children ?? []) {
+    const result = enabledNode(child, id);
+    if (result) return result;
+  }
+}
 
 export class RemoteWidgetSessions {
   private readonly sessions = new Map<string, Session>();
   private stopped = false;
   private readonly bindings = new Map<string, Session>();
+  private readonly fileDialogs = new Set<string>();
   private readonly clock: LifecycleClock;
   private readonly cache: RemoteWidgetSnapshotCache;
   private readonly queue: WidgetRestoreQueue;
@@ -118,6 +182,11 @@ export class RemoteWidgetSessions {
     this.clock = options.clock ?? lifecycleClock;
     this.cache = new RemoteWidgetSnapshotCache(options.cacheLimits, this.clock);
     this.queue = new WidgetRestoreQueue(this.clock);
+  }
+
+  private isHost(endpoint: Endpoint) {
+    if (endpoint === this.options.host()) return true;
+    return this.options.hosts?.().some((candidate) => candidate === endpoint) === true;
   }
   cacheMetrics() {
     return { ...this.cache.metrics(), restore: this.queue.metrics() };
@@ -175,7 +244,7 @@ export class RemoteWidgetSessions {
       this.sessions.get(s.id) !== s ||
       !s.workspace ||
       s.workspace !== this.options.workspaceKey() ||
-      s.host !== this.options.host() ||
+      !(s.desktop ? this.options.desktopOwner?.(s.host, s.input) : this.isHost(s.host)) ||
       s.host.isDestroyed() ||
       (s.worker && (s.worker.isDestroyed() || s.worker !== this.options.worker(pluginId)))
     )
@@ -206,6 +275,17 @@ export class RemoteWidgetSessions {
         isEmbeddedOnlyPluginPage(record, s.pageId)
       )
         throw denied();
+    } else if (s.desktop) {
+      const declared = manifest.contributes.desktopWidgets?.find((item) => item.id === widgetId);
+      if (
+        manifest.runtime !== 'worker' ||
+        manifest.trustLevel !== 'sandboxed' ||
+        manifest.workerRuntime !== 'pooled' ||
+        declared?.render !== 'remote' ||
+        !declared.entry ||
+        s.input.knowledgeEditor
+      )
+        throw denied();
     } else if (
       widget?.render !== 'remote' ||
       widget.target !== 'home' ||
@@ -220,6 +300,7 @@ export class RemoteWidgetSessions {
       record.installedAt,
       record.updatedAt,
       manifest.version,
+      s.desktop ? manifest.contributes.desktopWidgets?.find((item) => item.id === widgetId) : null,
       s.pageId,
       widget?.entry,
       widget?.layout,
@@ -241,7 +322,7 @@ export class RemoteWidgetSessions {
     try {
       this.current(s);
       const { pluginId, instanceId, widgetId } = s.input;
-      if (!s.pageId)
+      if (!s.pageId && !s.desktop)
         await this.options.workspace.requireWidgetOwner(
           s.workspace,
           pluginId,
@@ -261,9 +342,17 @@ export class RemoteWidgetSessions {
     return this.mountSurface(host, input);
   }
 
+  async mountDesktop(host: Endpoint, input: RemoteMountInput) {
+    if (!input || input.knowledgeEditor || !this.options.desktopOwner?.(host, input))
+      throw denied();
+    return this.mountSurface(host, input, undefined, undefined, true);
+  }
+
   async mountPage(host: Endpoint, input: PageMountInput): Promise<string> {
-    const { pluginId, pageId, width, height } = input ?? {};
+    const { pluginId, pageId, pageTarget, width, height, knowledgeEditor } = input ?? {};
     if (typeof pageId !== 'string' || !pageId.trim() || pageId.length > 256) throw invalid();
+    if (pageTarget !== undefined && (typeof pageTarget !== 'string' || pageTarget.length > 256))
+      throw invalid();
     return this.mountSurface(
       host,
       {
@@ -274,14 +363,26 @@ export class RemoteWidgetSessions {
         height,
         colSpan: 12,
         rowSpan: 12,
+        ...(knowledgeEditor ? { knowledgeEditor } : {}),
       },
-      pageId
+      pageId,
+      pageTarget
     );
   }
 
-  private async mountSurface(host: Endpoint, input: RemoteMountInput, pageId?: string) {
-    if (this.stopped || host !== this.options.host()) throw denied();
-    const { pluginId, instanceId, widgetId, width, height, colSpan, rowSpan } = input ?? {};
+  private async mountSurface(
+    host: Endpoint,
+    input: RemoteMountInput,
+    pageId?: string,
+    pageTarget?: string,
+    desktop = false
+  ) {
+    if (
+      this.stopped ||
+      !(desktop ? this.options.desktopOwner?.(host, input) : this.isHost(host))
+    )
+      throw denied();
+    const { pluginId, instanceId, widgetId, width, height, colSpan, rowSpan, knowledgeEditor } = input ?? {};
     if (
       ![pluginId, instanceId, pageId ?? widgetId].every(
         (id) => typeof id === 'string' && id.trim() && id.length <= 256
@@ -294,11 +395,14 @@ export class RemoteWidgetSessions {
     const workspace = this.options.workspaceKey();
     const s: Session = {
       id,
+      desktop,
       pageId,
+      pageTarget,
       lifetime: new AbortController(),
-      input: { pluginId, instanceId, widgetId, ...size },
+      input: { pluginId, instanceId, widgetId, ...size, ...(knowledgeEditor ? { knowledgeEditor } : {}) },
       workspace,
       host,
+      hostId: host.id,
       mounted: false,
       startedAt: performance.now(),
       metrics: { visible: true, snapshots: 0, patches: 0, bytes: 0, resyncs: 0, discarded: 0 },
@@ -315,15 +419,28 @@ export class RemoteWidgetSessions {
     try {
       await this.authorize(s);
       this.current(s);
-      const cached = !pageId && this.cache.get(s.scope!);
+      const cached = !pageId && !desktop && this.cache.get(s.scope!);
       if (!cached) await this.connect(s, id);
       this.current(s);
+      if (pageId && this.options.onPageSessionCreated) {
+        await this.options.onPageSessionCreated({
+          remoteSessionId: s.id,
+          pluginId,
+          pageId,
+          ...(pageTarget ? { pageTarget } : {}),
+          hostId: s.hostId,
+          workerRuntimeId: s.worker?.id ?? 0,
+          workspaceKey: s.workspace,
+          knowledgeEditor: s.input.knowledgeEditor,
+        });
+      }
       for (const old of this.sessions.values()) {
         // Map insertion order is request order. A slow older mount must never replace a newer one.
         if (old === s) break;
         if (
           !pageId &&
           !old.pageId &&
+          !!old.desktop === desktop &&
           old.workspace === workspace &&
           old.input.instanceId === instanceId
         )
@@ -386,10 +503,12 @@ export class RemoteWidgetSessions {
       type: 'mount',
       version: 1,
       ...s.input,
+      ...(s.pageTarget ? { pageTarget: s.pageTarget } : {}),
       ...this.options.appearance(),
       sessionId: s.id,
       visible: s.metrics.visible,
       interactive: s.interactive,
+      supportsContextMenu: true,
     });
   }
 
@@ -629,6 +748,7 @@ export class RemoteWidgetSessions {
     if (s.pageId) return;
     s.cached =
       !s.edited &&
+      !s.desktop &&
       this.options.canCache?.(s.input.pluginId, s.input.instanceId) !== false &&
       this.cache.put(s.scope!, tree, s.metrics.visible);
     if (s.cached) {
@@ -810,6 +930,15 @@ export class RemoteWidgetSessions {
       }
       try {
         const tree = applyRemoteFrame(s.tree, frame);
+        if (
+          hasMotionCanvas(tree.root) &&
+          (!s.pageId ||
+            s.desktop ||
+            s.input.knowledgeEditor ||
+            s.host !== this.options.host() ||
+            !this.options.motionSource?.(this.current(s), s.pageId))
+        )
+          throw denied();
         if (!s.release) {
           await this.hold(s);
           this.current(s);
@@ -835,6 +964,84 @@ export class RemoteWidgetSessions {
     });
   }
 
+  async motionProject(
+    host: Endpoint,
+    sessionId: string,
+    nodeId: number,
+    request: MotionProjectRequest
+  ) {
+    const s = this.sessions.get(sessionId);
+    if (
+      !s?.pageId ||
+      !s.mounted ||
+      s.syncing ||
+      s.host !== host ||
+      host !== this.options.host() ||
+      !s.binding ||
+      !s.worker ||
+      !s.tree ||
+      !Number.isSafeInteger(nodeId) ||
+      !this.options.motionAccess ||
+      !request
+    )
+      throw denied();
+    const binding = s.binding;
+    const worker = s.worker;
+    const pageId = s.pageId;
+    const record = await this.authorize(s);
+    const source = this.options.motionSource?.(record, pageId);
+    if (s.syncing || !s.tree || s.binding !== binding || s.worker !== worker) throw denied();
+    const node = enabledNode(s.tree.root, nodeId);
+    if (
+      !source ||
+      source.pluginId !== s.input.pluginId ||
+      !source.editable ||
+      source.editorPageId !== pageId ||
+      !node ||
+      node.tag !== 'gt-motion-canvas'
+    )
+      throw denied();
+    if (request.action === 'sample') {
+      const samples = node.props?.samples;
+      if (
+        !Array.isArray(samples) ||
+        !samples.some(
+          (item) =>
+            item &&
+            typeof item === 'object' &&
+            !Array.isArray(item) &&
+            item.id === request.id &&
+            item.type === request.type
+        )
+      )
+        throw denied();
+    }
+    const active = () => {
+      try {
+        return (
+          !s.lifetime.signal.aborted &&
+          s.host === this.options.host() &&
+          s.metrics.visible &&
+          !s.syncing &&
+          s.binding === binding &&
+          s.worker === worker &&
+          s.mounted &&
+          !!s.tree &&
+          enabledNode(s.tree.root, nodeId)?.tag === 'gt-motion-canvas' &&
+          this.options.motionSource?.(this.current(s), pageId)?.id === source.id
+        );
+      } catch {
+        return false;
+      }
+    };
+    if (
+      !active() ||
+      ((request.action === 'export' || request.action === 'save') && !s.interactive)
+    )
+      throw denied();
+    return this.options.motionAccess(s.hostId, source, request, active);
+  }
+
   async readAsset(host: Endpoint, sessionId: string, asset: string) {
     const s = this.sessions.get(sessionId);
     if (!s || s.host !== host || !s.mounted) throw denied();
@@ -846,6 +1053,49 @@ export class RemoteWidgetSessions {
       this.current(s);
       return result;
     });
+  }
+
+  async componentAction(host: Endpoint, sessionId: string, id: number, action: RemoteComponentAction) {
+    const s = this.sessions.get(sessionId);
+    if (!s || s.host !== host || !s.mounted || !Number.isSafeInteger(id) ||
+        (action !== 'open-link' && action !== 'pick-files')) throw denied();
+    const binding = s.binding;
+    const authorize = async () => {
+      const record = await this.authorize(s);
+      if (!binding || s.binding !== binding || s.syncing || !s.tree || !s.interactive || !s.metrics.visible)
+        throw denied();
+      const node = enabledNode(s.tree.root, id);
+      const permissions = action === 'open-link' ? ['navigation.open'] as const : ['system.dialog', 'files.read'] as const;
+      if (!node || !permissions.every((permission) =>
+        record.manifest.permissions.includes(permission) && record.approvedPermissions.includes(permission)))
+        throw denied();
+      if (action === 'open-link' ? node.tag !== 'gt-link' :
+        node.tag !== 'gt-file-input' || node.events?.['gt-change'] === undefined) throw denied();
+      return node;
+    };
+    const node = await authorize();
+    if (action === 'open-link') {
+      const url = node.props?.href;
+      if (!isRemoteExternalUrl(url) || !this.options.openLink) throw denied();
+      await this.options.openLink(new URL(url).href);
+      return;
+    }
+    const pluginId = s.input.pluginId;
+    if (!this.options.pickFiles || this.fileDialogs.has(pluginId)) throw denied();
+    this.fileDialogs.add(pluginId);
+    try {
+      const eventBinding = node.events?.['gt-change'];
+      const files = await this.options.pickFiles(pluginId, s.hostId, {
+        accept: String(node.props?.accept ?? ''),
+        multiple: node.props?.multiple === true || node.props?.multiple === 'true' || node.props?.multiple === '',
+      }, async () => {
+        const current = await authorize();
+        if (eventBinding !== current.events?.['gt-change']) throw denied();
+      });
+      return { files };
+    } finally {
+      this.fileDialogs.delete(pluginId);
+    }
   }
 
   private close(s: Session, reason?: string, detail?: string) {
@@ -873,6 +1123,13 @@ export class RemoteWidgetSessions {
       /* Host navigation or shutdown. */
     }
     this.audit(s, reason ?? 'dispose', reason ? 'denied' : 'allowed');
+    try {
+      if (s.input.knowledgeEditor)
+        this.options.onClosed?.(sessionId, reason, s.input.knowledgeEditor);
+      else this.options.onClosed?.(sessionId, reason);
+    } catch {
+      /* Session cleanup observers must not change the close result. */
+    }
   }
 
   revalidate() {
@@ -925,11 +1182,15 @@ export class RemoteWidgetSessions {
   }
   clearRuntime(runtimeId: number) {
     for (const s of this.sessions.values())
-      if (s.worker?.id === runtimeId || s.host.id === runtimeId) this.close(s, 'runtime');
+      if (s.worker?.id === runtimeId || s.hostId === runtimeId) this.close(s, 'runtime');
   }
   closeAll(reason: string) {
     this.cache.clear();
-    for (const s of this.sessions.values()) this.close(s, reason);
+    for (const s of this.sessions.values()) {
+      // Rebinding the main window does not change the owner of desktop WebContents.
+      if (reason === 'window' && s.desktop) continue;
+      this.close(s, reason);
+    }
   }
   dispose() {
     this.stopped = true;

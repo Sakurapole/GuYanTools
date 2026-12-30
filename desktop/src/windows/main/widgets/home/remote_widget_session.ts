@@ -1,6 +1,7 @@
 import {
   applyRemoteFrame,
   REMOTE_UI_LIMITS,
+  type RemoteComponentInvocation,
   type RemoteFrame,
   type RemoteHostApi,
   type RemoteInput,
@@ -67,9 +68,10 @@ const hubs = new WeakMap<RemoteHostApi, ReturnType<typeof frameHub>>();
 
 export function remoteWidgetSession(
   root: ShadowRoot,
-  api: RemoteHostApi,
+  api: RemoteHostApi & Partial<import('./motion/binding').MotionHost>,
   status: (state: 'ready' | 'error', reason?: 'upgrade' | 'unavailable' | 'disabled') => void,
-  onConnection?: (state: ConnectionState, committedAt?: number) => void
+  onConnection?: (state: ConnectionState, committedAt?: number) => void,
+  headerAction?: ShadowRoot
 ) {
   const metrics = { received: 0, committed: 0, dropped: 0, merged: 0, resyncs: 0 };
   let dom: ReturnType<typeof remoteWidgetDom> | undefined;
@@ -87,6 +89,7 @@ export function remoteWidgetSession(
   let committed: RemoteTree | undefined;
   let pending: RemoteTree | undefined;
   const revisions: number[] = [];
+  const invocations: RemoteComponentInvocation[] = [];
   let timeout: number | undefined;
   function watchFirstFrame() {
     window.clearTimeout(timeout);
@@ -118,6 +121,7 @@ export function remoteWidgetSession(
     metrics.resyncs++;
     pending = undefined;
     revisions.length = 0;
+    invocations.length = 0;
     cancelAnimationFrame(paint);
     paint = 0;
     send({ type: 'resync', sessionId, revision: committed?.revision ?? 0 });
@@ -134,6 +138,7 @@ export function remoteWidgetSession(
       metrics.committed++;
       status('ready');
       for (const revision of revisions.splice(0)) send({ type: 'ack', sessionId, revision });
+      for (const invocation of invocations.splice(0)) void dom!.invoke(invocation).catch(() => {});
     } catch {
       fail();
     }
@@ -146,6 +151,7 @@ export function remoteWidgetSession(
       paint = 0;
       syncing = false;
       revisions.length = 0;
+      invocations.length = 0;
       pending = committed = undefined;
       window.clearTimeout(timeout);
       if (state === 'frozen' && tree) {
@@ -167,7 +173,8 @@ export function remoteWidgetSession(
         watchFirstFrame();
       } else if (state === 'detached') dom?.clear();
     }
-    dom?.state(visible, interactive && state !== 'waking' && state !== 'detached');
+    const active = interactive && state !== 'waking' && state !== 'detached';
+    dom?.state(visible, active, active && state !== 'frozen');
     onConnection?.(frame.stale ? 'stale' : state, committedAt);
   }
   function receive(frame: RemoteFrame | Connection) {
@@ -187,6 +194,9 @@ export function remoteWidgetSession(
     try {
       if (revisions.length >= REMOTE_UI_LIMITS.inFlight) return resync();
       pending = applyRemoteFrame(previous, frame);
+      if (frame.type === 'snapshot') invocations.length = 0;
+      else if (interactive && visible)
+        invocations.push(...frame.operations.filter((op) => op.op === 'invoke'));
       syncing = false;
       if (revisions.length) metrics.merged++;
       revisions.push(frame.revision);
@@ -206,10 +216,13 @@ export function remoteWidgetSession(
     interactive = enabled;
     if (closed || !sessionId || !changed) return;
     // Flush final input before blocking the worker and restore focus after enabling it.
-    if (!interactive) dom?.state(visible, false);
+    if (!interactive || !visible) {
+      invocations.length = 0;
+      dom?.state(visible, false);
+    }
     send({ type: 'visibility', sessionId, visible, interactive });
     if (interactive && connection !== 'waking' && connection !== 'detached')
-      dom?.state(visible, true);
+      dom?.state(visible, true, connection !== 'frozen');
     // A hidden window may suspend RAF entirely. Discard any outstanding paint
     // and let the worker send one current snapshot on return.
     if (!visible && pending) resync();
@@ -226,7 +239,7 @@ export function remoteWidgetSession(
     size = next;
     if (sessionId) send({ type: 'resize', sessionId, ...next });
   }
-  async function mount(input: RemoteMountInput) {
+  async function mount(input: RemoteMountInput): Promise<string | undefined> {
     size = input;
     try {
       const hub = hubs.get(api) ?? frameHub(api);
@@ -237,23 +250,30 @@ export function remoteWidgetSession(
       const id = await api.mountRemoteWidget(input);
       if (closed) {
         await api.sendRemoteWidget({ type: 'dispose', sessionId: id });
-        return;
+        return id;
       }
       sessionId = id;
-      dom = remoteWidgetDom(root, api, id, (event) => {
-        if (connection === 'waking' || connection === 'detached') return;
-        if (connection === 'confirm') {
-          connection = 'connected';
-          onConnection?.(connection);
-        }
-        send({ ...event, type: 'event', sequence: ++sequence, sessionId: id });
-      });
+      dom = remoteWidgetDom(
+        root,
+        api,
+        id,
+        (event) => {
+          if (connection === 'waking' || connection === 'detached') return;
+          if (connection === 'confirm') {
+            connection = 'connected';
+            onConnection?.(connection);
+          }
+          send({ ...event, type: 'event', sequence: ++sequence, sessionId: id });
+        },
+        headerAction
+      );
       dom.state(visible, interactive);
       if (!visible || !interactive) send({ type: 'visibility', sessionId, visible, interactive });
       if (size !== input) send({ type: 'resize', sessionId, ...size });
       subscription.bind(id);
+      return id;
     } catch (error) {
-      if (closed) return;
+      if (closed) return undefined;
       const reason = String(error);
       if (/RUNTIME_INCOMPATIBLE|ISOLATION_UNAVAILABLE|PLUGIN_POOL_DISABLED/.test(reason)) {
         dispose();
@@ -266,7 +286,8 @@ export function remoteWidgetSession(
               : 'upgrade'
         );
       } else fail();
+      return undefined;
     }
   }
-  return { mount, resize, state, dispose, metrics };
+  return { mount, resize, state, dispose, metrics, resync };
 }

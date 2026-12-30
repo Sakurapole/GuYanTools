@@ -1,0 +1,112 @@
+:host {
+  display: grid;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  place-items: center;
+  min-width: 0;
+  min-height: 0;
+  outline: none;
+  box-sizing: border-box;
+  color: #e5eeec;
+  background: #0a0b0d;
+  font:
+    13px/1.5 'Segoe UI',
+    'Microsoft YaHei UI',
+    sans-serif;
+}
+:host(:fullscreen) {
+  width: 100%;
+  height: 100%;
+  background: #000;
+  border: 0;
+  border-radius: 0;
+}
+canvas,
+video {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  width: 100%;
+  object-fit: contain;
+  cursor: pointer;
+}
+:host(:focus-visible) {
+  outline: 2px solid #a4e0d2;
+  outline-offset: -2px;
+}
+[hidden] {
+  display: none !important;
+}
+.hint {
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  min-width: 120px;
+  max-width: 90%;
+  padding: 7px 15px;
+  background: #191d21ed;
+  color: #edfffa;
+  border: 1px solid #ffffff24;
+  border-radius: 7px;
+  text-align: center;
+  pointer-events: none;
+}
+.tools {
+  align-items: center;
+  display: flex;
+  gap: 10px;
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  padding: 28px 16px 16px;
+  background: linear-gradient(transparent, #000c);
+  flex-wrap: wrap;
+}
+input {
+  min-width: 75px;
+  flex: 1;
+  accent-color: #a4e0d2;
+}
+output {
+  font:
+    13px Consolas,
+    monospace;
+}
+button {
+  font: inherit;
+  border: 1px solid #ffffff32;
+  background: #20252b;
+  color: #edf2f3;
+  cursor: pointer;
+  padding: 7px 14px;
+  border-radius: 7px;
+}
+button:hover {
+  background: #39414a;
+}
+.primary {
+  background: #a4e0d2;
+  color: #082229;
+}
+.primary:hover {
+  background: #bdf0e5;
+}
+.exit {
+  position: absolute;
+  right: 20px;
+  top: 20px;
+}
+.drop {
+  position: absolute;
+  inset: 8px;
+  display: grid;
+  place-items: center;
+  background: #09201ed9;
+  border: 2px dashed #a4e0d2;
+  border-radius: 10px;
+  font-size: 18px;
+  pointer-events: none;
+}

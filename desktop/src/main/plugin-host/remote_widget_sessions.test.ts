@@ -35,7 +35,15 @@ const click = (sessionId: string, sequence = 1): RemoteEvent => ({
 });
 const channel = 'plugin-runtime:remote-ui:message';
 const frames = 'plugin-host:remote-ui:frame';
-function setup() {
+function setup(
+  actions: Pick<ConstructorParameters<typeof RemoteWidgetSessions>[0], 'openLink' | 'pickFiles'> &
+    Partial<
+      Pick<
+        ConstructorParameters<typeof RemoteWidgetSessions>[0],
+        'onPageSessionCreated' | 'onClosed' | 'motionSource' | 'motionAccess'
+      >
+    > = {}
+) {
   const record = {
     enabled: true,
     status: 'enabled',
@@ -43,9 +51,12 @@ function setup() {
     manifest: {
       id: 'demo',
       runtime: 'hybrid',
+      workerRuntime: 'pooled',
+      executionApiVersion: 1,
       entry: { worker: 'dist/worker.html' },
       permissions: ['ui.contribute'],
       contributes: {
+        pages: [{ id: 'editor' }],
         widgets: [
           {
             id: 'clock',
@@ -60,25 +71,29 @@ function setup() {
     resolvedEntryPaths: {},
   } as InstalledPluginRecord;
   const host = endpoint(1),
+    detachedHost = endpoint(3),
     worker = endpoint(2);
+  const hosts = new Set([host]);
   const state = { workspace: 'user', worker };
   const start = vi.fn(async () => {}),
     stop = vi.fn();
   const activation = new PluginActivationManager({ start, stop, authorize: () => true });
-  activation.register('demo', { activationEvents: ['onWidgetVisible:clock'] });
+  activation.register('demo', { activationEvents: ['onWidgetVisible:clock', 'onPage:editor'] });
   const workspace = {
     requireWidgetOwner: vi.fn(async () => {}),
     requireActive: vi.fn(async () => {}),
   };
   const audit = { record: vi.fn() };
   const sessions = new RemoteWidgetSessions({
+    ...actions,
     host: () => host,
+    hosts: () => [...hosts],
     worker: () => state.worker,
     record: () => record,
     activation,
     workspaceKey: () => state.workspace,
     workspace,
-    appearance: () => ({ theme: 'dark', locale: 'en' }),
+    appearance: () => ({ theme: 'dark', surfaceMode: 'normal', locale: 'en' }),
     quota: new PluginQuotaService(),
     audit,
   });
@@ -88,6 +103,8 @@ function setup() {
     sessions,
     record,
     host,
+    detachedHost,
+    hosts,
     worker,
     state,
     start,
@@ -100,7 +117,233 @@ function setup() {
   };
 }
 
+describe('motion canvas ownership', () => {
+  const page = { pluginId: 'demo', pageId: 'editor', width: 640, height: 420 };
+  const source = {
+    ...page,
+    id: 'demo.intro',
+    title: 'Intro',
+    pluginName: 'Demo',
+    rootPath: '/pkg',
+    entryPath: '/pkg/splash/index.html',
+    editable: true,
+    editorPageId: page.pageId,
+  };
+  const canvas: RemoteNode = {
+    id: 4,
+    tag: 'gt-motion-canvas',
+    events: { 'gt-change': 5 },
+    props: {
+      samples: [{ id: 'sun', name: 'Sun', type: 'image' }],
+      settings: {
+        duration: 4,
+        detail: 20,
+        zoom: false,
+        thickness: 1,
+        title: 'Sun',
+        subtitle: '',
+        position: 'auto',
+        showTitle: true,
+      },
+      timeline: {
+        tracks: [0, 1, 0, 0, 1, 1, 0, 1, 0, 1, 1, 0, 1, 1],
+        colorAt: 0.3,
+        hold: 0.2,
+        inspect: 0.5,
+      },
+    },
+  };
+  function editor() {
+    const access = vi.fn(
+      async (_id: number, _source: unknown, _input: unknown, active: () => boolean) =>
+        active() ? new Uint8Array([2]) : null
+    );
+    const f = setup({
+      motionAccess: access,
+      motionSource: (record, pageId) =>
+        record.approvedPermissions.includes('storage.self') && pageId === page.pageId
+          ? source
+          : undefined,
+    });
+    f.record.approvedPermissions.push('storage.self');
+    f.record.manifest.permissions.push('storage.self');
+    return { ...f, access };
+  }
+
+  it('requires the current main page, enabled node and exact sample', async () => {
+    const { sessions, host, worker, detachedHost, access, record } = editor();
+    const id = await sessions.mountPage(host, page);
+    const read = { action: 'read' } as const;
+    await expect(sessions.motionProject(host, id, 4, read)).rejects.toThrow();
+    await sessions.frame(worker, snapshot(id, 1, canvas));
+    await sessions.send(host, { type: 'ack', sessionId: id, revision: 1 });
+    await expect(sessions.motionProject(host, id, 4, read)).resolves.toEqual(new Uint8Array([2]));
+    const active = access.mock.calls[0][3];
+    expect(active()).toBe(true);
+    for (const endpoint of [worker, detachedHost])
+      await expect(sessions.motionProject(endpoint, id, 4, read)).rejects.toThrow();
+    await expect(sessions.motionProject(host, id, 7, read)).rejects.toThrow();
+    await expect(
+      sessions.motionProject(host, id, 4, { action: 'sample', id: 'sun', type: 'video' })
+    ).rejects.toThrow();
+    await expect(
+      sessions.motionProject(host, id, 4, { action: 'sample', id: 'other', type: 'image' })
+    ).rejects.toThrow();
+    await sessions.motionProject(host, id, 4, { action: 'sample', id: 'sun', type: 'image' });
+    await sessions.send(host, {
+      type: 'visibility',
+      sessionId: id,
+      visible: true,
+      interactive: false,
+    });
+    await expect(
+      sessions.motionProject(host, id, 4, { action: 'save', bytes: new Uint8Array([5]) })
+    ).rejects.toThrow();
+    await expect(
+      sessions.motionProject(host, id, 4, {
+        action: 'export',
+        bytes: new Uint8Array([5]),
+        name: 'out.png',
+      })
+    ).rejects.toThrow();
+    await sessions.send(host, {
+      type: 'visibility',
+      sessionId: id,
+      visible: false,
+      interactive: false,
+    });
+    expect(active()).toBe(false);
+    await expect(sessions.motionProject(host, id, 4, read)).rejects.toThrow();
+    await sessions.send(host, {
+      type: 'visibility',
+      sessionId: id,
+      visible: true,
+      interactive: true,
+    });
+    await sessions.frame(
+      worker,
+      snapshot(id, 2, { ...canvas, props: { ...canvas.props, disabled: true } })
+    );
+    await expect(sessions.motionProject(host, id, 4, read)).rejects.toThrow();
+    expect(access).toHaveBeenCalledTimes(2);
+    record.approvedPermissions = ['ui.contribute'];
+    expect(active()).toBe(false);
+  });
+
+  it.each(['worker', 'disabled', 'workspace', 'permissions', 'dispose'])(
+    'revokes pending operations on %s',
+    async (reason) => {
+      const { sessions, host, worker, access, state, record } = editor();
+      const id = await sessions.mountPage(host, page);
+      await sessions.frame(worker, snapshot(id, 1, canvas));
+      await sessions.motionProject(host, id, 4, { action: 'save', bytes: new Uint8Array([1]) });
+      const active = access.mock.calls[0][3];
+      expect(active()).toBe(true);
+      if (reason === 'worker') state.worker = endpoint(9);
+      if (reason === 'disabled') record.enabled = false;
+      if (reason === 'workspace') state.workspace = 'different';
+      if (reason === 'permissions') record.approvedPermissions = ['ui.contribute'];
+      if (reason === 'dispose') await sessions.send(host, { type: 'dispose', sessionId: id });
+      expect(active()).toBe(false);
+      await expect(sessions.motionProject(host, id, 4, { action: 'read' })).rejects.toThrow();
+      expect(access).toHaveBeenCalledTimes(1);
+    }
+  );
+  it('does not allow the primitive in home cards or unbound Remote UI pages', async () => {
+    const f = editor();
+    const card = await f.mount();
+    await expect(f.sessions.frame(f.worker, snapshot(card, 1, canvas))).rejects.toThrow();
+    const other = setup();
+    const id = await other.sessions.mountPage(other.host, page);
+    await expect(other.sessions.frame(other.worker, snapshot(id, 1, canvas))).rejects.toThrow();
+    expect(f.access).not.toHaveBeenCalled();
+  });
+});
+
 describe('remote widget sessions', () => {
+  it('passes Knowledge page metadata and revokes through the close callback', async () => {
+    const created = vi.fn();
+    const closed = vi.fn();
+    const f = setup({ onPageSessionCreated: created, onClosed: closed });
+    const id = await f.sessions.mountPage(f.host, {
+      pluginId: 'demo',
+      pageId: 'editor',
+      width: 640,
+      height: 480,
+      knowledgeEditor: {
+        editorSessionToken: '11111111-1111-4111-8111-111111111111',
+        knowledgePageId: 'page-a',
+        assetId: 'asset-a',
+        editorId: 'editor-a',
+        formatId: 'text',
+      },
+    });
+    expect(created).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        remoteSessionId: id,
+        pluginId: 'demo',
+        pageId: 'editor',
+        hostId: f.host.id,
+        workerRuntimeId: f.worker.id,
+        knowledgeEditor: expect.objectContaining({ knowledgePageId: 'page-a' }),
+      })
+    );
+    await f.sessions.send(f.host, { type: 'dispose', sessionId: id });
+    expect(closed).toHaveBeenCalledExactlyOnceWith(
+      id,
+      undefined,
+      expect.objectContaining({ editorSessionToken: '11111111-1111-4111-8111-111111111111' })
+    );
+    f.sessions.dispose();
+    await f.activation.dispose();
+  });
+
+  it('uses the trusted surface, live node and plugin permissions for component actions', async () => {
+    let finish!: () => void;
+    const picker = vi.fn(async (_plugin, _host, _options, authorize) => {
+      await new Promise<void>((resolve) => { finish = resolve; });
+      await authorize();
+      return [{ grantId: 'selection', name: 'file.txt', size: 12 }];
+    });
+    const openLink = vi.fn(async () => {});
+    const f = setup({ openLink, pickFiles: picker });
+    f.record.manifest.permissions.push('navigation.open', 'system.dialog', 'files.read');
+    f.record.approvedPermissions.push('navigation.open', 'system.dialog', 'files.read');
+    const id = await f.mount();
+    await f.sessions.frame(f.worker, snapshot(id, 1, {
+      id: 0, tag: 'main', children: [
+        { id: 1, tag: 'gt-link', props: { href: 'https://example.test' } },
+        { id: 2, tag: 'gt-file-input', props: { accept: '.txt', multiple: true }, events: { 'gt-change': 11 } },
+      ],
+    }));
+    await expect(f.sessions.componentAction(f.detachedHost, id, 1, 'open-link')).rejects.toThrow('DENIED');
+    await expect(f.sessions.componentAction(f.host, id, 1, 'pick-files')).rejects.toThrow('DENIED');
+    await f.sessions.componentAction(f.host, id, 1, 'open-link');
+    expect(openLink).toHaveBeenCalledExactlyOnceWith('https://example.test/');
+    const selected = f.sessions.componentAction(f.host, id, 2, 'pick-files');
+    await vi.waitFor(() => expect(picker).toHaveBeenCalledWith(
+      'demo', f.host.id, { accept: '.txt', multiple: true }, expect.any(Function)
+    ));
+    await f.sessions.send(f.host, { type: 'visibility', sessionId: id, visible: false, interactive: false });
+    finish();
+    await expect(selected).rejects.toThrow('DENIED');
+    f.sessions.dispose();
+    await f.activation.dispose();
+  });
+  it('accepts a trusted standalone plugin window as a Remote UI host', async () => {
+    const f = setup();
+    f.hosts.add(f.detachedHost);
+    const sessionId = await f.sessions.mount(f.detachedHost, { ...input, instanceId: 'detached' });
+    await f.sessions.frame(f.worker, snapshot(sessionId));
+    await f.sessions.send(f.detachedHost, { type: 'ack', sessionId, revision: 1 });
+    expect(f.detachedHost.send).toHaveBeenCalledWith(
+      frames,
+      expect.objectContaining({ sessionId })
+    );
+    f.sessions.dispose();
+    await f.activation.dispose();
+  });
+
   it('recovers an interrupted visible surface only with a new binding and a fresh snapshot', async () => {
     const f = setup();
     const id = await f.mount();
@@ -222,10 +465,12 @@ describe('remote widget sessions', () => {
       type: 'mount',
       version: 1,
       theme: 'dark',
+      surfaceMode: 'normal',
       locale: 'en',
       sessionId: a,
       visible: true,
       interactive: true,
+      supportsContextMenu: true,
     });
     await sessions.frame(worker, snapshot(a));
     expect(host.send).toHaveBeenCalledWith(frames, snapshot(a));
@@ -940,7 +1185,7 @@ describe('remote page sessions', () => {
     const { sessions, worker, host, workspace, activation, leases, start, stop } = await pages();
     const spoof = { ...page, instanceId: 'attacker', widgetId: 'clock', colSpan: 1, rowSpan: 1 };
     const a = await sessions.mountPage(host, spoof);
-    const b = await sessions.mountPage(host, page);
+    const b = await sessions.mountPage(host, { ...page, pageTarget: 'source:entry' });
     expect(start).toHaveBeenCalledWith('demo', 'onPage:main', expect.any(AbortSignal));
     const [first, second] = worker.send.mock.calls.map((call) => call[1]);
     expect(first).toMatchObject({
@@ -955,6 +1200,8 @@ describe('remote page sessions', () => {
     });
     expect(first.instanceId).not.toBe('attacker');
     expect(first.instanceId).not.toBe(second.instanceId);
+    expect(first.pageTarget).toBeUndefined();
+    expect(second.pageTarget).toBe('source:entry');
     expect(a).not.toBe(b);
     expect(leases()).toBe(2);
     await sessions.frame(

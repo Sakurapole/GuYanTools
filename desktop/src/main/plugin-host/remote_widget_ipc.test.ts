@@ -6,6 +6,8 @@ import { PluginQuotaService } from './quota';
 import type { InstalledPluginRecord } from '@/contracts/plugin_host';
 
 const handlers = new Map<string, (event: unknown, ...args: unknown[]) => Promise<unknown>>();
+const navigate = vi.fn();
+const resolvePageTarget = vi.fn(() => ({ mode: 'main', routePath: '/plugins/demo/main' }));
 const hostBus = new EventEmitter(),
   workerBus = new EventEmitter();
 const host = {
@@ -19,6 +21,12 @@ const worker = {
   mainFrame: {},
   isDestroyed: () => false,
   send: (name: string, data: unknown) => workerBus.emit(name, data),
+};
+const detachedHost = {
+  id: 3,
+  mainFrame: {},
+  isDestroyed: () => false,
+  send: (name: string, data: unknown) => hostBus.emit(name, {}, data),
 };
 function transport(sender: typeof host) {
   return async (channel: string, ...args: unknown[]) =>
@@ -46,7 +54,14 @@ vi.mock('../app-config/manager', () => ({ appConfigManager: {} }));
 vi.mock('./index', () => ({
   pluginHost: {
     remoteWidgets: sessions,
+    getPageHostWebContents: (id: number) => {
+      if (id === host.id) return host;
+      if (id === detachedHost.id) return detachedHost;
+      throw new Error('PLUGIN_PAGE_HOST_INVALID');
+    },
     getRuntimeContext: (id: number) => (id === worker.id ? context : null),
+    getHostServices: () => ({ navigation: { openRoute: navigate } }),
+    resolvePluginPageTarget: resolvePageTarget,
   },
 }));
 let hostApi: RemoteHostApi;
@@ -58,6 +73,7 @@ const context = {
 };
 const sessions = new RemoteWidgetSessions({
   host: () => host,
+  hosts: () => [detachedHost],
   worker: () => worker,
   workspaceKey: () => 'workspace',
   workspace: { requireActive: vi.fn(), requireWidgetOwner: vi.fn() },
@@ -84,7 +100,7 @@ const sessions = new RemoteWidgetSessions({
         },
       },
     }) as InstalledPluginRecord,
-  appearance: () => ({ theme: 'light', locale: 'en' }),
+  appearance: () => ({ theme: 'light', surfaceMode: 'normal', locale: 'en' }),
   activation: { acquire: async () => vi.fn<() => void>() },
   quota: new PluginQuotaService(),
   audit: { record: vi.fn() },
@@ -102,6 +118,10 @@ it('connects the shell preload and SDK through registered IPC with a trusted top
       workerBus.on(channel, callback);
       return () => workerBus.off(channel, callback);
     });
+    await api.navigation.openPage('main', 'source:a&other=1');
+    expect(resolvePageTarget).toHaveBeenCalledWith('demo', 'main', 'main');
+    expect(navigate).toHaveBeenCalledWith('/plugins/runtime/demo/main?pluginTarget=source%3Aa%26other%3D1');
+    await expect(api.navigation.openPage('main', 'x'.repeat(257))).rejects.toThrow();
     const messages = vi.fn(),
       frames = vi.fn();
     const stopWorker = api.remoteUI.onMessage(messages),
@@ -116,8 +136,13 @@ it('connects the shell preload and SDK through registered IPC with a trusted top
       rowSpan: 1,
     };
     await expect(transport(worker)('plugin-host:remote-ui:mount', input)).rejects.toThrow(
-      'PLUGIN_HOST_ONLY'
+      'PLUGIN_PAGE_HOST_INVALID'
     );
+    const detachedSessionId = await handlers.get('plugin-host:remote-ui:mount')!(
+      { sender: detachedHost, senderFrame: detachedHost.mainFrame },
+      input
+    );
+    expect(detachedSessionId).toEqual(expect.any(String));
     expect(() =>
       handlers.get('plugin-host:remote-ui:mount')!({ sender: host, senderFrame: {} }, input)
     ).toThrow('REMOTE_FRAME_DENIED');
