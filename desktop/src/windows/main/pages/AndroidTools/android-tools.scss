@@ -854,7 +854,7 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
+@container style(--gt-motion-preference: reduce) {
   .android-device-row {
     transition: none;
   }

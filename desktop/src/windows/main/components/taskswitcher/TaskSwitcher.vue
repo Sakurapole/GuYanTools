@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router';
 import type { BackgroundConfirmPayload } from '@/contracts/background';
 import { resolveThemeBackground, withThemeBackground } from '@/contracts/background';
+import { isAppMotionReduced } from '@/windows/app_motion';
 import { useContextMenu, type ContextMenuItem } from '@/windows/main/composables/useContextMenu';
 import IconRenderer from '@/windows/main/components/ui/IconRenderer.vue';
 import UiIconButton from '@/windows/main/components/ui/UiIconButton.vue';
@@ -275,7 +276,10 @@ function scheduleStageManagerActiveScroll() {
         scrollTop: viewport.scrollTop,
       });
       if (nextScrollTop !== viewport.scrollTop) {
-        void stageManagerScrollbarRef.value?.scrollTo({ top: nextScrollTop, behavior: 'smooth' });
+        void stageManagerScrollbarRef.value?.scrollTo({
+          top: nextScrollTop,
+          behavior: isAppMotionReduced() ? 'instant' : 'smooth',
+        });
       }
     });
   });
@@ -292,7 +296,7 @@ function captureTaskCardRects(): Map<string, DOMRect> {
 }
 
 function animateTaskCardMoves(previousRects: Map<string, DOMRect>) {
-  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+  if (isAppMotionReduced()) {
     modeSwitching.value = false;
     return;
   }

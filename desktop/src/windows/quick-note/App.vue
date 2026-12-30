@@ -135,10 +135,15 @@ onBeforeUnmount(() => {
 
 function applyTheme(config: AppConfig) {
   appConfig.value = config;
+  const surfaceClass = `surface-${config.appearance.surfaceMode}`;
   document.documentElement.classList.toggle('dark', config.appearance.theme === 'dark');
   document.documentElement.classList.toggle('light', config.appearance.theme !== 'dark');
+  document.documentElement.classList.remove('surface-normal', 'surface-acrylic');
+  document.documentElement.classList.add(surfaceClass);
   document.body.classList.toggle('dark', config.appearance.theme === 'dark');
   document.body.classList.toggle('light', config.appearance.theme !== 'dark');
+  document.body.classList.remove('surface-normal', 'surface-acrylic');
+  document.body.classList.add(surfaceClass);
 }
 
 async function applyInitialTheme() {
@@ -654,7 +659,7 @@ function closeWindow() {
     <Teleport to="body">
       <div
         v-if="contextMenu.visible"
-        class="quick-note-context-menu"
+        class="quick-note-context-menu ui-acrylic-surface"
         :style="{ left: `${contextMenu.x}px`, top: `${contextMenu.y}px` }"
         @contextmenu.prevent
       >
@@ -965,7 +970,6 @@ function closeWindow() {
   padding: 5px;
   border: 1px solid var(--ui-border-subtle);
   border-radius: 8px;
-  background: var(--ui-surface-panel);
   box-shadow: 0 12px 28px rgba(15, 23, 42, 0.22);
 }
 
@@ -990,7 +994,7 @@ function closeWindow() {
   background: var(--ui-hover-bg);
 }
 
-@media (prefers-reduced-motion: reduce) {
+@container style(--gt-motion-preference: reduce) {
   .quick-note-context-menu {
     transition: none;
   }

@@ -26,7 +26,8 @@ beforeEach(() => {
   source.setAttribute('data-task-switcher-particle-source', '');
   document.body.append(source);
   vi.stubGlobal('requestAnimationFrame', frame);
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+  const canvas: { getContext(id: '2d'): CanvasRenderingContext2D | null } = HTMLCanvasElement.prototype;
+  vi.spyOn(canvas, 'getContext').mockReturnValue({
     save() {},
     setTransform() {},
     clearRect() {},

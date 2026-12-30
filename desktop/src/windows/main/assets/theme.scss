@@ -589,6 +589,136 @@
   --ui-dialog-footer-border: var(--ui-border-accent-soft);
 }
 
+.light,
+.dark {
+  --ui-acrylic-filter: none;
+  --ui-acrylic-inset: var(--ui-surface-panel-muted);
+  --gt-dialog-header-background: var(--ui-surface-panel-muted);
+  --gt-dialog-footer-background: var(--ui-surface-panel-muted);
+  --gt-range-track-background: var(--ui-border-subtle);
+  --gt-range-fill-background: var(--primary-color);
+  --gt-range-thumb-background: var(--primary-color);
+  --gt-range-thumb-border-color: var(--ui-surface-panel);
+  --gt-switch-background: var(--ui-border-subtle);
+  --gt-switch-thumb-background: var(--ui-surface-panel);
+  --ui-topbar-control-bg: var(--theme-surface);
+  --ui-topbar-control-hover-bg: var(--theme-surface-muted);
+}
+
+.surface-acrylic {
+  --background-color: transparent;
+  --gt-color-background: transparent;
+  --ui-acrylic-canvas:
+    radial-gradient(72% 62% at 8% 0%, color-mix(in srgb, var(--primary-color) 12%, transparent), transparent 72%),
+    radial-gradient(58% 48% at 94% 18%, color-mix(in srgb, #a78bfa 8%, transparent), transparent 74%);
+  --ui-surface-base: color-mix(in srgb, var(--theme-surface) 18%, transparent);
+  --ui-surface-base-muted: color-mix(in srgb, var(--theme-surface-muted) 14%, transparent);
+  --ui-surface-panel: color-mix(in srgb, var(--theme-surface) 28%, transparent);
+  --ui-surface-panel-muted: color-mix(in srgb, var(--theme-surface-muted) 18%, transparent);
+  --gt-color-surface: var(--ui-surface-panel);
+  --gt-color-surface-muted: var(--ui-surface-panel-muted);
+  --ui-surface-glass: color-mix(in srgb, var(--theme-surface) 32%, transparent);
+  --ui-surface-glass-strong: color-mix(in srgb, var(--theme-surface) 48%, transparent);
+  --ui-surface-dialog: color-mix(in srgb, var(--theme-surface) 44%, transparent);
+  --ui-menu-bg: color-mix(in srgb, var(--theme-surface) 48%, transparent);
+  --ui-topbar-control-bg: color-mix(in srgb, var(--theme-surface) 20%, transparent);
+  --ui-topbar-control-hover-bg: color-mix(in srgb, var(--theme-surface) 34%, transparent);
+  --ui-panel-shadow:
+    0 18px 44px color-mix(in srgb, #0f172a 12%, transparent),
+    inset 0 1px 0 color-mix(in srgb, white 54%, transparent);
+  --ui-panel-shadow-hover:
+    0 22px 56px color-mix(in srgb, #0f172a 16%, transparent),
+    inset 0 1px 0 color-mix(in srgb, white 62%, transparent);
+  --surface-color: var(--ui-surface-panel);
+  --card-bg: var(--ui-surface-panel);
+  --sidebar-bg-color: var(--ui-surface-panel);
+  --topbar-bg-color: var(--ui-surface-panel);
+  --ui-select-dropdown-bg: var(--ui-menu-bg);
+  --modal-bg-color: var(--ui-surface-dialog);
+  --ui-input-bg: color-mix(in srgb, var(--theme-surface) 34%, transparent);
+  --ui-select-bg: color-mix(in srgb, var(--theme-surface) 34%, transparent);
+  --ui-checkbox-bg: color-mix(in srgb, var(--theme-surface) 38%, transparent);
+  --ui-tabs-segmented-bg: color-mix(in srgb, var(--theme-surface-muted) 24%, transparent);
+  --ui-button-secondary-bg: color-mix(in srgb, var(--primary-color) 12%, transparent);
+  --ui-button-secondary-hover-bg: color-mix(in srgb, var(--primary-color) 20%, transparent);
+  --ui-button-secondary-border: color-mix(in srgb, var(--ui-border-accent) 58%, var(--ui-border-subtle));
+  --ui-button-secondary-hover-border: var(--ui-border-accent);
+  --ui-button-secondary-shadow: 0 6px 18px color-mix(in srgb, #0f172a 12%, transparent);
+  --ui-button-primary-bg: color-mix(in srgb, var(--primary-color) 78%, transparent);
+  --ui-button-primary-hover-bg: color-mix(in srgb, var(--primary-color) 90%, transparent);
+  --ui-button-primary-border: color-mix(in srgb, var(--primary-color) 54%, var(--ui-border-accent));
+  --ui-icon-button-secondary-bg: color-mix(in srgb, var(--primary-color) 12%, transparent);
+  --ui-icon-button-secondary-hover-bg: color-mix(in srgb, var(--primary-color) 20%, transparent);
+  --ui-icon-button-secondary-border: color-mix(in srgb, var(--ui-border-accent) 58%, var(--ui-border-subtle));
+  --ui-icon-button-secondary-hover-border: var(--ui-border-accent);
+  --gt-dialog-header-background: var(--ui-acrylic-inset);
+  --gt-dialog-footer-background: var(--ui-acrylic-inset);
+  --gt-range-track-background: color-mix(in srgb, var(--ui-border-accent) 46%, transparent);
+  --gt-range-fill-background: color-mix(in srgb, var(--primary-color) 72%, transparent);
+  --gt-range-thumb-background: var(--primary-color);
+  --gt-range-thumb-border-color: var(--ui-surface-panel);
+  --gt-switch-background: color-mix(in srgb, var(--ui-border-accent) 50%, transparent);
+  --gt-switch-thumb-background: color-mix(in srgb, var(--ui-surface-panel) 88%, transparent);
+  --ui-acrylic-filter: blur(16px) saturate(var(--ui-acrylic-saturation, 1.6));
+  --ui-acrylic-inset: color-mix(in srgb, var(--ui-surface-panel-muted) 28%, transparent);
+}
+
+.dark.surface-acrylic {
+  --ui-acrylic-saturation: 1.12;
+  --ui-acrylic-canvas:
+    radial-gradient(72% 62% at 8% 0%, color-mix(in srgb, var(--primary-color) 5%, transparent), transparent 72%),
+    radial-gradient(58% 48% at 94% 18%, color-mix(in srgb, #a78bfa 3%, transparent), transparent 74%);
+  --ui-surface-panel: color-mix(in srgb, var(--theme-surface) 52%, transparent);
+  --ui-surface-panel-muted: color-mix(in srgb, var(--theme-surface-muted) 42%, transparent);
+  --ui-surface-glass: color-mix(in srgb, var(--theme-surface) 54%, transparent);
+  --ui-surface-glass-strong: color-mix(in srgb, var(--theme-surface) 72%, transparent);
+  --ui-surface-dialog: color-mix(in srgb, var(--theme-surface) 82%, transparent);
+  --ui-menu-bg: var(--ui-surface-dialog);
+  --ui-panel-shadow:
+    0 18px 44px rgb(0 0 0 / 24%),
+    inset 0 1px 0 rgb(255 255 255 / 7%);
+  --ui-panel-shadow-hover:
+    0 22px 56px rgb(0 0 0 / 32%),
+    inset 0 1px 0 rgb(255 255 255 / 11%);
+}
+
+.surface-normal {
+  --background-color: var(--theme-surface-page);
+  --gt-color-background: var(--background-color);
+  --ui-surface-dialog: var(--ui-surface-panel);
+  --ui-menu-bg: var(--theme-surface);
+  --ui-select-dropdown-bg: var(--theme-surface);
+  --modal-bg-color: var(--theme-surface);
+  --ui-input-bg: var(--theme-surface);
+  --ui-select-bg: var(--theme-surface);
+  --ui-checkbox-bg: var(--theme-surface);
+  --surface-color: var(--theme-surface);
+  --card-bg: var(--theme-surface);
+  --sidebar-bg-color: var(--theme-surface);
+  --topbar-bg-color: var(--theme-surface);
+  --ui-acrylic-filter: none;
+  --ui-acrylic-inset: var(--ui-surface-panel-muted);
+}
+
+@supports not (backdrop-filter: blur(1px)) {
+  .surface-acrylic {
+    --ui-acrylic-filter: none;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .surface-acrylic {
+    --ui-acrylic-filter: none;
+  }
+}
+
+.ui-acrylic-surface,
+.ui-glass-surface {
+  background: var(--ui-surface-dialog);
+  backdrop-filter: var(--ui-acrylic-filter);
+  -webkit-backdrop-filter: var(--ui-acrylic-filter);
+}
+
 /** Animated Theme Toggle */
 ::view-transition-old(root),
 ::view-transition-new(root) {
@@ -613,6 +743,8 @@
 }
 
 .theme-transitioning {
+  --ui-menu-bg: var(--ui-surface-panel);
+  --ui-acrylic-filter: none;
   --ui-backdrop-blur-sm: none;
   --ui-backdrop-blur-md: none;
   --ui-backdrop-blur-lg: none;

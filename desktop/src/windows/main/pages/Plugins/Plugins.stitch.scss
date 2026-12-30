@@ -1171,7 +1171,7 @@
   min-width: 0;
   padding: 16px 20px;
   border-bottom: 1px solid var(--ui-border-subtle);
-  background: var(--ui-surface-panel-muted);
+  background: var(--ui-acrylic-inset);
 }
 
 .drawer-heading {
@@ -1207,7 +1207,7 @@
   gap: 12px;
   padding: 16px 20px 14px;
   border-bottom: 1px solid var(--ui-border-subtle);
-  background: var(--ui-surface-panel-muted);
+  background: var(--ui-acrylic-inset);
 }
 
 .plugin-inspector__identity {
@@ -1545,7 +1545,7 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
+@container style(--gt-motion-preference: reduce) {
   .installed-card,
   .marketplace-card,
   .plugin-metric,

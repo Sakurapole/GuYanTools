@@ -1,4 +1,5 @@
 import { ref, onMounted, onUnmounted, type Ref } from 'vue';
+import { isAppMotionReduced, watchAppMotion } from '@/windows/app_motion';
 
 export interface PerspectiveTiltOptions {
   /** Maximum tilt angle in degrees (default: 6) */
@@ -16,7 +17,7 @@ export interface PerspectiveTiltOptions {
  * to any element. Tracks mouse position and applies
  * rotateX/Y transforms for a tactile parallax response.
  *
- * Respects prefers-reduced-motion media query.
+ * Respects the app's motion preference.
  *
  * Usage:
  *   const { tiltRef, tiltStyle } = usePerspectiveTilt({ maxTilt: 5 });
@@ -29,10 +30,10 @@ export function usePerspectiveTilt(options: PerspectiveTiltOptions = {}) {
   const tiltStyle = ref<Record<string, string>>({});
 
   let rafId: number | null = null;
-  let prefersReducedMotion = false;
+  let stopWatchingMotion: (() => void) | undefined;
 
   function updateTilt(e: MouseEvent) {
-    if (!enabled || prefersReducedMotion || !tiltRef.value) return;
+    if (!enabled || isAppMotionReduced() || !tiltRef.value) return;
 
     const el = tiltRef.value;
     const rect = el.getBoundingClientRect();
@@ -62,23 +63,27 @@ export function usePerspectiveTilt(options: PerspectiveTiltOptions = {}) {
       rafId = null;
     }
 
-    tiltStyle.value = {
-      transform: `perspective(${perspective}px) rotateX(0deg) rotateY(0deg)`,
-      transition: `transform ${resetDuration}ms cubic-bezier(0.32, 0.72, 0, 1)`,
-    };
+    tiltStyle.value = isAppMotionReduced()
+      ? {}
+      : {
+          transform: `perspective(${perspective}px) rotateX(0deg) rotateY(0deg)`,
+          transition: `transform ${resetDuration}ms cubic-bezier(0.32, 0.72, 0, 1)`,
+        };
   }
 
   onMounted(() => {
-    prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
     const el = tiltRef.value;
-    if (!el || prefersReducedMotion) return;
+    if (!el || !enabled) return;
 
+    stopWatchingMotion = watchAppMotion((reduced) => {
+      if (reduced) resetTilt();
+    });
     el.addEventListener('mousemove', updateTilt, { passive: true });
     el.addEventListener('mouseleave', resetTilt, { passive: true });
   });
 
   onUnmounted(() => {
+    stopWatchingMotion?.();
     const el = tiltRef.value;
     if (!el) return;
 

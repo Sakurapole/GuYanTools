@@ -187,17 +187,16 @@
   transform: translateX(-100%);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  :root {
-    --ui-motion-duration-instant: 1ms;
-    --ui-motion-duration-fast: 1ms;
-    --ui-motion-duration-base: 1ms;
-    --ui-motion-duration-slow: 1ms;
-    --ui-motion-distance-sm: 0px;
-    --ui-motion-distance-md: 0px;
-    --ui-motion-distance-lg: 0px;
-  }
+:root[data-app-motion='reduce'] {
+  --ui-motion-duration-instant: 1ms;
+  --ui-motion-duration-fast: 1ms;
+  --ui-motion-duration-base: 1ms;
+  --ui-motion-duration-slow: 1ms;
+  --ui-motion-distance-sm: 0px;
+  --ui-motion-distance-md: 0px;
+  --ui-motion-distance-lg: 0px;
 
+  &,
   *,
   *::before,
   *::after {

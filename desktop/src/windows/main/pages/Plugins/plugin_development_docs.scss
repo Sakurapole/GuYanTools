@@ -1616,7 +1616,7 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
+@container style(--gt-motion-preference: reduce) {
   .plugin-docs__search::part(base),
   .plugin-docs__doc-chevron,
   .plugin-docs__progress-bar,

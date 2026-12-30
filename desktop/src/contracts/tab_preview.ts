@@ -1,6 +1,8 @@
+import type { AppTheme } from './app_config';
+
 export interface TabPreviewApi {
-  /** 捕获当前窗口为 JPEG data URL（缩略图），供底部栏 Tab 预览使用。 */
-  captureWindow: () => Promise<string | null>;
+  /** 捕获页面切换器用的 JPEG 缩略图。亚克力模式传入当前主题，以合成透明区域。 */
+  captureWindow: (acrylicTheme?: AppTheme) => Promise<string | null>;
 }
 
 declare global {

@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import type { CSSProperties } from 'vue';
 import type { HostOverlayState, HostOverlayTaskSnapshot } from '@/contracts/host_overlay';
+import { watchAppMotion } from '@/windows/app_motion';
 import TaskManagerPanel from './components/TaskManagerPanel.vue';
 import TaskSwitcher from './components/taskswitcher/TaskSwitcher.vue';
 import TaskSwitcherParticleCanvas from './components/taskswitcher/TaskSwitcherParticleCanvas.vue';
@@ -30,7 +31,7 @@ const removeStateListener = ref<(() => void) | null>(null);
 const panelStyle = ref<CSSProperties>({});
 const menuPosition = ref({ x: 0, y: 0 });
 
-let motionMediaQuery: MediaQueryList | null = null;
+let stopWatchingMotion: (() => void) | undefined;
 
 const isTaskSwitcherOverlay = computed(() => overlayState.value?.kind === 'task-switcher');
 const particlePhase = computed<TaskSwitcherParticlePhase>(() => {
@@ -43,10 +44,6 @@ const overlayTransitionName = computed(() =>
 const overlayTransitionDuration = computed(() =>
   getHostOverlayTransitionDuration(overlayState.value?.kind, prefersReducedMotion.value)
 );
-
-function syncReducedMotionPreference(event?: MediaQueryListEvent) {
-  prefersReducedMotion.value = event ? event.matches : Boolean(motionMediaQuery?.matches);
-}
 
 function applyState(state: HostOverlayState | null) {
   if (!state) {
@@ -95,9 +92,9 @@ async function handleTaskSwitcherAction(
 }
 
 onMounted(async () => {
-  motionMediaQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)') ?? null;
-  syncReducedMotionPreference();
-  motionMediaQuery?.addEventListener?.('change', syncReducedMotionPreference);
+  stopWatchingMotion = watchAppMotion((reduced) => {
+    prefersReducedMotion.value = reduced;
+  });
 
   removeStateListener.value = window.hostOverlayApi?.onState(applyState) ?? null;
   const initial = await window.hostOverlayApi?.ready();
@@ -105,7 +102,7 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
-  motionMediaQuery?.removeEventListener?.('change', syncReducedMotionPreference);
+  stopWatchingMotion?.();
   removeStateListener.value?.();
 });
 </script>
@@ -213,7 +210,7 @@ body,
   opacity: 1;
 }
 
-@media (prefers-reduced-motion: reduce) {
+@container style(--gt-motion-preference: reduce) {
   .host-overlay-fade-enter-active,
   .host-overlay-fade-leave-active {
     transition-duration: 0.01ms;

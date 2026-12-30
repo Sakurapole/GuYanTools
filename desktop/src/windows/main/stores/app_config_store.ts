@@ -44,8 +44,8 @@ export const useAppConfigStore = defineStore('app-config', () => {
     }
 
     const root = document.documentElement;
-    root.classList.remove('light', 'dark');
-    root.classList.add(nextConfig.appearance.theme);
+    root.classList.remove('light', 'dark', 'surface-normal', 'surface-acrylic');
+    root.classList.add(nextConfig.appearance.theme, `surface-${nextConfig.appearance.surfaceMode}`);
     root.style.fontSize = `${nextConfig.appearance.baseFontSize}px`;
     root.style.setProperty(
       '--app-font-family',
@@ -55,6 +55,13 @@ export const useAppConfigStore = defineStore('app-config', () => {
       '--app-code-font-family',
       buildCodeFontFamilyValue(nextConfig.appearance.codeFontFamily)
     );
+    const acrylicTintOpacity =
+      nextConfig.appearance.surfaceMode === 'acrylic'
+        ? nextConfig.appearance.theme === 'dark'
+          ? Math.min(0.86, 0.46 + nextConfig.appearance.windowOpacity * 0.4)
+          : Math.min(0.14, 0.03 + nextConfig.appearance.windowOpacity * 0.11)
+        : 0;
+    root.style.setProperty('--ui-acrylic-tint-opacity', acrylicTintOpacity.toFixed(2));
     applyLanguage?.(nextConfig.appearance.language);
   }
 

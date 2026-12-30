@@ -1,5 +1,6 @@
 import type { AppConfigPatch, AppTheme } from '@/contracts/app_config';
 import { computed } from 'vue';
+import { isAppMotionReduced } from '@/windows/app_motion';
 import { useAppConfigStore } from '../stores/app_config_store';
 
 type Theme = AppTheme;
@@ -102,7 +103,7 @@ export const useTheme = () => {
     const willDark = newTheme === 'dark';
     themeTransitionActive = true;
 
-    if (typeof document.startViewTransition !== 'function') {
+    if (isAppMotionReduced() || typeof document.startViewTransition !== 'function') {
       guardThemeRender();
       void setTheme(newTheme, false);
       return;

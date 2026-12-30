@@ -1,14 +1,15 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { TabPreviewApi } from '@/contracts/tab_preview';
 
 const image = 'data:image/jpeg;base64,preview';
 let snapshots: typeof import('./useTabSnapshot');
-let captureWindow = vi.fn<() => Promise<string | null>>();
+let captureWindow = vi.fn<TabPreviewApi['captureWindow']>();
 
 beforeEach(async () => {
   vi.resetModules();
   vi.useFakeTimers();
-  captureWindow = vi.fn<() => Promise<string | null>>().mockResolvedValue(image);
+  captureWindow = vi.fn<TabPreviewApi['captureWindow']>().mockResolvedValue(image);
   vi.stubGlobal('tabPreviewApi', { captureWindow });
   vi.stubGlobal('requestIdleCallback', (callback: IdleRequestCallback) => {
     return window.setTimeout(() => callback({ didTimeout: true, timeRemaining: () => 0 }), 0);
@@ -17,7 +18,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
-  document.documentElement.classList.remove('app-rendering-busy');
+  document.documentElement.classList.remove('app-rendering-busy', 'dark', 'surface-acrylic');
   document.body.replaceChildren();
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -67,5 +68,25 @@ describe('tab preview capture', () => {
     await vi.advanceTimersByTimeAsync(1500);
     expect(snapshots.getSnapshot(tabUrl)).toBe(image);
     expect(snapshots.getSnapshot('/webview?url=https%3A%2F%2Fexample.org')).toBeNull();
+  });
+
+  it('clears cached thumbnails and rejects a pending capture after an appearance change', async () => {
+    document.documentElement.classList.add('surface-acrylic', 'dark');
+    await snapshots.captureMissingPageSnapshot('/home', () => true);
+    expect(captureWindow).toHaveBeenLastCalledWith('dark');
+    expect(snapshots.getSnapshotsForOverlay()).toEqual({ '/home': image });
+
+    let finish!: (value: string) => void;
+    captureWindow.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+    const pending = snapshots.captureMissingPageSnapshot('/terminal', () => true);
+    document.documentElement.classList.remove('dark');
+    snapshots.invalidatePageSnapshots();
+    finish(image);
+    await pending;
+    expect(snapshots.getSnapshotsForOverlay()).toEqual({});
+
+    await snapshots.captureMissingPageSnapshot('/terminal', () => true);
+    expect(captureWindow).toHaveBeenLastCalledWith('light');
+    expect(snapshots.getSnapshotsForOverlay()).toEqual({ '/terminal': image });
   });
 });

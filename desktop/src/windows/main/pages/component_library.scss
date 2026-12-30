@@ -1502,7 +1502,7 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
+@container style(--gt-motion-preference: reduce) {
   .component-library__search::part(base),
   .component-library__event-indicator,
   .component-library__api-table tbody tr {

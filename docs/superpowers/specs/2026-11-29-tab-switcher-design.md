@@ -74,7 +74,7 @@ The top bar adds a task-switcher trigger near its existing right-side actions. T
 1. `App.vue` and route synchronization continue to update `barStore` and snapshot scheduling.
 2. The top bar opens `TaskSwitcher`.
 3. `TaskSwitcher` derives open tabs and entry pages from `barStore`.
-4. Each preview displays the current cached snapshot or an icon placeholder.
+4. Each preview displays a cached snapshot from the current theme and surface mode or an icon placeholder. Acrylic captures are composited over the active theme's window background before JPEG encoding. A theme or surface change clears the previews, and pages get fresh thumbnails as they are visited.
 5. Selecting a preview invokes `activateTabByUrl()` and closes the switcher.
 6. Selecting an entry page invokes the same activation path.
 7. Closing a closable tab invokes `closeTab()` and keeps the overlay open unless the selected tab was removed and the store chooses a fallback.

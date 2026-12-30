@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { isAppMotionReduced, watchAppMotion } from '@/windows/app_motion';
 import type { TaskSwitcherMode } from './task_switcher_mode';
 import {
   getTaskSwitcherVortexFocus,
@@ -47,9 +48,7 @@ function setContentSourcesHidden(hidden: boolean) {
   });
 }
 
-function isReducedMotionPreferred(): boolean {
-  return Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
-}
+let stopWatchingMotion: (() => void) | undefined;
 
 function stopLoop(clear = false) {
   if (rafId) {
@@ -160,7 +159,7 @@ function tick(now: number) {
 async function startPhase(nextPhase: TaskSwitcherParticlePhase) {
   const requestId = ++phaseRequestId;
   stopLoop(false);
-  if (nextPhase === 'idle' || nextPhase === 'entering' || isReducedMotionPreferred()) {
+  if (nextPhase === 'idle' || nextPhase === 'entering' || isAppMotionReduced()) {
     activePhase = 'idle';
     contentParticles = [];
     setContentSourcesHidden(false);
@@ -208,6 +207,9 @@ function handleResize() {
 }
 
 onMounted(() => {
+  stopWatchingMotion = watchAppMotion((reduced) => {
+    if (reduced) void startPhase('idle');
+  });
   window.addEventListener('resize', handleResize);
   if (props.phase !== 'idle') {
     void startPhase(props.phase);
@@ -224,6 +226,7 @@ watch(
 );
 
 onBeforeUnmount(() => {
+  stopWatchingMotion?.();
   phaseRequestId += 1;
   setContentSourcesHidden(false);
   window.removeEventListener('resize', handleResize);

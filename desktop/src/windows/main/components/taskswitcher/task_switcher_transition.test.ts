@@ -42,7 +42,7 @@ describe('task switcher transition state', () => {
     expect(styles).not.toContain('rotateY(-360deg)');
     expect(styles).not.toContain('rotateY(360deg)');
     expect(styles).toContain('.task-switcher__rail-switch-enter-active');
-    expect(styles).toContain('@media (prefers-reduced-motion: reduce)');
+    expect(styles).toContain('@container style(--gt-motion-preference: reduce)');
   });
 
   it('mounts before opening and stays mounted until the closing transition ends', () => {

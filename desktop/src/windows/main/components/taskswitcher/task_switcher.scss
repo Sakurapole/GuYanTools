@@ -1,10 +1,12 @@
+@use '../../assets/cssvars.scss' as *;
+
 .task-switcher {
   display: contents;
 }
 
 .task-switcher__trigger.gt-icon-button,
 .window-btn-group .task-switcher__trigger {
-  width: var(--topbar-height) !important;
+  width: $topbar-height !important;
   height: 100% !important;
   border-radius: 0 !important;
 }
@@ -17,8 +19,8 @@
   flex-direction: column;
   padding: 24px 32px 20px;
   background: color-mix(in srgb, var(--ui-surface-bg) 58%, transparent);
-  backdrop-filter: blur(22px) saturate(1.12);
-  -webkit-backdrop-filter: blur(22px) saturate(1.12);
+  backdrop-filter: var(--ui-acrylic-filter);
+  -webkit-backdrop-filter: var(--ui-acrylic-filter);
   color: var(--ui-text-primary);
   opacity: 0;
   visibility: hidden;
@@ -464,7 +466,8 @@
   border-color: color-mix(in srgb, var(--ui-border-subtle) 70%, transparent);
   border-radius: var(--ui-radius-xs);
   background: color-mix(in srgb, var(--ui-surface-panel) 80%, transparent);
-  backdrop-filter: blur(10px);
+  backdrop-filter: var(--ui-acrylic-filter);
+  -webkit-backdrop-filter: var(--ui-acrylic-filter);
   transform: rotateY(var(--task-rail-tilt)) translateZ(0);
   transform-origin: center top;
   box-shadow:
@@ -572,7 +575,8 @@
   color: var(--ui-text-primary);
   text-align: left;
   cursor: pointer;
-  backdrop-filter: blur(10px);
+  backdrop-filter: var(--ui-acrylic-filter);
+  -webkit-backdrop-filter: var(--ui-acrylic-filter);
   transform: rotateY(var(--task-rail-tilt)) translateZ(var(--task-depth, 0px))
     translateX(var(--task-shift, 0px));
   transform-origin: center top;
@@ -778,7 +782,7 @@
   transform: translate3d(38px, 10px, 0) rotateY(-16deg) rotateZ(-3.2deg) scale(0.88);
 }
 
-@media (prefers-reduced-motion: reduce) {
+@container style(--gt-motion-preference: reduce) {
   .task-switcher__backdrop,
   .task-switcher__surface,
   .task-switcher__rail,

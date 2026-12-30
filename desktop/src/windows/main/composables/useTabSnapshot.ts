@@ -8,6 +8,7 @@ let scheduledSnapshotTimer: number | undefined;
 let scheduledSnapshot: object | undefined;
 let interactionUntil = 0;
 let interactionListenersInstalled = false;
+let appearanceRevision = 0;
 
 const SNAPSHOT_TTL_MS = 30_000;
 const MAX_SNAPSHOT_ENTRIES = 8;
@@ -23,11 +24,13 @@ function snapshotKey(route: string): string {
   return webviewUrl ? `/webview?url=${encodeURIComponent(webviewUrl)}` : path;
 }
 
+function isThemeTransitioning() {
+  return document.documentElement.classList.contains('theme-transitioning');
+}
+
 function isRenderBusy() {
   const root = document.documentElement;
-  return (
-    root.classList.contains('theme-transitioning') || root.classList.contains('app-rendering-busy')
-  );
+  return isThemeTransitioning() || root.classList.contains('app-rendering-busy');
 }
 
 function isSwitcherMounted() {
@@ -68,13 +71,21 @@ function pruneSnapshots() {
 }
 
 function capturePageSnapshot(key: string, isCurrent: IsCurrentPage): Promise<boolean> | undefined {
-  if (!isCurrent() || isSwitcherMounted() || !window.tabPreviewApi) return;
+  if (!isCurrent() || isSwitcherMounted() || isThemeTransitioning() || !window.tabPreviewApi) {
+    return;
+  }
   if (inFlight) return inFlight.key === key ? inFlight.promise : undefined;
 
+  const revision = appearanceRevision;
+  const surface = document.documentElement.classList;
+  const theme = surface.contains('dark') ? 'dark' : 'light';
+  const acrylicTheme = surface.contains('surface-acrylic') ? theme : undefined;
   const promise = window.tabPreviewApi
-    .captureWindow()
+    .captureWindow(acrylicTheme)
     .then((dataUrl) => {
-      if (!dataUrl || !isCurrent() || isSwitcherMounted()) return false;
+      if (!dataUrl || revision !== appearanceRevision || !isCurrent() || isSwitcherMounted()) {
+        return false;
+      }
       snapshots[key] = dataUrl;
       capturedAt.set(key, Date.now());
       pruneSnapshots();
@@ -114,6 +125,12 @@ export async function captureMissingPageSnapshot(route: string, isCurrent: IsCur
 export function cancelScheduledPageSnapshot() {
   window.clearTimeout(scheduledSnapshotTimer);
   scheduledSnapshot = undefined;
+}
+
+export function invalidatePageSnapshots() {
+  appearanceRevision += 1;
+  for (const key of Object.keys(snapshots)) delete snapshots[key];
+  capturedAt.clear();
 }
 
 export function schedulePageSnapshot(route: string, delay: number, isCurrent: IsCurrentPage) {
