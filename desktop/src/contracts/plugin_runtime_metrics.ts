@@ -136,6 +136,11 @@ export interface RuntimeInfrastructureMetrics {
 
 export interface PluginRuntimeMetrics extends RuntimeProcessUsage {
   pluginId: string;
+  displayName?: string;
+  pids?: number[];
+  startedOnStartup?: boolean;
+  nativeState?: import('./native_runtime').NativeRuntimeState;
+  childProcessCount?: number;
   status: PluginRuntimeStatus;
   /** Unix timestamps in milliseconds. */
   sampledAt: number;

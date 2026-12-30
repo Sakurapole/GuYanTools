@@ -1,5 +1,6 @@
 import { app, webContents } from 'electron';
 import type { InstalledPluginRecord, PluginHostRuntimeMetrics } from '@/contracts/plugin_host';
+import type { NativeRuntimeHandleSummary } from '@/contracts/native_runtime';
 import type {
   PluginRuntimeStatus,
   RemoteSessionMetrics,
@@ -13,7 +14,7 @@ import type { PluginActivationSnapshot } from './activation_manager';
 import type { RuntimePool } from './pool/runtime_pool';
 
 type RecordSummary = Pick<InstalledPluginRecord, 'enabled' | 'status' | 'error'> & {
-  manifest: { id: string; version?: string; workerRuntime?: string };
+  manifest: { id: string; displayName?: string; version?: string; workerRuntime?: string };
 };
 type Activation = Pick<PluginActivationSnapshot, 'state'> &
   Partial<PluginActivationSnapshot> & { lastError?: string };
@@ -29,6 +30,11 @@ export interface PluginRuntimeMetricsSource {
   getRemoteSessionCount?: (pluginId: string) => number;
   getRemoteSessions?: (pluginId: string) => RemoteSessionMetrics[];
   getActivation?: (pluginId: string) => Activation | undefined;
+  nativeRuntimes?: readonly NativeRuntimeHandleSummary[];
+  children?: readonly { pluginId: string; pid: number }[];
+  externalUsage?: ReadonlyMap<number, RuntimeProcessUsage>;
+  appMetrics?: readonly Electron.ProcessMetric[];
+  mediaReaderPid?: number;
   /** One logical runtime per item. Old utility inventory had no kind or runtimeId. */
   additionalProcesses?: readonly {
     pluginId: string;
@@ -233,6 +239,19 @@ export function samplePluginRuntimeMetrics(
     else owner.missing = true;
     owners.set(pluginId, owner);
   }
+  const native = new Map(
+    (source.nativeRuntimes ?? [])
+      .filter((runtime) => !['stopped', 'crashed', 'disabled', 'draining'].includes(runtime.state))
+      .map((runtime) => [runtime.pluginId, runtime])
+  );
+  for (const { pluginId, pid } of native.values()) observe(pluginId, pid);
+  const childCounts = new Map<string, Set<number>>();
+  for (const { pluginId, pid } of source.children ?? []) {
+    observe(pluginId, pid, false);
+    const pids = childCounts.get(pluginId) ?? new Set<number>();
+    pids.add(pid);
+    childCounts.set(pluginId, pids);
+  }
   for (const contents of webContents.getAllWebContents()) {
     if (contents.isDestroyed()) continue;
     const pluginId = source.getRuntimeContext(contents.id)?.pluginId;
@@ -268,15 +287,19 @@ export function samplePluginRuntimeMetrics(
   }
   const infrastructurePids = new Set(poolPids);
   if (validPid(source.playbackPid)) infrastructurePids.add(source.playbackPid);
-  const samples = new Map<number, Electron.ProcessMetric>();
+  if (validPid(source.mediaReaderPid)) infrastructurePids.add(source.mediaReaderPid);
+  for (const [pid, users] of processes) if (users.size > 1) infrastructurePids.add(pid);
+  const samples = new Map<number, RuntimeProcessUsage>(source.externalUsage);
   try {
-    for (const metric of app.getAppMetrics()) samples.set(metric.pid, metric);
+    for (const metric of source.appMetrics ?? app.getAppMetrics())
+      samples.set(metric.pid, usage(metric));
   } catch {
     // Lifecycle actions should remain available even when process sampling fails.
   }
   const rows = source.records.map((record): PluginHostRuntimeMetrics => {
     const pluginId = record.manifest.id;
     const owner = owners.get(pluginId);
+    const runtime = native.get(pluginId);
     const activity = source.getActivation?.(pluginId);
     const activePlayback = source.hasActivePlayback?.(pluginId);
     const activation = activity && activationMetrics(activity);
@@ -284,23 +307,33 @@ export function samplePluginRuntimeMetrics(
     const isPooled = pooled.has(pluginId) || !!member || record.manifest.workerRuntime === 'pooled';
     let status: PluginRuntimeStatus;
     if (record.status === 'errored') status = 'error';
+    else if (runtime?.state === 'starting' || runtime?.state === 'handshaking')
+      status = 'activating';
+    else if (runtime) status = 'running';
     else if (!record.enabled || record.status === 'incompatible' || record.status === 'disabled')
       status = 'disabled';
     else if (member?.blocked || member?.recovery?.quarantined) status = 'restricted';
     else if (member?.queue.length && !member.contexts.length) status = 'queued';
     else if (activity?.state === 'failed') status = 'error';
+    else if (owner && (activity?.state === 'registered' || activity?.state === 'suspended'))
+      status = 'running';
     else if (activity?.state === 'registered') status = isPooled ? 'registered' : 'idle';
     else status = activity?.state ?? (owner ? 'running' : 'idle');
     const exclusive: RuntimeProcessUsage[] = [];
     for (const pid of owner?.pids ?? []) {
       if (!infrastructurePids.has(pid) && processes.get(pid)!.size === 1)
-        exclusive.push(usage(samples.get(pid)));
+        exclusive.push(samples.get(pid) ?? {});
     }
     const remoteSessions = source.getRemoteSessions?.(pluginId) ?? [];
     const error = activity?.lastError ?? record.error;
     const processCount = owner?.pids.size ?? 0;
     return {
       pluginId,
+      displayName: record.manifest.displayName ?? pluginId,
+      pids: [...(owner?.pids ?? [])],
+      nativeState: runtime?.state,
+      startedOnStartup: runtime?.startedOnStartup || activity?.lastEvent === 'onStartup',
+      childProcessCount: childCounts.get(pluginId)?.size ?? 0,
       sampledAt,
       status,
       remoteSessionCount: source.getRemoteSessionCount?.(pluginId) ?? remoteSessions.length,
@@ -320,6 +353,8 @@ export function samplePluginRuntimeMetrics(
             )?.[0] ?? 'RUNTIME_ERROR')
           : error,
       canToggleSuspension:
+        !!activity &&
+        !runtime &&
         !member?.blocked &&
         !member?.recovery?.quarantined &&
         member?.recovery?.nextAt === undefined &&
@@ -340,9 +375,9 @@ export function samplePluginRuntimeMetrics(
     const readings = [...infrastructurePids].map((pid) => ({
       pid,
       pooled: poolPids.has(pid),
-      playback: pid === source.playbackPid,
+      playback: pid === source.playbackPid || pid === source.mediaReaderPid,
       pluginCount: [...(processes.get(pid) ?? [])].filter(Boolean).length,
-      ...usage(samples.get(pid)),
+      ...samples.get(pid),
     }));
     rows[0].infrastructure = {
       pool,

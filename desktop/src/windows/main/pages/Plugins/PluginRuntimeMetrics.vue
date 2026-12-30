@@ -226,6 +226,7 @@ watch(
         <UiButton
           v-if="
             metrics &&
+            !metrics.nativeState &&
             (metrics.status === 'running' ||
               metrics.status === 'suspended' ||
               metrics.status === 'registered' ||

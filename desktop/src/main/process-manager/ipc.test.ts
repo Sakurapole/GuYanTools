@@ -37,7 +37,29 @@ function invoke(channel: 'list' | 'kill', pid?: number) {
 }
 
 beforeAll(() => {
-  registerProcessManagerIpcHandlers(pluginLabels);
+  registerProcessManagerIpcHandlers(pluginLabels, {
+    isTaskManager: (id) => id === 77,
+    samplePluginResources: () => ({
+      rows: [
+        {
+          pluginId: 'demo',
+          displayName: 'Demo',
+          status: 'running',
+          pids: [10, 11],
+          lastError: 'sensitive',
+          runtimeCount: 1,
+          processCount: 2,
+          partial: false,
+          sharedProcessCount: 1,
+          remoteSessionCount: 0,
+          remoteSessions: [],
+          sampledAt: 1,
+          canToggleSuspension: false,
+        },
+      ],
+      externalUsage: new Map([[11, { cpuPercent: 0, workingSetKiB: 2400, creationTime: 1 }]]),
+    }),
+  });
   registerProcessManagerIpcHandlers(pluginLabels);
 });
 
@@ -55,6 +77,7 @@ describe('process manager IPC', () => {
       'process-manager:gpu-info',
       'process-manager:kill',
       'process-manager:list',
+      'process-manager:snapshot',
     ]);
     getAppMetrics.mockReturnValue([{ ...metric(11), name: 'Renderer' }]);
     pluginLabels.mockReturnValueOnce(new Map([[11, imageLabel]]));
@@ -89,6 +112,28 @@ describe('process manager IPC', () => {
     expect(pluginLabels).toHaveBeenCalledTimes(1);
     expect(getAppMetrics).toHaveBeenCalledTimes(1);
     expect(getAllWindows).toHaveBeenCalledTimes(1);
+  });
+
+  it('shares one sample with the active task manager only and excludes debug details', async () => {
+    const snapshot = handle.mock.calls.find(([name]) => name === 'process-manager:snapshot')![1];
+    expect(() => snapshot({ sender: { id: 78 } })).toThrow('TASK_MANAGER_ONLY');
+    pluginLabels.mockReturnValue(
+      new Map([
+        [10, imageLabel],
+        [11, '原生插件 · Demo'],
+      ])
+    );
+    getAppMetrics.mockReturnValue([metric(10)]);
+    const result = await snapshot({ sender: { id: 77 } });
+    expect(getAppMetrics).toHaveBeenCalledOnce();
+    expect(result).toMatchObject({
+      processes: [
+        { pid: 10, pluginManaged: true },
+        { pid: 11, memoryWorkingSet: 2400, cpuPercent: 0, pluginManaged: true },
+      ],
+      plugins: [{ displayName: 'Demo', pids: [10, 11] }],
+    });
+    expect(JSON.stringify(result)).not.toContain('sensitive');
   });
 
   it('maps live BrowserWindows by OS PID only for Tab metrics', async () => {

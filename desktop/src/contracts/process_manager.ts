@@ -1,6 +1,31 @@
-/**
- * 进程信息 —— 由 app.getAppMetrics() 转换而来
- */
+import type { PluginRuntimeMetrics } from './plugin_runtime_metrics';
+
+export type PluginResourceRow = Pick<
+  PluginRuntimeMetrics,
+  | 'pluginId'
+  | 'displayName'
+  | 'status'
+  | 'runtimeCount'
+  | 'processCount'
+  | 'pids'
+  | 'sharedProcessCount'
+  | 'partial'
+  | 'cpuPercent'
+  | 'workingSetKiB'
+  | 'privateKiB'
+  | 'nativeState'
+  | 'startedOnStartup'
+  | 'childProcessCount'
+  | 'remoteSessionCount'
+  | 'activePlayback'
+>;
+
+export interface TaskManagerSnapshot {
+  processes: ProcessInfo[];
+  plugins: PluginResourceRow[];
+}
+
+/** Physical processes, including tracked children outside Electron. */
 export interface ProcessInfo {
   /** 操作系统进程 ID */
   pid: number;
@@ -11,11 +36,12 @@ export interface ProcessInfo {
   /** Utility 进程的服务名 */
   serviceName?: string;
   /** CPU 占用百分比 */
-  cpuPercent: number;
+  cpuPercent?: number;
+  pluginManaged?: boolean;
   /** 每秒空闲唤醒次数 */
   cpuIdleWakeups: number;
   /** 工作集内存 (KB) */
-  memoryWorkingSet: number;
+  memoryWorkingSet?: number;
   /** 峰值工作集内存 (KB) */
   memoryPeakWorkingSet: number;
   /** 私有内存 (KB) — Windows */
@@ -47,6 +73,7 @@ export interface GpuInfoSummary {
 }
 
 export interface ProcessManagerApi {
+  getTaskManagerSnapshot: () => Promise<TaskManagerSnapshot>;
   /** 获取所有进程列表 */
   getProcessList: () => Promise<ProcessInfo[]>;
   /** 获取 GPU 信息 */

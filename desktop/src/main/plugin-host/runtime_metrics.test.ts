@@ -81,6 +81,24 @@ describe('samplePluginRuntimeMetrics', () => {
     expect(b).toMatchObject({ remoteSessionCount: 0, runtimeCount: 0, processCount: 0 });
   });
 
+  it('keeps native plugin processes in the plugin row even when Electron cannot sample them', () => {
+    const [a, b] = sample({
+      nativeRuntimes: [{ pluginId: 'a', pid: 88, generation: 4, backend: 'slint', state: 'ready' }],
+    });
+    expect(a).toMatchObject({
+      pluginId: 'a',
+      status: 'running',
+      canToggleSuspension: false,
+      pids: [88],
+      runtimeCount: 1,
+      processCount: 1,
+      cpuPercent: undefined,
+      workingSetKiB: undefined,
+      partial: true,
+    });
+    expect(b).toMatchObject({ runtimeCount: 0, processCount: 0, status: 'idle' });
+  });
+
   it('samples once and counts each owner PID once across pages, cards and workers', () => {
     electron.getAllWebContents.mockReturnValue([
       view(1, 10),
