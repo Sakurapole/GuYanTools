@@ -19,6 +19,9 @@ export component LyricsWindow inherits Window {
     in property <bool> loaded;
     in property <bool> busy;
     in property <bool> dark;
+    in property <bool> requested-acrylic;
+    in property <bool> pending-material;
+    in property <bool> native-acrylic;
     in property <bool> playing;
     callback open-file();
     callback toggle-theme();
@@ -39,8 +42,8 @@ export component LyricsWindow inherits Window {
             return reject;
         }
         Surface {
-            border-radius: 20px;
-            background: UiTheme.surface.with-alpha(0.95);
+            border-radius: root.native-acrylic ? 8px : 20px;
+            background: UiTheme.surface.with-alpha(root.native-acrylic ? (root.dark ? 0.74 : 0.66) : 0.95);
             border-color: UiTheme.text.with-alpha(0.16);
             TouchArea {
                 mouse-cursor: move;

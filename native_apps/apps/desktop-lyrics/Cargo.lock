@@ -1381,6 +1381,7 @@ version = "0.1.0"
 dependencies = [
  "guyantools-app-sdk",
  "guyantools-native-ui-kit-slint",
+ "guyantools-timed-lyrics",
  "i-slint-backend-testing",
  "slint",
  "slint-build",
@@ -1405,6 +1406,7 @@ dependencies = [
  "serde_json",
  "slint",
  "slint-build",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1426,6 +1428,10 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
 ]
+
+[[package]]
+name = "guyantools-timed-lyrics"
+version = "0.1.0"
 
 [[package]]
 name = "guyantools-ui-tokens"

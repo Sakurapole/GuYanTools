@@ -19,6 +19,7 @@ fn playback(title: &str, ms: u64, playing: bool) -> AppEvent {
         artist: "Artist".into(),
         position_ms: ms,
         playing,
+        track: None,
     })
 }
 
@@ -123,8 +124,18 @@ fn sdk_commands_show_without_requesting_a_file_and_disconnect_ends_the_loop() {
     let mut dispatch = |event| handle_event(&ui, &mut session, event).unwrap();
     assert!(dispatch(AppEvent::Theme("dark".into())));
     let surface = ui.global::<UiTheme>().get_surface();
+    assert_eq!(surface.as_argb_encoded(), 0xff172632);
+    assert!(dispatch(AppEvent::SurfaceMode("acrylic".into())));
+    assert!(ui.get_requested_acrylic() && ui.get_pending_material());
     assert!(dispatch(AppEvent::Theme("light".into())));
     assert_ne!(surface, ui.global::<UiTheme>().get_surface());
+    assert_eq!(
+        ui.global::<UiTheme>()
+            .get_primary_action_text()
+            .as_argb_encoded(),
+        0xff203746
+    );
+    assert!(ui.get_requested_acrylic());
     assert!(dispatch(AppEvent::Window(WindowAction::Hide)));
     assert!(!ui.window().is_visible());
     assert!(dispatch(AppEvent::Command {
@@ -137,6 +148,8 @@ fn sdk_commands_show_without_requesting_a_file_and_disconnect_ends_the_loop() {
         payload: Default::default()
     }));
     assert!(ui.window().is_visible());
+    assert!(dispatch(AppEvent::SurfaceMode("normal".into())));
+    assert!(!ui.get_requested_acrylic());
     assert!(!dispatch(AppEvent::Window(WindowAction::Close)));
     assert!(!dispatch(AppEvent::Disconnected));
 }

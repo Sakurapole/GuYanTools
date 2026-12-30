@@ -1,11 +1,11 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod files;
-mod lyrics;
+use guyantools_timed_lyrics as lyrics;
 mod session;
 
 use guyantools_app_sdk::{AppEvent, GuyanApp, WindowAction};
-use guyantools_native_ui_kit_slint::{apply_ui_theme, ThemeMode};
+use guyantools_native_ui_kit_slint::{apply_ui_theme, desktop, ThemeMode};
 use session::{LoadResult, Session};
 use slint::{winit_030::WinitWindowAccessor, ComponentHandle};
 use std::{cell::RefCell, path::PathBuf, rc::Rc, sync::mpsc, time::Duration};
@@ -14,18 +14,23 @@ slint::include_modules!();
 
 fn theme(ui: &LyricsWindow, dark: bool) {
     ui.set_dark(dark);
-    apply_ui_theme!(
-        ui.global::<UiTheme>(),
-        if dark {
-            ThemeMode::Dark
-        } else {
-            ThemeMode::Light
-        }
-    );
+    let mode = if dark {
+        ThemeMode::Dark
+    } else {
+        ThemeMode::Light
+    };
+    apply_ui_theme!(ui.global::<UiTheme>(), mode, desktop::theme(mode).tokens);
+    ui.set_pending_material(true);
+}
+
+fn show(ui: &LyricsWindow) -> Result<(), slint::PlatformError> {
+    ui.show()?;
+    ui.set_pending_material(true);
+    Ok(())
 }
 
 fn focus(ui: &LyricsWindow) -> Result<(), slint::PlatformError> {
-    ui.show()?;
+    show(ui)?;
     ui.window().set_minimized(false);
     ui.window().with_winit_window(|w| w.focus_window());
     Ok(())
@@ -37,10 +42,14 @@ fn handle_event(
     event: AppEvent,
 ) -> Result<bool, slint::PlatformError> {
     match event {
-        AppEvent::Theme(mode) => theme(ui, mode == "dark"),
+        AppEvent::Theme(mode) if ui.get_dark() != (mode == "dark") => theme(ui, mode == "dark"),
+        AppEvent::SurfaceMode(mode) if ui.get_requested_acrylic() != (mode == "acrylic") => {
+            ui.set_requested_acrylic(mode == "acrylic");
+            ui.set_pending_material(true);
+        }
         AppEvent::Playback(state) => session.playback(state),
         AppEvent::PlaybackUnavailable => session.unavailable(),
-        AppEvent::Window(WindowAction::Show) => ui.show()?,
+        AppEvent::Window(WindowAction::Show) => show(ui)?,
         AppEvent::Window(WindowAction::Hide) => ui.hide()?,
         AppEvent::Window(WindowAction::Focus) => focus(ui)?,
         AppEvent::Command { id, .. } if id == "open" => focus(ui)?,
@@ -145,7 +154,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     theme(&ui, true);
     session.borrow().render(&ui, preview);
     wire_controls(&ui, app.clone(), session.clone(), tx, preview);
-    ui.show()?;
+    show(&ui)?;
     let weak = ui.as_weak();
     let timer = slint::Timer::default();
     timer.start(
@@ -162,6 +171,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     return;
                 }
                 dirty = true;
+            }
+            // Apply the final theme and surface together, once the real HWND
+            // is available. Playback updates never recreate or restyle it.
+            if ui.get_pending_material() && ui.window().is_visible() {
+                if let Some(enabled) =
+                    desktop::window_material(ui.window(), ui.get_dark(), ui.get_requested_acrylic())
+                {
+                    ui.set_native_acrylic(enabled);
+                    ui.set_pending_material(false);
+                }
             }
             if let Ok(result) = rx.try_recv() {
                 state.finish(result);
