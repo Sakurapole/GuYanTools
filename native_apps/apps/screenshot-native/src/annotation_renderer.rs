@@ -16,20 +16,19 @@ struct Bounds {
     bottom: f64,
 }
 
-pub fn render_annotations_on_bgra(
-    source: &[u8],
+pub fn render_annotations_on_rgba(
+    source: &mut [u8],
     width: u32,
     height: u32,
     annotations: &[Annotation],
-) -> Result<Vec<u8>, String> {
+) -> Result<(), String> {
     if width == 0 || height == 0 || source.len() != width as usize * height as usize * 4 {
         return Err("SCREENSHOT_IMAGE_BUFFER_INVALID".into());
     }
-    let mut output = source.to_vec();
     for annotation in annotations {
-        render_one(&mut output, width, height, annotation);
+        render_one(source, width, height, annotation);
     }
-    Ok(output)
+    Ok(())
 }
 
 fn render_one(buffer: &mut [u8], width: u32, height: u32, item: &Annotation) {
@@ -311,9 +310,9 @@ fn pixelate(buffer: &mut [u8], width: u32, height: u32, bounds: Bounds) {
             for y in start_y..end_y {
                 for x in start_x..end_x {
                     let offset = (y as u32 * width + x as u32) as usize * 4;
-                    blue += buffer[offset] as u64;
+                    red += buffer[offset] as u64;
                     green += buffer[offset + 1] as u64;
-                    red += buffer[offset + 2] as u64;
+                    blue += buffer[offset + 2] as u64;
                     count += 1;
                 }
             }
@@ -491,12 +490,11 @@ fn set_pixel(buffer: &mut [u8], width: u32, height: u32, x: i32, y: i32, color: 
     }
     let index = (y as u32 * width + x as u32) as usize * 4;
     let inverse = 1.0 - color.alpha;
-    buffer[index] =
-        (color.blue as f32 * color.alpha + buffer[index] as f32 * inverse).round() as u8;
+    buffer[index] = (color.red as f32 * color.alpha + buffer[index] as f32 * inverse).round() as u8;
     buffer[index + 1] =
         (color.green as f32 * color.alpha + buffer[index + 1] as f32 * inverse).round() as u8;
     buffer[index + 2] =
-        (color.red as f32 * color.alpha + buffer[index + 2] as f32 * inverse).round() as u8;
+        (color.blue as f32 * color.alpha + buffer[index + 2] as f32 * inverse).round() as u8;
     buffer[index + 3] = 255;
 }
 

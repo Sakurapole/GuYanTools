@@ -1,0 +1,297 @@
+import { UiTheme, NativeMotion, NativeText, Pressable } from "../../../crates/native-ui-kit-slint/ui/base.slint";
+import { NativeButton, NativeInput } from "../../../crates/native-ui-kit-slint/ui/components.slint";
+import { NativeDialogLayer, NativeIconAction } from "../../../crates/native-ui-kit-slint/ui/page.slint";
+
+export struct FixedDirectory { path: string, label: string }
+
+component PathTag inherits Rectangle {
+    in property <string> label;
+    in property <string> path;
+    in property <bool> selected;
+    in property <bool> disabled;
+    in property <bool> removable;
+    in property <bool> removal-disabled;
+    callback selected-path();
+    callback removed();
+    height: 30px;
+    width: min(148px, max(46px, name.preferred-width + (removable ? 42px : 18px)));
+
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        y: !UiTheme.reduced-motion && select.has-hover && !select.pressing && !root.selected ? -1px : 0px;
+        background: root.selected ? UiTheme.primary.with-alpha(0.15 + 0.07 * UiTheme.darkness)
+            : select.pressing ? UiTheme.primary.with-alpha(0.16)
+            : select.has-hover && !root.disabled ? UiTheme.primary.with-alpha(0.10) : UiTheme.surface-muted;
+        border-width: 1px;
+        border-radius: UiTheme.radius-sm;
+        border-color: root.selected || select.keyboard-focus ? UiTheme.primary : UiTheme.border;
+        animate background, border-color { duration: NativeMotion.color-time; easing: NativeMotion.ease; }
+        animate y { duration: NativeMotion.action-time; easing: NativeMotion.ease; }
+
+        name := NativeText {
+            x: 8px;
+            width: parent.width - self.x - (root.removable ? 28px : 8px);
+            text: root.label;
+            font-size: UiTheme.font-size-sm;
+            font-weight: 550;
+            horizontal-alignment: center;
+        }
+    }
+    select := Pressable {
+        width: parent.width - (root.removable ? 26px : 0px);
+        enabled: !root.disabled;
+        accessible-label: root.label + "：" + root.path;
+        accessible-checkable: true;
+        accessible-checked: root.selected;
+        activate => { root.selected-path(); }
+    }
+    if root.removable: NativeIconAction {
+        x: parent.width - self.width - 2px;
+        width: 24px;
+        height: 24px;
+        icon: "close";
+        label: "移除 " + root.label;
+        variant: "danger";
+        disabled: root.removal-disabled;
+        tooltip-enabled: false;
+        clicked => { root.removed(); }
+    }
+}
+
+export component FixedDirectoryBar inherits Rectangle {
+    in property <string> selected-path;
+    in property <string> desktop-path;
+    in property <[FixedDirectory]> directories;
+    in property <bool> enabled;
+    in property <bool> can-edit;
+    in property <bool> busy;
+    in property <length> window-width;
+    in property <float> material;
+    callback selected(string);
+    callback remove(string);
+    callback add();
+    public function focus-add() { add-button.focus-action(); }
+    public function reset-scroll() { strip.content-x = 0px; }
+    public function show-latest() { strip.content-x = -root.overflow; }
+    private property <length> label-width: 56px;
+    private property <length> gap: 6px;
+    private property <length> overflow: max(0px, strip.content-width - strip.width);
+    height: 38px;
+    horizontal-stretch: 1;
+    changed overflow => { strip.content-x = clamp(strip.content-x, -root.overflow, 0px); }
+
+    NativeText {
+        x: 0px; y: 0px; height: root.height;
+        text: "固定位置"; width: root.label-width; tone: "muted"; font-size: UiTheme.font-size-sm;
+    }
+    desktop := PathTag {
+        x: root.label-width + root.gap;
+        y: (root.height - self.height) / 2;
+        visible: root.desktop-path != "";
+        label: "桌面";
+        path: root.desktop-path;
+        selected: root.selected-path == self.path;
+        disabled: !root.enabled;
+        selected-path => { root.selected(self.path); }
+    }
+    strip := Flickable {
+        x: desktop.x + (desktop.visible ? desktop.width + root.gap : 0px);
+        y: 0px;
+        width: min(tags.preferred-width, max(0px, root.width - self.x - root.gap - add-button.width));
+        height: root.height;
+        content-width: tags.preferred-width;
+        content-height: self.height;
+        mouse-drag-pan-enabled: true;
+        // Let the trackpad scroll horizontally and translate a regular vertical
+        // wheel only while it can scroll the overflowing strip.
+        TouchArea {
+            x: -strip.content-x;
+            width: strip.width;
+            scroll-event(event) => {
+                if strip.content-width <= strip.width || event.delta-x != 0px || event.delta-y == 0px { return reject; }
+                let next = clamp(strip.content-x + event.delta-y, strip.width - strip.content-width, 0px);
+                if next == strip.content-x { return reject; }
+                strip.content-x = next;
+                return accept;
+            }
+        }
+        tags := HorizontalLayout {
+            width: self.preferred-width;
+            height: 30px;
+            y: (strip.height - self.height) / 2;
+            padding-left: 0px;
+            padding-right: 0px;
+            spacing: root.gap;
+            for directory in root.directories: PathTag {
+                label: directory.label;
+                path: directory.path;
+                selected: root.selected-path == self.path;
+                disabled: !root.enabled;
+                removable: true;
+                removal-disabled: root.busy || !root.can-edit;
+                selected-path => { root.selected(self.path); }
+                removed => { root.remove(self.path); }
+            }
+        }
+    }
+    Rectangle {
+        visible: root.overflow > 0px;
+        x: strip.x;
+        y: root.height - 2px;
+        width: strip.width;
+        height: 2px;
+        border-radius: 1px;
+        background: UiTheme.border;
+        Rectangle {
+            x: (-strip.content-x / max(strip.content-width, 1px)) * strip.width;
+            width: (strip.width / max(strip.content-width, 1px)) * strip.width;
+            height: parent.height;
+            border-radius: parent.border-radius;
+            background: UiTheme.primary.with-alpha(0.55);
+        }
+    }
+    add-button := NativeIconAction {
+        x: strip.x + strip.width + (strip.width > 0px ? root.gap : 0px);
+        y: (root.height - self.height) / 2;
+        icon: "plus";
+        variant: "secondary";
+        material: root.material;
+        label: root.can-edit ? "添加路径标签" : "需要插件存储权限";
+        disabled: root.busy || !root.can-edit;
+        viewport-width: root.window-width;
+        clicked => { root.add(); }
+    }
+}
+
+export component AddPathTagDialog inherits NativeDialogLayer {
+    in-out property <string> draft-label;
+    in-out property <string> draft-path;
+    in-out property <string> error-message;
+    in property <bool> busy;
+    in property <bool> can-browse;
+    in property <bool> choosing;
+    in property <float> material;
+    in property <brush> field-fill: UiTheme.surface;
+    callback browse();
+    callback submit();
+    public function focus-label() { name.focus-editor(); name.select-all(); }
+    public function restore-path-focus() { path.focus-editor(); }
+    label: "添加路径标签";
+    panel-width: 520px;
+
+    keys := FocusScope {
+        preferred-height: fields.preferred-height;
+        forward-focus: name;
+        focus-on-click: false;
+        enabled: root.open;
+        capture-key-pressed(event) => {
+            if event.text == Key.Escape {
+                if !root.busy { root.dismissed(); }
+                return accept;
+            }
+            if event.text == Key.Tab || event.text == Key.Backtab {
+                let back = event.modifiers.shift || event.text == Key.Backtab;
+                if root.busy { return accept; }
+                if name.editing-focus { if back { close.focus-action(); } else { path.focus-editor(); } }
+                else if path.editing-focus {
+                    if back { name.focus-editor(); }
+                    else if root.can-browse { folder.focus-action(); }
+                    else { cancel.focus-action(); }
+                }
+                else if folder.action-focused { if back { path.focus-editor(); } else { cancel.focus-action(); } }
+                else if cancel.action-focused {
+                    if back && root.can-browse { folder.focus-action(); }
+                    else if back { path.focus-editor(); }
+                    else { confirm.focus-action(); }
+                }
+                else if confirm.action-focused { if back { cancel.focus-action(); } else { close.focus-action(); } }
+                else { if back { confirm.focus-action(); } else { name.focus-editor(); } }
+                return accept;
+            }
+            return reject;
+        }
+
+        fields := VerticalLayout {
+            padding: UiTheme.space-xl;
+            spacing: UiTheme.space-lg;
+            HorizontalLayout {
+                height: 28px;
+                NativeText {
+                    text: root.label; font-size: 18px; font-weight: 650; horizontal-stretch: 1;
+                }
+                close := NativeIconAction {
+                    width: 28px; height: 28px;
+                    icon: "close"; label: "关闭添加路径标签";
+                    disabled: root.busy;
+                    tooltip-enabled: false;
+                    clicked => { root.dismissed(); }
+                }
+            }
+            VerticalLayout {
+                spacing: 6px;
+                NativeText { height: 20px; font-weight: 600; text: "标签名称"; }
+                name := NativeInput {
+                    height: UiTheme.control-height-lg;
+                    background: root.field-fill;
+                    label: "标签名称"; placeholder: "例如：工作截图";
+                    value <=> root.draft-label;
+                    disabled: root.busy;
+                    input(_) => { root.error-message = ""; }
+                    accepted => { if !root.busy { root.submit(); } }
+                }
+            }
+            VerticalLayout {
+                spacing: 6px;
+                NativeText { height: 20px; font-weight: 600; text: "保存位置"; }
+                HorizontalLayout {
+                    height: UiTheme.control-height-lg;
+                    spacing: UiTheme.space-sm;
+                    path := NativeInput {
+                        height: UiTheme.control-height-lg;
+                        horizontal-stretch: 1;
+                        background: root.field-fill;
+                        label: "标签保存位置"; placeholder: "输入完整的文件夹路径";
+                        value <=> root.draft-path;
+                        disabled: root.busy;
+                        input(_) => { root.error-message = ""; }
+                        accepted => { if !root.busy { root.submit(); } }
+                    }
+                    folder := NativeIconAction {
+                        visible: root.can-browse;
+                        width: root.can-browse ? 42px : 0px;
+                        height: UiTheme.control-height-lg;
+                        icon: "folder"; label: "选择文件夹";
+                        variant: "secondary";
+                        material: root.material;
+                        disabled: root.busy || !root.can-browse;
+                        viewport-width: root.width;
+                        clicked => { root.browse(); }
+                    }
+                }
+                NativeText {
+                    height: 20px;
+                    text: root.error-message != "" ? root.error-message : "选择用于快速保存的文件夹。";
+                    tone: root.error-message != "" ? "danger" : "muted";
+                    font-size: UiTheme.font-size-sm;
+                }
+            }
+            HorizontalLayout {
+                height: UiTheme.control-height-md;
+                spacing: UiTheme.space-sm;
+                alignment: end;
+                cancel := NativeButton {
+                    width: 74px; label: "取消"; variant: "secondary";
+                    material: root.material;
+                    disabled: root.busy;
+                    clicked => { root.dismissed(); }
+                }
+                confirm := NativeButton {
+                    width: 88px; label: root.busy && !root.choosing ? "正在保存…" : "保存";
+                    variant: "primary"; disabled: root.busy;
+                    clicked => { root.submit(); }
+                }
+            }
+        }
+    }
+}

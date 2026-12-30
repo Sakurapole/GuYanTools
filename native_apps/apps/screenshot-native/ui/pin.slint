@@ -1,0 +1,153 @@
+import { UiTheme, NativeText, Surface } from "../../../crates/native-ui-kit-slint/ui/components.slint";
+import { NativeMotion, NativeThemeTransition } from "../../../crates/native-ui-kit-slint/ui/base.slint";
+import { NativeIconAction } from "../../../crates/native-ui-kit-slint/ui/page.slint";
+import { NativeMenu, MenuPanel } from "../../../crates/native-ui-kit-slint/ui/menu.slint";
+
+export component ScreenshotPinWindow inherits Window {
+    in property <image> image;
+    in property <length> shadow-inset: 10phx;
+    in property <bool> annotating: false;
+    in-out property <float> image-opacity: 1;
+    in-out property <bool> pinned: true;
+    in property <string> active-tool: "pen";
+    in property <float> stroke-width: 3;
+    in property <string> scale-label: "100%";
+    in property <bool> show-scale: false;
+    in property <bool> animate-appearance;
+    callback pointer-pressed(float, float, int);
+    callback pointer-moved(float, float);
+    callback pointer-released(float, float, int);
+    callback wheel(length, bool);
+    callback context-menu(float, float);
+    callback command(string);
+    callback select-tool(string);
+    callback stroke-width-changed(float);
+
+    title: "GuYanTools Pin Image";
+    background: #00000000;
+    always-on-top: pinned;
+    no-frame: true;
+
+    NativeThemeTransition { enabled: root.animate-appearance; }
+
+    // The software-rendered shadow is outside the picture. It never tints the pixels,
+    // including when the user makes the image itself translucent.
+    for ring in [1, 2, 3, 4, 5, 6, 7, 8]: Rectangle {
+        x: root.shadow-inset - ring * 1phx;
+        y: self.x;
+        width: max(0px, root.width - 2 * self.x);
+        height: max(0px, root.height - 2 * self.y);
+        border-radius: ring * 1phx;
+        border-width: 1phx;
+        border-color: #061524.with-alpha((9 - ring) * 0.037 * root.image-opacity);
+    }
+
+    picture := Image {
+        x: root.shadow-inset;
+        y: root.shadow-inset;
+        width: max(0px, root.width - 2 * self.x);
+        height: max(0px, root.height - 2 * self.y);
+        image-fit: fill;
+        image-rendering: pixelated;
+        source: root.image;
+        opacity: root.image-opacity;
+    }
+
+    TouchArea {
+        x: picture.x; y: picture.y;
+        width: picture.width; height: picture.height;
+        mouse-cursor: root.annotating ? crosshair : pointer;
+        scroll-event(event) => {
+            root.wheel(event.delta-y, event.modifiers.control);
+            return accept;
+        }
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.move {
+                root.pointer-moved(self.mouse-x / 1px, self.mouse-y / 1px);
+            }
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                root.pointer-pressed(self.mouse-x / 1px, self.mouse-y / 1px, 1);
+            }
+            if event.kind == PointerEventKind.up && event.button == PointerEventButton.left {
+                root.pointer-released(self.mouse-x / 1px, self.mouse-y / 1px, 1);
+            }
+            if event.kind == PointerEventKind.up && event.button == PointerEventButton.right {
+                root.context-menu(self.mouse-x / 1px, self.mouse-y / 1px);
+            }
+        }
+    }
+
+    if root.show-scale: Surface {
+        x: picture.x + 8px; y: picture.y + 8px;
+        width: 56px; height: 28px;
+        border-width: 1px;
+        background: UiTheme.surface.with-alpha(0.86);
+        NativeText { text: root.scale-label; horizontal-alignment: center; vertical-alignment: center; }
+    }
+
+    if root.annotating: Surface {
+        x: (root.width - self.width) / 2;
+        y: max(picture.y, picture.y + picture.height - 48px);
+        width: min(max(0px, picture.width - 16px), 520px);
+        clip: true;
+        height: 40px;
+        border-width: 1px;
+        background: UiTheme.surface.with-alpha(0.92);
+        HorizontalLayout {
+            padding: 4px;
+            spacing: 2px;
+            for action[index] in [
+                { id: "pen", icon: "pencil", label: "画笔" },
+                { id: "rect", icon: "rectangle", label: "矩形" },
+                { id: "ellipse", icon: "ellipse", label: "椭圆" },
+                { id: "arrow", icon: "arrow-up-right", label: "箭头" },
+                { id: "line", icon: "line-diagonal", label: "直线" },
+                { id: "text", icon: "type", label: "文本" },
+                { id: "highlight", icon: "highlighter", label: "荧光笔" },
+                { id: "mosaic", icon: "pixelate", label: "马赛克" },
+                { id: "number", icon: "number-circle", label: "序号" }
+            ]: NativeIconAction {
+                width: 32px; height: 32px;
+                icon: action.icon; label: action.label;
+                active: action.id == root.active-tool;
+                clicked => { root.select-tool(action.id); }
+            }
+            NativeIconAction { icon: "check"; label: "结束标注"; clicked => { root.command("annotate-done"); } }
+        }
+    }
+
+}
+
+// A separate native popup is not clipped by the pin or tied to its zoom.
+export component ScreenshotPinMenu inherits Window {
+    in property <[MenuPanel]> panels;
+    in property <bool> acrylic;
+    in property <image> main-backdrop;
+    in property <image> submenu-backdrop;
+    in property <bool> revealed;
+    private property <float> acrylic-level: root.acrylic ? 1 : 0;
+    animate acrylic-level {
+        duration: root.revealed ? NativeMotion.theme-time : 0ms;
+        easing: ease-in;
+    }
+    callback send(string, string);
+    public function focus-menu() { menu.focus(); }
+    title: "GuYanTools Pin Menu";
+    background: transparent;
+    always-on-top: true;
+    no-frame: true;
+
+    NativeThemeTransition { enabled: root.revealed; }
+
+    menu := NativeMenu {
+        context-style: true;
+        label: "贴图菜单";
+        panels: root.panels;
+        acrylic-level: root.acrylic-level;
+        main-backdrop: root.main-backdrop;
+        submenu-backdrop: root.submenu-backdrop;
+        opacity: root.revealed ? 1 : 0;
+        animate opacity { duration: UiTheme.reduced-motion ? 0ms : 120ms; easing: ease-out; }
+        send(kind, payload) => { root.send(kind, payload); }
+    }
+}

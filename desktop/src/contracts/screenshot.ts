@@ -77,7 +77,6 @@ export interface ScreenshotApi {
   onCaptureState: (listener: (event: ScreenshotSessionStateEvent) => void) => () => void;
   saveToClipboard: (pngBase64: string) => Promise<void>;
   saveToFile: (pngBase64: string, defaultName?: string) => Promise<{ filePath: string } | null>;
-  pinImage: (pngBase64: string) => Promise<{ pinId: number }>;
 }
 
 // ── 标注相关类型 ──────────────────────────────────────────────

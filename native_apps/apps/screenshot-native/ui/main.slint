@@ -1,59 +1,136 @@
+import { UiTheme, NativeText } from "../../../crates/native-ui-kit-slint/ui/components.slint";
+import { NativeThemeTransition } from "../../../crates/native-ui-kit-slint/ui/base.slint";
+import { NativeIconAction } from "../../../crates/native-ui-kit-slint/ui/page.slint";
+import { CaptureSurface, CaptureToolbar } from "toolbar.slint";
+import { PixelLoupe } from "color-picker.slint";
+export { ScreenshotPinWindow, ScreenshotPinMenu } from "pin.slint";
+export { MenuPanel, MenuRow } from "../../../crates/native-ui-kit-slint/ui/menu.slint";
+export { ScreenshotSaveWindow, FixedDirectory } from "save.slint";
+import { Slider } from "std-widgets.slint";
+export { UiTheme }
+export { UiPalette } from "../../../crates/native-ui-kit-slint/ui/base.slint";
+
+component ResizeHandle inherits Rectangle {
+    in property <length> center-x;
+    in property <length> center-y;
+    in property <color> accent: UiTheme.primary;
+    x: center-x - 5px;
+    y: center-y - 5px;
+    width: 10px;
+    height: 10px;
+    border-radius: 5px;
+    background: UiTheme.surface;
+    border-color: accent;
+    border-width: 2px;
+}
+
+export struct OcrLineView {
+    x: float, y: float, width: float, height: float,
+    text: string, confidence: float,
+}
+
 export component ScreenshotOverlay inherits Window {
-    in property <length> display-width: 1280px;
-    in property <length> display-height: 720px;
+    out property <length> display-width: root.width;
+    out property <length> display-height: root.height;
     in property <string> status: "正在准备截图";
     in property <image> background-image;
+    in property <bool> acrylic: false;
+    in property <bool> animate-appearance;
+    in property <image> blurred-screen;
+    in property <bool> active: false;
     in property <bool> background-ready: false;
+    in property <bool> crop-ready: false;
     in property <image> captured-image;
     in property <bool> has-selection: false;
     in property <bool> editing: false;
     in property <bool> asset-ready: false;
+    in property <bool> picker-visible;
+    in property <image> picker-image;
+    in property <color> picker-color;
+    in property <string> picker-coordinates;
+    in property <string> picker-value;
+    in property <length> picker-pointer-x;
+    in property <length> picker-pointer-y;
+    private property <string> picker-feedback;
+    private property <bool> show-picker: active && background-ready && !has-selection && !editing && picker-visible;
     in property <length> selection-x: 0px;
     in property <length> selection-y: 0px;
     in property <length> selection-width: 0px;
     in property <length> selection-height: 0px;
     in property <string> active-tool: "select";
-    in-out property <string> annotation-text: "Text";
+    in-out property <string> annotation-text: "";
+    in property <bool> text-input-visible: false;
+    in property <float> tool-stroke-width: 3.0;
+    in property <length> tool-stroke-control-x: 16px;
+    in property <length> tool-stroke-control-y: 16px;
     in property <int> annotation-count: 0;
-    in property <[string]> tools: ["select", "rect", "ellipse", "arrow", "line", "text", "pen", "mosaic", "highlight", "number"];
+    in property <bool> can-undo: false;
+    in property <bool> can-redo: false;
+    in property <bool> output-failed: false;
+    in property <bool> ocr-running: false;
+    in property <bool> ocr-visible: false;
+    in property <string> ocr-status: "";
+    in property <string> ocr-text: "";
+    in property <[OcrLineView]> ocr-lines;
+    in property <length> ocr-image-width: 1px;
+    in property <length> ocr-image-height: 1px;
     in property <bool> has-selected-annotation: false;
     in property <length> selected-x: 0px;
     in property <length> selected-y: 0px;
     in property <length> selected-width: 0px;
     in property <length> selected-height: 0px;
+    in property <float> selected-stroke-width: 3.0;
+    in property <length> stroke-control-x: 16px;
+    in property <length> stroke-control-y: 16px;
+    in property <length> toolbar-x: 16px;
+    in property <length> toolbar-y: 16px;
+    out property <length> toolbar-width: toolbar.width;
+    out property <length> toolbar-height: toolbar.height;
+    public function tool-button-center(index: int) -> length { return toolbar.button-center(index); }
+    in property <length> annotation-input-x: 16px;
+    in property <length> annotation-input-y: 16px;
 
     callback pointer-pressed(float, float);
     callback pointer-moved(float, float);
     callback pointer-released(float, float);
-    callback confirm();
+    callback pointer-cancel();
+    callback picker-pointer-left();
+    callback toggle-picker-format();
+    callback copy-picker-value();
+    public function set-picker-feedback(message: string) {
+        picker-feedback = message;
+        if message == "" { clear-picker-feedback.stop(); }
+        else { clear-picker-feedback.restart(); }
+    }
+    public function focus-overlay() { shortcuts.focus(); }
     callback cancel();
     callback output(string);
+    callback ocr();
+    callback copy-ocr();
+    callback toggle-ocr();
     callback retry-output();
     callback finish();
     callback select-tool(string);
-    callback text-edited(string);
     callback undo();
     callback redo();
     callback reset();
+    callback stroke-width-changed(float);
+    callback tool-stroke-width-changed(float);
+    callback text-edited();
+    callback commit-text();
+    callback cancel-text();
+    public function focus-text-input() { text_editor.focus(); }
 
-    width: display-width;
-    height: display-height;
     title: "GuYanTools Native Screenshot";
     background: #00000000;
     always-on-top: true;
     no-frame: true;
 
     forward-focus: shortcuts;
-    shortcuts := FocusScope {
-        key-pressed(event) => {
-            if (event.text == Key.Escape) { root.cancel(); return accept; }
-            return reject;
-        }
-    }
+    NativeThemeTransition { enabled: root.animate-appearance; }
 
-    // The full-screen snapshot is the stable bottom layer. The live desktop is never
-    // used as the editing surface after the overlay is shown.
-    Image {
+    // The host has already frozen the display. The mask and input do not wait for texture upload.
+    if root.background-ready : Image {
         x: 0px;
         y: 0px;
         width: root.width;
@@ -62,58 +139,45 @@ export component ScreenshotOverlay inherits Window {
         image-fit: fill;
     }
 
-    // Selection input owns the screen before the crop is confirmed.
-    TouchArea {
-        enabled: !root.editing && root.background-ready;
+    // The capture mask stays stable while theming the editor chrome.
+    private property <color> capture-mask: #10203033;
+    if !root.has-selection && root.active : Rectangle {
         x: 0px;
         y: 0px;
         width: root.width;
         height: root.height;
-        moved => { root.pointer-moved(self.mouse-x / 1px, self.mouse-y / 1px); }
-        pointer-event(event) => {
-            if event.kind == PointerEventKind.down { root.pointer-pressed(self.mouse-x / 1px, self.mouse-y / 1px); }
-            if event.kind == PointerEventKind.up { root.pointer-released(self.mouse-x / 1px, self.mouse-y / 1px); }
-        }
+        background: root.capture-mask;
     }
-
-    // Dim everything outside the current selection.
-    if !root.has-selection && root.background-ready : Rectangle {
-        x: 0px;
-        y: 0px;
-        width: root.width;
-        height: root.height;
-        background: #00000088;
-    }
-    if root.has-selection && root.background-ready : Rectangle {
+    if root.has-selection && root.active : Rectangle {
         x: 0px;
         y: 0px;
         width: root.width;
         height: root.selection-y;
-        background: #00000088;
+        background: root.capture-mask;
     }
-    if root.has-selection && root.background-ready : Rectangle {
+    if root.has-selection && root.active : Rectangle {
         x: 0px;
         y: root.selection-y;
         width: root.selection-x;
         height: root.selection-height;
-        background: #00000088;
+        background: root.capture-mask;
     }
-    if root.has-selection && root.background-ready : Rectangle {
+    if root.has-selection && root.active : Rectangle {
         x: root.selection-x + root.selection-width;
         y: root.selection-y;
         width: root.width - root.selection-x - root.selection-width;
         height: root.selection-height;
-        background: #00000088;
+        background: root.capture-mask;
     }
-    if root.has-selection && root.background-ready : Rectangle {
+    if root.has-selection && root.active : Rectangle {
         x: 0px;
         y: root.selection-y + root.selection-height;
         width: root.width;
         height: root.height - root.selection-y - root.selection-height;
-        background: #00000088;
+        background: root.capture-mask;
     }
 
-    if root.editing : Image {
+    if root.editing && root.crop-ready : Image {
         x: root.selection-x;
         y: root.selection-y;
         width: root.selection-width;
@@ -122,15 +186,42 @@ export component ScreenshotOverlay inherits Window {
         image-fit: fill;
     }
 
-    if root.editing : TouchArea {
+    if root.editing && root.crop-ready && root.ocr-visible : Rectangle {
         x: root.selection-x;
         y: root.selection-y;
         width: root.selection-width;
         height: root.selection-height;
-        moved => { root.pointer-moved(self.mouse-x / 1px, self.mouse-y / 1px); }
+        background: transparent;
+        for line[index] in root.ocr-lines: Rectangle {
+            x: line.x * root.selection-width / root.ocr-image-width * 1px;
+            y: line.y * root.selection-height / root.ocr-image-height * 1px;
+            width: max(2px, line.width * root.selection-width / root.ocr-image-width * 1px);
+            height: max(2px, line.height * root.selection-height / root.ocr-image-height * 1px);
+            border-width: 1px;
+            border-color: UiTheme.primary-action;
+            background: UiTheme.primary-action.with-alpha(0.08);
+        }
+    }
+
+    // Editor coordinates are local to the selected image. Convert them back to
+    // window coordinates before entering the shared Rust pointer state machine.
+    if root.editing && root.active-tool != "select" : TouchArea {
+        mouse-cursor: root.active-tool == "select" ? pointer : crosshair;
+        x: root.selection-x;
+        y: root.selection-y;
+        width: root.selection-width;
+        height: root.selection-height;
         pointer-event(event) => {
-            if event.kind == PointerEventKind.down { root.pointer-pressed(self.mouse-x / 1px, self.mouse-y / 1px); }
-            if event.kind == PointerEventKind.up { root.pointer-released(self.mouse-x / 1px, self.mouse-y / 1px); }
+            if event.kind == PointerEventKind.move {
+                root.pointer-moved(self.mouse-x / 1px + root.selection-x / 1px, self.mouse-y / 1px + root.selection-y / 1px);
+            }
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                root.pointer-pressed(self.mouse-x / 1px + root.selection-x / 1px, self.mouse-y / 1px + root.selection-y / 1px);
+            }
+            if event.kind == PointerEventKind.up && event.button == PointerEventButton.left {
+                root.pointer-released(self.mouse-x / 1px + root.selection-x / 1px, self.mouse-y / 1px + root.selection-y / 1px);
+            }
+            if event.kind == PointerEventKind.cancel { root.pointer-cancel(); }
         }
     }
 
@@ -140,89 +231,80 @@ export component ScreenshotOverlay inherits Window {
         width: root.selection-width;
         height: root.selection-height;
         background: transparent;
-        border-color: #3b9cff;
-        border-width: 2px;
+        border-color: UiTheme.primary;
+        border-width: 4px;
     }
 
-    if root.has-selection && !root.editing : Rectangle {
-        x: root.selection-x - 4px;
-        y: root.selection-y - 4px;
-        width: 8px;
-        height: 8px;
-        border-radius: 4px;
-        background: #ffffff;
-        border-color: #3b9cff;
-        border-width: 2px;
+    if root.has-selection : ResizeHandle { center-x: root.selection-x; center-y: root.selection-y; }
+    if root.has-selection : ResizeHandle { center-x: root.selection-x + root.selection-width / 2; center-y: root.selection-y; }
+    if root.has-selection : ResizeHandle { center-x: root.selection-x + root.selection-width; center-y: root.selection-y; }
+    if root.has-selection : ResizeHandle { center-x: root.selection-x; center-y: root.selection-y + root.selection-height / 2; }
+    if root.has-selection : ResizeHandle { center-x: root.selection-x + root.selection-width; center-y: root.selection-y + root.selection-height / 2; }
+    if root.has-selection : ResizeHandle { center-x: root.selection-x; center-y: root.selection-y + root.selection-height; }
+    if root.has-selection : ResizeHandle { center-x: root.selection-x + root.selection-width / 2; center-y: root.selection-y + root.selection-height; }
+    if root.has-selection : ResizeHandle { center-x: root.selection-x + root.selection-width; center-y: root.selection-y + root.selection-height; }
+
+    // Selection editing uses a slightly expanded hit target so the outer half
+    // of a handle and the border itself are draggable, not just the image area.
+    if root.editing && root.active-tool == "select" : TouchArea {
+        mouse-cursor: pointer;
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.move {
+                root.pointer-moved(self.mouse-x / 1px, self.mouse-y / 1px);
+            }
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                root.pointer-pressed(self.mouse-x / 1px, self.mouse-y / 1px);
+            }
+            if event.kind == PointerEventKind.up && event.button == PointerEventButton.left {
+                root.pointer-released(self.mouse-x / 1px, self.mouse-y / 1px);
+            }
+            if event.kind == PointerEventKind.cancel { root.pointer-cancel(); }
+        }
     }
-    if root.has-selection && !root.editing : Rectangle {
-        x: root.selection-x + root.selection-width / 2 - 4px;
-        y: root.selection-y - 4px;
-        width: 8px;
-        height: 8px;
-        border-radius: 4px;
-        background: #ffffff;
-        border-color: #3b9cff;
-        border-width: 2px;
+
+    // Keep selection input above the selection border and all eight handles so
+    // clicking a handle enters the Rust resize state machine instead of being
+    // swallowed by a later visual item.
+    if !root.editing : TouchArea {
+        enabled: root.active;
+        mouse-cursor: crosshair;
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        changed has-hover => { if !self.has-hover { root.picker-pointer-left(); } }
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.move {
+                root.pointer-moved(self.mouse-x / 1px, self.mouse-y / 1px);
+            }
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                root.pointer-pressed(self.mouse-x / 1px, self.mouse-y / 1px);
+            }
+            if event.kind == PointerEventKind.up && event.button == PointerEventButton.left {
+                root.pointer-released(self.mouse-x / 1px, self.mouse-y / 1px);
+            }
+            if event.kind == PointerEventKind.cancel { root.pointer-cancel(); }
+        }
     }
-    if root.has-selection && !root.editing : Rectangle {
-        x: root.selection-x + root.selection-width - 4px;
-        y: root.selection-y - 4px;
-        width: 8px;
-        height: 8px;
-        border-radius: 4px;
-        background: #ffffff;
-        border-color: #3b9cff;
-        border-width: 2px;
+
+    if root.show-picker: PixelLoupe {
+        patch: root.picker-image;
+        pixel-color: root.picker-color;
+        coordinates: root.picker-coordinates;
+        value: root.picker-value;
+        feedback: root.picker-feedback;
+        pointer-x: root.picker-pointer-x;
+        pointer-y: root.picker-pointer-y;
+        viewport-width: root.width;
+        viewport-height: root.height;
     }
-    if root.has-selection && !root.editing : Rectangle {
-        x: root.selection-x - 4px;
-        y: root.selection-y + root.selection-height / 2 - 4px;
-        width: 8px;
-        height: 8px;
-        border-radius: 4px;
-        background: #ffffff;
-        border-color: #3b9cff;
-        border-width: 2px;
-    }
-    if root.has-selection && !root.editing : Rectangle {
-        x: root.selection-x + root.selection-width - 4px;
-        y: root.selection-y + root.selection-height / 2 - 4px;
-        width: 8px;
-        height: 8px;
-        border-radius: 4px;
-        background: #ffffff;
-        border-color: #3b9cff;
-        border-width: 2px;
-    }
-    if root.has-selection && !root.editing : Rectangle {
-        x: root.selection-x - 4px;
-        y: root.selection-y + root.selection-height - 4px;
-        width: 8px;
-        height: 8px;
-        border-radius: 4px;
-        background: #ffffff;
-        border-color: #3b9cff;
-        border-width: 2px;
-    }
-    if root.has-selection && !root.editing : Rectangle {
-        x: root.selection-x + root.selection-width / 2 - 4px;
-        y: root.selection-y + root.selection-height - 4px;
-        width: 8px;
-        height: 8px;
-        border-radius: 4px;
-        background: #ffffff;
-        border-color: #3b9cff;
-        border-width: 2px;
-    }
-    if root.has-selection && !root.editing : Rectangle {
-        x: root.selection-x + root.selection-width - 4px;
-        y: root.selection-y + root.selection-height - 4px;
-        width: 8px;
-        height: 8px;
-        border-radius: 4px;
-        background: #ffffff;
-        border-color: #3b9cff;
-        border-width: 2px;
+    clear-picker-feedback := Timer {
+        interval: 1300ms;
+        triggered => { root.set-picker-feedback(""); }
     }
 
     if root.editing && root.has-selected-annotation : Rectangle {
@@ -231,93 +313,222 @@ export component ScreenshotOverlay inherits Window {
         width: root.selected-width;
         height: root.selected-height;
         background: transparent;
-        border-color: #ffffff;
-        border-width: 1px;
+        border-color: UiTheme.primary;
+        border-width: 4px;
+    }
+    if root.editing && root.has-selected-annotation : ResizeHandle {
+        center-x: root.selection-x + root.selected-x;
+        center-y: root.selection-y + root.selected-y;
+        accent: UiTheme.primary-action;
+    }
+    if root.editing && root.has-selected-annotation : ResizeHandle {
+        center-x: root.selection-x + root.selected-x + root.selected-width / 2;
+        center-y: root.selection-y + root.selected-y;
+        accent: UiTheme.primary-action;
+    }
+    if root.editing && root.has-selected-annotation : ResizeHandle {
+        center-x: root.selection-x + root.selected-x + root.selected-width;
+        center-y: root.selection-y + root.selected-y;
+        accent: UiTheme.primary-action;
+    }
+    if root.editing && root.has-selected-annotation : ResizeHandle {
+        center-x: root.selection-x + root.selected-x;
+        center-y: root.selection-y + root.selected-y + root.selected-height / 2;
+        accent: UiTheme.primary-action;
+    }
+    if root.editing && root.has-selected-annotation : ResizeHandle {
+        center-x: root.selection-x + root.selected-x + root.selected-width;
+        center-y: root.selection-y + root.selected-y + root.selected-height / 2;
+        accent: UiTheme.primary-action;
+    }
+    if root.editing && root.has-selected-annotation : ResizeHandle {
+        center-x: root.selection-x + root.selected-x;
+        center-y: root.selection-y + root.selected-y + root.selected-height;
+        accent: UiTheme.primary-action;
+    }
+    if root.editing && root.has-selected-annotation : ResizeHandle {
+        center-x: root.selection-x + root.selected-x + root.selected-width / 2;
+        center-y: root.selection-y + root.selected-y + root.selected-height;
+        accent: UiTheme.primary-action;
+    }
+    if root.editing && root.has-selected-annotation : ResizeHandle {
+        center-x: root.selection-x + root.selected-x + root.selected-width;
+        center-y: root.selection-y + root.selected-y + root.selected-height;
+        accent: UiTheme.primary-action;
     }
 
-    Rectangle {
-        x: 16px;
-        y: root.height - 54px;
-        width: 330px;
-        height: 38px;
-        border-radius: 8px;
-        background: #182532ee;
-        border-color: #66ccff;
-        border-width: 1px;
-        HorizontalLayout {
-            padding: 6px;
-            spacing: 6px;
-            Text { text: root.status; color: #f1f8ff; vertical-alignment: center; horizontal-stretch: 1; }
-            if root.editing : Rectangle {
-                width: 54px;
-                border-radius: 5px;
-                background: root.asset-ready ? #66ccff : #52616d;
-                Text { text: "复制"; color: #1e465a; horizontal-alignment: center; vertical-alignment: center; }
-                TouchArea { enabled: root.asset-ready; clicked => { root.output("clipboard"); } }
+    shortcuts := FocusScope {
+        width: root.width;
+        height: root.height;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.Escape { root.cancel(); return accept; }
+            if root.show-picker && !event.modifiers.control && !event.modifiers.alt && !event.modifiers.meta {
+                if event.text == Key.Shift || event.text == Key.ShiftR {
+                    if !event.repeat { root.toggle-picker-format(); }
+                    return accept;
+                }
+                if event.text == "c" || event.text == "C" {
+                    if !event.repeat { root.copy-picker-value(); }
+                    return accept;
+                }
             }
-            if root.editing : Rectangle {
-                width: 54px;
-                border-radius: 5px;
-                background: root.asset-ready ? #66ccff : #52616d;
-                Text { text: "保存"; color: #1e465a; horizontal-alignment: center; vertical-alignment: center; }
-                TouchArea { enabled: root.asset-ready; clicked => { root.output("file"); } }
-            }
-            Rectangle {
-                width: 54px;
-                border-radius: 5px;
-                background: #14202b;
-                border-color: #8ad9ff;
-                border-width: 1px;
-                Text { text: "退出"; color: #f1f8ff; horizontal-alignment: center; vertical-alignment: center; }
-                TouchArea { clicked => { root.cancel(); } }
+            return reject;
+        }
+
+        if root.editing && root.has-selected-annotation && root.active-tool == "select" : CaptureSurface {
+            x: root.stroke-control-x;
+            y: root.stroke-control-y;
+            width: 230px;
+            height: 36px;
+            acrylic: root.acrylic;
+            blurred-screen: root.blurred-screen;
+            screen-width: root.width;
+            screen-height: root.height;
+            HorizontalLayout {
+                padding: 6px;
+                spacing: 6px;
+                Text { text: "线宽"; color: UiTheme.text; vertical-alignment: center; }
+                Slider {
+                    width: 160px;
+                    minimum: 1;
+                    maximum: 12;
+                    step: 1;
+                    value: root.selected-stroke-width;
+                    changed(value) => { root.stroke-width-changed(value); }
+                }
             }
         }
-    }
 
-    if root.editing : Rectangle {
-        x: 16px;
-        y: root.height - 100px;
-        width: 980px;
-        height: 40px;
-        border-radius: 8px;
-        background: #182532ee;
-        border-color: #66ccff;
-        border-width: 1px;
-        HorizontalLayout {
-            padding: 4px;
-            spacing: 4px;
-            for tool[index] in root.tools : Rectangle {
-                width: 64px;
-                border-radius: 4px;
-                background: tool == root.active-tool ? #66ccff : #14202b;
-                Text { text: tool; color: tool == root.active-tool ? #1e465a : #f1f8ff; horizontal-alignment: center; vertical-alignment: center; }
-                TouchArea { clicked => { root.select-tool(tool); } }
+        if root.active && (!root.editing || root.output-failed): CaptureSurface {
+            x: (root.width - self.width) / 2;
+            y: 12px;
+            width: min(root.width - 16px, root.output-failed ? 420px : 286px);
+            height: 38px;
+            acrylic: root.acrylic;
+            blurred-screen: root.blurred-screen;
+            screen-width: root.width;
+            screen-height: root.height;
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 3px;
+                spacing: 6px;
+                NativeText {
+                    text: root.output-failed ? root.status : "拖动选择截图区域";
+                    tone: root.output-failed ? "danger" : "default";
+                    horizontal-stretch: 1;
+                }
+                if !root.output-failed: NativeIconAction {
+                    icon: "close"; label: "退出截图 (Esc)"; variant: "danger";
+                    tooltip-below: true; viewport-width: root.width;
+                    clicked => { root.cancel(); }
+                }
             }
-            Rectangle { width: 52px; background: #14202b; Text { text: "撤销"; color: #f1f8ff; horizontal-alignment: center; vertical-alignment: center; } TouchArea { clicked => { root.undo(); } } }
-            Rectangle { width: 52px; background: #14202b; Text { text: "重做"; color: #f1f8ff; horizontal-alignment: center; vertical-alignment: center; } TouchArea { clicked => { root.redo(); } } }
-            Rectangle { width: 52px; background: #14202b; Text { text: "清空"; color: #f1f8ff; horizontal-alignment: center; vertical-alignment: center; } TouchArea { clicked => { root.reset(); } } }
         }
-    }
 
-    if root.editing && (root.active-tool == "text" || root.active-tool == "number") : Rectangle {
-        x: 16px;
-        y: root.height - 140px;
-        width: 280px;
-        height: 36px;
-        border-radius: 6px;
-        background: #182532ee;
-        border-color: #66ccff;
-        border-width: 1px;
-        TextInput {
-            x: 8px;
-            y: 4px;
-            width: 264px;
-            height: 28px;
-            text: root.annotation-text;
-            color: #f1f8ff;
-            edited => {
-                root.annotation-text = self.text;
-                root.text-edited(self.text);
+        toolbar := CaptureToolbar {
+            visible: root.editing;
+            x: root.toolbar-x;
+            y: root.toolbar-y;
+            screen-width: root.width;
+            screen-height: root.height;
+            acrylic: root.acrylic;
+            blurred-screen: root.blurred-screen;
+            active-tool: root.active-tool;
+            asset-ready: root.asset-ready;
+            can-undo: root.can-undo;
+            can-redo: root.can-redo;
+            can-clear: root.annotation-count > 0;
+            ocr-ready: root.asset-ready;
+            ocr-running: root.ocr-running;
+            activate(action) => {
+                if action == "undo" { root.undo(); }
+                else if action == "redo" { root.redo(); }
+                else if action == "clear" { root.reset(); }
+                else if action == "pin" { root.output("pin"); }
+                else if action == "ocr" { root.ocr(); }
+                else if action == "record" { root.output("record"); }
+                else if action == "copy" { root.output("clipboard"); }
+                else if action == "save" { root.output("file"); }
+                else if action == "close" { root.cancel(); }
+                else { root.select-tool(action); }
+            }
+        }
+
+        if root.editing && root.ocr-status != "" : CaptureSurface {
+            x: min(root.width - self.width - 8px, root.selection-x + root.selection-width + 8px);
+            y: root.selection-y;
+            width: 300px;
+            height: min(220px, max(54px, root.height - root.selection-y - 16px));
+            acrylic: root.acrylic;
+            blurred-screen: root.blurred-screen;
+            screen-width: root.width;
+            screen-height: root.height;
+            VerticalLayout {
+                padding: 10px;
+                spacing: 6px;
+                HorizontalLayout {
+                    height: 30px;
+                    NativeText { text: root.ocr-status; horizontal-stretch: 1; }
+                    NativeIconAction { icon: "copy"; label: "复制识别文本"; clicked => { root.copy-ocr(); } }
+                    NativeIconAction { icon: "close"; label: "隐藏识别框"; clicked => { root.toggle-ocr(); } }
+                }
+                Text {
+                    text: root.ocr-text;
+                    color: UiTheme.text;
+                    font-family: UiTheme.font-family;
+                    font-size: UiTheme.font-size-sm;
+                    wrap: word-wrap;
+                    vertical-alignment: top;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                    vertical-stretch: 1;
+                }
+            }
+        }
+
+        if root.editing && (root.active-tool == "rect" || root.active-tool == "ellipse" || root.active-tool == "arrow" || root.active-tool == "line" || root.active-tool == "pen" || root.active-tool == "mosaic" || root.active-tool == "highlight") : CaptureSurface {
+            x: root.tool-stroke-control-x;
+            y: root.tool-stroke-control-y;
+            width: 190px;
+            height: 34px;
+            acrylic: root.acrylic;
+            blurred-screen: root.blurred-screen;
+            screen-width: root.width;
+            screen-height: root.height;
+            HorizontalLayout {
+                padding: 5px;
+                spacing: 6px;
+                Text { text: "线宽"; color: UiTheme.text; vertical-alignment: center; }
+                Slider {
+                    width: 140px;
+                    minimum: 1;
+                    maximum: 12;
+                    step: 1;
+                    value: root.tool-stroke-width;
+                    changed(value) => { root.tool-stroke-width-changed(value); }
+                }
+            }
+        }
+
+        // A transparent native TextInput gives us a real blinking caret without
+        // painting a web-style input box over the screenshot.
+        text_editor := TextInput {
+            visible: root.editing && root.text-input-visible;
+            x: root.annotation-input-x;
+            y: root.annotation-input-y;
+            width: 320px;
+            height: 32px;
+            text <=> root.annotation-text;
+            color: UiTheme.text;
+            font-size: 18px;
+            font-family: UiTheme.font-family;
+            single-line: true;
+            edited => { root.text-edited(); }
+            accepted => { root.commit-text(); }
+            key-pressed(event) => {
+                if (event.text == Key.Escape) { root.cancel-text(); return accept; }
+                return reject;
             }
         }
     }

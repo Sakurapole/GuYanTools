@@ -1,0 +1,427 @@
+import { UiTheme, NativeButton, NativeInput, NativeText, Surface } from "../../../crates/native-ui-kit-slint/ui/components.slint";
+import { NativeMotion, NativeThemeTransition } from "../../../crates/native-ui-kit-slint/ui/base.slint";
+import { NativeWindowChrome, NativeSegmentedControl, NativePageDivider, NativeIconAction } from "../../../crates/native-ui-kit-slint/ui/page.slint";
+import { ScrollView } from "std-widgets.slint";
+import { SavePreviewPane } from "save-preview.slint";
+import { FixedDirectory, FixedDirectoryBar, AddPathTagDialog } from "fixed-directories.slint";
+export { FixedDirectory }
+
+component SaveLabel inherits NativeText {
+    font-weight: 600;
+    preferred-height: 20px;
+}
+
+export component ScreenshotSaveWindow inherits Window {
+    title: "保存图像";
+    preferred-width: 1280px;
+    preferred-height: 720px;
+    min-width: 804px;
+    min-height: 470px;
+    background: native-acrylic ? transparent : UiTheme.background;
+    no-frame: true;
+    always-on-top: pinned;
+
+    in property <float> device-scale: 1;
+    in property <bool> acrylic: false;
+    in property <bool> native-acrylic: false;
+    in property <bool> animate-appearance;
+    in property <image> blurred-backdrop;
+    in-out property <bool> pinned: true;
+    in property <image> preview-image;
+    in property <int> original-width: 1;
+    in property <int> original-height: 1;
+    in property <int> output-pixel-width: 1;
+    in property <int> output-pixel-height: 1;
+    in property <string> desktop-directory;
+    in property <[FixedDirectory]> fixed-directories;
+    in property <bool> can-pin-directory;
+    in property <bool> updating-directories;
+    in-out property <string> directory-message;
+    in-out property <bool> path-dialog-open;
+    in-out property <string> path-dialog-label;
+    in-out property <string> path-dialog-directory;
+    in-out property <string> path-dialog-error;
+    in-out property <string> file-format: "PNG";
+    in-out property <string> save-directory;
+    in-out property <string> file-name;
+    in-out property <string> output-width;
+    in-out property <string> output-height;
+    in property <bool> keep-aspect: true;
+    in property <bool> percent-mode;
+    in property <bool> saving;
+    in property <bool> can-browse;
+    in property <bool> choosing-directory;
+    in-out property <string> error-message;
+    in-out property <bool> original-preview <=> preview.original;
+
+    callback save-file();
+    callback cancel-save();
+    callback choose-directory();
+    callback open-path-dialog();
+    callback browse-path-dialog();
+    callback save-path-tag();
+    callback unpin-directory(string);
+    callback minimize-window();
+    callback maximize-window();
+    callback drag-window();
+    callback edit-size(bool);
+    callback toggle-aspect();
+    callback switch-unit(bool);
+    callback reset-size();
+    callback refresh-preview(int, int);
+    callback material-faded-out();
+
+    public function reset-preview() { form.content-y = 0px; fixed.reset-scroll(); preview.reset-view(); }
+    public function invalidate-preview() { preview.request-preview(); }
+    public function focus-path-tag-label() { path-dialog.focus-label(); }
+    public function focus-path-tag-directory() { path-dialog.restore-path-focus(); }
+    public function show-latest-path-tag() { fixed.show-latest(); }
+
+    private property <bool> dialog-blocking: path-dialog.blocking;
+    private property <bool> busy: saving || choosing-directory || dialog-blocking;
+    private property <float> material-target: acrylic && (native-acrylic || blurred-backdrop.width > 0) ? 1 : 0;
+    private property <float> material-blend: material-target;
+    private property <float> material-animation: animate-appearance && !UiTheme.reduced-motion ? 1 : 0;
+    private property <float> material: material-blend * material-animation + material-target * (1 - material-animation);
+    out property <bool> material-visible: material > 0;
+    animate material-blend { duration: root.animate-appearance ? NativeMotion.theme-time : 0ms; easing: ease-in; }
+    changed material => {
+        if root.material == 0 && !root.acrylic && root.native-acrylic { root.material-faded-out(); }
+    }
+    // Same layering as the main window: one light tint over the material and
+    // translucent UI surfaces. The preview pixels and primary action stay opaque.
+    private property <color> panel-fill: UiTheme.surface.with-alpha(1 - material * (0.72 - 0.24 * UiTheme.darkness));
+    private property <color> field-fill: UiTheme.surface.with-alpha(1 - material * (0.66 - 0.10 * UiTheme.darkness));
+    private property <color> tabs-fill: UiTheme.surface-muted.with-alpha(0.24 + 0.18 * UiTheme.darkness)
+        .mix(UiTheme.surface.mix(UiTheme.primary-action, 0.94), material);
+    private property <bool> directory-busy: busy || updating-directories;
+    private property <string> extension: file-format == "JPEG" ? ".jpg"
+        : file-format == "WebP" ? ".webp" : file-format == "BMP" ? ".bmp" : ".png";
+    private property <length> side-width: clamp(self.width * 0.36, 380px, 430px);
+    private property <length> field-height: UiTheme.control-height-lg;
+
+    NativeThemeTransition { enabled: root.animate-appearance; }
+    if root.blurred-backdrop.width > 0 && !root.native-acrylic: Image {
+        source: root.blurred-backdrop;
+        image-fit: cover;
+        opacity: root.material;
+    }
+    Rectangle {
+        background: UiTheme.background.with-alpha(root.native-acrylic ? 1 - 0.82 * root.material : 0.18 * root.material);
+        visible: root.native-acrylic || root.material > 0;
+    }
+
+    forward-focus: keys;
+    keys := FocusScope {
+        width: root.width;
+        height: root.height;
+        capture-key-pressed(event) => {
+            if root.dialog-blocking { return accept; }
+            return reject;
+        }
+        key-pressed(event) => {
+            if event.text == Key.Escape { return accept; }
+            if event.text == Key.Return && !event.repeat && !root.busy {
+                root.save-file();
+                return accept;
+            }
+            return reject;
+        }
+
+        preview := SavePreviewPane {
+            x: 0px;
+            y: chrome.height;
+            width: parent.width - root.side-width;
+            height: parent.height - self.y;
+            window-width: root.width;
+            device-scale: root.device-scale;
+            material: root.material;
+            tabs-fill: root.tabs-fill;
+            preview: root.preview-image;
+            pixel-width: self.original ? root.original-width : root.output-pixel-width;
+            pixel-height: self.original ? root.original-height : root.output-pixel-height;
+            resized-output: !self.original && (root.output-pixel-width != root.original-width
+                || root.output-pixel-height != root.original-height);
+            refresh(w, h) => { root.refresh-preview(w, h); }
+        }
+
+        Rectangle {
+            x: preview.width;
+            y: chrome.height;
+            width: root.side-width;
+            height: parent.height - self.y;
+            background: root.panel-fill;
+            Rectangle { x: 0px; width: 1px; background: UiTheme.border; }
+            VerticalLayout {
+                padding-left: UiTheme.space-lg;
+
+                VerticalLayout {
+                    padding-right: UiTheme.space-lg;
+                    NativeText {
+                        height: 52px;
+                        text: "保存设置";
+                        font-size: UiTheme.font-size-lg;
+                        font-weight: 700;
+                    }
+                    NativePageDivider {}
+                }
+
+                form := ScrollView {
+                    vertical-stretch: 1;
+                    content-width: self.visible-width;
+                    content-height: fields.preferred-height;
+                    horizontal-scrollbar-policy: always-off;
+                    mouse-drag-pan-enabled: false;
+                    fields := VerticalLayout {
+                        width: form.visible-width;
+                        height: self.preferred-height;
+                        // With overlay scrollbars, keep the track in the sidebar gutter, not over the inputs.
+                        padding-right: max(0px, UiTheme.space-lg - (form.width - form.visible-width));
+                        padding-top: UiTheme.space-lg;
+                        padding-bottom: UiTheme.space-lg;
+                        spacing: UiTheme.space-md;
+                        VerticalLayout {
+                            spacing: 6px;
+                            SaveLabel { text: "保存位置"; }
+                            HorizontalLayout {
+                                height: root.field-height;
+                                spacing: UiTheme.space-sm;
+                                NativeInput {
+                                    height: root.field-height;
+                                    label: "保存位置";
+                                    background: root.field-fill;
+                                    placeholder: "输入文件夹路径";
+                                    value <=> root.save-directory;
+                                    disabled: root.busy;
+                                    horizontal-stretch: 1;
+                                    input(_) => { root.clear-error(); }
+                                    accepted => { root.save-file(); }
+                                }
+                                if root.can-browse: NativeButton {
+                                    width: 76px;
+                                    height: root.field-height;
+                                    variant: "secondary";
+                                    material: root.material;
+                                    label: root.choosing-directory ? "选择中" : "浏览…";
+                                    disabled: root.busy;
+                                    clicked => { root.choose-directory(); }
+                                }
+                            }
+                            fixed := FixedDirectoryBar {
+                                desktop-path: root.desktop-directory;
+                                selected-path: root.save-directory;
+                                directories: root.fixed-directories;
+                                enabled: !root.busy;
+                                busy: root.directory-busy;
+                                can-edit: root.can-pin-directory;
+                                window-width: root.width;
+                                material: root.material;
+                                selected(path) => { root.save-directory = path; root.clear-error(); }
+                                remove(path) => { root.unpin-directory(path); }
+                                add => { root.open-path-dialog(); }
+                            }
+                            if root.directory-message != "" || !root.can-pin-directory: NativeText {
+                                height: 20px;
+                                text: root.directory-message != "" ? root.directory-message : "允许插件存储后可添加固定位置。";
+                                tone: "muted"; font-size: UiTheme.font-size-sm;
+                            }
+                        }
+
+                        VerticalLayout {
+                            spacing: 6px;
+                            SaveLabel { text: "文件名"; }
+                            HorizontalLayout {
+                                height: root.field-height;
+                                spacing: UiTheme.space-sm;
+                                NativeInput {
+                                    height: root.field-height;
+                                    label: "文件名";
+                                    background: root.field-fill;
+                                    placeholder: "输入文件名";
+                                    value <=> root.file-name;
+                                    disabled: root.busy;
+                                    horizontal-stretch: 1;
+                                    input(_) => { root.clear-error(); }
+                                    accepted => { root.save-file(); }
+                                }
+                                Surface {
+                                    width: 65px;
+                                    background: root.field-fill.mix(UiTheme.surface-muted, root.material);
+                                    NativeText { text: root.extension; horizontal-alignment: center; tone: "muted"; }
+                                }
+                            }
+                        }
+
+                        VerticalLayout {
+                            spacing: 6px;
+                            SaveLabel { text: "文件格式"; }
+                            NativeSegmentedControl {
+                                height: UiTheme.control-height-md;
+                                background: root.tabs-fill;
+                                items: ["PNG", "JPEG", "WebP", "BMP"];
+                                value: root.file-format;
+                                selected-index: root.file-format == "JPEG" ? 1 : root.file-format == "WebP" ? 2 : root.file-format == "BMP" ? 3 : 0;
+                                disabled: root.busy;
+                                changed(value) => { root.file-format = value; root.clear-error(); }
+                            }
+                        }
+
+                        NativePageDivider {}
+
+                        VerticalLayout {
+                            spacing: UiTheme.space-sm;
+                            HorizontalLayout {
+                                height: 34px;
+                                SaveLabel { text: "输出尺寸"; horizontal-stretch: 1; }
+                                NativeSegmentedControl {
+                                    width: 154px;
+                                    height: 34px;
+                                    background: root.tabs-fill;
+                                    items: ["像素", "百分比"];
+                                    value: root.percent-mode ? "百分比" : "像素";
+                                    selected-index: root.percent-mode ? 1 : 0;
+                                    disabled: root.busy;
+                                    changed(value) => { root.switch-unit(value == "百分比"); }
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: UiTheme.space-sm;
+                                for axis in ["宽度", "高度"]: VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 4px;
+                                    NativeText { text: axis + (root.percent-mode ? " (%)" : " (px)"); tone: "muted"; font-size: UiTheme.font-size-sm; }
+                                    if axis == "宽度": NativeInput {
+                                        height: root.field-height; label: "宽度"; value <=> root.output-width;
+                                        background: root.field-fill;
+                                        disabled: root.busy;
+                                        input(_) => { root.edit-size(true); }
+                                        accepted => { root.save-file(); }
+                                    }
+                                    if axis == "高度": NativeInput {
+                                        height: root.field-height; label: "高度"; value <=> root.output-height;
+                                        background: root.field-fill;
+                                        disabled: root.busy;
+                                        input(_) => { root.edit-size(false); }
+                                        accepted => { root.save-file(); }
+                                    }
+                                }
+                            }
+                            HorizontalLayout {
+                                height: 30px;
+                                spacing: UiTheme.space-sm;
+                                NativeButton {
+                                    width: 116px; size: "sm";
+                                    variant: "secondary";
+                                    label: root.keep-aspect ? "已锁定比例" : "锁定宽高比";
+                                    active: root.keep-aspect;
+                                    disabled: root.busy;
+                                    clicked => { root.toggle-aspect(); }
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                                NativeButton {
+                                    width: 76px; size: "sm";
+                                    variant: "ghost";
+                                    label: "恢复原始";
+                                    disabled: root.busy;
+                                    clicked => { root.reset-size(); }
+                                }
+                            }
+                            NativeText {
+                                text: "原始尺寸 " + root.original-width + " × " + root.original-height + " px";
+                                tone: "muted"; font-size: UiTheme.font-size-sm;
+                            }
+                        }
+                    }
+                }
+
+                VerticalLayout {
+                    padding-right: UiTheme.space-lg;
+                    NativePageDivider {}
+                    VerticalLayout {
+                        padding-top: UiTheme.space-md;
+                        padding-bottom: UiTheme.space-lg;
+                        spacing: UiTheme.space-sm;
+                        HorizontalLayout {
+                            height: 24px;
+                            NativeText {
+                                text: root.file-format + (root.file-format == "JPEG" ? " · 有损" : root.file-format == "BMP" ? " · 无压缩" : " · 无损");
+                                tone: "muted"; horizontal-stretch: 1;
+                            }
+                            NativeText { text: root.output-pixel-width + " × " + root.output-pixel-height + " px"; font-weight: 650; horizontal-alignment: right; }
+                        }
+                        if root.error-message != "": Surface {
+                            height: 38px;
+                            background: UiTheme.danger-soft;
+                            border-width: 0px;
+                            NativeText {
+                                x: UiTheme.space-sm;
+                                width: parent.width - 2 * self.x;
+                                text: root.error-message;
+                                tone: "danger";
+                                font-size: UiTheme.font-size-sm;
+                                wrap: word-wrap;
+                                overflow: clip;
+                            }
+                        }
+                        NativeButton {
+                            height: root.field-height;
+                            variant: "primary";
+                            label: root.saving ? "正在保存…" : "保存图像";
+                            disabled: root.busy;
+                            clicked => { root.save-file(); }
+                        }
+                    }
+                }
+            }
+        }
+        chrome := NativeWindowChrome {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            title: root.title;
+            background: root.panel-fill;
+            show-settings: false;
+            pinned: root.pinned;
+            maximized: root.maximized;
+            pin-clicked => { root.pinned = !root.pinned; }
+            minimize-clicked => { root.minimize-window(); }
+            maximize-clicked => { root.maximize-window(); }
+            close-clicked => { root.cancel-save(); }
+            drag-started => { root.drag-window(); }
+        }
+    }
+    path-dialog := AddPathTagDialog {
+        width: root.width;
+        height: root.height;
+        open: root.path-dialog-open;
+        can-browse: root.can-browse;
+        busy: root.choosing-directory || root.updating-directories;
+        choosing: root.choosing-directory;
+        draft-label <=> root.path-dialog-label;
+        draft-path <=> root.path-dialog-directory;
+        error-message <=> root.path-dialog-error;
+        // Web blurs the content behind its dialog before applying the tint.
+        // The software renderer reuses our small frosted image instead, so
+        // the sharp crop/inputs behind the dialog never show through it.
+        panel-backdrop: root.blurred-backdrop;
+        panel-backdrop-opacity: root.material;
+        material: root.material;
+        mask-fill: #09264066.mix(#00000099, 1 - UiTheme.darkness);
+        // The extra light tint accounts for the translucent page layer that
+        // Web already has underneath a dialog and keeps dark text legible.
+        panel-fill: UiTheme.surface.with-alpha(1 - root.material *
+            (root.blurred-backdrop.width > 0 ? 0.46 - 0.28 * UiTheme.darkness : 0.12));
+        field-fill: root.field-fill;
+        browse => { root.browse-path-dialog(); }
+        submit => { root.save-path-tag(); }
+        dismissed => { root.path-dialog-open = false; }
+    }
+    changed path-dialog-open => {
+        if !root.path-dialog-open { keys.focus(); }
+    }
+    changed dialog-blocking => {
+        if !root.busy && !root.updating-directories { fixed.focus-add(); }
+    }
+
+    function clear-error() { root.error-message = ""; root.directory-message = ""; }
+}

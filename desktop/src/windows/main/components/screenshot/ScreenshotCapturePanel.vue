@@ -29,27 +29,11 @@ const stateLabel = computed(() => {
 
 onMounted(() => store.ensureCaptureSubscription());
 onBeforeUnmount(() => store.disposeCaptureSubscription());
-
-async function startCapture() {
-  await store.startCapture();
-}
 </script>
 
 <template>
-  <div v-if="store.supported" class="screenshot-capture">
-    <UiIconButton
-      v-if="!store.panelOpen && !store.capturing"
-      class="screenshot-capture__launcher"
-      variant="secondary"
-      size="lg"
-      shape="circle"
-      title="截图"
-      @click="startCapture"
-    >
-      <IconRenderer icon="iconify:lucide:scan-line" :size="18" />
-    </UiIconButton>
-
-    <section v-else class="screenshot-capture__panel" aria-label="截图状态和结果">
+  <div v-if="store.supported && (store.panelOpen || store.capturing)" class="screenshot-capture">
+    <section class="screenshot-capture__panel ui-acrylic-surface" aria-label="截图状态和结果">
       <header class="screenshot-capture__header">
         <div class="screenshot-capture__title">
           <IconRenderer icon="iconify:lucide:scan-line" :size="16" />
@@ -86,7 +70,10 @@ async function startCapture() {
 
       <template v-if="latestResult">
         <div class="screenshot-capture__meta">
-          <span>{{ Math.round(latestResult.image.region.width) }} × {{ Math.round(latestResult.image.region.height) }}</span>
+          <span
+            >{{ Math.round(latestResult.image.region.width) }} ×
+            {{ Math.round(latestResult.image.region.height) }}</span
+          >
           <span>{{ latestResult.image.byteSize }} bytes</span>
         </div>
 
@@ -97,11 +84,23 @@ async function startCapture() {
         <p v-if="store.error" class="screenshot-capture__error">{{ store.error }}</p>
 
         <footer class="screenshot-capture__footer">
-          <UiButton size="sm" variant="secondary" :disabled="store.copyingToClipboard" @click="store.copyToClipboard">
-            <template #prefix><IconRenderer icon="iconify:lucide:clipboard-copy" :size="13" /></template>
+          <UiButton
+            size="sm"
+            variant="secondary"
+            :disabled="store.copyingToClipboard"
+            @click="store.copyToClipboard"
+          >
+            <template #prefix
+              ><IconRenderer icon="iconify:lucide:clipboard-copy" :size="13"
+            /></template>
             {{ store.copyingToClipboard ? '复制中' : '复制' }}
           </UiButton>
-          <UiButton size="sm" variant="secondary" :disabled="store.savingToFile" @click="store.saveToFile">
+          <UiButton
+            size="sm"
+            variant="secondary"
+            :disabled="store.savingToFile"
+            @click="store.saveToFile"
+          >
             <template #prefix><IconRenderer icon="iconify:lucide:download" :size="13" /></template>
             {{ store.savingToFile ? '保存中' : '保存' }}
           </UiButton>
@@ -120,28 +119,6 @@ async function startCapture() {
   pointer-events: none;
 }
 
-.screenshot-capture__launcher {
-  display: inline-flex;
-  width: 40px;
-  height: 40px;
-  min-height: 40px;
-  pointer-events: auto;
-  box-shadow: var(--ui-shadow-popover, var(--ui-shadow-lg));
-
-  &::part(base) {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 100%;
-    height: 100%;
-    min-height: 0;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: inherit;
-  }
-}
-
 .screenshot-capture__panel {
   display: grid;
   width: min(360px, calc(100vw - 28px));
@@ -151,7 +128,6 @@ async function startCapture() {
   pointer-events: auto;
   border: 1px solid color-mix(in srgb, var(--ui-border-subtle) 86%, transparent);
   border-radius: var(--ui-radius-lg);
-  background: color-mix(in srgb, var(--ui-surface-elevated) 96%, transparent);
   box-shadow: var(--ui-shadow-popover, var(--ui-shadow-lg));
   color: var(--ui-text-primary);
 }
@@ -166,13 +142,50 @@ async function startCapture() {
   align-items: center;
 }
 
-.screenshot-capture__header { justify-content: space-between; gap: 12px; }
-.screenshot-capture__title { gap: 7px; font-size: var(--ui-font-size-sm); font-weight: 750; }
-.screenshot-capture__header-actions { gap: 4px; }
-.screenshot-capture__waiting { gap: 8px; min-height: 72px; color: var(--ui-text-secondary); font-size: var(--ui-font-size-xs); }
-.screenshot-capture__meta { gap: 8px; color: var(--ui-text-muted); font-size: var(--ui-font-size-xs); }
-.screenshot-capture__preview { max-height: 260px; overflow: auto; border: 1px solid var(--ui-border-subtle); border-radius: var(--ui-radius-md); background: var(--ui-surface-panel); }
-.screenshot-capture__preview img { display: block; width: 100%; height: auto; user-select: none; }
-.screenshot-capture__error { margin: 0; color: var(--ui-danger-color); font-size: var(--ui-font-size-xs); }
-.screenshot-capture__footer { justify-content: flex-end; gap: 6px; flex-wrap: wrap; }
+.screenshot-capture__header {
+  justify-content: space-between;
+  gap: 12px;
+}
+.screenshot-capture__title {
+  gap: 7px;
+  font-size: var(--ui-font-size-sm);
+  font-weight: 750;
+}
+.screenshot-capture__header-actions {
+  gap: 4px;
+}
+.screenshot-capture__waiting {
+  gap: 8px;
+  min-height: 72px;
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-xs);
+}
+.screenshot-capture__meta {
+  gap: 8px;
+  color: var(--ui-text-muted);
+  font-size: var(--ui-font-size-xs);
+}
+.screenshot-capture__preview {
+  max-height: 260px;
+  overflow: auto;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-surface-panel);
+}
+.screenshot-capture__preview img {
+  display: block;
+  width: 100%;
+  height: auto;
+  user-select: none;
+}
+.screenshot-capture__error {
+  margin: 0;
+  color: var(--ui-danger-color);
+  font-size: var(--ui-font-size-xs);
+}
+.screenshot-capture__footer {
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: wrap;
+}
 </style>

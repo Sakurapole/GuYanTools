@@ -1,0 +1,152 @@
+import { UiTheme, NativeText, Surface } from "../../../crates/native-ui-kit-slint/ui/components.slint";
+import { NativeIconAction, NativeSegmentedControl } from "../../../crates/native-ui-kit-slint/ui/page.slint";
+
+export component SavePreviewPane inherits Rectangle {
+    in property <image> preview;
+    in property <int> pixel-width: 1;
+    in property <int> pixel-height: 1;
+    in property <bool> resized-output;
+    in property <float> device-scale: 1;
+    in property <length> window-width;
+    in property <float> material;
+    in property <color> tabs-fill: UiTheme.surface.mix(UiTheme.primary-action, 0.94);
+    in-out property <bool> original: false;
+    callback refresh(int, int);
+    private property <length> inset: UiTheme.space-sm;
+    private property <bool> auto-fit: true;
+    private property <float> manual-zoom: 1;
+    private property <float> fit: min(1,
+        max(1px, canvas.width - 2 * inset) * device-scale / (max(1, pixel-width) * 1px),
+        max(1px, canvas.height - 2 * inset) * device-scale / (max(1, pixel-height) * 1px));
+    private property <float> zoom: auto-fit ? fit : manual-zoom;
+    private property <int> display-width: max(1, round(pixel-width * zoom));
+    private property <int> display-height: max(1, round(pixel-height * zoom));
+    private property <int> raster-width: min(pixel-width, display-width);
+    private property <int> raster-height: min(pixel-height, display-height);
+    // An original crop can reuse its full pixel buffer. Limit the resampling
+    // cost of unusually large exports without changing their saved dimensions.
+    private property <float> raster-factor: resized-output || raster-width != pixel-width || raster-height != pixel-height
+        ? min(1, sqrt(12000000 / max(1.0, 1.0 * raster-width * raster-height)))
+        : 1;
+
+    changed raster-width => { root.request-preview(); }
+    changed raster-height => { root.request-preview(); }
+    changed raster-factor => { root.request-preview(); }
+    changed original => { root.request-preview(); }
+
+    public function request-preview() { refresh-delay.restart(); }
+
+    public function reset-view() {
+        root.auto-fit = true;
+        canvas.content-x = 0px;
+        canvas.content-y = 0px;
+        root.request-preview();
+    }
+
+    function zoom-to(value: float) {
+        root.manual-zoom = clamp(value, min(0.1, root.fit), 4);
+        root.auto-fit = false;
+        canvas.content-x = (canvas.width - canvas.content-width) / 2;
+        canvas.content-y = (canvas.height - canvas.content-height) / 2;
+    }
+
+    refresh-delay := Timer {
+        interval: 35ms;
+        triggered => {
+            self.stop();
+            root.refresh(max(1, floor(root.raster-width * root.raster-factor)),
+                max(1, floor(root.raster-height * root.raster-factor)));
+        }
+    }
+
+    Rectangle {
+        x: UiTheme.space-lg;
+        y: UiTheme.space-lg;
+        width: parent.width - 2 * self.x;
+        height: parent.height - 2 * self.y;
+        header := HorizontalLayout {
+            y: 0px;
+            height: 36px;
+            spacing: UiTheme.space-sm;
+            NativeText { text: "图像预览"; font-weight: 650; font-size: UiTheme.font-size-lg; horizontal-stretch: 1; }
+            NativeSegmentedControl {
+                width: 184px;
+                height: 36px;
+                background: root.tabs-fill;
+                items: ["原图", "保存效果"];
+                value: root.original ? "原图" : "保存效果";
+                selected-index: root.original ? 0 : 1;
+                changed(value) => { root.original = value == "原图"; }
+            }
+        }
+        Surface {
+            y: header.height + UiTheme.space-md;
+            height: controls.y - self.y - UiTheme.space-md;
+            background: UiTheme.surface-muted.with-alpha(0.18 + 0.24 * UiTheme.darkness)
+                .mix(UiTheme.surface-muted.mix(UiTheme.text, 0.95), root.material);
+            border-radius: UiTheme.radius-md;
+            clip: true;
+            canvas := Flickable {
+                x: 1px;
+                y: 1px;
+                width: parent.width - 2px;
+                height: parent.height - 2px;
+                content-width: max(self.width, root.display-width * 1px / root.device-scale + 2 * root.inset);
+                content-height: max(self.height, root.display-height * 1px / root.device-scale + 2 * root.inset);
+                mouse-drag-pan-enabled: true;
+                Image {
+                    width: root.display-width * 1px / root.device-scale;
+                    height: root.display-height * 1px / root.device-scale;
+                    x: round((canvas.content-width - self.width) * root.device-scale / 2px) * 1px / root.device-scale;
+                    y: round((canvas.content-height - self.height) * root.device-scale / 2px) * 1px / root.device-scale;
+                    source: root.preview;
+                    image-fit: fill;
+                    image-rendering: pixelated;
+                }
+            }
+            if root.preview.width == 0: NativeText {
+                text: "正在生成预览…";
+                tone: "muted";
+                horizontal-alignment: center;
+            }
+        }
+        controls := HorizontalLayout {
+            y: parent.height - self.height;
+            height: 32px;
+            spacing: 5px;
+            NativeText {
+                text: root.pixel-width + " × " + root.pixel-height + " px"
+                    + (root.raster-factor < 1 ? " · 采样预览" : "");
+                tone: "muted";
+                font-size: UiTheme.font-size-sm;
+                horizontal-stretch: 1;
+            }
+            NativeIconAction {
+                icon: "minus"; label: "缩小"; viewport-width: root.window-width;
+                disabled: root.zoom <= min(0.1, root.fit);
+                clicked => { root.zoom-to(root.zoom / 1.25); }
+            }
+            NativeText {
+                width: 49px;
+                text: max(1, round(root.zoom * 100)) + "%";
+                horizontal-alignment: center;
+                font-size: UiTheme.font-size-sm;
+            }
+            NativeIconAction {
+                icon: "plus"; label: "放大"; viewport-width: root.window-width;
+                disabled: root.zoom >= 4;
+                clicked => { root.zoom-to(root.zoom * 1.25); }
+            }
+            NativeIconAction {
+                width: 38px; caption: "1:1"; label: "实际像素 (1:1)"; viewport-width: root.window-width;
+                active: !root.auto-fit && root.zoom == 1;
+                clicked => { root.zoom-to(1); }
+            }
+            NativeIconAction {
+                icon: "fit"; label: "适应窗口"; viewport-width: root.window-width;
+                active: root.auto-fit;
+                clicked => { root.reset-view(); }
+            }
+        }
+    }
+}

@@ -4,7 +4,6 @@ import { dialog, ipcMain, nativeImage } from 'electron';
 import { writeClipboardImage } from '@/main/clipboard/clipboard_api';
 import type { ScreenshotCaptureRequest } from '@/contracts/screenshot';
 import { pluginHost } from '@/main/plugin-host';
-import { broadcastScreenshotState } from './events';
 
 let registered = false;
 
@@ -17,8 +16,7 @@ export function registerScreenshotIpcHandlers() {
   });
 
   ipcMain.handle('screenshot:cancel-capture', async () => {
-    await pluginHost.stopNativeScreenshot('renderer-cancelled');
-    broadcastScreenshotState({ state: 'cancelled', message: '截图已取消' });
+    await pluginHost.stopNativeScreenshot();
   });
 
   ipcMain.handle('screenshot:save-to-clipboard', async (_event, pngBase64: string) => {

@@ -1,0 +1,132 @@
+import { UiTheme, NativeText, Surface } from "../../../crates/native-ui-kit-slint/ui/base.slint";
+
+// Draw-only: the existing selection TouchArea still owns the pointer.
+export component PixelLoupe inherits Surface {
+    in property <image> patch;
+    in property <color> pixel-color;
+    in property <string> coordinates;
+    in property <string> value;
+    in property <string> feedback;
+    in property <length> pointer-x;
+    in property <length> pointer-y;
+    in property <length> viewport-width;
+    in property <length> viewport-height;
+
+    private property <length> gap: 18px;
+    private property <length> inset: 8px;
+    private property <int> columns: 15;
+    private property <int> rows: 9;
+    private property <length> cell: grid.width / columns;
+    private property <length> cross-x: floor(columns / 2) * cell;
+    private property <length> cross-y: floor(rows / 2) * cell;
+    private property <color> guide: UiTheme.primary.with-alpha(0.42);
+
+    x: place(pointer-x, self.width, viewport-width);
+    y: place(pointer-y, self.height, viewport-height);
+    width: max(3px, min(212px, viewport-width - 2 * inset));
+    height: grid.height + 92px;
+    border-radius: UiTheme.radius-md;
+    drop-shadow-color: #0f172a48;
+    drop-shadow-offset-y: 4px;
+    drop-shadow-blur: 12px;
+    clip: true;
+
+    function place(anchor: length, size: length, viewport: length) -> length {
+        let far = viewport - size - root.inset;
+        return clamp(anchor + root.gap <= far ? anchor + root.gap : anchor - root.gap - size,
+            root.inset, max(root.inset, far));
+    }
+
+    grid := Rectangle {
+        x: 1px;
+        y: 1px;
+        width: parent.width - 2px;
+        height: root.cell * root.rows;
+        background: UiTheme.surface-muted;
+
+        Image {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            source: root.patch;
+            image-fit: fill;
+            image-rendering: pixelated;
+        }
+        Rectangle { x: root.cross-x; width: root.cell; background: root.guide; }
+        Rectangle { y: root.cross-y; height: root.cell; background: root.guide; }
+        for i in root.columns - 1: Rectangle {
+            x: (i + 1) * root.cell;
+            width: 1px;
+            background: #70809553;
+        }
+        for i in root.rows - 1: Rectangle {
+            y: (i + 1) * root.cell;
+            height: 1px;
+            background: #70809553;
+        }
+        Rectangle {
+            x: root.cross-x;
+            y: root.cross-y;
+            width: root.cell;
+            height: root.cell;
+            background: root.pixel-color;
+            border-color: #161c26;
+            border-width: 1px;
+            Rectangle {
+                x: 1px; y: 1px;
+                width: parent.width - 2px; height: parent.height - 2px;
+                border-color: #ffffff;
+                border-width: 1px;
+            }
+        }
+    }
+
+    VerticalLayout {
+        x: 6px;
+        y: grid.height + 1px;
+        width: parent.width - 12px;
+        height: parent.height - self.y;
+        padding-top: 5px;
+        padding-bottom: 5px;
+        spacing: 2px;
+
+        NativeText {
+            height: 18px;
+            text: root.coordinates;
+            tone: "muted";
+            font-size: UiTheme.font-size-sm;
+            horizontal-alignment: center;
+        }
+        HorizontalLayout {
+            height: 22px;
+            alignment: center;
+            spacing: 8px;
+            Rectangle {
+                width: 15px; height: 15px;
+                background: root.pixel-color;
+                border-width: 1px;
+                border-radius: 3px;
+                border-color: UiTheme.text-muted;
+            }
+            NativeText {
+                text: root.value;
+                font-weight: 650;
+                font-family: "Consolas";
+            }
+        }
+        NativeText {
+            height: 16px;
+            text: "Shift · 切换颜色格式";
+            tone: "muted"; font-size: UiTheme.font-size-sm;
+            horizontal-alignment: center;
+        }
+        NativeText {
+            height: 16px;
+            text: root.feedback == "" ? "C · 复制颜色值" : root.feedback;
+            tone: root.feedback == "复制失败" ? "danger" : root.feedback == "" ? "muted" : "default";
+            font-size: UiTheme.font-size-sm;
+            horizontal-alignment: center;
+        }
+    }
+}

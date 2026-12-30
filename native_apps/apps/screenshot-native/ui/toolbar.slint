@@ -1,0 +1,144 @@
+import { UiTheme } from "../../../crates/native-ui-kit-slint/ui/components.slint";
+import { NativeMotion } from "../../../crates/native-ui-kit-slint/ui/base.slint";
+import { NativeIconAction } from "../../../crates/native-ui-kit-slint/ui/page.slint";
+
+export component CaptureSurface inherits Rectangle {
+    in property <image> blurred-screen;
+    in property <length> screen-width;
+    in property <length> screen-height;
+    in property <bool> acrylic;
+    border-radius: UiTheme.radius-md;
+    clip: true;
+    background: acrylic ? UiTheme.surface-muted : UiTheme.surface;
+
+    if root.blurred-screen.width > 0: Image {
+        x: -root.absolute-position.x;
+        y: -root.absolute-position.y;
+        width: root.screen-width;
+        height: root.screen-height;
+        image-fit: fill;
+        source: root.blurred-screen;
+        opacity: root.acrylic ? 1 : 0;
+        animate opacity { duration: NativeMotion.theme-time; easing: NativeMotion.ease; }
+    }
+    Rectangle {
+        background: UiTheme.surface.with-alpha((0.72 + 0.07 * UiTheme.darkness) * self.tint);
+        border-radius: parent.border-radius;
+        border-color: UiTheme.border;
+        border-width: 1px;
+        property <float> tint: root.acrylic ? 1 : 0;
+        animate tint { duration: NativeMotion.theme-time; easing: NativeMotion.ease; }
+    }
+}
+
+struct CaptureAction { id: string, icon: string, label: string }
+
+export component CaptureToolbar inherits Rectangle {
+    in property <length> screen-width;
+    in property <length> screen-height;
+    in property <image> blurred-screen;
+    in property <bool> acrylic;
+    in property <string> active-tool;
+    in property <bool> asset-ready;
+    in property <bool> can-undo;
+    in property <bool> can-redo;
+    in property <bool> can-clear;
+    in property <bool> ocr-ready;
+    in property <bool> ocr-running;
+    callback activate(string);
+
+    private property <[CaptureAction]> actions: [
+        { id: "select", icon: "cursor", label: "移动 / 选择" },
+        { id: "rect", icon: "rectangle", label: "矩形" },
+        { id: "ellipse", icon: "ellipse", label: "椭圆" },
+        { id: "arrow", icon: "arrow-up-right", label: "箭头" },
+        { id: "line", icon: "line-diagonal", label: "直线" },
+        { id: "text", icon: "type", label: "文本" },
+        { id: "pen", icon: "pencil", label: "画笔" },
+        { id: "mosaic", icon: "pixelate", label: "马赛克" },
+        { id: "highlight", icon: "highlighter", label: "荧光笔" },
+        { id: "number", icon: "number-circle", label: "序号" },
+        { id: "undo", icon: "undo", label: "撤销标注" },
+        { id: "redo", icon: "redo", label: "重做标注" },
+        { id: "clear", icon: "trash", label: "清空标注" },
+        { id: "copy", icon: "copy", label: "复制截图" },
+        { id: "save", icon: "download", label: "保存截图" },
+        { id: "close", icon: "close", label: "退出截图" },
+        { id: "pin", icon: "pin", label: "贴图" },
+        { id: "ocr", icon: "scan-text", label: "识别文字" },
+        { id: "record", icon: "video", label: "录屏" },
+    ];
+    private property <length> inset: 6px;
+    private property <length> gap: 2px;
+    private property <length> group-gap: 10px;
+    private property <length> button-height: 32px;
+    private property <length> button-width: compact ? min(34px, max(1px,
+        (root.screen-width - 16px - 2 * inset - 9 * gap) / 10)) : 34px;
+    private property <int> action-count: actions.length;
+    private property <int> second-row-count: action-count - 10;
+    private property <length> compact-width: 2 * inset
+        + max(10 * button-width + 9 * gap, second-row-count * button-width
+            + (second-row-count - 1) * gap + group-gap);
+    private property <length> full-width: 2 * inset + action-count * 34px
+        + (action-count - 1) * gap + 2 * group-gap;
+    private property <bool> compact: root.screen-width < full-width + 16px;
+    width: compact ? compact-width : full-width;
+    height: 2 * inset + button-height + (compact ? button-height + 4px : 0px);
+
+    function button-x(index: int) -> length {
+        if root.compact && index >= 10 {
+            return root.width - root.inset - root.second-row-count * root.button-width
+                - (root.second-row-count - 1) * root.gap
+                - root.group-gap + (index - 10) * (root.button-width + root.gap)
+                + (index >= 13 ? root.group-gap : 0px);
+        }
+        return root.inset + index * (root.button-width + root.gap)
+            + (index >= 10 ? root.group-gap : 0px) + (index >= 13 ? root.group-gap : 0px);
+    }
+
+    public function button-center(index: int) -> length {
+        return self.button-x(index) + self.button-width / 2;
+    }
+
+    CaptureSurface {
+        acrylic: root.acrylic;
+        blurred-screen: root.blurred-screen;
+        screen-width: root.screen-width;
+        screen-height: root.screen-height;
+    }
+    // Disabled controls and the dividers must never start a new selection.
+    TouchArea {}
+    if !root.compact: Rectangle {
+        x: root.button-x(10) - (root.group-gap + root.gap) / 2;
+        y: inset + 6px;
+        width: 1px;
+        height: 20px;
+        background: UiTheme.border;
+    }
+    Rectangle {
+        x: root.button-x(13) - (root.group-gap + root.gap) / 2;
+        y: inset + 6px + (root.compact ? root.button-height + 4px : 0px);
+        width: 1px;
+        height: 20px;
+        background: UiTheme.border;
+    }
+    for action[index] in actions: NativeIconAction {
+        x: root.button-x(index);
+        y: root.inset + (root.compact && index >= 10 ? root.button-height + 4px : 0px);
+        width: root.button-width;
+        height: root.button-height;
+        icon: action.icon;
+        label: action.label;
+        active: action.id == root.active-tool;
+        disabled: (action.id == "undo" && !root.can-undo)
+            || (action.id == "redo" && !root.can-redo)
+            || (action.id == "clear" && !root.can-clear)
+            || ((action.id == "copy" || action.id == "save" || action.id == "pin" || action.id == "record")
+                && !root.asset-ready)
+            || (action.id == "ocr" && (!root.ocr-ready || root.ocr-running));
+        variant: action.id == "save" ? "primary" : action.id == "close" || action.id == "clear" ? "danger" : "ghost";
+        tooltip-below: root.absolute-position.y < 36px;
+        viewport-width: root.screen-width;
+        clicked => { root.activate(action.id); }
+    }
+}

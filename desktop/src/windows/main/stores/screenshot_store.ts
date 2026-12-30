@@ -57,8 +57,15 @@ export const useScreenshotStore = defineStore('screenshot', () => {
     capturing.value = true;
     error.value = '';
     try {
+      const previous = sessionState.value;
       const result = await window.screenshotApi.startCapture(input);
-      sessionState.value = { sessionId: result.sessionId, state: 'selecting' };
+      // The native window can report a selection or cancellation before the IPC reply.
+      if (sessionState.value === previous) {
+        capturing.value = result.accepted;
+        if (result.accepted && previous?.sessionId !== result.sessionId) {
+          sessionState.value = { sessionId: result.sessionId, state: 'selecting' };
+        }
+      }
       return result;
     } catch (cause) {
       capturing.value = false;
