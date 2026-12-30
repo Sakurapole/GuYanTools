@@ -1,0 +1,35 @@
+{
+  "schemaVersion": "1.1",
+  "id": "example.browser-notes",
+  "name": "browser-notes",
+  "displayName": "Browser Notes",
+  "version": "0.1.0",
+  "description": "Save selected browser text into plugin storage.",
+  "pluginApiVersion": "1.0.0",
+  "hostVersionRange": ">=1.2.0",
+  "trustLevel": "sandboxed",
+  "runtime": "worker",
+  "workerRuntime": "pooled",
+  "executionApiVersion": 1,
+  "entry": { "worker": "dist/worker.js" },
+  "permissions": ["commands.execute", "browser.selection.read", "storage.self"],
+  "capabilities": [],
+  "contributes": {
+    "commands": [
+      {
+        "id": "example.browser-notes.saveSelection",
+        "title": "Save selection",
+        "visibility": "browser"
+      }
+    ],
+    "browser": [
+      {
+        "id": "save-selection",
+        "trigger": "contextMenu.selection",
+        "mode": "action",
+        "commandId": "example.browser-notes.saveSelection",
+        "fields": ["selectionText"]
+      }
+    ]
+  }
+}
