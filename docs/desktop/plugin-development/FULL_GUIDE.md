@@ -4,15 +4,17 @@
 
 ## 1. 插件运行模型
 
+开发 Rust 插件可直接打开应用内的“Rust 原生插件”章节。独立的 [Rust 原生插件开发指南](RUST.md) 覆盖 CLI、Slint / GPUI / wgpu、窗口握手、权限、托盘、热更新和 Git 发行。原生窗口使用 `native-ui` 和 `ui.native-window`，以当前用户身份运行，安装时需单独确认。
+
 以下架构图保留旧版视图和传输关系，不能作为当前执行准入依据。
 
 ![GuYanTools 桌面端插件架构，展示宿主界面、插件沙箱与主进程之间的调用和事件流](./plugin-system-architecture.svg)
 
 [查看矢量原图](./plugin-system-architecture.svg) · [编辑 draw.io 源文件](./plugin-system-architecture.drawio)
 
-第三方插件声明 `trustLevel: 'sandboxed'`。当前宿主只对获平台准入的 pooled 模块开放共享执行路径。页面和交互卡片通过 Remote UI 传递节点与事件；宿主绘制界面，Worker 处理业务。插件不能直接访问 Node、Electron、宿主数据库或任意 shell。
+第三方 Web 插件声明 `trustLevel: 'sandboxed'`。当前宿主只对获平台准入的 pooled 模块开放共享执行路径。页面和交互卡片通过 Remote UI 传递节点与事件；宿主绘制界面，Worker 处理业务。插件不能直接访问 Node、Electron、宿主数据库或任意 shell。
 
-宿主按[审核策略](../../../desktop/src/main/plugin-host/execution/approved_workers.json)核对安装来源、插件 ID 和最终 Worker SHA-256。只有精确匹配的 L1 模块进入相应共享域；L2 受限后端尚不可用。仅同意 API 权限、通过 ZIP 校验或注册为本地插件都不能替代准入。第三方 Windows 工具包另有一条**用户确认**路径：安装、更新和回退前由主进程核对 Worker、清单与包内 EXE 的摘要并弹出系统警告。拒绝则不启用该版本。确认只准许这份包的 Worker 在独立于 L1 共享组的执行域运行，不能自授 trusted 或替代普通 L2 审核。实际启动 EXE 还需在权限页手动勾选 `process.execute`（默认不选）。EXE **不在 JS 沙箱中**，拥有当前用户的文件和网络权限，请只安装你信任的来源。详见[权限边界与迁移清单](DEVELOPMENT.md)。
+安装第三方 Worker 时，宿主显示来源、版本和摘要。默认使用 QuickJS 受限运行，接受高风险后可使用完整 Worker 环境。安装方式和 API 权限分别确认。详见[插件开发流程](DEVELOPMENT.md#谁能执行-worker)。
 
 首页卡片统一在 `contributes.widgets` 声明，支持固定尺寸和响应式布局。按交互需求选择 `render`：
 
@@ -145,17 +147,20 @@ export const activate: PooledPluginActivation = async (api, context, signal) => 
 | `media.*`                               | 媒体探测、转码、预览、标签            | 对应 `media.*` 权限                            |
 | `secrets.*`                             | 插件私有凭据                          | `secrets.self`                                 |
 | `system.showNotification()`             | 系统或应用通知                        | `system.notifications`                         |
+| `system.getResourceUsage()`             | 整机 CPU 和物理内存使用率             | `system.metrics.read`，需单独勾选                |
 | `logger.info/error()`                   | 受配额限制的诊断信息                  | `observability.logs`                           |
 | `capabilities.*`                        | 注册/发现/调用声明的业务能力          | Manifest capability 与依赖                     |
 | `android.*`                             | Android 设备、会话、Fastboot          | 对应 `android.*` 权限                          |
 
-网络 API 只允许受检查的公网 HTTP(S)，阻止 loopback、私网、link-local 和 metadata 地址；默认响应上限、timeout、重定向和并发也由宿主限制。文件 API 通过 FileGrant 绑定插件身份、目录、读写模式、有效期和大小。
+网络 API 默认访问公网 HTTP(S) 并遵循宿主白名单。下载器等插件可声明 `network.unrestricted`，用户单独授权后即可访问任意 HTTP(S) 地址，包括本机、局域网和代理合成地址。宿主继续限制响应大小、超时、重定向次数和并发。文件 API 通过 FileGrant 绑定插件身份、目录、读写模式、有效期和大小。
+
+卸载时选择「保留设置和私有数据，供重装后使用」，重装同一 Manifest ID 的插件后，可以继续读取原有的私有存储和设置。重装后的 API 调用仍需相应的权限审批。
 
 SDK 中还存在模型、原生窗口以及数据写入能力，但不代表外部插件可用。模型执行服务会检查安装来源为 builtin；原生窗口需要宿主对可信内置插件显式授权；部分数据写权限仅限 builtin。不要只根据 TypeScript 接口推断第三方权限。
 
 ## 8. 页面和系统贡献点
 
-Manifest 可声明 pages、widgets、commands、menus、shortcuts、backgroundTasks、knowledgeEditors、extensions、events、quickLaunch 和 aiTools。宿主负责将声明聚合到对应应用入口，并通过路由/命令 router 分发。菜单、快捷键应引用已声明 command。启用状态、权限、路由和运行时失败由插件平台管理。
+Manifest 可声明 pages、widgets、desktopWidgets、commands、menus、shortcuts、backgroundTasks、knowledgeEditors、extensions、events、quickLaunch 和 aiTools。宿主负责将声明聚合到对应应用入口，并通过路由/命令 router 分发。菜单、快捷键应引用已声明 command。启用状态、权限、路由和运行时失败由插件平台管理。
 
 插件可以声明 `capabilities`（例如 transformer、importer 或 metadata provider）、operation 和可匹配的 host、scheme、MIME。提供方需在运行时注册 handler；消费插件必须声明 capability dependency。capability 是插件间业务 API，并不会增加宿主权限。
 
@@ -201,6 +206,7 @@ Manifest 可声明 pages、widgets、commands、menus、shortcuts、backgroundTa
 - `layout: "fixed"` 必须声明 `size`。列数和行数均为 1 到 12 的整数。卡片在所有窗口宽度下占用相同的格数，编辑器锁定尺寸。
 - `layout` 默认值为 `responsive`。首页依据窗口宽度选择 `narrow`（≤1024 px）、`standard`（1025–1599 px）或 `wide`（≥1600 px）。未配置的断点回退到 `size` 或 4 × 2。两种尺寸字段都省略时，依次采用 2 × 2、4 × 2、4 × 3。用户可以在组件编辑器中逐个调整。
 - `dataCommandId` 用于读取数据，可能在挂载、尺寸改变、插件贡献变化或手动刷新时重复执行。请将写入、下载等有副作用的操作放在 `actionId` 对应的命令中，该命令仅在用户按下按钮时执行。若同时设置两个命令，操作成功后重新读取数据。预览不会调用命令。
+- 单操作的声明式首页卡片可以填写 `actionIconPath`，提供 24 × 24 坐标系中的 SVG 路径 `d`。宿主将图标按钮和下方的 `actionLabel` 居中显示，省略 `actionLabel` 时使用卡片标题。必须声明 `actionId`，且不得同时声明 `dataCommandId`、`actions`、`pageId` 或 `windowId`。卡片编辑仍可通过右键菜单打开。
 
 建议在 Worker 启动时注册命令，以便插件页面关闭时也能使用卡片。SDK 导出 `PluginWidgetContribution`、`PluginWidgetContext` 和 `PluginWidgetView`。命令收到 `{ widgetId, instanceId, colSpan, rowSpan, trigger }`，其中 `trigger` 为 `load` 或 `action`。
 
@@ -234,7 +240,7 @@ await api.commands.register('demo.tools.read', async () => {
 
 1. 按[工具指南](TOOLING.md)创建 Vue 计数器。查看 [Worker 注册表](../../../packages/plugin-cli/src/templates/remote-widget/src/worker.ts)：先按 `counter` 注册动态导入，再显式调用 `api.lifecycle.ready()`。
 2. [卡片模块](../../../packages/plugin-cli/src/templates/remote-widget/widgets/counter.ts)默认导出 [Counter.vue](../../../packages/plugin-cli/src/templates/remote-widget/widgets/Counter.vue)，另用 `css` 导出样式。组件内的 `ref` 保存点击次数。需要根据尺寸切换布局时，在 `setup()` 中调用 [useWidget()](API_REFERENCE.md)。
-3. 先做离线 Mock。仅在匹配执行策略的宿主上注册、批准权限并启用，按第 8.1 节添加两张卡片。点击其中一张，只有该实例的计数应改变。若要共享状态，参见[潮汐音乐](MUSIC_PLAYER.md)。
+3. 先做离线 Mock。仅在匹配执行策略的宿主上注册、批准权限并启用，按第 8.1 节添加两张卡片。点击其中一张，只有该实例的计数应改变。宿主内置音乐的架构见[音乐内置化文档](../music/README.md)。
 
 **旧版 HTML 卡片迁移**。保留 `id`、`pageId` 和布局。只有命令按钮和数字时用声明式卡片，多个按钮使用 `actions` 数组，每项包含 `id`、`label`、`commandId`。自定义布局则迁移为上述 Remote UI 模块。`custom` 的实例视图不会作为失败时的回退路径。
 
@@ -243,6 +249,8 @@ await api.commands.register('demo.tools.read', async () => {
 把供用户直接操作的命令标为 `public`，卡片数据读取用 `widget`，仅本插件运行时使用的命令用 `internal`。后台事件使用 `background`，右键菜单专用操作使用 `context`。用 `keywords`、`arguments`、`resultType`、`timeoutMs`、`cancellable` 和 `idempotent` 说明输入输出和执行约束。旧清单可继续使用原有命令。自动化需要显式 `automation`。
 
 `activationEvents` 可填写 `onStartup`、`onCommand`、`onPage`、`onEvent`、`onWidgetVisible`，也可按名称限定，例如 `onWidgetVisible:player`。`idleTimeoutMs` 控制空闲期限。对常驻插件，`keepAlive` 需要同时申请 `background.resident` 并获用户批准。调试面板提供当前运行状态、资源指标和休眠操作。
+
+原生 UI 插件如果支持应用启动后运行，应显式声明 `activationEvents: ["onStartup"]`。用户在插件设置中打开“应用启动后运行插件”后，宿主只启动该插件运行时，不会自动打开设置窗口。`openWindowOnStartup` 仍只负责窗口或页面打开，两者分别保存。
 
 `contributes.extensions` 支持 toolbar、statusbar、sidebar.left、sidebar.right、tray、settings、file.preview、knowledge.toolbar、notification、home、quick-launch。每个入口绑定同插件的命令 ID。`when` 使用受限字段，例如 `resource.kind == 'image'`。菜单输入需用户明确同意。文件以只读临时授权交付。快速启动的 `quickLaunch` 声明匹配规则和可选动态查询，用户选择后才交付输入。
 
@@ -263,7 +271,7 @@ await api.commands.register('demo.tools.read', async () => {
 - 最小化请求权限；marketplace 更新新增权限需要重新让用户审阅。
 - 公网请求需要处理超时、限流、无网络和非 2xx 状态。
 
-签名与 marketplace 发布需要 HTTPS、固定源码 ref/commit、真实 manifest 与 catalog 一致。签名策略和发布配置遵循当前插件 CLI/宿主规则。
+市场发布需要 HTTPS 和固定的提交。Release ZIP 还需要与生产清单、包摘要和签名一致。版本升级会保留既有版本供用户选择。具体步骤见[插件市场发布与安装](./MARKETPLACE.md)。
 
 ## 10. 本地调试
 
@@ -284,12 +292,12 @@ pnpm run publish -- --dry-run
 
 ## 12. 当前支持边界
 
-旧包能解析不代表当前策略允许创建旧视图。未列入审核策略的普通第三方模块没有 L2 执行后端。Flutter 插件执行、第三方 Node 原生模块、第三方 UtilityProcess 和任意 shell 不属于当前支持契约。离线用例不能代替真实 Electron 隔离、资源回收、迁移和音频验收，见[开发流程](DEVELOPMENT.md)。
+旧 HTML 专属视图默认关闭。Flutter 插件、第三方 Node 原生模块、第三方 UtilityProcess 和任意 shell 的支持范围见[开发流程](DEVELOPMENT.md)。
 
 ## 13. 示例与复测
 
 - [Hello Plugin](../../../examples/hello-plugin/README.md)：`page:main` 与两张声明式卡片复用命令和私有存储。离线测试覆盖工作区摘要、网络失败后重试及卸载；桌面示例源码浏览不等于真实页面预览已验收。
-- [潮汐音乐](MUSIC_PLAYER.md)：页面和交互卡片共享播放状态，宿主负责音频。核对实际产物的来源和摘要，并单独审批 `media.playback`。
+- [音乐内置化](../music/README.md)：宿主负责播放器、队列、音频分析和视觉器，网易云通过音源插件接入。
 - [任务面板](../../../examples/remote-dashboard/guyantools.plugin.json)：检查清单是否仍使用 `browser` 和 HTML Worker。旧版只作协议参考，不是 pooled 准入示例。
 
 ## 独立窗口

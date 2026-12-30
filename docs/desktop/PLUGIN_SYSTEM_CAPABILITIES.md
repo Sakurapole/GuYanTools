@@ -181,7 +181,7 @@ await window.pluginAPI.commands.register('example.media-tool.resolve', async (pa
 | 工作区与数据  | `workspace.read`、`data.user.read`、`data.project.read`、`data.settings.read`                     |
 | 私有状态与 UI | `storage.self`、`navigation.open`、`ui.contribute`、`commands.execute`                            |
 | 系统交互      | `system.dialog`、`system.clipboard`、`system.notifications`、`system.shortcuts`、`background.run` |
-| 网络与文件    | `network.fetch`、`downloads.manage`、`jobs.manage`、`files.read`、`files.write`                   |
+| 网络与文件    | `network.fetch`、`network.unrestricted`（单独批准后可访问任意 HTTP(S) 地址）、`downloads.manage`、`jobs.manage`、`files.read`、`files.write` |
 | 媒体与工具    | `tools.ffmpeg`、`media.preview`、`media.transcode`、`media.tag`                                   |
 | 本机模型      | `models.execute`；首期仅内置插件可实际调用，本机代码执行权限需要明确确认                          |
 | 安全与日志    | `secrets.self`、`observability.logs`                                                              |
@@ -204,9 +204,9 @@ await window.pluginAPI.commands.register('example.media-tool.resolve', async (pa
 
 ## 8. 构建、打包与发布
 
-`build` 使用 `@guyantools/plugin-vite`：生产 base 为相对路径，输出 `dist/index.html`、可选 `dist/worker.html`、`dist/worker-bootstrap.js`、assets 和复制后的生产 manifest。构建会拒绝开发字段、越界路径和缺失入口。
+`build` 使用 `@guyantools/plugin-vite` 编译共享池 Worker，输出 `dist/worker.js`、`dist/worker.bundle.json`、声明的资源和生产清单。Rust 原生窗口单独使用 Cargo 构建。工作区的发布批次和安装步骤见[插件市场发布与安装](./plugin-development/MARKETPLACE.md)。
 
-`pack` 会再次校验并构建，将 `dist/`、manifest、可选 README/LICENSE 写入 zip，输出 SHA-256 与 `catalog-entry.json`。不要提交该 zip、`dist/`、`.vite/` 或 `node_modules`。
+`pack` 会校验并构建，将运行文件、清单、声明的包内程序或原生核心、可选说明和许可证写入 ZIP，输出包与清单的 SHA-256 及 `catalog-entry.json`。设置 `GUYANTOOLS_PLUGIN_SIGNING_KEY` 后同时生成分离签名。不要提交 ZIP、`dist/`、`.vite/` 或 `node_modules`。
 
 发布配置示例：
 
@@ -225,9 +225,9 @@ await window.pluginAPI.commands.register('example.media-tool.resolve', async (pa
 
 1. 先运行 `pnpm run publish -- --dry-run` 检查 tag、Release 和 catalog 命令。
 2. 真实发布要求 `GH_TOKEN`，或有效的 `gh auth status` 登录会话。
-3. CLI 创建本地 tag、推送 tag，并以打包 zip 创建 GitHub Release。
-4. `pull-request` 模式克隆目录仓库，只替换当前插件 ID 对应 entry，创建分支、提交、推送并发起 PR。
-5. `direct` 模式还必须设置 `allowDirectPublish: true`，并且 `gh api` 返回目录仓库的 push 权限；随后才提交目标分支。
+3. CLI 读取目录并检查目标市场和版本，再推送只含生产文件的标签，按配置创建 GitHub Release。
+4. 签名市场需要开启 `releaseAsset` 并提供插件签名密钥。`pull-request` 只提交 `submissions/<id>-<version>.json` 供维护者审查，未签名市场仍可直接提交目录差异。
+5. `direct` 还必须设置 `allowDirectPublish: true`，并且 `gh api` 返回目录仓库的写权限。更新已签名目录需要持有对应目录私钥。
 
 传入 `--no-push` 时，CLI 只创建本地 tag 和 zip，不创建 Release、不提交 Marketplace，也不创建 PR。
 

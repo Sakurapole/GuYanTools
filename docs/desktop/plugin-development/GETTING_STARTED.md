@@ -1,8 +1,20 @@
 # 插件开发入门
 
-新插件使用 **pooled Worker + Remote UI**。Worker 在没有页面 DOM 的环境中执行，宿主负责绘制页面和卡片。插件从 `activate(api, context, signal)` 接收 API，不使用 `window.pluginAPI`、Node、Electron 或宿主数据库。
+新建 Web 插件使用 **pooled Worker + Remote UI**。Worker 在没有页面 DOM 的环境中执行，宿主负责绘制页面和卡片。插件从 `activate(api, context, signal)` 接收 API，不使用 `window.pluginAPI`、Node、Electron 或宿主数据库。
 
-**先做离线验证，再检查执行资格。** 当前平台版本为 `1.2.0`。普通新建项目能构建、校验和运行 Mock，但普通包没有平台审批的 Worker 不能在桌面端执行。包含 EXE 的工具包可走单独的用户确认流程。受限隔离后端 L2 尚不可用，旧 HTML 专属视图默认关闭。详见[开发流程](DEVELOPMENT.md)。
+先在本地构建并运行 Mock，再在桌面端安装。核对来源和版本，选择受限运行或接受风险并完整运行，然后批准需要的 API 权限并启用。详见[开发流程](DEVELOPMENT.md)。
+
+## Rust 原生插件快速开始
+
+开发 Rust 窗口时，请先在仓库根目录安装依赖，然后执行以下命令。
+
+```powershell
+pnpm run build:guyantools-plugin
+pnpm run guyantools-plugin native create desk-counter --id example.desk-counter --backend slint --root ..
+pnpm run guyantools-plugin native dev --root ../desk-counter
+```
+
+在“添加插件”中注册生成的目录，核实来源并批准“运行原生窗口”，启用后连接同一目录的开发会话。点击“打开应用”即可检查计数器。应用内选择“Rust 原生插件”查看完整流程，仓库文档见 [Rust 原生插件开发指南](RUST.md)。
 
 ## 开发前准备
 

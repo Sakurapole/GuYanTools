@@ -2,6 +2,59 @@
 
 当前 pooled Worker 从 `activate` 获得 `PluginRuntimeApi`，没有浏览器页面全局对象。下文 `api` 均指该参数，除非明确标为旧版。宿主逐次验证执行身份与批准权限；SDK 存在某个方法，不表示所有来源都能执行或调用它。
 
+## 启动动画与编辑器
+
+通过 `contributes.splashAnimations` 声明动画列表。每项填写带插件 ID 前缀的 `id`、`title` 和包内 HTML `entry`，例如 `splash/index.html`。需要 `ui.contribute`。受限 Worker 的 `dist/` 不接收 HTML，打包时应保留独立的 `splash/` 目录。示例见 [PixiJS 启动动画](../../../examples/pixi-splash/README.md) 和 [映线编辑器](../../../examples/linea-splash/README.md)。
+
+主进程在数据库与配置就绪后读取已安装、启用并获授权的动画，首次显示窗口前选定一个入口。选中插件时直接打开该入口，参数为 `guyantoolsSplash=1`。此时插件 Worker 和其他宿主服务可能尚未启动。随机模式每次启动只抽取一次。指定动画不可用或插件入口加载失败时回退到内置动画。
+
+通过 `window.splashApi.onProgress` 订阅并用 `getProgress()` 读取当前进度，就绪后响应用户操作调用 `enterApp()`。收到 `onStartExit` 后执行退场并调用 `notifyExitFinished()`。窗口退出时应释放订阅和媒体资源。
+
+### 主窗口编辑页
+
+可编辑动画需声明并获批 `ui.contribute` 和 `storage.self`。在 `contributes` 下声明主窗口页面，并用 `editorPageId` 将它绑定到同包内的一项动画。每个编辑页只能对应一个动画。旧包仅声明 `editable` 时可继续播放，插件设置会提示升级。
+
+```json
+{
+  "pages": [{ "id": "studio", "title": "动画编辑器", "openMode": "main" }],
+  "splashAnimations": [
+    {
+      "id": "demo.intro",
+      "title": "开场",
+      "entry": "splash/index.html",
+      "editable": true,
+      "editorPageId": "studio"
+    }
+  ]
+}
+```
+
+「插件 → 已安装 → 插件详情 → 插件设置 → 编辑启动动画」打开标准 Remote UI 主窗口页。宿主向 pooled Worker 发送 `widgetId: "page:studio"` 的挂载消息。状态按 `sessionId` 隔离。保存项目只更新该项动画，播放方式和默认动画仍由「设置 → 基础设置 → 常规」管理。
+
+### 受控媒体画布
+
+每个已绑定的主窗口编辑页最多可挂载一个无子节点的 `gt-motion-canvas`。它要求 `settings`、`timeline`、`samples` 和 `gt-change` 事件绑定。类型见 [Remote UI 媒体协议](../../../packages/plugin-sdk/src/remote_motion.ts)，完整示例见[映线 Worker](../../../examples/linea-splash/src/worker.ts)。
+
+- `settings` 定义时长、线稿细节、线宽、镜头和标题。数值、文本长度和位置由 SDK 校验。编辑过程中通过 `setProperty` 更新设置。
+- `timeline.tracks` 由 2 至 144 组等间隔数据组成。每组七个数字依次表示描线进度、线稿不透明度、原画不透明度、标题不透明度、整体不透明度、缩放倍率和无轮廓时的原画不透明度。缩放范围为 1 至 2，其余值均在 0 至 1 之间。`colorAt`、`hold` 和 `inspect` 分别给出视频开始、线稿检查和无轮廓检查的归一化时间。
+- `samples` 声明 1 至 16 个唯一素材，使用 `dist/assets/<id>.png` 或 `dist/assets/<id>.mp4`。缩略图沿用 `asset:dist/…`。画布的 `gt-change` 返回 `MotionStatus`，包括恢复的设置、时间、尺寸、处理状态和未保存标记。原始字节和文件路径不交给 Worker。
+- 通过 `invoke` 发送 `toggle`、`replay`、`seek`（秒）、`compare`、`select`（素材 ID）、`selectFrame` 或 `cancel`。需用户点击的按钮设置 `data-motion-action`，其值为 `save`、`importFile`、`fullscreen`、`preview` 或 `exportFile:image|video|html` 中对应的单个操作，例如 `exportFile:video`。Worker 收到点击后发同名指令，`exportFile` 另传格式参数。宿主校验同页真实点击，限时、单次使用。
+- 项目按插件及动画 ID 存放并原子替换。v1 项目由一行 UTF-8 JSON、换行和可选原始媒体组成。导出位置通过系统另存为对话框选取。PNG、无声 MP4 或 WebM、内嵌无声视频的离线 HTML 均可导出。单次上限为 128 MiB。
+
+启动页仅使用只读的 `window.splashProjectApi`。`read()` 返回该项作品的 `Uint8Array` 或 `null`，`sample(id, type)` 读取本包示例，`maxBytes` 为传输上限。编辑器复用宿主主窗口和执行池，插件的播放 HTML 仅用于应用启动。
+
+## 音乐音源 API
+
+音乐音源插件可以通过 `api.music.sources.register` 注册平台无关的搜索、歌曲、音频地址和歌词能力。播放器、队列、音频分析和视觉器由宿主内置音乐域负责。
+
+## Windows 桌面组件
+
+在「桌面组件 → 扩展组件 → 开发桌面组件」可查阅清单、调用示例和构建步骤。资源监视示例位于 `examples/desktop-resources`。申请并获批 `system.metrics.read` 后，受限 Worker 可调用 `api.system.getResourceUsage()`。快照包含毫秒时间戳 `sampledAt` 和整机使用百分比 `cpuPercent`、`memoryPercent`。缺少有效读数的字段为 `null`。一秒内共用采样，无可见会话时应停止请求。
+
+Windows 的桌面整理、文件盒和绘制引擎随应用提供。所有桌面组件插件单独安装，用户在“插件”页启用并授权后，才会出现在“桌面组件 → 扩展组件”。清单入口为 `contributes.desktopWidgets`。受限 pooled Worker 和受信任 Rust 插件均可声明 `render: "card"`，由同一个原生引擎绘制。Worker 还可以选用 `remote` 或 `declarative` Web 组件。独立 `native` 窗口按插件进程管理。
+
+取得 `ui.contribute` 后，`api.desktop.list()`、`get(instanceId)`、`refresh(instanceId)`、`publish(instanceId, view)` 和 `onChanged(listener)` 仅作用于本插件在当前工作区内的宿主管理实例。`publish` 只接受共享卡片视图。`desktop.instance` 事件仅提供组件 ID、实例 ID 和变化类型。额外勾选 `desktop.instances.manage` 后才可调用 `pin`、`unpin`、`update`、`setBounds`、`setAppearance` 和 `setVisible`。桌面图标、文件和其他插件的布局不在授权范围内。详见[各渲染方式的接口、限制与示例](../DesktopComponents/plugin-api.md)。
+
 ## TypeScript 接入
 
 在仓库根目录安装依赖，按 SDK → Vite → CLI 的顺序构建工作区包，见[入门](GETTING_STARTED.md)。`PooledPluginActivation` 的三个参数分别是 API、只读上下文摘要和取消信号。
@@ -45,7 +98,7 @@ await widgets.refresh('stats');
 
 ### Remote UI v1：页面与交互卡片
 
-Vue 3.5 及以上使用 `@guyantools/plugin-sdk/vue`。下面展示[音乐示例](../../../examples/music-player/src/worker.ts)的两个加载器，省略播放器初始化和命令注册。请在 `src/worker.ts` 中导入适配器，在 `activate` 内注册。
+Vue 3.5 及以上使用 `@guyantools/plugin-sdk/vue`。下面展示 Remote UI 示例的两个加载器，省略页面初始化和命令注册。请在 `src/worker.ts` 中导入适配器，在 `activate` 内注册。
 
 ```ts
 import { registerRemoteWidgets } from '@guyantools/plugin-sdk/vue';
@@ -68,7 +121,42 @@ export const activate: PooledPluginActivation = async (api, context, signal) => 
 
 测试时先创建 `const mock = createPluginMock({ pluginId, permissions: ['ui.contribute'] })`，用 `mock.api` 注册组件，调用 `mock.dispatchRemote(mountOrInput)` 模拟宿主消息，再用 `mock.remoteTree(sessionId)` 检查结果。参见[可执行测试](TOOLING.md)和[旧版任务面板的节点协议示例，非 pooled 入口](../../../examples/remote-dashboard/src/widgets/panel.js)。
 
-**模板边界**：可用 `v-if`、带 `key` 的 `v-for`、子组件、文本、按钮、输入框、`v-model` 和受限 SVG 路径。事件限 `click`、`input`、`change`、`keydown`、`focus`、`blur`、`submit`。收到的是合成事件，可读 `target.value`、`target.checked`、`target.valueAsNumber` 和按键 `key`，不能访问首页 DOM。滑杆用 `input` 预览、`change` 提交；播放进度可用数值属性 `progressRate` 指定每秒增量。
+模板支持 `v-if`、带 `key` 的 `v-for`、子组件、表单、`v-model` 和受限 SVG 路径。基础事件包括 `click`、`input`、`change`、`keydown`、`focus`、`blur` 和 `submit`。合成事件提供 `target.value`、`target.checked`、`target.valueAsNumber` 或按键 `key`。滑杆用 `input` 预览并用 `change` 提交。播放进度可用 `progressRate` 指定每秒增量。
+
+#### GuYanTools 共享组件
+
+页面和首页卡片均可使用 `ui-core` 的全部 60 个 `gt-*` 组件。[组件契约清单](../../../packages/plugin-sdk/src/generated/remote_components.ts)列出每个标签的属性、事件、插槽和可调用操作。在根节点设置 `data-ui-components="guyantools"` 可让原有兼容标签也使用库组件。已有 `gt-tag`、`gt-badge`、`gt-slider`、`gt-progress`、`gt-image` 和 `gt-icon` 仍可使用。
+
+属性可接受经契约校验的数组和对象。动态更新时用新数组或对象替换数据。组件事件使用原来的 `gt-*` 名称，数据从 `event.detail` 读取。旧基础事件仍适用于原有表单和选择控件。`gt-select` 可传 `:options`，`gt-tabs` 可传 `:items`。两者都支持已有的 `<option>` 写法。浮层由宿主定位，组件和浮层内容继承 `--gt-*` 与 `--ui-*` 主题值。
+
+当 `useWidget().supportsContextMenu` 为真时，普通 Remote UI 节点可绑定 `contextmenu`，从 `event.detail` 读取 `clientX` 和 `clientY`，并传给 `gt-menu` 的 `x`、`y`。菜单项沿用 `gt-menu-item` 和 `gt-click`。
+
+`gt-tabs` 使用 `variant="scrollable"` 时，在宽度不足时提供左右滚动箭头，可用方向键切换并滚动到选中的标签。
+
+Remote UI 首页卡片可以在内容根元素下放置一个无文字标签的 `gt-icon-button`，并设置 `data-widget-header-action="true"`。支持这一功能的宿主会把它放在卡片标题栏，紧邻打开按钮。为图标提供 `aria-label` 和 `title`，点击事件仍由卡片处理。旧宿主会在内容区域显示该按钮。
+
+```vue
+<template>
+  <section data-ui-components="guyantools">
+    <gt-tree
+      :nodes="nodes"
+      :selected-id="selected"
+      @gt-select="selected = $event.detail.node.id"
+    />
+    <gt-dialog :open="dialogOpen" @gt-open-change="dialogOpen = $event.detail.open">
+      <strong slot="header">编辑项目</strong>
+      <gt-input :value="draft" @gt-input="draft = $event.detail.value" />
+      <gt-button slot="footer" @click="dialogOpen = false">关闭</gt-button>
+    </gt-dialog>
+  </section>
+</template>
+```
+
+使用 `useTemplateRef<RemoteComponentRef>()` 获取远程控件引用，并通过 `ref.value?.invoke(name, args?)` 提交该控件声明的操作。对应补丁提交后，宿主执行 `scrollToPosition`、`refresh`、`celebrate` 等操作。调用返回是否进入当前会话的发送队列。树事件提供节点标识、标签和交互字段，使用节点 ID 可以从插件状态查回业务数据。上下文菜单事件额外提供 `detail.event.clientX` 和 `detail.event.clientY`。
+
+- `gt-tooltip.anchor` 接受同一会话的模板引用或远程节点 ID。浮层的挂载位置由宿主管理。弹层选择自定义目标以及通过任意页面选择器忽略菜单外部点击属于宿主 API。
+- `gt-link` 通过 `navigation.open` 权限打开 HTTPS 链接。实际导航由宿主处理。
+- `gt-file-input` 由插件的按钮触发 `invoke('open')`，需要 `system.dialog` 和 `files.read`。绑定 `@gt-change` 接收 `detail.files`，每项包含 `grantId`、`name` 与 `size`。使用 `api.files.read(grantId, name)` 读取用户选择的单个文件。授权可显式撤销，有效期最多 24 小时，桌面进程退出时清除。取消或调用 `invoke('clear')` 时列表为空，权限失败可读 `detail.error`。单次最多选择 16 个文件，每个文件最多 16 MiB。
 
 **样式与资源**：模块导出 CSS 字符串，行内 `style` 可用字符串或对象。按卡片容器布局，优先用百分比、Flex、Grid 和 `@container`，不要把 `vw`、`vh` 当作卡片宽高。禁止 `url()`、`@import`、`:host`、`position: fixed` 等。图片用包内资源引用，如 `src="asset:dist/assets/cover.webp"`，不能传网络地址或数据 URL。具体标签、属性、图片格式和校验规则见[协议源码](../../../packages/plugin-sdk/src/remote_ui.ts)。
 
@@ -115,9 +203,19 @@ const { result } = await api.commands.execute('guyantools.hello-plugin.greet', {
 | 播放     | `media.createPlayer()`                                         | `media.playback`，另按音源检查授权 |
 | 媒体     | `media.probe/transcode/preview/writeTags()`                    | 对应媒体权限                       |
 | 密钥     | `secrets.get/set/delete()`                                     | `secrets.self`                     |
-| 日志     | `logger.info/error()`                                          | `observability.logs`               |
+| 日志     | `logger.info/error()`；Rust 原生 SDK 使用 `app.logger().info/error()` | `observability.logs`               |
 
-网络只允许经过宿主检查的公网 HTTP(S) 请求；FileGrant 绑定插件、目录、访问模式和有效期。Job 并发、网络响应大小和日志速率均受宿主配额限制。
+在主应用的「插件平台 → 插件运行日志」按插件、本地日期、级别和关键字查询。宿主把记录写入插件数据目录下的 `_runtime-logs`，并在进入下一周后，将上一周的 JSON Lines 日志按插件压缩为 `.jsonl.gz` 文件。应用关闭期间错过的归档会在下次启动时补做。日志页可以直接查询压缩后的日期，应用重启后仍可查看历史记录。
+
+FileGrant 绑定插件、目录、访问模式和有效期。Job 并发、网络响应大小和日志速率均受宿主配额限制。
+
+### 网络地址权限
+
+`network.fetch` 默认访问公网 HTTP(S) 地址，并遵循主应用的插件网络白名单。需要从局域网、本机或使用代理合成 DNS 的地址下载资源时，可在清单中另行声明 `network.unrestricted`（允许所有网络连接）。它默认不勾选，由用户在安装或插件权限面板单独授权，仅对该插件生效。
+
+授权后，`network.fetch()` 和 `downloads.direct()` 可访问任意 HTTP(S) 地址，包括重定向目标。各方法仍需各自的调用权限。宿主继续检查协议、URL 凭据、敏感请求头、凭据来源、固定 HTTPS 端点及配额。
+
+使用 `native.execute` 的原生核心可通过 `runtime.host.network.is-unrestricted` 查询本插件授权。请求 payload 为 `null`，响应 payload 为布尔值。只有响应为 `true` 时，核心才应放开地址范围。网络权限修改后，宿主会重建正在运行的插件实例。
 
 ### 宿主音频播放
 
@@ -147,7 +245,7 @@ async function disposePlayer() {
 
 ### 剪贴板与目录通知
 
-申请 `system.clipboard` 后可调用 `system.requestClipboardText()`。用户每次确认后才会读取文本，拒绝返回 `null`，最大 65536 个字符。`clipboard.sent` 只通知收件插件，不携带原始文本。网络连通性按 `network.changed` 通知已获得 `network.fetch` 权限的运行时。
+申请 `system.clipboard` 后可调用 `system.requestClipboardText()` 或 `system.writeClipboardText(text)`。读取需要用户每次确认，拒绝返回 `null`，读写均限制为 65536 个 UTF-16 码元。`clipboard.sent` 只通知收件插件，不携带原始文本。网络连通性按 `network.changed` 通知已获得 `network.fetch` 权限的运行时。
 
 `files.watch(grantId)` 只接受用户通过 `pickDirectoryGrant('read')` 授权的输入目录。调用 `events.on('files.changed', listener)` 接收变更提示，监听范围不递归，短时间内的多个修改会合并。用 `files.unwatch(grantId)` 停止，撤销授权、切换工作区、停用插件或关闭运行时也会清理。
 
@@ -344,3 +442,5 @@ if (input && output) {
     }
 
 页面 openMode 可声明为 main（仅主窗口）、window（仅独立窗口）或 both（两者都允许）。both 页面可在插件设置中选择默认打开方式；首页卡片还可以用 windowId 和卡片打开方式单独覆盖全局设置。快速启动会按全局设置打开页面，已注册的独立窗口结果仍可直接打开或聚焦。
+
+获批 `ui.contribute` 的插件可以调用 `api.navigation.openPage(pageId, pageTarget?)`，在主窗口打开本插件支持主窗口模式的页面。可选的 `pageTarget` 最多 256 个字符，通过 Remote UI 的 `useWidget().pageTarget` 读取，例如用它选中卡片里点击的文章。

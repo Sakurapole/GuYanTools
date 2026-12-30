@@ -1,31 +1,16 @@
-# 插件调试与旧版 DevTools 按钮
+# 插件页面的 Chromium DevTools
 
 ## 当前 pooled Worker
 
-Remote UI 页面不是独立的插件 WebContentsView。`ui.showDevToolsButton` 不能为它创建专属视图、打开共享执行域的调试权限或改变审核结果。默认执行策略关闭旧视图；即使测试代码能启动旧传输，也不代表正式宿主允许。
+在主窗口打开插件页面后，点击顶栏的代码图标。Remote UI 页面渲染在主窗口内，Chromium DevTools 会打开主窗口的 **Elements** 面板，并定位到当前可见的插件 DOM。页面仍在加载或没有可检查的可见元素时，会打开主窗口 DevTools。
 
 先执行 `doctor --source`、离线 Mock 和 `validate`，再按[工具指南](TOOLING.md)核对 Worker 摘要。`ISOLATION_UNAVAILABLE` 要检查宿主审核记录、安装来源与池是否关闭；`PERMISSION_DENIED` 要检查 API 授权和执行身份。预览源码映射只能辅助定位，不能代替 Electron 端的实际交互验收。
 
-## 旧 HTML 视图的调试机制（历史参考）
+## 独立视图
 
-在 `guyantools.plugin.json` 中配置：
+当前页面具有已挂载的独立 WebContentsView 时，代码图标会打开该视图的 Chromium DevTools。入口由宿主提供，适用于插件页面。旧清单中的 `ui.showDevToolsButton` 可继续解析。
 
-```json
-{
-  "uiApiVersion": "1.0.0",
-  "ui": {
-    "theme": "guyantools",
-    "components": "@guyantools/plugin-ui",
-    "showDevToolsButton": true
-  }
-}
-```
-
-`ui.showDevToolsButton` 必须是布尔值。省略或为 `false` 时，宿主顶栏隐藏按钮；为 `true` 时，只在当前插件页面显示“打开当前插件 DevTools”。这不表示旧图像处理页面已迁移或可在当前策略下运行。
-
-按钮调用宿主 preload 的 `pluginHostApi.openDevTools(pluginId, pageId)`。主进程只接受主窗口 sender，再校验插件开启状态、manifest 配置和当前挂载页面的身份，最后打开该插件 WebContentsView 的独立 DevTools。不会打开主窗口或其他插件的工具。
-
-此配置控制按钮显示，不改变插件沙箱、Node 权限或既有调试快捷键。更改 manifest 后重新加载插件/应用配置以生效。
+按钮调用宿主 preload 的 `pluginHostApi.openDevTools(pluginId, pageId, point)`。主进程只接受主窗口顶层页面请求，验证已启用的插件和声明的页面，再选择对应的调试目标。
 
 插件资源请求白名单与 DevTools 共享同一个 Electron session。宿主只为该 session 中 Chromium 创建的 `remote` WebContents 放行 `devtools://devtools/bundled/` 内置前端资源和 `devtools://theme/colors.css` 主题样式，并验证实际请求 sender 身份。DevTools 首次加载时 `devToolsWebContents` 尚未赋值，因此不能只依赖该属性来判断首个请求。
 

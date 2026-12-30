@@ -17,6 +17,9 @@ import developmentSource from '../../../../../../docs/desktop/plugin-development
 import referenceSource from '../../../../../../docs/desktop/plugin-development/API_REFERENCE.md?raw';
 import exampleSource from '../../../../../../examples/hello-plugin/README.md?raw';
 import fullGuideSource from '../../../../../../docs/desktop/plugin-development/FULL_GUIDE.md?raw';
+import rustSource from '../../../../../../docs/desktop/plugin-development/RUST.md?raw';
+import marketplaceSource from '../../../../../../docs/desktop/plugin-development/MARKETPLACE.md?raw';
+import desktopWidgetsSource from '../../../../../../docs/desktop/DesktopComponents/plugin-api.md?raw';
 
 const docs: DocPage[] = [
   parsePluginDoc({
@@ -32,6 +35,27 @@ const docs: DocPage[] = [
     badge: 'Workflow',
     description: '掌握 Manifest 清单声明、沙箱 Worker 握手、权限审批与打包交付链路。',
     source: developmentSource,
+  }),
+  parsePluginDoc({
+    id: 'rust',
+    label: 'Rust 原生插件',
+    badge: 'Rust CLI',
+    description: '用 Slint 计数器练习创建、安装、热更新和发布原生插件。',
+    source: rustSource,
+  }),
+  parsePluginDoc({
+    id: 'marketplace',
+    label: '市场发布与安装',
+    badge: 'Marketplace',
+    description: '构建和签名发行包、审核投稿、验证下载，以及将本地安装切换到市场。',
+    source: marketplaceSource,
+  }),
+  parsePluginDoc({
+    id: 'desktop-widgets',
+    label: '桌面组件',
+    badge: 'Desktop',
+    description: '用资源监视、专注计数和歌词窗口学习声明、授权、固定与回收桌面组件。',
+    source: desktopWidgetsSource,
   }),
   parsePluginDoc({
     id: 'reference',

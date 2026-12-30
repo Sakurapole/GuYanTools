@@ -1,6 +1,10 @@
 # 插件开发工具与试验场
 
-## 从新项目开始
+## Rust 工具链
+
+从仓库根目录运行 `pnpm run build:guyantools-plugin` 和 `pnpm run guyantools-plugin native --help`。Rust 应用使用 Cargo 和原生窗口，在插件管理中注册、授权并连接开发会话。参见 [Rust 原生插件开发指南](RUST.md)。
+
+## 从 Web 项目开始
 
 新建共享运行时项目，用下节的 `--remote-widget`。无此选项的 Vue 和 React 模板仍生成 HTML 入口，只用于维护旧项目；旧清单通过校验不表示能在当前桌面端创建视图。
 
@@ -24,7 +28,7 @@ pnpm run validate
 pnpm exec guyantools-plugin doctor
 ```
 
-先在本地做 Mock。桌面执行还需要平台审核和用户授权，详见[开发流程](DEVELOPMENT.md)。仅在满足准入条件的宿主上注册、批准权限并启用，再添加首页卡片。生成的模板和交互检查见[完整指南第 8.2 节](FULL_GUIDE.md)。
+先在本地做 Mock。安装时选择运行方式、批准权限并启用，再添加首页卡片。详见[开发流程](DEVELOPMENT.md)和[完整指南第 8.2 节](FULL_GUIDE.md)。
 
 构建工具默认把 `dist/widgets/counter.js` 映射到项目内的 `widgets/counter.ts`，可在 `defineGuYanPluginConfig` 的 `widgetEntries` 中按卡片 ID 指定其他源文件。遇到 `PLUGIN_BUILD_ENTRY_MISSING` 时先检查路径；若提示 `missing lazy worker import`，检查 Worker 是否用字面量 `import("../widgets/counter")` 导入了这个模块。模块必须有默认导出。只把文件复制到 `dist` 不会建立加载关系。
 
@@ -36,8 +40,10 @@ pnpm exec guyantools-plugin doctor
 | --- | --- |
 | `dist/worker.js` | 导出 `activate`；不能保留外部模块、未解析动态导入或 HTML 引导脚本。 |
 | `dist/worker.bundle.json` | `executionApiVersion: 1`、`workerSha256`、`widgets`（卡片 ID → 逻辑键）和 `assets`（包相对路径 → SHA-256）。 |
-| `guyantools.plugin.json` | `entry.worker` 唯一，路径相对插件根目录；安装时选择含清单与 `dist/` 的外层目录。 |
+| `guyantools.plugin.json` | `entry.worker` 唯一，路径相对插件根目录。 |
 | ZIP 与市场摘要 | 包摘要用于发行校验；平台执行准入另查最终 Worker 字节、来源和 ID。 |
+
+在桌面端选择「插件 → 安装插件 → ZIP」，即可安装 `guyantools-plugin pack` 生成的压缩包。插件清单和入口应位于 ZIP 根目录，或同一个顶层文件夹内。安装完成后确认权限，再启用插件。宿主会把文件保存到自己的插件目录。如果打包时生成了 `signature.json`，请将它和对应的 ZIP 放在同一目录供签名校验。
 
 在插件目录核对正式构建结果，以下命令只读文件，不更新审批：
 
@@ -46,7 +52,7 @@ pnpm exec guyantools-plugin doctor
 (Get-Content -Raw ./dist/worker.bundle.json | ConvertFrom-Json).workerSha256
 ```
 
-两行应一致。若与目标宿主的[审批记录](../../../desktop/src/main/plugin-host/execution/approved_workers.json)不同，交由平台维护者审核实际发行产物。SDK、依赖、源码映射和构建选项都可能改变摘要。**不要手改索引、复用别人的插件 ID 或把自己的摘要当作批准。**
+两行应一致。SDK、依赖、源码映射和构建选项都可能改变摘要。安装本地新产物时重新确认运行方式即可。
 
 `pnpm run dev` 启动本地预览并生成带源码映射的模块。`.guyantools/plugin.dev.json` 中的 `workerUrl` 指向 `/worker.js`；兼容字段 `uiUrl` 指向清单，不是页面地址。CLI 监听源码变化，重新构建后通过 DevChannel 重新连接活动 Worker；桌面端开发模式会从开发会话读取 Worker，而不是重新编译所有插件。正式交付要重新 `build`、`validate`、`pack`，不要直接使用预览文件。
 
@@ -128,5 +134,7 @@ test('点击计数器', async t => {
 打开「插件平台 → 试验场」，修改 `PluginWidgetView` 的 JSON。`value` 可为数字或文本，`message` 是文本，`progress` 取 0–100，`rows` 最多 12 行。试验场只渲染声明式数据，不执行插件 HTML。切换主题或行列数，检查短内容、长标题和窄卡片的显示。选中事件后切换对应授权并发送事件。公共事件无需授权。可用 `plugin.stateChanged` 验证存储允许和拒绝两条路径。记录区域展示最近 50 次模拟调用和平均耗时。真实 CPU 和内存请在插件调试面板的运行时资源区观察。
 
 ## 仓库一致性检查
+
+Web 插件的原生核心通过 api.nativeCore.invoke() 和 api.nativeCore.onEvent() 调用。它需要独立的 native.execute 权限，业务插件自行声明方法和原生制品。
 
 在仓库根目录运行 `guyantools-plugin check-api`，或将仓库路径作为第一个参数。它检查 SDK 导出、运行时请求通道、IPC 权限、权限矩阵、事件和扩展点补全、API 版本、示例清单以及文档中的 SDK 命名空间和命令。它读取源码中的静态声明，动态生成的通道和实际处理行为仍需集成测试。更新公共契约时同步检查 `packages/plugin-cli/src/catalog.ts`、Schema、模板、示例和 API 文档。

@@ -2,11 +2,21 @@
 
 平台把**包校验、执行准入、用户授权**分开处理。一个包可以通过 `validate`、完成注册，却在第一次触发命令或打开页面时被拒绝。先判断失败发生在哪一步，再修改插件。
 
+## Rust 原生插件生命周期
+
+Rust 代码与 `guyantools.plugin.json` 放在同一工程。用 `native create` 创建工程，`native preview` 离线检查界面，`native dev` 编译并监听本地变化。开发者手动注册目录和批准原生权限后，连接同一目录即可热更新。发布前依次运行 `native test`、`native package` 和 `native publish --dry-run`。
+
+清单中的 `trustLevel: "trusted"` 是运行模式声明。宿主在运行前校验 `ui.native-window` 授权、平台入口和文件真实路径。参考应用内“Rust 原生插件”或 [完整命令与验收步骤](RUST.md)。
+
 ## 谁能执行 Worker
 
-第三方 Windows 工具包另有一条**用户确认**路径：安装、更新和回退前由主进程核对 Worker、清单与包内 EXE 的摘要并弹出系统警告。拒绝则不启用该版本。确认只准许这份包的 Worker 在独立于 L1 共享组的执行域运行，不能自授 trusted 或替代普通 L2 审核。实际启动 EXE 还需在权限页手动勾选 `process.execute`（默认不选）。EXE **不在 JS 沙箱中**，拥有当前用户的文件和网络权限，请只安装你信任的来源。 具体参数见 [SDK 参考](API_REFERENCE.md)。
+安装普通 pooled Worker 时，主进程显示插件 ID、版本、来源、Worker SHA-256 和风险。可选受限运行、接受风险并完整运行或取消安装。更新、重新安装和回退时重新选择。选择与清单、安装来源和 Worker 内容一起保存在本机安装记录中，启动时复核。直接覆盖已确认的 Worker 后需要重新注册。
 
-以下是普通包的审核规则：
+- **受限运行（默认）** 使用独立 QuickJS/Wasm 实例，JS 堆上限 64 MiB。允许已授权的 Remote UI、私有存储、设置、命令注册与响应以及必要的生命周期消息。单独批准 `system.metrics.read` 后可读取整机 CPU 和内存占用比例。只支持单文件模块和有限的浏览器 API，网络、其他系统操作和外部进程调用受限。
+- **完整运行（高风险）** 允许未经平台审核的 Worker 在完整 Worker 环境中运行，执行域按插件、确认记录和工作区划分。请先核对来源。API 权限仍需批准。包内 EXE 在 JS 沙箱之外执行，使用前还需批准 `process.execute`。
+- **取消安装** 放弃此次选择。关闭提示框也会取消。
+
+已安装的旧版 Worker 可在插件管理中停用后再启用，首次手动启用时选择运行方式。内置插件和未迁移的旧安装记录沿用平台审核规则。
 
 1. 生产包仍由宿主检查清单、版本、包内实际路径及授权状态；安装目录、插件 ID、插件自签名或用户批准的 API 权限，都不能单独授予执行资格。未打包桌面端只有在显式连接、已认证且根目录匹配的 DevSession 下，才允许使用本地开发 Worker。
 2. 准备执行时，主进程读取目录内的 `dist/worker.js`，限制为常规文件且不超过 8 MiB。对实际文件字节计算 SHA-256，按 `pluginId`、安装来源 `source`、`sha256` 匹配宿主随构建提供的 [approved_workers.json](../../../desktop/src/main/plugin-host/execution/approved_workers.json)。匹配项还需有合法的 `cohort`。这是平台维护的审核记录，不是插件可声明的字段。
@@ -17,10 +27,10 @@
 | ---- | ---------------------------------------------------------------------------------------------- |
 | L0   | 仅静态内容，不执行插件代码。                                                                   |
 | L1   | 经平台审核并匹配指定来源与摘要的模块，按共享域调度。                                           |
-| L2   | 未命中审核记录的模块需要受限后端；**该后端尚不可用**，拒绝执行并返回 `ISOLATION_UNAVAILABLE`。 |
+| L2   | 用户选择受限运行后使用 QuickJS/Wasm 后端。旧包可重新安装选择运行方式。 |
 | L3   | 无授权、协议不兼容或已隔离，拒绝执行。                                                         |
 
-判定依据见[执行准备](../../../desktop/src/main/plugin-host/execution/admission.ts)和[隔离决策](../../../desktop/src/main/plugin-host/pool/isolation.ts)。例子：`guyantools.music-player` 对应本地来源和 `reviewed-examples` 组，只有策略中列出的精确摘要才可用。同为示例的 Hello 或自己新建的插件也需要各自独立的记录。测试夹具的批准不代表发布版批准。
+判定依据见[执行准备](../../../desktop/src/main/plugin-host/execution/admission.ts)和[隔离决策](../../../desktop/src/main/plugin-host/pool/isolation.ts)。本地示例插件只有在策略列出的精确摘要下才可用。同为示例的 Hello 或自己新建的插件也需要各自独立的记录。测试夹具的批准不代表发布版批准。
 
 配置执行策略的桌面宿主默认关闭旧 HTML Worker、独立 HTML 页面、旧编辑器和 `custom` 卡片的专属视图。保留旧包解析与测试代码不代表宿主允许执行。`GUYANTOOLS_DISABLE_PLUGIN_POOL=1` 用于停止池执行，**不会**恢复旧视图。没有合规版本时应停用插件、保留数据并等待升级。
 
@@ -97,6 +107,8 @@ export async function activate(
 
 ## 本地开发与交付
 
+在桌面端「插件 → 安装插件 → 本地」选择目录或清单后，下次会从该目录打开选择器，重启应用后也会保留记录。选择清单时记住清单所在目录，取消选择时保留上次记录。目录已不存在时使用系统默认位置。
+
 依次执行 `doctor --source`、类型检查、离线测试、`build`、`validate`、`pack`。在新目录解压后再次校验，确认没有开发令牌、绝对路径、`node_modules` 或额外脚本依赖。`build`、`pack` 和测试会运行本机项目工具或代码，只在可信目录执行。
 
 CLI 生成的 `dist/worker.bundle.json` 记录 Worker、卡片逻辑键和资源哈希。若有该索引，校验器会复核它；它不提供信任来源。手写的独立模块没有索引也不能免除平台审批。`pack` 的 ZIP 摘要、市场版本/权限摘要和 `approved_workers.json` 中的 **Worker 文件摘要**用途不同。发布后新增权限仍需用户复核。
@@ -108,7 +120,7 @@ CLI 生成的 `dist/worker.bundle.json` 记录 Worker、卡片逻辑键和资源
 | `PLUGIN_ENTRY_INVALID` / `PLUGIN_BUILD_ENTRY_MISSING` | 入口路径、真实文件、模块默认导出和字面量导入；不允许越界路径或符号链接逃逸。                        |
 | `PLUGIN_BUNDLE_INVALID`                               | 卡片映射、Worker 或资源摘要不一致；从可信源码重建完整包。                                           |
 | `RUNTIME_INCOMPATIBLE`                                | 旧 HTML 视图、协议混用或版本不匹配。                                                                |
-| `ISOLATION_UNAVAILABLE`                               | 核对安装来源、最终 Worker 摘要与宿主审批记录；同时检查是否停用了池。L2 不可用时没有插件端修复开关。 |
+| `ISOLATION_UNAVAILABLE` | 检查宿主是否停用了插件池。旧版第三方插件可通过重新安装选择受限运行或完整运行。 |
 | `PERMISSION_DENIED`                                   | 核对声明、用户批准、当前执行身份和文件授权，不要为排错一次申请全部权限。                            |
 | 未就绪或 handler 不可用                               | 检查触发器、`activate` 导出、异步注册错误和 `ready()` 顺序。                                        |
 

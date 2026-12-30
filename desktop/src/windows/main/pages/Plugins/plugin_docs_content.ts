@@ -68,6 +68,8 @@ export interface CodeLanguageMeta {
 }
 
 const LANGUAGE_MAP: Record<string, CodeLanguageMeta> = {
+  rust: { lang: 'rust', label: 'Rust', shortTag: 'RS' },
+  rs: { lang: 'rust', label: 'Rust', shortTag: 'RS' },
   ts: { lang: 'ts', label: 'TypeScript', shortTag: 'TS' },
   typescript: { lang: 'ts', label: 'TypeScript', shortTag: 'TS' },
   js: { lang: 'js', label: 'JavaScript', shortTag: 'JS' },

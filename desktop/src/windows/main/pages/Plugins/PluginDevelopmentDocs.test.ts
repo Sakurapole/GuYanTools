@@ -108,7 +108,57 @@ describe('PluginDevelopmentDocs parsing, highlighting, and style contracts', () 
     expect(fullGuideSource).not.toContain('guyan-tools.plugin.json');
   });
 
-  it('parses all five markdown docs into structured sections, code frames, and tables', () => {
+  it('includes desktop component examples and a searchable sampling permission', () => {
+    const source = readFileSync(
+      resolve(process.cwd(), '../docs/desktop/DesktopComponents/plugin-api.md'),
+      'utf8'
+    );
+    const doc = parsePluginDoc({
+      id: 'desktop-widgets',
+      label: '桌面组件',
+      badge: 'Desktop',
+      description: '桌面扩展',
+      source,
+    });
+    expect(docsPageSource).toContain('DesktopComponents/plugin-api.md?raw');
+    expect(docsPageSource).toContain('source: desktopWidgetsSource');
+    for (const term of [
+      'desktopWidgets', 'getResourceUsage', 'system.metrics.read', 'desktop-lyrics',
+      'api.desktop.publish', 'desktop.instances.manage', 'desktop.instance', 'Wallpaper Engine',
+    ])
+      expect(searchPluginDocs([doc], term).length, term).toBeGreaterThan(0);
+  });
+
+  it('includes a searchable Rust workflow with standalone project commands', () => {
+    const source = readFileSync(resolve(process.cwd(), '../docs/desktop/plugin-development/RUST.md'), 'utf8');
+    const doc = parsePluginDoc({ id: 'rust', label: 'Rust 原生插件', badge: 'Rust CLI', description: 'Rust', source });
+    expect(docsPageSource).toContain('RUST.md?raw');
+    expect(docsPageSource).toContain('source: rustSource');
+    expect(doc.sections.length).toBeGreaterThanOrEqual(8);
+    expect(searchPluginDocs([doc], 'native dev').length).toBeGreaterThan(0);
+    expect(source).toContain('native publish --dry-run --root ../desk-counter');
+    expect(detectFileLanguage('src/main.rs').label).toBe('Rust');
+  });
+
+  it('indexes marketplace publishing, install verification and migration instructions', () => {
+    const source = readFileSync(
+      resolve(process.cwd(), '../docs/desktop/plugin-development/MARKETPLACE.md'),
+      'utf8'
+    );
+    const doc = parsePluginDoc({
+      id: 'marketplace',
+      label: '市场发布与安装',
+      badge: 'Marketplace',
+      description: '目录',
+      source,
+    });
+    expect(docsPageSource).toContain('MARKETPLACE.md?raw');
+    expect(docsPageSource).toContain('source: marketplaceSource');
+    for (const term of ['marketplace:publish', 'marketplace:verify', '切换来源', 'Ed25519'])
+      expect(searchPluginDocs([doc], term).length, term).toBeGreaterThan(0);
+  });
+
+  it('parses the Web plugin guides into structured sections, code frames, and tables', () => {
     const startDoc = parsedDocs[0];
     const referenceDoc = parsedDocs[2];
     const fullGuideDoc = parsedDocs[3];
