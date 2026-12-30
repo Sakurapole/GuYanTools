@@ -1,4 +1,5 @@
 export type TerminalRendererMode = 'auto' | 'standard' | 'webgl';
+export type TerminalViewMode = 'classic' | 'cards';
 export type TerminalLayoutMode =
   'tabbed' | 'split-horizontal' | 'split-vertical' | 'master-stack' | 'dwindle' | 'grid';
 export type TerminalSessionStatus = 'running' | 'terminating' | 'exited' | 'failed';
@@ -112,7 +113,10 @@ export interface TerminalFeatureConfig {
   sshProfileGroups: TerminalSshProfileGroupConfig[];
   sshProfileGroupMap: Record<string, string>;
   rendererMode: TerminalRendererMode;
-  /** How multiple local/SSH terminal sessions are arranged in the main viewport */
+  viewMode: TerminalViewMode;
+  /** Only launchers survive restarts. Live session IDs belong to the current workspace. */
+  profileCardPlacements: Record<string, import('./app_config').AppCardPlacement>;
+  /** How multiple local/SSH sessions are arranged in the classic view. */
   layoutMode: TerminalLayoutMode;
   /** Whether BEL/control-sequence terminal sound is allowed */
   enableBell: boolean;

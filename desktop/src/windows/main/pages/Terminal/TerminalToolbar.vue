@@ -4,10 +4,12 @@ import { findUiControl } from '@/windows/main/components/ui/ui_control';
 import UiIconButton from '@/windows/main/components/ui/UiIconButton.vue';
 import UiInput from '@/windows/main/components/ui/UiInput.vue';
 import UiSelect from '@/windows/main/components/ui/UiSelect.vue';
+import UiTabs, { type UiTabItem } from '@/windows/main/components/ui/UiTabs.vue';
 import type {
   TerminalLayoutMode,
   TerminalRendererMode,
   TerminalSessionDescriptor,
+  TerminalViewMode,
 } from '@/contracts/terminal';
 import type { UiSelectOption } from '@/windows/main/components/ui/UiSelect.vue';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
@@ -18,6 +20,8 @@ const props = defineProps<{
   activeSession: TerminalSessionDescriptor | null;
   rendererMode: TerminalRendererMode;
   layoutMode: TerminalLayoutMode;
+  viewMode: TerminalViewMode;
+  overview: boolean;
   colorSchemeId: string;
 
   /** Whether the current session is SSH mode */
@@ -35,6 +39,8 @@ const emit = defineEmits<{
   'update:colorSchemeId': [value: string];
   detach: [];
   clear: [];
+  close: [];
+  back: [];
   search: [];
   portForward: [];
   openFileManager: [];
@@ -45,7 +51,14 @@ const emit = defineEmits<{
   rename: [sessionId: string, newLabel: string];
   'update:rendererMode': [value: TerminalRendererMode];
   'update:layoutMode': [value: TerminalLayoutMode];
+  'update:viewMode': [value: string];
 }>();
+
+const cards = computed(() => props.viewMode === 'cards');
+const views: UiTabItem[] = [
+  { key: 'cards', label: '卡片' },
+  { key: 'classic', label: '经典' },
+];
 
 const rendererOptions: UiSelectOption[] = [
   { label: '自动', value: 'auto' },
@@ -106,39 +119,40 @@ const schemeOptions = computed<UiSelectOption[]>(() => {
 // ── Responsive layout state ───────────────────────────────────
 // 'full' = icon + text, 'icon' = icon only, 'collapsed' = overflow menu
 type ToolbarActionMode = 'full' | 'icon' | 'collapsed';
-const actionMode = ref<ToolbarActionMode>('full');
+const toolbarWidth = ref(1024);
 const toolbarRef = ref<HTMLElement | null>(null);
 let resizeObserver: ResizeObserver | null = null;
+let widthFrame = 0;
 
-// Breakpoints for the right section (px)
-const FULL_BREAKPOINT = 820;
-const ICON_BREAKPOINT = 460;
-
-function updateActionMode(width: number) {
-  if (width >= FULL_BREAKPOINT) {
-    actionMode.value = 'full';
-  } else if (width >= ICON_BREAKPOINT) {
-    actionMode.value = 'icon';
-  } else {
-    actionMode.value = 'collapsed';
-  }
-}
+const actionMode = computed<ToolbarActionMode>(() => {
+  const width = toolbarWidth.value;
+  const compactWidth = cards.value ? 650 : props.sshMode ? 920 : 840;
+  if (width < compactWidth) return 'collapsed';
+  return width >= 880 ? 'full' : 'icon';
+});
 
 onMounted(() => {
   if (toolbarRef.value) {
-    resizeObserver = new ResizeObserver((entries) => {
-      for (const entry of entries) {
-        updateActionMode(entry.contentRect.width);
+    resizeObserver = new ResizeObserver(([entry]) => {
+      // Switching rows changes our own height. Apply it outside the observer
+      // delivery so the viewport and toolbar do not resize each other in a loop.
+      const width = entry.contentRect.width;
+      cancelAnimationFrame(widthFrame);
+      if (toolbarWidth.value !== width) {
+        widthFrame = requestAnimationFrame(() => {
+          toolbarWidth.value = width;
+        });
       }
     });
     resizeObserver.observe(toolbarRef.value);
     // Initialize
-    updateActionMode(toolbarRef.value.offsetWidth);
+    toolbarWidth.value = toolbarRef.value.offsetWidth;
   }
 });
 
 onBeforeUnmount(() => {
   resizeObserver?.disconnect();
+  cancelAnimationFrame(widthFrame);
 });
 
 // ── Action button definitions ─────────────────────────────────
@@ -175,7 +189,7 @@ const actionItems = computed<ActionItem[]>(() => [
     label: '恢复布局大小',
     icon: 'resetLayoutSize',
     event: 'resetLayoutSize',
-    show: () => props.layoutMode !== 'tabbed',
+    show: () => !cards.value && props.layoutMode !== 'tabbed',
     disabled: () => false,
   },
   {
@@ -201,6 +215,14 @@ const actionItems = computed<ActionItem[]>(() => [
     event: 'clear',
     show: () => true,
     disabled: () => false,
+  },
+  {
+    id: 'close',
+    label: '关闭终端',
+    icon: 'kill',
+    event: 'close',
+    show: () => cards.value,
+    disabled: () => !props.activeSession,
   },
 ]);
 
@@ -254,8 +276,35 @@ function handleTitleKeydown(e: KeyboardEvent) {
 </script>
 
 <template>
-  <div ref="toolbarRef" class="terminal-toolbar">
-    <div class="terminal-toolbar__left">
+  <div
+    ref="toolbarRef"
+    class="terminal-toolbar"
+    :class="{ 'terminal-toolbar--stacked': !overview && toolbarWidth < (cards ? 520 : 660) }"
+  >
+    <slot v-if="overview" name="overview" />
+    <div v-else class="terminal-toolbar__left">
+      <UiButton
+        v-if="cards"
+        size="sm"
+        variant="ghost"
+        class="terminal-toolbar__back"
+        @click="emit('back')"
+      >
+        <template #prefix>
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+            fill="none"
+            stroke-width="2"
+            aria-hidden="true"
+          >
+            <path d="M20 12H4m7-7-7 7 7 7" />
+          </svg>
+        </template>
+        返回卡片
+      </UiButton>
       <div v-if="activeSession" class="terminal-toolbar__title">
         <UiInput
           v-if="titleEditing"
@@ -277,7 +326,7 @@ function handleTitleKeydown(e: KeyboardEvent) {
       </div>
     </div>
 
-    <div class="terminal-toolbar__right">
+    <div v-if="!overview" class="terminal-toolbar__right">
       <UiSelect
         :model-value="colorSchemeId"
         :options="schemeOptions"
@@ -291,18 +340,21 @@ function handleTitleKeydown(e: KeyboardEvent) {
         @update:modelValue="emit('update:rendererMode', $event as TerminalRendererMode)"
       />
       <UiSelect
+        v-if="!cards"
         :model-value="layoutMode"
         :options="layoutOptions"
         size="sm"
         @update:modelValue="emit('update:layoutMode', $event as TerminalLayoutMode)"
       />
       <UiSelect
+        v-if="!cards"
         :model-value="selectedConnectionLayoutId"
         :options="connectionLayoutOptions"
         size="sm"
         @update:modelValue="handleConnectionLayoutSelect"
       />
       <UiIconButton
+        v-if="!cards"
         class="toolbar-action-btn"
         size="sm"
         variant="ghost"
@@ -326,6 +378,7 @@ function handleTitleKeydown(e: KeyboardEvent) {
         </svg>
       </UiIconButton>
       <UiIconButton
+        v-if="!cards"
         class="toolbar-action-btn"
         size="sm"
         variant="ghost"
@@ -361,6 +414,7 @@ function handleTitleKeydown(e: KeyboardEvent) {
           :active="action.active?.()"
           :class="{ 'toolbar-action-btn--active': action.active?.() }"
           :disabled="action.disabled()"
+          :aria-label="action.label"
           :title="action.label"
           @click="handleAction(action)"
         >
@@ -485,6 +539,7 @@ function handleTitleKeydown(e: KeyboardEvent) {
           :active="action.active?.()"
           :class="{ 'icon-action-btn--active': action.active?.() }"
           :disabled="action.disabled()"
+          :aria-label="action.label"
           :title="action.label"
           @click="handleAction(action)"
         >
@@ -630,6 +685,7 @@ function handleTitleKeydown(e: KeyboardEvent) {
             :active="action.active?.()"
             :class="{ 'toolbar-overflow-item--active': action.active?.() }"
             :disabled="action.disabled()"
+            :aria-label="action.label"
             @click="handleAction(action)"
           >
             <svg
@@ -742,6 +798,15 @@ function handleTitleKeydown(e: KeyboardEvent) {
         </div>
       </div>
     </div>
+    <UiTabs
+      class="terminal-view-switch"
+      aria-label="终端视图"
+      :model-value="viewMode"
+      :items="views"
+      variant="segmented"
+      size="sm"
+      @update:modelValue="emit('update:viewMode', $event)"
+    />
   </div>
 </template>
 
@@ -762,16 +827,19 @@ function handleTitleKeydown(e: KeyboardEvent) {
   --terminal-toolbar-overflow-shadow: var(--ui-menu-shadow);
 
   display: flex;
+  flex-shrink: 0;
   justify-content: space-between;
   align-items: center;
   gap: 10px;
-  padding: 8px 10px;
+  padding: 5px 10px;
   background: color-mix(in srgb, var(--ui-surface-panel) 88%, transparent);
   border-bottom: 1px solid var(--ui-border-subtle);
   min-height: 46px;
   box-sizing: border-box;
-  backdrop-filter: blur(12px);
+  backdrop-filter: var(--ui-acrylic-filter);
+  -webkit-backdrop-filter: var(--ui-acrylic-filter);
   position: relative;
+  container-type: inline-size;
   z-index: var(--ui-z-toolbar);
 }
 
@@ -782,7 +850,6 @@ function handleTitleKeydown(e: KeyboardEvent) {
   --terminal-toolbar-action-active-bg: rgba(102, 204, 255, 0.18);
   --terminal-toolbar-action-active-border: rgba(92, 157, 237, 0.28);
   --terminal-toolbar-action-active-text: #1d6fa5;
-  --terminal-toolbar-overflow-bg: rgba(255, 255, 255, 0.98);
   --terminal-toolbar-overflow-border: rgba(15, 23, 42, 0.08);
   --terminal-toolbar-overflow-shadow: 0 12px 32px rgba(9, 38, 64, 0.14);
 }
@@ -794,7 +861,6 @@ function handleTitleKeydown(e: KeyboardEvent) {
   --terminal-toolbar-action-active-bg: rgba(102, 204, 255, 0.2);
   --terminal-toolbar-action-active-border: rgba(102, 204, 255, 0.28);
   --terminal-toolbar-action-active-text: #8edcff;
-  --terminal-toolbar-overflow-bg: rgba(20, 35, 45, 0.98);
   --terminal-toolbar-overflow-border: rgba(255, 255, 255, 0.08);
   --terminal-toolbar-overflow-shadow: 0 12px 32px rgba(0, 0, 0, 0.36);
 }
@@ -803,8 +869,21 @@ function handleTitleKeydown(e: KeyboardEvent) {
   display: flex;
   align-items: center;
   gap: 10px;
-  flex: 1 1 auto;
-  min-width: 0;
+  flex: 1 1 0;
+  min-width: 76px;
+
+  &:has(.terminal-toolbar__back) {
+    min-width: 104px;
+  }
+}
+
+.terminal-view-switch,
+.terminal-toolbar__back {
+  flex: none;
+}
+
+.terminal-view-switch {
+  margin-left: auto;
 }
 
 .terminal-toolbar__title {
@@ -861,10 +940,34 @@ function handleTitleKeydown(e: KeyboardEvent) {
   display: flex;
   align-items: center;
   gap: 6px;
-  flex-shrink: 0;
+  min-width: 0;
+  justify-content: flex-end;
 
   :is(gt-select) {
+    width: 122px;
+    max-width: 100%;
+    min-width: 0;
     min-height: 30px;
+  }
+
+  gt-select:first-child {
+    width: 138px;
+  }
+}
+
+.terminal-toolbar--stacked {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+
+  .terminal-toolbar__right {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    flex-wrap: wrap;
+  }
+
+  .terminal-toolbar__right gt-select {
+    flex: 1 1 106px;
   }
 }
 
@@ -989,7 +1092,7 @@ function handleTitleKeydown(e: KeyboardEvent) {
   background: var(--terminal-toolbar-overflow-bg);
   border: 1px solid var(--terminal-toolbar-overflow-border);
   box-shadow: var(--terminal-toolbar-overflow-shadow);
-  backdrop-filter: blur(12px);
+  backdrop-filter: var(--ui-acrylic-filter);
 
   // Hidden by default
   opacity: 0;

@@ -56,10 +56,10 @@
 - `pnpm --dir multi_platform_core build:debug`
 - `pnpm install`
 - `pnpm --dir desktop exec tsc --noEmit`
-- `pnpm --dir desktop exec vite build --config vite.renderer.config.ts`
+- `pnpm --dir desktop exec vite build --config vite.renderer.config.mts`
 - `node -e "const core=require('./multi_platform_core'); ..."` to verify `JsTerminalHost` export and profile listing
 
 ## Verification Notes
 
 - Full desktop `eslint` is currently blocked by pre-existing repo issues outside the terminal work.
-- Direct `vite.main.config.ts` and `vite.preload.config.ts` builds also fail due existing project config assumptions unrelated to this feature.
+- Direct `vite.main.config.mts` and `vite.preload.config.mts` builds passed after the ESM config migration. Electron Forge packaging was also verified with the `.mts` configuration entries.

@@ -37,10 +37,13 @@ const props = withDefaults(
   defineProps<{
     sessionId: string;
     buffer: string;
+    /** A freshly created shell may already be waiting for a live terminal response. */
+    claimSessionStart?: (sessionId: string) => boolean;
     rendererMode: TerminalRendererMode;
     enableBell: boolean;
     enableSixel: boolean;
     colorSchemeId: string;
+    surfaceMode?: 'normal' | 'acrylic';
     /** Viewport background type */
     bgType?: 'color' | 'image' | 'video';
     /** Color / gradient CSS value */
@@ -63,6 +66,8 @@ const props = withDefaults(
      * window.terminalApi.resizeSession().
      */
     resizeHandler?: (cols: number, rows: number) => void | Promise<void>;
+    /** Wait for animated layout changes to settle before reflowing xterm and the PTY. */
+    resizeDelay?: number;
     outputPausedHandler?: (paused: boolean) => void | Promise<void>;
     streamingOutput?: boolean;
     autoFocus?: boolean;
@@ -76,12 +81,15 @@ const props = withDefaults(
   }>(),
   {
     bgType: 'color',
+    claimSessionStart: undefined,
+    surfaceMode: 'normal',
     bgColor: '',
     bgImage: '',
     bgVideo: '',
     bgStyle: () => ({}),
     writeHandler: undefined,
     resizeHandler: undefined,
+    resizeDelay: 0,
     outputPausedHandler: undefined,
     streamingOutput: false,
     autoFocus: true,
@@ -112,6 +120,7 @@ let searchAddon: SearchAddon | null = null;
 let searchResultsDisposable: { dispose: () => void } | null = null;
 let pathLinksDisposable: { dispose: () => void } | null = null;
 let resizeObserver: ResizeObserver | null = null;
+let resizeTimer: number | undefined;
 let lastRenderedBuffer = '';
 let hasRenderedBuffer = false;
 let wasmDecoderAvailability: Promise<boolean> | null = null;
@@ -214,16 +223,15 @@ const backgroundSize = computed(() => props.bgStyle?.backgroundSize || 'cover');
 const backgroundPosition = computed(() => props.bgStyle?.backgroundPosition || 'center');
 const backgroundRepeat = computed(() => props.bgStyle?.backgroundRepeat || 'no-repeat');
 
-/**
- * Inline styles applied directly to .terminal-viewport.
- * Keep the container responsible only for the fallback scheme background.
- */
 const viewportInlineStyle = computed(() => {
-  const style: Record<string, string> = {};
+  const schemeBackground = activeScheme.value.viewportBg;
+  const style: Record<string, string> = {
+    '--terminal-acrylic-bg': `color-mix(in srgb, ${schemeBackground} 82%, transparent)`,
+  };
 
   if (!hasCustomBg.value) {
-    // Fallback: use the color scheme's viewport background
-    style.backgroundColor = activeScheme.value.viewportBg;
+    style.backgroundColor =
+      props.surfaceMode === 'acrylic' ? 'var(--terminal-acrylic-bg)' : schemeBackground;
   }
 
   return style;
@@ -304,12 +312,12 @@ async function createTerminal() {
     fontWeight: props.fontWeight,
     cursorBlink: true,
     allowTransparency: true,
-    bellStyle: props.enableBell ? 'sound' : 'none',
     scrollback: 10_000,
     convertEol: false,
     theme: resolveTerminalTheme(),
   });
   terminal = nextTerminal;
+  syncBellStyle();
 
   fitAddon = new FitAddon();
   searchAddon = new SearchAddon();
@@ -744,11 +752,9 @@ function clearOutput() {
 function renderBuffer(nextBuffer: string) {
   if (!terminal) return;
 
-  const replayingBuffer = shouldSuppressTerminalResponses(
-    lastRenderedBuffer,
-    nextBuffer,
-    hasRenderedBuffer
-  );
+  const liveStart = !hasRenderedBuffer && props.claimSessionStart?.(props.sessionId);
+  const replayingBuffer =
+    !liveStart && shouldSuppressTerminalResponses(lastRenderedBuffer, nextBuffer, hasRenderedBuffer);
   if (!hasRenderedBuffer) {
     if (nextBuffer) {
       enqueueTerminalWrite(nextBuffer, replayingBuffer);
@@ -805,8 +811,11 @@ function fitTerminal() {
 }
 
 function refit() {
+  const cols = terminal?.cols;
+  const rows = terminal?.rows;
   fitTerminal();
-  void sendResize();
+  // onResize already reports changed row/column counts synchronously.
+  if (cols === terminal?.cols && rows === terminal?.rows) void sendResize();
 }
 
 function restoreViewport() {
@@ -901,13 +910,14 @@ watch(
   }
 );
 
-watch(
-  () => props.enableBell,
-  (value) => {
-    if (!terminal) return;
-    terminal.options.bellStyle = value ? 'sound' : 'none';
+function syncBellStyle() {
+  // xterm 6 no longer exposes the legacy bell option on the viewport.
+  if (terminal && 'bellStyle' in terminal.options) {
+    terminal.options.bellStyle = props.enableBell ? 'sound' : 'none';
   }
-);
+}
+
+watch(() => props.enableBell, syncBellStyle);
 
 onMounted(async () => {
   await createTerminal();
@@ -925,13 +935,17 @@ onMounted(async () => {
   emit('ready');
   await sendResize();
 
+  if (mountedTerminal !== terminal || !hostRef.value) return;
   resizeObserver = new ResizeObserver(() => {
-    refit();
+    window.clearTimeout(resizeTimer);
+    if (props.resizeDelay) resizeTimer = window.setTimeout(refit, props.resizeDelay);
+    else refit();
   });
   resizeObserver.observe(hostRef.value);
 });
 
 onBeforeUnmount(() => {
+  window.clearTimeout(resizeTimer);
   resizeObserver?.disconnect();
   resizeObserver = null;
   searchResultsDisposable?.dispose();
@@ -1031,7 +1045,7 @@ onBeforeUnmount(() => {
   min-width: 0;
   min-height: 0;
   box-sizing: border-box;
-  background-color: var(--term-bg-color, #0f1524);
+  background-color: var(--term-bg-color, var(--ui-surface-panel, #0f1524));
   background-image:
     linear-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px),
     linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
@@ -1152,7 +1166,8 @@ onBeforeUnmount(() => {
   font-size: 11px;
   font-weight: 500;
   line-height: 22px;
-  backdrop-filter: blur(12px);
+  backdrop-filter: var(--ui-acrylic-filter);
+  -webkit-backdrop-filter: var(--ui-acrylic-filter);
   box-shadow: none;
   transition:
     background-color 0.16s ease,

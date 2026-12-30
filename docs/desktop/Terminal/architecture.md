@@ -59,19 +59,28 @@ Responsibility:
 
 Files:
 
-- `desktop/src/renderer/pages/Terminal/TerminalPage.vue`
-- `desktop/src/renderer/pages/Terminal/TerminalViewport.vue`
-- `desktop/src/renderer/pages/Terminal/TerminalToolbar.vue`
-- `desktop/src/renderer/pages/Terminal/TerminalSearchPanel.vue`
-- `desktop/src/renderer/stores/terminal_store.ts`
+- `desktop/src/windows/main/pages/Terminal/TerminalPage.vue`
+- `desktop/src/windows/main/pages/Terminal/TerminalViewport.vue`
+- `desktop/src/windows/main/pages/Terminal/TerminalToolbar.vue`
+- `desktop/src/windows/main/pages/Terminal/TerminalSearchPanel.vue`
+- `desktop/src/windows/main/pages/Terminal/TerminalCardCover.vue`
+- `desktop/src/windows/main/pages/Terminal/useTerminalCards.ts`
+- `desktop/src/windows/main/pages/Terminal/terminal-card-layout.ts`
+- `desktop/src/windows/main/stores/terminal_store.ts`
 
 Responsibilities:
 
 - render terminal sessions with xterm.js
-- manage active session tabs
+- manage active sessions, classic pane layouts and the card canvas
 - handle search, clear, renderer mode switching
 - translate right-click behavior into copy/paste actions
 - send resize info including pixel dimensions
+
+### Card canvas
+
+The terminal page keeps one keyed viewport per visible session. In card mode the title bar handles expansion and dragging, and edge handles resize the card. The body stays interactive so xterm receives input, selections and wheel events directly. Pointer and keyboard focus update the active session independently of expansion. Expanding a card makes its siblings inert. Returning restores input to the same session on the canvas. Resize notifications for the animated viewport are coalesced before updating the PTY.
+
+The canvas uses the same pan physics and nearest-free-position search as the home and settings surfaces. It places the current edit first, then manual anchors and finally automatic slots. Automatic tiles that would move beyond the top or sides flow down their original column. Release commits the manual geometry. A cancelled gesture discards the preview. Session geometry follows SSH reconnect replacements and is removed when a session leaves the workspace.
 
 ## Event Flow
 
@@ -82,6 +91,8 @@ Responsibilities:
 5. Main process receives the JSON payload and forwards it through `terminal:event`.
 6. Renderer store updates buffers and session state.
 7. `TerminalViewport` writes incremental output into xterm.
+
+A new local shell may send its first cursor-position query before its card mounts. The terminal store marks that session for one live initial write. A remount or reattachment replays historical output with responses suppressed.
 
 ## Attach / Detach Lifecycle
 
@@ -100,6 +111,8 @@ Terminal settings live in `AppConfig.features.terminal`:
 - `localProfiles` and `systemProfileOverrides`
 - per-profile `cwd`, icon, font family/size/weight, background color/image, and local `admin` flag
 - `rendererMode`
+- `viewMode` selects `cards` or `classic` independently of the six classic `layoutMode` values.
+- `profileCardPlacements` retains launcher geometry keyed by `profile:local:<id>` or `profile:ssh:<id>`. Live session IDs and preview contents stay out of the saved configuration.
 - `enableSixel`
 - `detachToWindowByDefault`
 

@@ -44,6 +44,8 @@ import type {
   WorkspaceWindowContext,
 } from '@/contracts/workspace_window';
 import TerminalSearchPanel from './TerminalSearchPanel.vue';
+import TerminalCardCover from './TerminalCardCover.vue';
+import { useTerminalCards } from './useTerminalCards';
 import TerminalToolbar from './TerminalToolbar.vue';
 import TerminalProfileIcon from './TerminalProfileIcon.vue';
 import TerminalViewport from './TerminalViewport.vue';
@@ -152,7 +154,7 @@ interface DwindleLayoutModel {
   handles: TerminalPaneResizeHandle[];
 }
 
-interface TerminalWorkspaceWindowState {
+type TerminalWorkspaceWindowState = {
   focusedTerminalPaneKey?: string;
   paneOrder?: string[];
   layoutSizeState?: Record<string, number[]>;
@@ -160,7 +162,7 @@ interface TerminalWorkspaceWindowState {
   dwindleSplitRatios?: number[];
   gridSplitRatios?: Record<string, number>;
   sidebarCollapsed?: boolean;
-}
+};
 
 const focusedTerminalPaneKey = ref('');
 const paneOrder = ref<string[]>([]);
@@ -320,7 +322,7 @@ function scheduleTerminalWorkspaceWindowStatePersist() {
 
 function refreshTerminalWorkspaceSessions() {
   const nextRefresh = terminalWorkspaceSessionRefreshQueue
-    .catch(() => undefined)
+    .catch((): void => undefined)
     .then(async () => {
       if (terminalStore.initialized) {
         await terminalStore.refreshSessions();
@@ -537,7 +539,7 @@ function openLocalProfileContextMenu(profile: TerminalProfile, event: MouseEvent
             id: `local-profile-admin-${profile.id}`,
             label: '通过管理员打开',
             icon: AddIcon,
-            action: () => void createSession(profile.id, true),
+            action: (): void => void createSession(profile.id, true),
           },
         ]
       : []),
@@ -664,11 +666,15 @@ async function deleteSshProfile(profile: SshProfile) {
   if (confirmed) await sshStore.deleteProfile(profile.id);
 }
 
-async function handleSshConnect(profile: SshProfile) {
+async function handleSshConnect(
+  profile: SshProfile,
+  destination: 'terminal' | 'card' = 'terminal'
+) {
   if (!sshStore) return;
   sshConnectError.value = '';
   markSshProfileConnecting(profile.id);
-  focusedTerminalPaneKey.value = makePaneKey('ssh-pending', profile.id);
+  const pendingKey = makePaneKey('ssh-pending', profile.id);
+  focusedTerminalPaneKey.value = pendingKey;
   sshLastFailedProfile.value = null;
 
   // If password auth and password not saved, prompt the user
@@ -688,12 +694,12 @@ async function handleSshConnect(profile: SshProfile) {
   try {
     const descriptor = await doConnect(password);
     await applySshProfileCwd(descriptor.sessionId, profile);
-    focusSshSession(descriptor.sessionId, true);
+    showCreatedSession('ssh', descriptor.sessionId, destination, pendingKey);
     sshConnectError.value = '';
   } catch (err: unknown) {
     const descriptor = await handleSshConnectFailure(profile, password, err, doConnect);
     if (descriptor) {
-      focusSshSession(descriptor.sessionId, true);
+      showCreatedSession('ssh', descriptor.sessionId, destination, pendingKey);
     }
   } finally {
     clearSshProfileConnecting(profile.id);
@@ -870,6 +876,73 @@ const terminalPanes = computed<TerminalPane[]>(() => [
   ...pendingSshTerminalPanes.value,
   ...sshTerminalPanes.value,
 ]);
+// Output changes the pane buffers continuously. Only add/remove/reorder should
+// invalidate the board geometry or consume a reconnect mapping.
+const terminalPaneKeys = computed<string[]>((previous) => {
+  const keys = terminalPanes.value.map((pane) => pane.key);
+  return previous?.length === keys.length && keys.every((key, i) => key === previous[i])
+    ? previous
+    : keys;
+});
+const launchers = computed(() => {
+  const folders = new Map(sshStore.folders.map((folder) => [folder.id, folder.label]));
+  return [
+    ...terminalStore.profiles.map((profile) => ({
+      key: `profile:local:${profile.id}`,
+      kind: 'local' as const,
+      profile,
+      subtitle: profile.command || profile.id,
+    })),
+    ...sshStore.profiles.map((profile) => ({
+      key: `profile:ssh:${profile.id}`,
+      kind: 'ssh' as const,
+      profile,
+      group: folders.get(profile.folderId ?? ''),
+      subtitle: `${profile.username}@${profile.host}:${profile.port}`,
+    })),
+  ];
+});
+const cardBoard = useTerminalCards(
+  computed(() => reconcilePaneOrder(paneOrder.value, terminalPaneKeys.value)),
+  computed(() => launchers.value.map((item) => item.key)),
+  (key) => viewportRefs.get(key)
+);
+const {
+  mode: viewMode,
+  cards: cardMode,
+  overview: cardOverview,
+  expandedKey: expandedCardKey,
+  viewport: cardCanvas,
+  world: cardWorld,
+  events: cardEvents,
+  custom: customCards,
+  editing: editingCard,
+  panning: panningCards,
+} = cardBoard;
+
+function locateCard(event: MouseEvent) {
+  const trigger = (event.currentTarget as HTMLElement).getBoundingClientRect();
+  const locations = [
+    ...orderedTerminalPanes.value.map((pane) => ({
+      key: pane.key,
+      label: `会话 · ${pane.title} · ${pane.subtitle}`,
+    })),
+    ...launchers.value.map((item) => ({
+      key: item.key,
+      label: `${item.kind === 'local' ? '本地' : 'SSH'} · ${item.profile.label}`,
+    })),
+  ];
+  openContextMenu(
+    trigger.left,
+    trigger.bottom + 4,
+    locations.map(({ key, label }) => ({
+      id: key,
+      label,
+      action: () => cardBoard.focusCard(key, true),
+    }))
+  );
+}
+
 const orderedTerminalPanes = computed<TerminalPane[]>(() => {
   const paneByKey = new Map(terminalPanes.value.map((pane) => [pane.key, pane]));
   const orderKeys = paneOrder.value;
@@ -883,7 +956,7 @@ const orderedTerminalPanes = computed<TerminalPane[]>(() => {
 const activeTerminalPane = computed<TerminalPane | null>(() => {
   const panes = terminalPanes.value;
   return (
-    panes.find((pane) => pane.key === focusedTerminalPaneKey.value) ??
+    panes.find((pane) => pane.key === (expandedCardKey.value || focusedTerminalPaneKey.value)) ??
     panes.find((pane) => pane.kind === 'ssh' && pane.sessionId === sshStore.activeSshSessionId) ??
     panes.find(
       (pane) => pane.kind === 'local' && pane.sessionId === terminalStore.activeSessionId
@@ -927,7 +1000,7 @@ function terminalPaneWorkingDirectory(pane: TerminalPane) {
 }
 const visibleTerminalPanes = computed<TerminalPane[]>(() => {
   const activePane = activeTerminalPane.value;
-  if (layoutMode.value === 'tabbed') {
+  if (!cardMode.value && layoutMode.value === 'tabbed') {
     return activePane ? [activePane] : [];
   }
 
@@ -943,6 +1016,7 @@ const gridRowCount = computed(() => {
 });
 const masterStackCount = computed(() => Math.max(0, visibleTerminalPanes.value.length - 1));
 const terminalPaneWorkspaceStyle = computed<Record<string, string>>(() => {
+  if (cardMode.value) return {};
   const count = visibleTerminalPanes.value.length;
   if (layoutMode.value === 'split-horizontal') {
     return {
@@ -986,6 +1060,12 @@ const gridLayoutModel = computed(() =>
   )
 );
 const terminalPaneLayoutItems = computed<TerminalPaneLayoutItem[]>(() => {
+  if (cardMode.value) {
+    return orderedTerminalPanes.value.map((pane) => ({
+      pane,
+      style: cardBoard.styleFor(pane.key),
+    }));
+  }
   if (layoutMode.value === 'dwindle') {
     return dwindleLayoutModel.value.items;
   }
@@ -1009,7 +1089,7 @@ const terminalPaneLayoutItems = computed<TerminalPaneLayoutItem[]>(() => {
 });
 const terminalPaneResizeHandles = computed<TerminalPaneResizeHandle[]>(() => {
   const count = visibleTerminalPanes.value.length;
-  if (count <= 1 || layoutMode.value === 'tabbed') {
+  if (cardMode.value || count <= 1 || layoutMode.value === 'tabbed') {
     return [];
   }
 
@@ -1096,20 +1176,26 @@ watch(
   }
 );
 
-watch(terminalPanes, (panes) => {
-  const activePane = activeTerminalPane.value;
-  paneOrder.value = reconcilePaneOrder(
-    paneOrder.value,
-    panes.map((pane) => pane.key),
-    sshStore.consumeSessionReplacements()
+watch(terminalPaneKeys, (keys) => {
+  const replacements = Object.fromEntries(
+    Object.entries(sshStore.consumeSessionReplacements()).map(([from, to]) => [
+      makePaneKey('ssh', from),
+      makePaneKey('ssh', to),
+    ])
   );
+  if (replacements[focusedTerminalPaneKey.value]) {
+    focusedTerminalPaneKey.value = replacements[focusedTerminalPaneKey.value];
+  }
+  cardBoard.reconcile(keys, replacements);
+  const activePane = activeTerminalPane.value;
+  paneOrder.value = reconcilePaneOrder(paneOrder.value, keys, replacements);
 
   if (!activePane) {
     focusedTerminalPaneKey.value = '';
     return;
   }
 
-  if (!panes.some((pane) => pane.key === focusedTerminalPaneKey.value)) {
+  if (!keys.includes(focusedTerminalPaneKey.value)) {
     focusedTerminalPaneKey.value = activePane.key;
   }
 });
@@ -1475,9 +1561,14 @@ async function initializePage() {
   await terminalStore.ensureSession();
 }
 
-async function createSession(profileId?: string, forceAdmin = false) {
+async function createSession(
+  profileId?: string,
+  forceAdmin = false,
+  destination: 'terminal' | 'card' = 'terminal'
+) {
   const requestedProfileId =
     profileId || appConfigStore.config.features.terminal.defaultProfileId || undefined;
+  const previousKey = focusedTerminalPaneKey.value;
   let session;
   try {
     session = await terminalStore.createSession({
@@ -1492,7 +1583,34 @@ async function createSession(profileId?: string, forceAdmin = false) {
     await terminalStore.detachToWindow(session.sessionId);
     return;
   }
-  focusLocalSession(session.sessionId, true);
+  showCreatedSession('local', session.sessionId, destination, previousKey);
+}
+
+function showCreatedSession(
+  kind: 'local' | 'ssh',
+  id: string,
+  destination: 'terminal' | 'card',
+  previousKey: string
+) {
+  // A slow connection may finish while the user is already typing in another card.
+  const key = makePaneKey(kind, id);
+  const current = focusedTerminalPaneKey.value;
+  if (
+    destination === 'card' &&
+    (expandedCardKey.value || (current && current !== previousKey && current !== key))
+  )
+    return;
+  const inline = destination === 'card' && cardOverview.value;
+  if (kind === 'local') focusLocalSession(id, !inline);
+  else focusSshSession(id, !inline);
+  if (inline) cardBoard.focusCard(key);
+}
+
+function onCardViewportPointerDown(event: PointerEvent, pane: TerminalPane) {
+  if (!cardOverview.value) return;
+  event.stopPropagation();
+  cardBoard.stopPanning();
+  focusPane(pane, false);
 }
 
 function focusLocalSession(sessionId: string, focusViewport = false) {
@@ -2078,6 +2196,7 @@ function clamp(value: number, min: number, max: number) {
 }
 
 async function focusActiveTerminalViewport() {
+  if (cardMode.value) expandedCardKey.value = focusedTerminalPaneKey.value;
   await nextTick();
   getActiveViewportRef()?.focus();
 }
@@ -2138,7 +2257,7 @@ function closeSearchPanel() {
 }
 
 function handleTerminalPageKeydown(event: KeyboardEvent) {
-  if (route.name !== 'Terminal') {
+  if (route.name !== 'Terminal' || cardOverview.value) {
     return;
   }
 
@@ -2318,6 +2437,16 @@ function handleUnhandledSshRejection(event: PromiseRejectionEvent) {
   sshStore.markSessionUnavailable(sessionId, getErrorMessage(event.reason));
 }
 
+watch([cardMode, cardOverview], () => {
+  stopPaneResize();
+  cancelPanePointerDrag();
+  if (cardOverview.value) {
+    closeSearchPanel();
+    sshStore.togglePortForwardPanel(false);
+    saveLayoutDialogVisible.value = false;
+  }
+});
+
 watch(
   [
     focusedTerminalPaneKey,
@@ -2421,11 +2550,14 @@ onBeforeUnmount(() => {
     sidebar-collapsed-class="terminal-sidebar--collapsed"
     main-class="terminal-main"
     :sidebar-collapsed="sidebarCollapsed"
-    :stage-visible="terminalPanes.length > 0"
+    :sidebar-hidden="cardMode"
     :stage-class="[
       'terminal-stage',
-      `terminal-stage--${layoutMode}`,
-      { 'terminal-stage--single': visibleTerminalPanes.length === 1 },
+      cardMode ? 'terminal-stage--cards' : `terminal-stage--${layoutMode}`,
+      {
+        'terminal-stage--single': !cardMode && visibleTerminalPanes.length === 1,
+        'terminal-stage--empty': !cardMode && !terminalPanes.length,
+      },
     ]"
   >
     <template #sidebar>
@@ -2700,6 +2832,8 @@ onBeforeUnmount(() => {
     <template #main-before>
       <TerminalToolbar
         :active-session="activeToolbarSession"
+        :view-mode="viewMode"
+        :overview="cardOverview"
         :renderer-mode="rendererMode"
         :layout-mode="layoutMode"
         :color-scheme-id="colorSchemeId"
@@ -2710,6 +2844,9 @@ onBeforeUnmount(() => {
         :title-editable="activeTerminalPane?.kind === 'local'"
         @search="toggleSearchPanel"
         @clear="clearTerminal"
+        @back="cardBoard.collapse"
+        @close="activeTerminalPane && closePane(activeTerminalPane)"
+        @update:viewMode="cardBoard.changeMode"
         @detach="detachActiveSession"
         @rename="handleRenameSession"
         @update:rendererMode="updateRendererMode"
@@ -2721,7 +2858,76 @@ onBeforeUnmount(() => {
         @update:colorSchemeId="updateColorScheme"
         @port-forward="sshStore.togglePortForwardPanel()"
         @open-file-manager="openFileManagerForCurrentSsh"
-      />
+      >
+        <template #overview>
+          <div class="terminal-card-tools">
+            <h1>终端</h1>
+            <UiButton
+              size="sm"
+              variant="ghost"
+              title="新建本地终端配置"
+              @click="openLocalProfileDialog()"
+            >
+              <template #prefix><AddIcon /></template>
+              本地配置
+            </UiButton>
+            <UiButton
+              size="sm"
+              variant="ghost"
+              title="新建 SSH 配置"
+              @click="openSshProfileDialog(null)"
+            >
+              <template #prefix><AddIcon /></template>
+              SSH 配置
+            </UiButton>
+            <UiIconButton
+              size="sm"
+              title="SSH 密钥管理"
+              aria-label="SSH 密钥管理"
+              @click="sshKeyManagerVisible = true"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M14 12a6 6 0 1 0-3-3l-8 8v4h4v-3h3v-3z" />
+                <circle cx="16" cy="7" r="1" />
+              </svg>
+            </UiIconButton>
+            <UiIconButton
+              size="sm"
+              title="回到原点"
+              aria-label="回到原点"
+              @click="cardBoard.recenter"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="7" />
+                <path d="M12 2v5m0 10v5M2 12h5m10 0h5" />
+              </svg>
+            </UiIconButton>
+            <UiIconButton
+              size="sm"
+              title="定位卡片"
+              aria-label="定位卡片"
+              :disabled="!launchers.length && !terminalPanes.length"
+              @click="locateCard"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M19 10c0 5-7 12-7 12S5 15 5 10a7 7 0 1 1 14 0Z" />
+                <circle cx="12" cy="10" r="2.5" />
+              </svg>
+            </UiIconButton>
+            <UiIconButton
+              v-if="customCards"
+              size="sm"
+              title="恢复默认卡片布局"
+              aria-label="恢复默认卡片布局"
+              @click="cardBoard.reset"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M3 4v6h6M4 10a8 8 0 1 1 1 7" />
+              </svg>
+            </UiIconButton>
+          </div>
+        </template>
+      </TerminalToolbar>
 
       <Transition name="ui-panel-pop">
         <TerminalSearchPanel
@@ -2739,7 +2945,10 @@ onBeforeUnmount(() => {
     </template>
 
     <template #stage>
-      <div v-if="layoutMode === 'tabbed' && terminalPanes.length > 1" class="terminal-pane-tabs">
+      <div
+        v-if="!cardMode && layoutMode === 'tabbed' && terminalPanes.length > 1"
+        class="terminal-pane-tabs"
+      >
         <UiButton
           v-for="pane in orderedTerminalPanes"
           :key="pane.key"
@@ -2774,141 +2983,224 @@ onBeforeUnmount(() => {
         </UiButton>
       </div>
 
-      <div class="terminal-pane-workspace" :style="terminalPaneWorkspaceStyle">
-        <div
-          v-for="item in terminalPaneLayoutItems"
-          :key="item.pane.key"
-          class="terminal-pane"
-          :data-terminal-pane-key="item.pane.key"
-          :class="{
-            'terminal-pane--active': item.pane.key === activeTerminalPane?.key,
-            'terminal-pane--ssh': item.pane.kind === 'ssh',
-            'terminal-pane--pending': item.pane.kind === 'ssh-pending',
-            'terminal-pane--drag-placeholder': item.pane.key === draggingPaneKey,
-            'terminal-pane--drop-target': item.pane.key === dropTargetPaneKey,
-          }"
-          :style="item.style"
-          @pointerdown.capture="focusPane(item.pane, false)"
-        >
+      <div
+        ref="cardCanvas"
+        class="terminal-canvas"
+        :class="{
+          'terminal-canvas--board': cardOverview,
+          'terminal-canvas--panning': panningCards,
+          'terminal-canvas--editing': editingCard,
+        }"
+        :role="cardMode ? 'group' : undefined"
+        :aria-label="cardOverview ? '终端卡片画布' : undefined"
+        v-on="cardEvents"
+      >
+        <div ref="cardWorld" class="terminal-pane-workspace" :style="terminalPaneWorkspaceStyle">
           <div
-            class="terminal-pane__header"
-            title="拖动以调整终端位置"
-            @pointerdown="startPanePointerDrag($event, item.pane)"
+            v-for="item in terminalPaneLayoutItems"
+            :key="item.pane.key"
+            class="terminal-pane"
+            :data-terminal-pane-key="item.pane.key"
+            :inert="expandedCardKey && item.pane.key !== expandedCardKey ? true : undefined"
+            :class="{
+              'terminal-card': cardMode,
+              'terminal-card--expanded': item.pane.key === expandedCardKey,
+              'terminal-card--editing': item.pane.key === editingCard,
+              'terminal-pane--active': item.pane.key === activeTerminalPane?.key,
+              'terminal-pane--ssh': item.pane.kind === 'ssh',
+              'terminal-pane--pending': item.pane.kind === 'ssh-pending',
+              'terminal-pane--drag-placeholder': item.pane.key === draggingPaneKey,
+              'terminal-pane--drop-target': item.pane.key === dropTargetPaneKey,
+            }"
+            :style="item.style"
+            @pointerdown.capture="!cardMode && focusPane(item.pane, false)"
           >
-            <span class="terminal-pane__kind">{{
-              item.pane.kind === 'local' ? '本地' : 'SSH'
-            }}</span>
-            <span class="terminal-pane__title">{{ item.pane.title }}</span>
-            <span class="terminal-pane__status">{{
-              item.pane.key === draggingPaneKey ? '占位' : item.pane.status
-            }}</span>
-            <UiIconButton
-              class="terminal-pane__close"
-              size="sm"
-              variant="ghost"
-              title="关闭终端"
-              aria-label="关闭终端"
-              @click.stop="closePane(item.pane)"
+            <TerminalCardCover
+              v-if="cardOverview"
+              session
+              :card-key="item.pane.key"
+              :title="item.pane.title"
+              :subtitle="item.pane.subtitle"
+              :ssh="item.pane.kind !== 'local'"
+              :status="item.pane.status"
+              @open="focusPane(item.pane)"
+              @close="closePane(item.pane)"
+              @press="cardBoard.press"
+              @keydown="cardBoard.keydown"
+              @reveal="cardBoard.reveal"
+            />
+            <div
+              v-else-if="!cardMode"
+              class="terminal-pane__header"
+              title="拖动以调整终端位置"
+              @pointerdown="startPanePointerDrag($event, item.pane)"
             >
-              <svg
-                viewBox="0 0 24 24"
-                width="13"
-                height="13"
-                stroke="currentColor"
-                stroke-width="2.2"
-                fill="none"
-                stroke-linecap="round"
-                stroke-linejoin="round"
+              <span class="terminal-pane__kind">{{
+                item.pane.kind === 'local' ? '本地' : 'SSH'
+              }}</span>
+              <span class="terminal-pane__title">{{ item.pane.title }}</span>
+              <span class="terminal-pane__status">{{
+                item.pane.key === draggingPaneKey ? '占位' : item.pane.status
+              }}</span>
+              <UiIconButton
+                class="terminal-pane__close"
+                size="sm"
+                variant="ghost"
+                title="关闭终端"
+                aria-label="关闭终端"
+                @click.stop="closePane(item.pane)"
               >
-                <line x1="18" y1="6" x2="6" y2="18" />
-                <line x1="6" y1="6" x2="18" y2="18" />
-              </svg>
-            </UiIconButton>
-          </div>
-          <div v-if="item.pane.kind === 'ssh-pending'" class="terminal-pane__connecting">
-            <span class="terminal-pane__connecting-spinner" aria-hidden="true" />
-            <div class="terminal-pane__connecting-text">
-              <strong>正在连接 {{ item.pane.title }}</strong>
-              <span>{{ item.pane.subtitle }}</span>
+                <svg
+                  viewBox="0 0 24 24"
+                  width="13"
+                  height="13"
+                  stroke="currentColor"
+                  stroke-width="2.2"
+                  fill="none"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <line x1="18" y1="6" x2="6" y2="18" />
+                  <line x1="6" y1="6" x2="18" y2="18" />
+                </svg>
+              </UiIconButton>
             </div>
+            <div v-if="item.pane.kind === 'ssh-pending'" class="terminal-pane__connecting">
+              <span class="terminal-pane__connecting-spinner" aria-hidden="true" />
+              <div class="terminal-pane__connecting-text">
+                <strong>正在连接 {{ item.pane.title }}</strong>
+                <span>{{ item.pane.subtitle }}</span>
+              </div>
+            </div>
+            <TerminalViewport
+              v-else
+              :key="`${item.pane.key}:${rendererMode}:${enableBell}:${enableSixel}:${paneHasCustomBg(item.pane)}`"
+              :ref="(instance) => setViewportRef(item.pane.key, instance)"
+              :session-id="item.pane.sessionId"
+              :claim-session-start="
+                item.pane.kind === 'local' ? terminalStore.claimSessionStart : undefined
+              "
+              :resize-delay="cardMode ? 64 : 0"
+              :buffer="item.pane.buffer"
+              :renderer-mode="rendererMode"
+              :enable-bell="enableBell"
+              :enable-sixel="enableSixel"
+              :color-scheme-id="colorSchemeId"
+              :surface-mode="appConfigStore.config.appearance.surfaceMode"
+              :bg-type="resolvePaneBackground(item.pane).type"
+              :bg-color="resolvePaneBackground(item.pane).color"
+              :bg-image="resolvePaneBackground(item.pane).image"
+              :bg-video="resolvePaneBackground(item.pane).video"
+              :bg-style="resolvePaneBackground(item.pane).style"
+              :font-family="resolvePaneAppearance(item.pane).fontFamily"
+              :font-size="resolvePaneAppearance(item.pane).fontSize"
+              :font-weight="resolvePaneAppearance(item.pane).fontWeight"
+              :enable-path-links="item.pane.kind === 'local'"
+              :working-directory="terminalPaneWorkingDirectory(item.pane)"
+              :copy-shortcut="appConfigStore.config.shortcuts.internal.terminalCopy"
+              :paste-shortcut="appConfigStore.config.shortcuts.internal.terminalPaste"
+              :auto-focus="item.pane.key === activeTerminalPane?.key"
+              :streaming-output="item.pane.kind === 'ssh'"
+              :write-handler="
+                item.pane.kind === 'ssh'
+                  ? (data: string) => sshStore.write(item.pane.sessionId, data)
+                  : undefined
+              "
+              :resize-handler="
+                item.pane.kind === 'ssh'
+                  ? (cols: number, rows: number) =>
+                      sshStore.resizeSession({ sessionId: item.pane.sessionId, cols, rows })
+                  : undefined
+              "
+              :output-paused-handler="
+                item.pane.kind === 'ssh'
+                  ? (paused: boolean) => sshStore.setOutputPaused(item.pane.sessionId, paused)
+                  : undefined
+              "
+              @pointerdown="onCardViewportPointerDown($event, item.pane)"
+              @focusin="cardOverview && focusPane(item.pane, false)"
+              @wheel="cardOverview && $event.stopPropagation()"
+              @renderer-fallback="handleRendererFallback"
+              @ready="handleViewportReady(item.pane.key)"
+              @search-results="
+                item.pane.key === activeTerminalPane?.key ? handleSearchResults($event) : undefined
+              "
+            />
           </div>
-          <TerminalViewport
-            v-else
-            :key="`${item.pane.key}:${rendererMode}:${enableBell}:${enableSixel}:${paneHasCustomBg(item.pane)}`"
-            :ref="(instance) => setViewportRef(item.pane.key, instance)"
-            :session-id="item.pane.sessionId"
-            :buffer="item.pane.buffer"
-            :renderer-mode="rendererMode"
-            :enable-bell="enableBell"
-            :enable-sixel="enableSixel"
-            :color-scheme-id="colorSchemeId"
-            :bg-type="resolvePaneBackground(item.pane).type"
-            :bg-color="resolvePaneBackground(item.pane).color"
-            :bg-image="resolvePaneBackground(item.pane).image"
-            :bg-video="resolvePaneBackground(item.pane).video"
-            :bg-style="resolvePaneBackground(item.pane).style"
-            :font-family="resolvePaneAppearance(item.pane).fontFamily"
-            :font-size="resolvePaneAppearance(item.pane).fontSize"
-            :font-weight="resolvePaneAppearance(item.pane).fontWeight"
-            :enable-path-links="item.pane.kind === 'local'"
-            :working-directory="terminalPaneWorkingDirectory(item.pane)"
-            :copy-shortcut="appConfigStore.config.shortcuts.internal.terminalCopy"
-            :paste-shortcut="appConfigStore.config.shortcuts.internal.terminalPaste"
-            :auto-focus="item.pane.key === activeTerminalPane?.key"
-            :streaming-output="item.pane.kind === 'ssh'"
-            :write-handler="
-              item.pane.kind === 'ssh'
-                ? (data: string) => sshStore.write(item.pane.sessionId, data)
-                : undefined
-            "
-            :resize-handler="
-              item.pane.kind === 'ssh'
-                ? (cols: number, rows: number) =>
-                    sshStore.resizeSession({ sessionId: item.pane.sessionId, cols, rows })
-                : undefined
-            "
-            :output-paused-handler="
-              item.pane.kind === 'ssh'
-                ? (paused: boolean) => sshStore.setOutputPaused(item.pane.sessionId, paused)
-                : undefined
-            "
-            @renderer-fallback="handleRendererFallback"
-            @ready="handleViewportReady(item.pane.key)"
-            @search-results="
-              item.pane.key === activeTerminalPane?.key ? handleSearchResults($event) : undefined
-            "
+          <template v-if="cardOverview">
+            <div
+              v-for="item in launchers"
+              :key="item.key"
+              class="terminal-card terminal-card--profile"
+              :class="{ 'terminal-card--editing': item.key === editingCard }"
+              :style="cardBoard.styleFor(item.key)"
+            >
+              <TerminalCardCover
+                :card-key="item.key"
+                :title="item.profile.label"
+                :subtitle="item.subtitle"
+                :ssh="item.kind === 'ssh'"
+                :group="item.kind === 'ssh' ? item.group : undefined"
+                :color="item.kind === 'ssh' ? item.profile.color : undefined"
+                :local-profile="item.kind === 'local' ? item.profile : undefined"
+                :status="
+                  item.kind === 'ssh' && isSshProfileConnecting(item.profile.id)
+                    ? 'connecting'
+                    : undefined
+                "
+                @open="
+                  item.kind === 'local'
+                    ? createSession(item.profile.id, false, 'card')
+                    : handleSshConnect(item.profile, 'card')
+                "
+                @menu="
+                  item.kind === 'local'
+                    ? openLocalProfileContextMenu(item.profile, $event)
+                    : openSshProfileContextMenu({
+                        profile: item.profile,
+                        x: $event.clientX,
+                        y: $event.clientY,
+                      })
+                "
+                @press="cardBoard.press"
+                @keydown="cardBoard.keydown"
+                @reveal="cardBoard.reveal"
+              />
+            </div>
+          </template>
+          <UiIconButton
+            v-for="handle in terminalPaneResizeHandles"
+            :key="handle.id"
+            class="terminal-pane-resizer"
+            size="sm"
+            variant="ghost"
+            :class="`terminal-pane-resizer--${handle.orientation}`"
+            :style="handle.style"
+            title="调整终端区域大小"
+            @pointerdown="startPaneResize($event, handle)"
           />
-        </div>
-        <UiIconButton
-          v-for="handle in terminalPaneResizeHandles"
-          :key="handle.id"
-          class="terminal-pane-resizer"
-          size="sm"
-          variant="ghost"
-          :class="`terminal-pane-resizer--${handle.orientation}`"
-          :style="handle.style"
-          title="调整终端区域大小"
-          @pointerdown="startPaneResize($event, handle)"
-        />
-        <div
-          v-if="paneDragPreview.visible"
-          class="terminal-pane-drag-preview"
-          :style="{
-            left: `${paneDragPreview.left}px`,
-            top: `${paneDragPreview.top}px`,
-          }"
-        >
-          <span class="terminal-pane-drag-preview__kind">{{
-            paneDragPreview.kind === 'local' ? '本地' : 'SSH'
-          }}</span>
-          <span class="terminal-pane-drag-preview__title">{{ paneDragPreview.title }}</span>
+          <div
+            v-if="paneDragPreview.visible"
+            class="terminal-pane-drag-preview"
+            :style="{
+              left: `${paneDragPreview.left}px`,
+              top: `${paneDragPreview.top}px`,
+            }"
+          >
+            <span class="terminal-pane-drag-preview__kind">{{
+              paneDragPreview.kind === 'local' ? '本地' : 'SSH'
+            }}</span>
+            <span class="terminal-pane-drag-preview__title">{{ paneDragPreview.title }}</span>
+          </div>
         </div>
       </div>
 
       <!-- Port forward floating panel (SSH mode only, main window) -->
       <Transition name="ui-pop">
         <div
-          v-if="isSshMode && sshStore.portForwardPanelOpen && activeSshSessionForPane"
+          v-if="
+            !cardOverview && isSshMode && sshStore.portForwardPanelOpen && activeSshSessionForPane
+          "
           class="terminal-port-forward-overlay"
           @click.self="sshStore.togglePortForwardPanel(false)"
         >
@@ -2925,7 +3217,7 @@ onBeforeUnmount(() => {
 
     <template #main-after>
       <div
-        v-if="!terminalPanes.length"
+        v-if="!cardMode && !terminalPanes.length"
         class="terminal-empty ui-glass-surface ui-glass-surface--strong"
       >
         <div class="terminal-empty__title">
@@ -2957,7 +3249,10 @@ onBeforeUnmount(() => {
 
       <div class="terminal-statusbar">
         <div class="terminal-statusbar__left">
-          <span v-if="isSshMode && activeSshSessionForPane" class="statusbar-ssh-indicator">
+          <span v-if="cardOverview" class="terminal-card-hint">
+            点击终端直接输入，点击标题栏展开。拖动标题栏移动，拖动边缘调整大小，拖动空白处平移。
+          </span>
+          <span v-else-if="isSshMode && activeSshSessionForPane" class="statusbar-ssh-indicator">
             <span class="ssh-dot ssh-dot--connected" />
             SSH: {{ activeSshSessionForPane.username }}@{{ activeSshSessionForPane.host }}
           </span>
@@ -2981,13 +3276,19 @@ onBeforeUnmount(() => {
               <span class="statusbar-forward-chip__port">{{ port.port }}</span>
             </UiButton>
           </div>
-          <span>{{ activeTerminalPane?.kind === 'local' ? '本地' : 'SSH' }}</span>
+          <span v-if="cardOverview">{{ terminalPanes.length }} 个会话</span>
+          <span v-else>{{ activeTerminalPane?.kind === 'local' ? '本地' : 'SSH' }}</span>
         </div>
       </div>
     </template>
 
     <template #overlays>
-      <UiDialog v-model="saveLayoutDialogVisible" width="420" max-width="calc(100vw - 48px)">
+      <UiDialog
+        v-if="!cardMode"
+        v-model="saveLayoutDialogVisible"
+        width="420"
+        max-width="calc(100vw - 48px)"
+      >
         <template #header>
           <div class="terminal-layout-dialog__header">保存连接布局</div>
         </template>
@@ -3048,7 +3349,7 @@ onBeforeUnmount(() => {
           aria-label="输入 SSH 密码"
           @close="handleSshPasswordCancel"
         >
-          <div class="ssh-pwd-dialog ui-glass-surface ui-glass-surface--strong">
+          <div class="ssh-pwd-dialog">
             <div class="ssh-pwd-dialog__header">
               <svg
                 viewBox="0 0 24 24"
@@ -3620,7 +3921,7 @@ onBeforeUnmount(() => {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
+@container style(--gt-motion-preference: reduce) {
   .terminal-sidebar,
   .terminal-sidebar__panel,
   .terminal-sidebar__sessions,
@@ -3736,6 +4037,131 @@ onBeforeUnmount(() => {
   padding: 0;
   gap: 0;
   overflow: hidden;
+}
+
+.terminal-stage--empty {
+  display: none;
+}
+
+.terminal-card-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+
+  h1 {
+    margin: 0 10px;
+    font-size: var(--ui-font-size-xl);
+    font-weight: 650;
+    color: var(--ui-text-primary);
+  }
+
+  gt-icon-button svg {
+    width: 16px;
+    height: 16px;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+    fill: none;
+  }
+
+  gt-button svg {
+    width: 14px;
+    height: 14px;
+  }
+}
+
+@container (width < 560px) {
+  .terminal-card-tools h1 {
+    display: none;
+  }
+}
+
+.terminal-card-hint {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.terminal-canvas {
+  display: contents;
+}
+
+.terminal-stage--cards {
+  .terminal-canvas {
+    display: block;
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    overflow: clip;
+    isolation: isolate;
+  }
+
+  .terminal-canvas--board {
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+    background-image: radial-gradient(circle, var(--ui-border-subtle) 1px, transparent 1px);
+    background-size: 20px 20px;
+  }
+
+  .terminal-canvas--panning {
+    cursor: grabbing;
+  }
+
+  .terminal-pane-workspace {
+    display: block;
+    position: absolute;
+    inset: 0;
+    overflow: visible;
+  }
+
+  .terminal-card {
+    --terminal-card-header: 36px;
+    position: absolute;
+    top: 0;
+    left: 0;
+    box-sizing: border-box;
+    border: 1px solid var(--ui-border-subtle);
+    background: var(--ui-surface-panel);
+    box-shadow: 0 1px 3px color-mix(in srgb, var(--ui-text-primary) 4%, transparent);
+    transition:
+      transform var(--ui-motion-duration-slow) var(--ui-motion-ease-emphasized),
+      width var(--ui-motion-duration-slow) var(--ui-motion-ease-emphasized),
+      height var(--ui-motion-duration-slow) var(--ui-motion-ease-emphasized),
+      border-color var(--ui-motion-duration-fast) var(--ui-motion-ease-standard);
+
+    &[inert] {
+      visibility: hidden;
+    }
+
+    &.terminal-pane--active,
+    &:hover,
+    &:focus-within {
+      border-color: var(--ui-border-accent);
+    }
+  }
+
+  .terminal-pane:not(.terminal-card--expanded) {
+    padding-top: var(--terminal-card-header);
+  }
+
+  .terminal-card--expanded {
+    z-index: 2;
+    border: none;
+  }
+
+  .terminal-canvas--editing .terminal-card {
+    transition: none;
+  }
+
+  .terminal-card--editing {
+    z-index: 3;
+    outline: 2px solid var(--primary-color);
+    outline-offset: -1px;
+  }
 }
 
 .terminal-pane-tabs {
@@ -4161,7 +4587,8 @@ onBeforeUnmount(() => {
   transition:
     opacity 0.12s ease,
     box-shadow 0.12s ease;
-  backdrop-filter: blur(14px);
+  backdrop-filter: var(--ui-acrylic-filter);
+  -webkit-backdrop-filter: var(--ui-acrylic-filter);
 }
 
 .terminal-pane-drag-preview__kind {
@@ -4383,6 +4810,53 @@ body.terminal-pane-dragging-active .terminal-pane-tab {
   color: var(--ui-text-muted);
 }
 
+// Let the native acrylic show through the terminal shell.
+.surface-acrylic {
+  .terminal-page,
+  .terminal-main,
+  .terminal-stage,
+  .terminal-pane-workspace {
+    background: transparent;
+  }
+
+  .terminal-sidebar {
+    background: color-mix(in srgb, var(--theme-surface) 18%, transparent);
+  }
+
+  .terminal-statusbar {
+    background: color-mix(in srgb, var(--theme-surface) 20%, transparent);
+  }
+}
+
+.light.surface-acrylic {
+  .terminal-pane__header {
+    background: var(--ui-surface-glass-strong);
+  }
+
+  .terminal-pane--active .terminal-pane__header {
+    background: color-mix(in srgb, var(--primary-color) 22%, var(--ui-surface-glass-strong));
+  }
+
+  .terminal-pane__kind,
+  .terminal-pane__status {
+    color: inherit;
+  }
+
+  .terminal-pane .terminal-viewport--custom-bg {
+    background-color: var(--terminal-acrylic-bg);
+  }
+}
+
+.dark.surface-acrylic {
+  .terminal-pane {
+    background: color-mix(in srgb, var(--ui-surface-panel) 38%, rgba(15, 23, 42, 0.72));
+  }
+
+  .terminal-pane__header {
+    background: color-mix(in srgb, rgba(15, 23, 42, 0.8) 82%, transparent);
+  }
+}
+
 .terminal-statusbar__left {
   display: flex;
   align-items: center;
@@ -4394,6 +4868,7 @@ body.terminal-pane-dragging-active .terminal-pane-tab {
   gap: 12px;
   align-items: center;
   min-width: 0;
+  white-space: nowrap;
 }
 
 .statusbar-forward-list {

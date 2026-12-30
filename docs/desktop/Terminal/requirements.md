@@ -61,7 +61,13 @@
 ### Multi-Session / Windowing
 
 - Main app provides a `/terminal` page.
-- The page manages multiple terminal sessions as internal tabs.
+- The view switch on `/terminal` selects Cards (卡片) or Classic (经典). New installations start with Cards. Upgrades keep the existing classic layout until the user switches.
+- Classic retains the configuration sidebar, tabs, horizontal and vertical splits, master stack, dwindle, grid and saved connection layouts. The card view hides these layout controls.
+- Each local profile and SSH profile has a launcher card. Click a launcher to create and locate a session card. The profile menu is available through the action button and right-click. The existing default to open local sessions in a separate window still applies.
+- Click inside a local or SSH session card to type, select text or scroll terminal output directly. Click its title bar to expand it. 返回卡片 keeps input focused in the same session. Esc stays available to terminal applications. Direct requests from other pages open the requested terminal.
+- Drag the title bar to move a session card, or drag the body of a launcher to move it. Drag any edge or corner to resize. Other cards move out of the way and automatic cards return to free slots when possible. Drag or scroll on empty space to pan, use 定位卡片 to find a card and 回到原点 to return to the starting position.
+- With a title bar or launcher focused, Alt + arrow keys move the card and Alt + Shift + arrow keys resize it. Esc cancels an in-progress drag. 恢复默认卡片布局 clears custom card positions and sizes without changing classic splits.
+- Profile card positions and sizes persist across restarts. Live card geometry belongs to the open sessions. Closing the last session leaves the launcher cards available.
 - A session can be detached into a popup window.
 - When a popup closes, its session reattaches to the main view.
 

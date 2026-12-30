@@ -20,6 +20,9 @@ export const useTerminalStore = defineStore('terminal', () => {
   const sessionErrors = ref<Record<string, string>>({});
   const sessionBootStartedAt = ref<Record<string, number>>({});
   const sessionBootReported = ref<Record<string, boolean>>({});
+  // A newly created local shell can issue its initial cursor query before
+  // xterm mounts. Only its first viewport may answer this buffered output.
+  const awaitingFirstViewport = new Set<string>();
   const initialized = ref(false);
   let removeListener: (() => void) | null = null;
   const appConfigStore = useAppConfigStore();
@@ -93,6 +96,11 @@ export const useTerminalStore = defineStore('terminal', () => {
 
   async function refreshSessions() {
     sessions.value = await window.terminalApi.listSessions();
+    for (const id of awaitingFirstViewport) {
+      if (!mainSessions.value.some((session) => session.sessionId === id)) {
+        awaitingFirstViewport.delete(id);
+      }
+    }
     await hydrateSessionBuffers(sessions.value.map((session) => session.sessionId));
     if (!activeSessionId.value && sessions.value.length > 0) {
       activeSessionId.value = sessions.value[0].sessionId;
@@ -140,6 +148,7 @@ export const useTerminalStore = defineStore('terminal', () => {
       attachedTarget: payload.attachedTarget,
     });
 
+    if (!isDetachedTarget(descriptor.attachedTarget)) awaitingFirstViewport.add(descriptor.sessionId);
     upsertSession(descriptor);
     sessionBootStartedAt.value = {
       ...sessionBootStartedAt.value,
@@ -151,6 +160,10 @@ export const useTerminalStore = defineStore('terminal', () => {
     };
     activeSessionId.value = descriptor.sessionId;
     return descriptor;
+  }
+
+  function claimSessionStart(sessionId: string) {
+    return awaitingFirstViewport.delete(sessionId);
   }
 
   function focusSession(sessionId: string) {
@@ -187,6 +200,7 @@ export const useTerminalStore = defineStore('terminal', () => {
 
   async function detachToWindow(sessionId: string) {
     await window.terminalApi.detachToWindow(sessionId);
+    awaitingFirstViewport.delete(sessionId);
     // Auto-switch focus to the next non-detached session in the main window
     if (activeSessionId.value === sessionId) {
       const nextSession = mainSessions.value.find((s) => s.sessionId !== sessionId);
@@ -240,6 +254,7 @@ export const useTerminalStore = defineStore('terminal', () => {
         break;
       }
       case 'state':
+        if (isDetachedTarget(event.attachedTarget)) awaitingFirstViewport.delete(event.sessionId);
         updateSessionFromEvent(event);
         if (event.attachedTarget && !isDetachedTarget(event.attachedTarget)) {
           focusReturnedSessionIfNeeded(event.sessionId);
@@ -318,6 +333,7 @@ export const useTerminalStore = defineStore('terminal', () => {
   }
 
   function removeSessionLocal(sessionId: string) {
+    awaitingFirstViewport.delete(sessionId);
     const index = sessions.value.findIndex((s) => s.sessionId === sessionId);
     if (index === -1) return;
 
@@ -412,6 +428,7 @@ export const useTerminalStore = defineStore('terminal', () => {
     ensureSession,
     refreshSessions,
     createSession,
+    claimSessionStart,
     focusSession,
     write,
     resizeSession,
