@@ -4,8 +4,8 @@
 
 - 新增主进程统一配置管理器，配置文件固定为 `app.getPath('userData')/guyantools.config.json`，不再把应用设置写入 SQLite，也不再依赖渲染层 `localStorage` 保存真实配置。
 - 应用启动时先在主进程加载并缓存配置，再由渲染进程在 `bootstrap()` 早期读取配置快照，立即应用主题、语言、字体族和基础字号。
-- 重写设置页内容结构，保留现有 `UiTabs` 的 line 样式，但移除 `UiCard`，主内容区不加 padding，改为分段式平铺布局。
-- 设置顶层 tab 调整为 `基础设置`、`AI Agent`、`插件配置`；后续新增内置功能时，继续直接挂到顶层 tab，不再保留“应用内部功能配置”这一层。
+- 设置页默认显示卡片，可在顶部切换到原有的标签布局。两种布局共用分类、表单、搜索和保存逻辑。
+- 卡片按分类唯一展示。宽窗口首屏采用左三、中二、右侧通高的排布，其余分类接在下方。窄窗口自动调整为两列或一列。外层分类与内层分组均为直角卡片，间距为 6 px。
 
 ## Key Changes
 
@@ -15,7 +15,10 @@
   - `appearance.language`: `'zh' | 'en'`
   - `appearance.fontFamily`: `string`，支持保留值 `system-default`
   - `appearance.baseFontSize`: `number`
-  - `features.aiAgent`: `{}`，先保留对象容器
+  - `features.settings.layout` 记录 `cards`（默认）或 `tabs`
+  - `features.settings.cardOrder` 记录卡片的分类 ID 顺序，忽略重复或未知 ID，在末尾补齐缺失分类
+  - `features.settings.cardPlacements` 按分类 ID 存储自定义画布位置 `position` 和尺寸 `size`，两项均可单独恢复为自适应。距离以 CSS 像素计，坐标允许为负数，平移视图不会重写位置
+  - `features.settings.tabs` 独立保留各分类的背景配置
   - `plugins.unloadAfterMinutes`: `number`，`0` 表示关闭自动 unload
   - `plugins.items`: `Record<string, Record<string, unknown>>`
 - 主进程新增配置服务与 IPC：
@@ -37,12 +40,16 @@
 - `useTheme()` 改为基于配置 store，而不是 `useLocalStorage('theme')`。
 - `settings_store.ts` 仅保留页面内部 UI 状态：
   - `activeSettingsTab`
+  - `settingsCardOpen` 和 `settingsSearchQuery`，从其他页面指定分类时退出搜索并展开目标卡片
   - `activePluginConfigId`
   - 不再持久化真实应用配置
-- 设置页结构固定为：
-  - `基础设置`：字体、基础字号、语言、主题
-  - `AI Agent`：把现有占位内容上移为独立顶层页
-  - `插件配置`：顶部仍用 `UiTabs` 切换每个已安装插件
+- 设置页交互
+  - 拖动空白处或使用滚轮平移无限画布，按住 Shift 滚动可横移。拖动卡片至视口任一边缘会继续平移，松手将卡片放到画布上的落点。工具栏提供「回到原点」和「定位卡片」。
+  - 将卡片拖到另一张卡片上可排序，按住 Shift 拖动可强制自由摆放。键盘聚焦卡片后可用 Alt 加方向键调整顺序。自定义布局中相邻卡片会自动避让，避免被覆盖。
+  - 右键分类卡片可选常用尺寸或输入自定义宽高，也可只重置该卡片的位置或大小。「恢复默认布局」同时重置分类顺序、位置和尺寸。
+  - 点击分类卡片后，分组以标题和摘要显示。点击分组或聚焦后按 Enter、空格可展开和收起，多个分组可同时展开。分类面板随内容增高，超出可用高度后在内部滚动。点击「返回全部设置」或面板外围可收起分类。文件传输页的设置入口直接展开对应分类。
+  - 分组展开和收起时内容高度、摘要和箭头一起过渡，跟随「应用动画」偏好。分组的展开状态只保留到设置页卸载。标签模式与搜索结果直接显示表单，清空搜索后恢复之前展开的分组。
+  - 搜索跨所有分类生效，清空搜索后回到此前的视图。平移、搜索和展开状态保留在页面内。
 - `插件配置` 页具体表现固定为：
   - 顶部显示全局插件策略字段：`unloadAfterMinutes`
   - 下方按插件 tab 展示插件元信息
@@ -73,10 +80,7 @@
   - `window.appConfigApi.getConfig`
   - `window.appConfigApi.updateConfig`
   - `window.appConfigApi.listLocalFonts`
-- 设置页顶层 tab key 固定为：
-  - `general`
-  - `ai-agent`
-  - `plugins`
+- 顶层分类 ID 由 `AppSettingsTabId` 定义，卡片和标签共用。布局更新通过 `appConfigApi.updateConfig` 提交局部补丁。
 
 ## Test Plan
 
@@ -88,9 +92,10 @@
   - 启动后主题、语言、字体、基础字号按配置立即生效
   - 刷新/重启后配置保持一致
 - 设置页：
-  - 不再使用 `UiCard`
-  - 顶层 tab 为 `基础设置 / AI Agent / 插件配置`
-  - 主内容区无额外 padding
+  - 旧配置首次打开显示全部分类的唯一卡片，平移、缩放窗口不产生副本
+  - 将卡片拖出初始视口，右键调整尺寸并重新打开窗口，确认卡片顺序、位置、尺寸和手动选择的布局均保留
+  - 确认展开、收起、搜索、从 FTP 跳转以及切换标签布局均可访问相同设置项
+  - 检查浅色、深色和窄窗口中的表单、长路径、快捷键及弹层
   - 修改基础设置后配置文件同步更新
 - 字体与字号：
   - 可选 `system-default` 和本地字体列表

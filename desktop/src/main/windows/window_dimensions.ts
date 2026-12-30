@@ -6,6 +6,18 @@ export const MAIN_WINDOW_BOUNDS = {
   height: 768,
 } as const;
 
+/** Fit a normal window into a display's usable area in device-independent pixels. */
+export function fitWindowToWorkArea(bounds: Rectangle, work: Rectangle): Rectangle {
+  const width = Math.min(bounds.width, work.width);
+  const height = Math.min(bounds.height, work.height);
+  return {
+    width,
+    height,
+    x: Math.max(work.x, Math.min(bounds.x, work.x + work.width - width)),
+    y: Math.max(work.y, Math.min(bounds.y, work.y + work.height - height)),
+  };
+}
+
 export type WindowBoundsOwner = {
   getBounds?: () => Rectangle;
 };

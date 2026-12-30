@@ -6,10 +6,15 @@ export type SettingsTabKey = AppSettingsTabId;
 
 export const useSettingStore = defineStore('settings', () => {
   const activeSettingsTab = ref<SettingsTabKey>('general');
+  const settingsCardOpen = ref(false);
+  const settingsSearchQuery = ref('');
   const activePluginConfigId = ref<string>('');
 
   const setActiveSettingsTab = (value: SettingsTabKey) => {
     activeSettingsTab.value = value;
+    // Entry points such as FTP can request the current tab again while Settings is cached.
+    settingsSearchQuery.value = '';
+    settingsCardOpen.value = true;
   };
 
   const setActivePluginConfigId = (value: string) => {
@@ -18,6 +23,8 @@ export const useSettingStore = defineStore('settings', () => {
 
   return {
     activeSettingsTab,
+    settingsCardOpen,
+    settingsSearchQuery,
     activePluginConfigId,
     setActiveSettingsTab,
     setActivePluginConfigId,

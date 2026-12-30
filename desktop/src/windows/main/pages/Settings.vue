@@ -1,10 +1,12 @@
 <script lang="ts" setup>
 import PluginExtensionHost from '@/windows/shared/PluginExtensionHost.vue';
-import type { AiAgentMode, AiInteractionMode } from '@/contracts/ai';
 import type {
-  AppConfigPatch,
   AppKnowledgeAssetStorageMode,
   AppLanguage,
+  AppSettingsCardPlacements,
+  AppSettingsFeatureConfig,
+  AppSettingsLayout,
+  SplashAnimationSelectionMode,
   AppSettingsTabId,
   AppSettingsTabPersonalizationConfig,
   AppTheme,
@@ -12,6 +14,7 @@ import type {
 } from '@/contracts/app_config';
 import {
   APP_INTERNAL_FUNCTIONS,
+  DEFAULT_SETTINGS_CARD_ORDER,
   createDefaultAppConfig,
   createDefaultSettingsTabPersonalization,
 } from '@/contracts/app_config';
@@ -25,6 +28,7 @@ import type {
 import type { KnowledgeLibrary } from '@/contracts/knowledge';
 import type { MultiDeviceClipboardDeviceStatus } from '@/contracts/multi_device_clipboard';
 import type { InstalledPluginRecord, PluginHostSummary } from '@/contracts/plugin_host';
+import { BUILTIN_SPLASH_ANIMATIONS } from '@/windows/splash/animation';
 import type { QuickLaunchProviderId } from '@/contracts/quick_launch';
 import type {
   AppSystemShortcutKey,
@@ -34,9 +38,15 @@ import type {
 import type { TerminalProfile, TerminalRendererMode } from '@/contracts/terminal';
 import type { ChromeExtensionRecord, WebScriptRule } from '@/contracts/webview';
 import type { CSSProperties } from 'vue';
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, toRef, watch } from 'vue';
+import { useElementSize } from '@vueuse/core';
 import ShortcutRecorder from '../components/ui/ShortcutRecorder.vue';
 import UiButton from '../components/ui/UiButton.vue';
+import DesktopComponentsSettings from './Plugins/DesktopComponentsSettings.vue';
+import SettingsIcon from './Settings/SettingsIcon.vue';
+import SettingsGroup from './Settings/SettingsGroup.vue';
+import SettingsSurface from './Settings/SettingsSurface.vue';
+import { reorderCardPlacements, settingsCategories } from './Settings/settingsCardLayout';
 import UiCheckbox from '../components/ui/UiCheckbox.vue';
 import UiDrawer from '../components/ui/UiDrawer.vue';
 import UiField from '../components/ui/UiField.vue';
@@ -62,8 +72,6 @@ import { useSettingStore, type SettingsTabKey } from '../stores/settings_store';
 import { useSshStore } from '../stores/ssh_store';
 import { useSyncStore } from '../stores/sync_store';
 import { useUpdaterStore } from '../stores/updater_store';
-import AiProviderDrawer from './AI/components/AiProviderDrawer.vue';
-import AiSettingsPanel from './AI/components/AiSettingsPanel.vue';
 
 const settingsStore = useSettingStore();
 const syncStore = useSyncStore();
@@ -145,9 +153,6 @@ const knowledgeTldrawLicenseKeyVisible = ref(false);
 const knowledgeCustomAssetDirectoryInput = ref(
   appConfigStore.config.features.knowledge.customAssetDirectory || ''
 );
-const agentMaxStepsInput = ref(String(appConfigStore.config.features.aiAgent.agent.maxSteps || 5));
-const aiProviderDrawerVisible = ref(false);
-const editingAiProviderId = ref('');
 const knowledgeClearingCache = ref(false);
 const localNetworkInterfaces = ref<LocalNetworkInterfaceOption[]>([]);
 const networkInterfacesLoading = ref(false);
@@ -231,7 +236,6 @@ const syncBoundarySections: SyncBoundarySection[] = [
     items: [
       '应用配置：外观、页面管理、快捷键、功能配置和配置档案。',
       '知识库：库、空间、文件夹、页面、附件元数据、标签和链接。',
-      'AI 元数据：助手、服务商和模型配置。',
       '知识库附件文件：通过内容哈希同步文件本身。',
     ],
   },
@@ -239,7 +243,6 @@ const syncBoundarySections: SyncBoundarySection[] = [
     title: '不会同步的内容',
     hint: '敏感值和本机环境数据保留在本机。',
     items: [
-      'AI API Key、服务商密钥、MCP token、password 和 secret。',
       'SSH / FTP 密码、私钥口令和插件密钥。',
       '本机路径、运行缓存和其他依赖当前设备环境的数据。',
     ],
@@ -256,29 +259,46 @@ const syncBoundarySections: SyncBoundarySection[] = [
   },
 ];
 
-const settingsTabs: UiTabItem[] = [
-  { key: 'general', label: '基础设置' },
-  { key: 'file-transfer', label: '文件传输' },
-  { key: 'web-security', label: 'WebView' },
-  { key: 'ai-agent', label: 'AI' },
-  { key: 'plugins', label: '插件配置' },
-  { key: 'terminal', label: '终端' },
-  { key: 'multi-device-clipboard', label: '多设备剪贴板' },
-  { key: 'sync-center', label: '同步中心' },
-  { key: 'knowledge', label: '知识库' },
-  { key: 'quick-launch', label: '快速启动' },
-  { key: 'shortcuts', label: '快捷键' },
+const settingsTabOrder = Object.keys(settingsCategories) as SettingsTabKey[];
+const settingsTabs = settingsTabOrder.map((key) => ({ key, label: settingsCategories[key].label }));
+const settingsLayouts: UiTabItem[] = [
+  { key: 'cards', label: '卡片' },
+  { key: 'tabs', label: '标签' },
 ];
-const settingsTabOrder = settingsTabs.map((tab) => tab.key) as SettingsTabKey[];
+const settingsSurface = ref<InstanceType<typeof SettingsSurface>>();
+const settingsNav = ref<HTMLElement>();
+const { width: navWidth } = useElementSize(settingsNav);
+const compactNav = computed(
+  () => navWidth.value < appConfigStore.config.appearance.baseFontSize * 54
+);
+const pendingLayout = shallowRef<{ layout: AppSettingsLayout }>();
+const settingsLayout = computed(
+  () => pendingLayout.value?.layout ?? appConfigStore.config.features.settings.layout
+);
+type CardLayout = Pick<AppSettingsFeatureConfig, 'cardOrder' | 'cardPlacements'>;
+const pendingCards = shallowRef<CardLayout>();
+const cards = computed(() => pendingCards.value ?? appConfigStore.config.features.settings);
+const cardOrder = computed(() => cards.value.cardOrder);
+const customPlacements = computed(() => Object.keys(cards.value.cardPlacements).length > 0);
+const customCardLayout = computed(
+  () =>
+    customPlacements.value ||
+    cardOrder.value.some((key, index) => key !== DEFAULT_SETTINGS_CARD_ORDER[index])
+);
 const settingsTabTransition = ref('ui-tab-forward');
 const loadedSettingsTabs = new Set<SettingsTabKey>();
 let stopSyncEventSubscription: (() => void) | null = null;
+let stopSplashAnimationSubscription: (() => void) | null = null;
 const searchTabItem: UiTabItem = { key: 'search', label: '搜索' };
-const settingsSearchQuery = ref('');
+const settingsSearchQuery = toRef(settingsStore, 'settingsSearchQuery');
 const settingsSearchHasMatches = ref(true);
 const settingsBodyRef = ref<HTMLElement | null>(null);
 
 const isSearchingSettings = computed(() => settingsSearchQuery.value.trim().length > 0);
+const showSettingsCards = computed(
+  () => settingsLayout.value === 'cards' && !isSearchingSettings.value
+);
+const settingsOverview = computed(() => showSettingsCards.value && !settingsStore.settingsCardOpen);
 const normalizedSettingsSearchQuery = computed(() =>
   settingsSearchQuery.value.trim().toLocaleLowerCase()
 );
@@ -296,15 +316,33 @@ const themeOptions = [
   { label: '浅色主题', value: 'light' },
   { label: '深色主题', value: 'dark' },
 ];
+const surfaceModeOptions = [
+  { label: '正常模式', value: 'normal' },
+  { label: '亚克力模式', value: 'acrylic' },
+];
+const motionPreferenceOptions = [
+  { label: '开启', value: 'enabled' },
+  { label: '减少动画', value: 'reduced' },
+  { label: '跟随系统', value: 'system' },
+];
+const splashAnimationModeOptions = [
+  { label: '多个动画随机播放', value: 'random' },
+  { label: '固定指定动画', value: 'specific' },
+];
+const splashAnimationOptions = ref(
+  BUILTIN_SPLASH_ANIMATIONS.map((animation) => ({ label: animation.title, value: animation.id }))
+);
 
-const pageManagementExpanded = ref(false);
+const pageManagementExpanded = ref(true);
 const pageManagementRows = computed(() =>
   APP_INTERNAL_FUNCTIONS.filter((item) => !item.devOnly || import.meta.env.DEV).map((item) => ({
     ...item,
     icon: appConfigStore.config.pageManagement.pages[item.route]?.icon || item.icon,
     keepAlive:
       appConfigStore.config.pageManagement.pages[item.route]?.keepAlive ??
-      ['home', 'android-tools', 'terminal', 'ftp', 'todo', 'knowledge', 'ai'].includes(item.id),
+      ['home', 'music', 'android-tools', 'terminal', 'ftp', 'todo', 'knowledge'].includes(
+        item.id
+      ),
   }))
 );
 const pageIconPickerVisible = ref(false);
@@ -450,15 +488,6 @@ const quickLaunchWindowShortcutGroups: Array<{
     ],
   },
 ];
-const aiDefaultModeOptions: Array<{ label: string; value: AiInteractionMode }> = [
-  { label: 'AI 问答', value: 'chat' },
-  { label: '通用 Agent', value: 'general-agent' },
-  { label: 'Code Agent', value: 'code-agent' },
-];
-const aiAgentModeOptions: Array<{ label: string; value: AiAgentMode }> = [
-  { label: '通用 Agent', value: 'general-agent' },
-  { label: 'Code Agent', value: 'code-agent' },
-];
 const syncPendingCollectionCounts = computed(() => {
   const counts = new Map<string, number>();
   for (const item of syncStore.pendingItems) {
@@ -598,11 +627,6 @@ const detachedWindowShortcutRows: Array<{
     description: '系统级快捷键，打开待办页面独立窗口。',
   },
   {
-    key: 'openDetachedAi',
-    label: '独立窗口：AI',
-    description: '系统级快捷键，打开 AI 页面独立窗口。',
-  },
-  {
     key: 'openDetachedKnowledge',
     label: '独立窗口：知识库',
     description: '系统级快捷键，打开知识库页面独立窗口。',
@@ -679,6 +703,9 @@ const quickLaunchWindowOpacityLabel = computed(
 const quickLaunchSelectionOpacityLabel = computed(
   () => `${Math.round(quickLaunchSelectionOpacityInput.value * 100)}%`
 );
+const mainWindowOpacityLabel = computed(
+  () => `${Math.round(appConfigStore.config.appearance.windowOpacity * 100)}%`
+);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -745,6 +772,7 @@ function collectSettingSearchText(element: HTMLElement) {
 }
 
 function getCssHighlightApi() {
+  if (typeof CSS === 'undefined') return null;
   const highlightConstructor = (window as typeof window & { Highlight?: CssHighlightConstructor })
     .Highlight;
   const highlightRegistry = (CSS as typeof CSS & { highlights?: CssHighlightRegistry }).highlights;
@@ -917,6 +945,58 @@ async function handleThemeChange(value: string) {
   await setTheme(value as AppTheme);
 }
 
+async function handleSurfaceModeChange(value: string) {
+  await appConfigStore.updateConfig({
+    appearance: {
+      surfaceMode: value === 'acrylic' ? 'acrylic' : 'normal',
+    },
+  });
+}
+
+async function handleMainWindowOpacityChange(value: string | number) {
+  const numeric = Math.min(1, Math.max(0.55, Number(value)));
+  if (!Number.isFinite(numeric)) return;
+  await appConfigStore.updateConfig({
+    appearance: {
+      windowOpacity: numeric,
+    },
+  });
+}
+
+async function handleMotionPreferenceChange(value: string) {
+  if (value !== 'enabled' && value !== 'reduced' && value !== 'system') return;
+  await appConfigStore.updateConfig({ appearance: { motionPreference: value } });
+}
+
+async function handleSplashAnimationModeChange(value: string) {
+  if (value !== 'random' && value !== 'specific') return;
+  await appConfigStore.updateConfig({
+    appearance: { splashAnimationMode: value as SplashAnimationSelectionMode },
+  });
+}
+
+async function handleSplashAnimationIdChange(value: string) {
+  if (!value) return;
+  await appConfigStore.updateConfig({ appearance: { splashAnimationId: value } });
+}
+
+async function loadSplashAnimationOptions() {
+  const builtin = BUILTIN_SPLASH_ANIMATIONS.map((animation) => ({
+    label: animation.title,
+    value: animation.id,
+  }));
+  try {
+    const pluginAnimations = await window.pluginHostApi?.listSplashAnimations();
+    const pluginOptions = (pluginAnimations ?? []).map((animation) => ({
+      label: `${animation.title} · ${animation.pluginName}`,
+      value: animation.id,
+    }));
+    splashAnimationOptions.value = [...builtin, ...pluginOptions];
+  } catch {
+    splashAnimationOptions.value = builtin;
+  }
+}
+
 async function handleLanguageChange(value: string) {
   await appConfigStore.updateConfig({
     appearance: {
@@ -925,66 +1005,45 @@ async function handleLanguageChange(value: string) {
   });
 }
 
-type AiAgentFeaturePatch = NonNullable<NonNullable<AppConfigPatch['features']>['aiAgent']>;
+async function changeSettingsLayout(value: string) {
+  if ((value !== 'cards' && value !== 'tabs') || value === settingsLayout.value) return;
+  const next: { layout: AppSettingsLayout } = { layout: value };
+  pendingLayout.value = next;
+  if (value === 'cards') settingsStore.settingsCardOpen = false;
+  try {
+    await appConfigStore.updateConfig({ features: { settings: next } });
+  } catch (error) {
+    notifyError(error, '设置布局保存失败');
+  } finally {
+    if (pendingLayout.value === next) pendingLayout.value = undefined;
+  }
+}
 
-async function updateAiAgentSettings(patch: AiAgentFeaturePatch) {
-  await appConfigStore.updateConfig({
-    features: {
-      aiAgent: patch,
-    },
+async function saveCards(next: CardLayout) {
+  pendingCards.value = next;
+  try {
+    await appConfigStore.updateConfig({ features: { settings: next } });
+  } catch (error) {
+    notifyError(error, '卡片布局保存失败');
+  } finally {
+    if (pendingCards.value === next) pendingCards.value = undefined;
+  }
+}
+
+function saveCardOrder(order: SettingsTabKey[]) {
+  void saveCards({
+    cardOrder: order,
+    cardPlacements: reorderCardPlacements(cardOrder.value, order, cards.value.cardPlacements),
   });
 }
 
-async function updateAiAgentReservedSettings(
-  patch: Partial<typeof appConfigStore.config.features.aiAgent.agent>
-) {
-  const current = appConfigStore.config.features.aiAgent.agent;
-  await updateAiAgentSettings({
-    agent: {
-      ...current,
-      ...patch,
-      codex: {
-        ...current.codex,
-        ...(patch.codex ?? {}),
-      },
-      general: {
-        ...current.general,
-        ...(patch.general ?? {}),
-      },
-    },
-  });
+function saveCardPlacements(cardPlacements: AppSettingsCardPlacements) {
+  void saveCards({ cardOrder: cardOrder.value, cardPlacements });
 }
 
-function openAiProviderDrawer(providerId = '') {
-  editingAiProviderId.value = providerId;
-  aiProviderDrawerVisible.value = true;
-}
-
-async function handleAiFeatureEnabledChange(enabled: boolean) {
-  await updateAiAgentSettings({
-    enabled,
-    defaultMode: enabled ? appConfigStore.config.features.aiAgent.defaultMode : 'chat',
-  });
-}
-
-async function handleAiDefaultModeChange(value: string) {
-  await updateAiAgentSettings({
-    defaultMode: value as AiInteractionMode,
-  });
-}
-
-async function handleAiAgentDefaultModeChange(value: string) {
-  await updateAiAgentReservedSettings({
-    defaultAgentMode: value as AiAgentMode,
-  });
-}
-
-async function commitAiAgentMaxSteps() {
-  const value = Math.max(1, Math.min(32, Math.round(Number(agentMaxStepsInput.value) || 5)));
-  agentMaxStepsInput.value = String(value);
-  await updateAiAgentReservedSettings({
-    maxSteps: value,
-  });
+function resetCards() {
+  void saveCards({ cardOrder: [...DEFAULT_SETTINGS_CARD_ORDER], cardPlacements: {} });
+  settingsSurface.value?.recenter();
 }
 
 function handleSettingsTabChange(value: string) {
@@ -998,10 +1057,6 @@ function handleSettingsTabChange(value: string) {
 
   settingsTabTransition.value = nextIndex >= currentIndex ? 'ui-tab-forward' : 'ui-tab-back';
   settingsStore.setActiveSettingsTab(nextTab);
-  if (nextTab !== 'ai-agent') {
-    aiProviderDrawerVisible.value = false;
-    editingAiProviderId.value = '';
-  }
   scheduleSettingsTabLoad(nextTab, nextTab === 'sync-center');
 }
 
@@ -1023,6 +1078,7 @@ function scheduleSettingsTabLoad(tab: SettingsTabKey, force = false) {
         if (!appConfigStore.fontOptionsLoaded) {
           void appConfigStore.loadLocalFonts();
         }
+        void loadSplashAnimationOptions();
         break;
       case 'file-transfer':
         loadFtpSettingsDraft();
@@ -1050,8 +1106,6 @@ function scheduleSettingsTabLoad(tab: SettingsTabKey, force = false) {
         break;
       case 'web-security':
         void loadExtensions();
-        break;
-      case 'ai-agent':
         break;
       case 'shortcuts':
         void refreshSystemShortcutInspection();
@@ -2388,16 +2442,13 @@ watch(
 
 watch(
   () => appConfigStore.config.plugins.items,
-  (items) => {
+  (items, previous) => {
     for (const plugin of installedPlugins.value) {
-      pluginConfigDrafts.value[plugin.manifest.id] = JSON.stringify(
-        items[plugin.manifest.id] ?? {},
-        null,
-        2
-      );
+      // A layout write hydrates a new config snapshot. Keep unsaved JSON drafts intact.
+      const id = plugin.manifest.id;
+      if (JSON.stringify(items[id]) !== JSON.stringify(previous[id])) syncPluginDraft(id);
     }
-  },
-  { deep: true }
+  }
 );
 
 watch(
@@ -2552,14 +2603,6 @@ watch(
 );
 
 watch(
-  () => appConfigStore.config.features.aiAgent.agent.maxSteps,
-  (value) => {
-    agentMaxStepsInput.value = String(value || 5);
-  },
-  { immediate: true }
-);
-
-watch(
   [ftpExternalEditorPath, ftpCleanupExternalDraftsOnClose, ftpLinkNavigationEnabled],
   persistFtpPreferenceSettings,
   { immediate: false }
@@ -2580,6 +2623,10 @@ watch(settingsSearchQuery, () => {
   queueSettingsSearchFilter();
 });
 
+watch([settingsOverview, () => settingsStore.activeSettingsTab], ([overview, tab]) => {
+  if (!overview && !isSearchingSettings.value) scheduleSettingsTabLoad(tab);
+});
+
 watch(
   [
     () => settingsStore.activeSettingsTab,
@@ -2592,11 +2639,18 @@ watch(
 
 onMounted(() => {
   globalStore.setTopbarColor('');
-  scheduleSettingsTabLoad(
-    settingsStore.activeSettingsTab,
-    settingsStore.activeSettingsTab === 'sync-center'
-  );
+  if (!settingsOverview.value) {
+    scheduleSettingsTabLoad(
+      settingsStore.activeSettingsTab,
+      settingsStore.activeSettingsTab === 'sync-center'
+    );
+  }
   stopSyncEventSubscription = syncStore.bindEvents();
+  if (window.pluginHostApi?.onContributionsChanged) {
+    stopSplashAnimationSubscription = window.pluginHostApi.onContributionsChanged(() => {
+      void loadSplashAnimationOptions();
+    });
+  }
   if (window.androidApi) {
     stopAndroidToolchainDownloadProgress = window.androidApi.onToolchainDownloadProgress(
       (progress) => {
@@ -2622,8 +2676,13 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  settingsStore.settingsCardOpen = false;
+  settingsSearchQuery.value = '';
+  clearSettingsSearchHighlights();
   stopSyncEventSubscription?.();
   stopSyncEventSubscription = null;
+  stopSplashAnimationSubscription?.();
+  stopSplashAnimationSubscription = null;
   stopAndroidToolchainDownloadProgress?.();
   stopAndroidToolchainDownloadProgress = undefined;
 });
@@ -2662,9 +2721,13 @@ const newScriptPermissions = ref<string[]>([]);
 
 const webWhitelist = computed(() => appConfigStore.config.web?.security?.whitelist ?? []);
 const webBlacklist = computed(() => appConfigStore.config.web?.security?.blacklist ?? []);
+const networkWhitelist = computed(() => appConfigStore.config.plugins?.networkWhitelist ?? []);
+const networkIpWhitelist = computed(() => appConfigStore.config.plugins?.networkIpWhitelist ?? []);
 const webScripts = computed(() => appConfigStore.config.web?.scripts ?? []);
 const webKeepAliveDomains = computed(() => appConfigStore.config.web?.keepAliveDomains ?? []);
 const newKeepAliveDomain = ref('');
+const newNetworkWhitelistDomain = ref('');
+const newNetworkIpWhitelist = ref('');
 
 function matchesSettingsSearch(query: string, ...values: Array<string | undefined>): boolean {
   const normalizedQuery = query.trim().toLocaleLowerCase();
@@ -2781,7 +2844,16 @@ async function addWhiteDomain() {
   if (!d) return;
   const list = [...webWhitelist.value, d];
   await appConfigStore.updateConfig({
-    web: { security: { whitelist: list, blacklist: webBlacklist.value } },
+    web: {
+      security: {
+        whitelist: list,
+        blacklist: webBlacklist.value,
+      },
+    },
+    plugins: {
+      networkWhitelist: networkWhitelist.value,
+      networkIpWhitelist: networkIpWhitelist.value,
+    },
   });
   newWhiteDomain.value = '';
 }
@@ -2789,7 +2861,16 @@ async function addWhiteDomain() {
 async function removeWhiteDomain(domain: string) {
   const list = webWhitelist.value.filter((d) => d !== domain);
   await appConfigStore.updateConfig({
-    web: { security: { whitelist: list, blacklist: webBlacklist.value } },
+    web: {
+      security: {
+        whitelist: list,
+        blacklist: webBlacklist.value,
+      },
+    },
+    plugins: {
+      networkWhitelist: networkWhitelist.value,
+      networkIpWhitelist: networkIpWhitelist.value,
+    },
   });
 }
 
@@ -2798,7 +2879,16 @@ async function addBlackDomain() {
   if (!d) return;
   const list = [...webBlacklist.value, d];
   await appConfigStore.updateConfig({
-    web: { security: { whitelist: webWhitelist.value, blacklist: list } },
+    web: {
+      security: {
+        whitelist: webWhitelist.value,
+        blacklist: list,
+      },
+    },
+    plugins: {
+      networkWhitelist: networkWhitelist.value,
+      networkIpWhitelist: networkIpWhitelist.value,
+    },
   });
   newBlackDomain.value = '';
 }
@@ -2806,7 +2896,62 @@ async function addBlackDomain() {
 async function removeBlackDomain(domain: string) {
   const list = webBlacklist.value.filter((d) => d !== domain);
   await appConfigStore.updateConfig({
-    web: { security: { whitelist: webWhitelist.value, blacklist: list } },
+    web: {
+      security: {
+        whitelist: webWhitelist.value,
+        blacklist: list,
+      },
+    },
+    plugins: {
+      networkWhitelist: networkWhitelist.value,
+      networkIpWhitelist: networkIpWhitelist.value,
+    },
+  });
+}
+
+async function addNetworkWhitelistDomain() {
+  const domain = newNetworkWhitelistDomain.value.trim();
+  if (!domain) return;
+  const list = [...networkWhitelist.value, domain];
+  await appConfigStore.updateConfig({
+    plugins: {
+      networkWhitelist: list,
+      networkIpWhitelist: networkIpWhitelist.value,
+    },
+  });
+  newNetworkWhitelistDomain.value = '';
+}
+
+async function removeNetworkWhitelistDomain(domain: string) {
+  const list = networkWhitelist.value.filter((item) => item !== domain);
+  await appConfigStore.updateConfig({
+    plugins: {
+      networkWhitelist: list,
+      networkIpWhitelist: networkIpWhitelist.value,
+    },
+  });
+}
+
+async function addNetworkIpWhitelist() {
+  const value = newNetworkIpWhitelist.value.trim();
+  if (!value) return;
+  const list = [...networkIpWhitelist.value, value];
+  await appConfigStore.updateConfig({
+    plugins: {
+      networkWhitelist: networkWhitelist.value,
+      networkIpWhitelist: list,
+    },
+  });
+  newNetworkIpWhitelist.value = '';
+}
+
+async function removeNetworkIpWhitelist(value: string) {
+  const list = networkIpWhitelist.value.filter((item) => item !== value);
+  await appConfigStore.updateConfig({
+    plugins: {
+      networkWhitelist: networkWhitelist.value,
+      networkIpWhitelist: list,
+    },
   });
 }
 
@@ -2886,15 +3031,9 @@ function scriptTypeLabel(type: string) {
 </script>
 
 <template>
-  <UiScrollbar
-    class="settings-page"
-    :style="activeSettingsPageStyle"
-    :x="false"
-    :y="true"
-    :size="8"
-  >
+  <div class="settings-page" :style="settingsOverview ? undefined : activeSettingsPageStyle">
     <video
-      v-if="activeSettingsBackgroundVideo && !isSearchingSettings"
+      v-if="activeSettingsBackgroundVideo && !isSearchingSettings && !settingsOverview"
       class="settings-page__background-video"
       :src="activeSettingsBackgroundVideo"
       autoplay
@@ -2903,6 +3042,29 @@ function scriptTypeLabel(type: string) {
       playsinline
     />
     <header class="page-header">
+      <h1>设置</h1>
+      <template v-if="settingsOverview">
+        <span class="settings-hint">拖动卡片摆放，右键调整大小，拖动空白处平移</span>
+        <UiIconButton title="回到原点" aria-label="回到原点" @click="settingsSurface?.recenter()">
+          <SettingsIcon name="recenter" />
+        </UiIconButton>
+        <UiIconButton
+          title="定位卡片"
+          aria-label="定位卡片"
+          @click="settingsSurface?.showLocations($event)"
+        >
+          <SettingsIcon name="locate" />
+        </UiIconButton>
+        <UiIconButton
+          v-if="customCardLayout"
+          :title="customPlacements ? '恢复默认布局' : '恢复默认排序'"
+          :aria-label="customPlacements ? '恢复默认布局' : '恢复默认排序'"
+          @click="resetCards"
+        >
+          <SettingsIcon name="reset" />
+        </UiIconButton>
+      </template>
+      <PluginExtensionHost location="settings" />
       <div class="settings-search" role="search">
         <UiInput
           v-model="settingsSearchQuery"
@@ -2916,19 +3078,37 @@ function scriptTypeLabel(type: string) {
           </template>
         </UiInput>
       </div>
+      <UiTabs
+        class="settings-layout-switch"
+        aria-label="设置布局"
+        :model-value="settingsLayout"
+        :items="settingsLayouts"
+        variant="segmented"
+        size="sm"
+        @update:modelValue="changeSettingsLayout"
+      />
     </header>
-    <nav class="settings-nav" aria-label="设置分类">
+    <nav v-if="!showSettingsCards" ref="settingsNav" class="settings-nav" aria-label="设置分类">
       <UiTabs
         :model-value="activeSettingsTabForView"
         :items="displayedSettingsTabs"
-        variant="line"
+        :variant="compactNav && !isSearchingSettings ? 'scrollable' : 'line'"
         size="md"
         @update:modelValue="handleSettingsTabChange"
       />
-      <PluginExtensionHost location="settings" />
     </nav>
 
-    <div class="page-body">
+    <SettingsSurface
+      ref="settingsSurface"
+      :cards="showSettingsCards"
+      :order="cardOrder"
+      :placements="cards.cardPlacements"
+      :expanded="settingsStore.settingsCardOpen ? settingsStore.activeSettingsTab : undefined"
+      @open="handleSettingsTabChange"
+      @close="settingsStore.settingsCardOpen = false"
+      @reorder="saveCardOrder"
+      @placements="saveCardPlacements"
+    >
       <Transition
         :name="settingsTabTransition"
         mode="out-in"
@@ -2938,7 +3118,10 @@ function scriptTypeLabel(type: string) {
           :key="settingsContentKey"
           ref="settingsBodyRef"
           class="settings-content-stack"
-          :class="{ 'settings-content-stack--search': isSearchingSettings }"
+          :class="{
+            'settings-content-stack--search': isSearchingSettings,
+            'settings-content-stack--cards': showSettingsCards,
+          }"
         >
           <section v-if="isSettingsTabRendered('general')" key="general" class="settings-section">
             <div class="section-head section-head--standalone">
@@ -2947,8 +3130,7 @@ function scriptTypeLabel(type: string) {
             </div>
 
             <div class="settings-form">
-              <section class="settings-group">
-                <h3>常规</h3>
+              <SettingsGroup title="常规" summary="语言、主题、启动动画与固定页面入口">
                 <div class="settings-row">
                   <div class="settings-row__label">
                     <span>应用语言</span>
@@ -2975,16 +3157,95 @@ function scriptTypeLabel(type: string) {
                     />
                   </div>
                 </div>
+                <div class="settings-row">
+                  <div class="settings-row__label">
+                    <span>表面模式</span>
+                    <small>正常模式使用实色面板，亚克力模式使用半透明模糊面板。</small>
+                  </div>
+                  <div class="settings-row__control">
+                    <UiSelect
+                      :model-value="appConfigStore.config.appearance.surfaceMode"
+                      :options="surfaceModeOptions"
+                      @update:modelValue="handleSurfaceModeChange"
+                    />
+                  </div>
+                </div>
+                <div class="settings-row">
+                  <div class="settings-row__label">
+                    <span>应用动画</span>
+                    <small>开启后，系统关闭动画时仍会播放应用内的动画和过渡。</small>
+                  </div>
+                  <div class="settings-row__control">
+                    <UiSelect
+                      :model-value="appConfigStore.config.appearance.motionPreference"
+                      :options="motionPreferenceOptions"
+                      aria-label="应用动画"
+                      @update:modelValue="handleMotionPreferenceChange"
+                    />
+                  </div>
+                </div>
+                <div class="settings-row">
+                  <div class="settings-row__label">
+                    <span>启动动画播放方式</span>
+                    <small>可以在每次启动时从内置和已启用插件动画中随机选择，或固定使用一个动画。</small>
+                  </div>
+                  <div class="settings-row__control">
+                    <UiSelect
+                      :model-value="appConfigStore.config.appearance.splashAnimationMode"
+                      :options="splashAnimationModeOptions"
+                      aria-label="启动动画播放方式"
+                      @update:modelValue="handleSplashAnimationModeChange"
+                    />
+                  </div>
+                </div>
+                <div
+                  v-if="appConfigStore.config.appearance.splashAnimationMode === 'specific'"
+                  class="settings-row"
+                >
+                  <div class="settings-row__label">
+                    <span>指定启动动画</span>
+                    <small>插件被禁用或卸载后，启动时会回退到可用的内置动画。</small>
+                  </div>
+                  <div class="settings-row__control">
+                    <UiSelect
+                      :model-value="appConfigStore.config.appearance.splashAnimationId"
+                      :options="splashAnimationOptions"
+                      aria-label="指定启动动画"
+                      @update:modelValue="handleSplashAnimationIdChange"
+                    />
+                  </div>
+                </div>
+                <div class="settings-row">
+                  <div class="settings-row__label">
+                    <span>主窗口透明度</span>
+                    <small>{{
+                      appConfigStore.config.appearance.surfaceMode === 'acrylic'
+                        ? '亚克力模式保留整窗透明度配置，并通过前景色层调整浓度，避免桌面文字穿透造成重影。'
+                        : '调整整个桌面窗口的不透明度。'
+                    }}</small>
+                  </div>
+                  <div class="settings-row__control">
+                    <UiSliderField
+                      :model-value="appConfigStore.config.appearance.windowOpacity"
+                      :min="0.55"
+                      :max="1"
+                      :step="0.01"
+                      :value-text="mainWindowOpacityLabel"
+                      aria-label="主窗口透明度"
+                      @change="handleMainWindowOpacityChange"
+                    />
+                  </div>
+                </div>
                 <div class="settings-row settings-row--wide">
                   <div class="settings-row__label">
-                    <span>页面管理</span>
-                    <small>为页面切换器配置图标与页面保活。</small>
+                    <span>固定页面入口</span>
+                    <small>为任务切换器中的固定页面入口配置图标与页面保活。</small>
                   </div>
                   <div class="settings-row__control settings-row__control--wide">
                     <div class="page-management-panel">
                       <div class="page-management-panel__toolbar">
                         <span class="page-management-panel__count">
-                          {{ pageManagementRows.length }} 个页面
+                          {{ pageManagementRows.length }} 个固定入口
                         </span>
                         <UiButton
                           size="sm"
@@ -2992,7 +3253,7 @@ function scriptTypeLabel(type: string) {
                           :aria-expanded="pageManagementExpanded"
                           @click="pageManagementExpanded = !pageManagementExpanded"
                         >
-                          {{ pageManagementExpanded ? '收起' : '管理页面' }}
+                          {{ pageManagementExpanded ? '收起' : '配置入口' }}
                         </UiButton>
                       </div>
                       <Transition name="ui-tab-fade">
@@ -3043,10 +3304,11 @@ function scriptTypeLabel(type: string) {
                     </div>
                   </div>
                 </div>
-              </section>
+              </SettingsGroup>
 
-              <section class="settings-group">
-                <h3>编辑器</h3>
+              <DesktopComponentsSettings />
+
+              <SettingsGroup title="编辑器" summary="界面字体、代码块字体与基础字号">
                 <div class="settings-row">
                   <div class="settings-row__label">
                     <span>界面字体</span>
@@ -3090,10 +3352,9 @@ function scriptTypeLabel(type: string) {
                     />
                   </div>
                 </div>
-              </section>
+              </SettingsGroup>
 
-              <section class="settings-group">
-                <h3>系统路径</h3>
+              <SettingsGroup title="系统路径" summary="FFmpeg 与 Android 工具链">
                 <div class="settings-row settings-row--wide">
                   <div class="settings-row__label">
                     <span>FFmpeg 路径</span>
@@ -3217,10 +3478,9 @@ function scriptTypeLabel(type: string) {
                     </div>
                   </div>
                 </div>
-              </section>
+              </SettingsGroup>
 
-              <section class="settings-group">
-                <h3>更新</h3>
+              <SettingsGroup title="更新" summary="版本状态、更新说明与下载选项">
                 <div class="settings-row settings-row--wide update-version-row">
                   <div class="settings-row__label">
                     <span>版本状态</span>
@@ -3397,7 +3657,7 @@ function scriptTypeLabel(type: string) {
                     </div>
                   </div>
                 </div>
-              </section>
+              </SettingsGroup>
             </div>
           </section>
 
@@ -3412,8 +3672,7 @@ function scriptTypeLabel(type: string) {
             </div>
 
             <div class="settings-form">
-              <section class="settings-group">
-                <h3>浏览行为</h3>
+              <SettingsGroup title="浏览行为" summary="本地与远程目录的联动导航">
                 <div class="settings-row">
                   <div class="settings-row__label">
                     <span>联动导航</span>
@@ -3438,10 +3697,9 @@ function scriptTypeLabel(type: string) {
                     </div>
                   </div>
                 </div>
-              </section>
+              </SettingsGroup>
 
-              <section class="settings-group">
-                <h3>预览与传输</h3>
+              <SettingsGroup title="预览与传输" summary="缩略图、Windows 右键菜单与重试策略">
                 <div class="settings-row">
                   <div class="settings-row__label">
                     <span>图片缩略图</span>
@@ -3591,10 +3849,9 @@ function scriptTypeLabel(type: string) {
                     </div>
                   </div>
                 </div>
-              </section>
+              </SettingsGroup>
 
-              <section class="settings-group">
-                <h3>编辑器与安全</h3>
+              <SettingsGroup title="编辑器与安全" summary="外部编辑器、临时文件与主机指纹">
                 <div class="settings-row settings-row--wide">
                   <div class="settings-row__label">
                     <span>外部编辑器</span>
@@ -3657,7 +3914,7 @@ function scriptTypeLabel(type: string) {
                     </div>
                   </div>
                 </div>
-              </section>
+              </SettingsGroup>
             </div>
           </section>
 
@@ -3668,8 +3925,7 @@ function scriptTypeLabel(type: string) {
             </div>
 
             <div class="settings-form">
-              <section class="settings-group">
-                <h3>会话</h3>
+              <SettingsGroup title="会话" summary="默认终端、渲染模式与工作目录">
                 <div class="settings-row">
                   <div class="settings-row__label">
                     <span>默认终端</span>
@@ -3715,10 +3971,9 @@ function scriptTypeLabel(type: string) {
                     />
                   </div>
                 </div>
-              </section>
+              </SettingsGroup>
 
-              <section class="settings-group">
-                <h3>行为偏好</h3>
+              <SettingsGroup title="行为偏好" summary="提示音、图像扩展、独立窗口与 SSH 重连">
                 <div class="settings-row">
                   <div class="settings-row__label">
                     <span>终端提示音</span>
@@ -3775,7 +4030,7 @@ function scriptTypeLabel(type: string) {
                     />
                   </div>
                 </div>
-              </section>
+              </SettingsGroup>
             </div>
           </section>
 
@@ -3790,8 +4045,7 @@ function scriptTypeLabel(type: string) {
             </div>
 
             <div class="settings-form">
-              <section class="settings-group">
-                <h3>同步</h3>
+              <SettingsGroup title="同步" summary="设备名称、唤出快捷键、同步上限与历史记录">
                 <div class="settings-row">
                   <div class="settings-row__label">
                     <span>启用多设备剪贴板</span>
@@ -3870,10 +4124,9 @@ function scriptTypeLabel(type: string) {
                     />
                   </div>
                 </div>
-              </section>
+              </SettingsGroup>
 
-              <section class="settings-group">
-                <h3>已配对设备</h3>
+              <SettingsGroup title="已配对设备" summary="查看可信设备与解除配对">
                 <div class="settings-row settings-row--wide">
                   <div class="settings-row__label">
                     <span>可信设备列表</span>
@@ -3924,10 +4177,9 @@ function scriptTypeLabel(type: string) {
                     </div>
                   </div>
                 </div>
-              </section>
+              </SettingsGroup>
 
-              <section class="settings-group">
-                <h3>局域网网卡优先级</h3>
+              <SettingsGroup title="局域网网卡优先级" summary="广播地址与自动发现顺序">
                 <div class="settings-row settings-row--wide">
                   <div class="settings-row__label">
                     <span>自动发现广播地址</span>
@@ -4002,7 +4254,7 @@ function scriptTypeLabel(type: string) {
                     </div>
                   </div>
                 </div>
-              </section>
+              </SettingsGroup>
             </div>
           </section>
 
@@ -4013,18 +4265,17 @@ function scriptTypeLabel(type: string) {
           >
             <div class="section-head section-head--standalone">
               <h2>同步中心</h2>
-              <p>管理本机配置、远程配置、知识库和 AI 元数据同步。</p>
+              <p>管理本机配置、远程配置和知识库同步。</p>
             </div>
 
             <div class="settings-form">
-              <section class="settings-group">
-                <h3>状态</h3>
+              <SettingsGroup title="状态" summary="同步进度、待同步明细与手动同步">
                 <div class="settings-row">
                   <div class="settings-row__label">
                     <span>同步状态</span>
                     <small>{{
                       syncStore.state?.lastError ||
-                      '当前同步通道已接入，可使用 WebDAV 或自建后端同步应用配置、知识库和 AI 元数据。'
+                      '当前同步通道已接入，可使用 WebDAV 或自建后端同步应用配置和知识库。'
                     }}</small>
                   </div>
                   <div class="settings-row__control settings-row__control--wide">
@@ -4097,10 +4348,9 @@ function scriptTypeLabel(type: string) {
                     </div>
                   </div>
                 </div>
-              </section>
+              </SettingsGroup>
 
-              <section class="settings-group">
-                <h3>WebDAV</h3>
+              <SettingsGroup title="WebDAV" summary="服务地址、账号、远程目录与连接检查">
                 <div class="settings-row">
                   <div class="settings-row__label">
                     <span>服务类型</span>
@@ -4173,10 +4423,9 @@ function scriptTypeLabel(type: string) {
                     </div>
                   </div>
                 </div>
-              </section>
+              </SettingsGroup>
 
-              <section class="settings-group">
-                <h3>自建同步后端</h3>
+              <SettingsGroup title="自建同步后端" summary="登录服务、绑定设备与退出账号">
                 <div class="settings-row">
                   <div class="settings-row__label">
                     <span>服务地址</span>
@@ -4256,10 +4505,9 @@ function scriptTypeLabel(type: string) {
                     </div>
                   </div>
                 </div>
-              </section>
+              </SettingsGroup>
 
-              <section class="settings-group">
-                <h3>配置档案</h3>
+              <SettingsGroup title="配置档案" summary="查看和应用本地或远程配置">
                 <div class="settings-row settings-row--wide">
                   <div class="settings-row__label">
                     <span>本地与远程配置</span>
@@ -4313,10 +4561,9 @@ function scriptTypeLabel(type: string) {
                     </p>
                   </div>
                 </div>
-              </section>
+              </SettingsGroup>
 
-              <section class="settings-group">
-                <h3>冲突</h3>
+              <SettingsGroup title="冲突" summary="查看待处理冲突并选择保留的版本">
                 <div class="settings-row settings-row--wide">
                   <div class="settings-row__label">
                     <span>待处理冲突</span>
@@ -4362,7 +4609,7 @@ function scriptTypeLabel(type: string) {
                     <p v-else class="settings-muted-empty">暂无待处理冲突</p>
                   </div>
                 </div>
-              </section>
+              </SettingsGroup>
             </div>
           </section>
 
@@ -4476,8 +4723,7 @@ function scriptTypeLabel(type: string) {
             </div>
 
             <div class="settings-form">
-              <section class="settings-group">
-                <h3>默认行为</h3>
+              <SettingsGroup title="默认行为" summary="默认知识库与单文件导入上限">
                 <div class="settings-row">
                   <div class="settings-row__label">
                     <span>默认知识库</span>
@@ -4508,10 +4754,9 @@ function scriptTypeLabel(type: string) {
                     />
                   </div>
                 </div>
-              </section>
+              </SettingsGroup>
 
-              <section class="settings-group">
-                <h3>附件目录</h3>
+              <SettingsGroup title="附件目录" summary="附件存储方式与自定义目录">
                 <div class="settings-row">
                   <div class="settings-row__label">
                     <span>目录策略</span>
@@ -4553,10 +4798,9 @@ function scriptTypeLabel(type: string) {
                     </div>
                   </div>
                 </div>
-              </section>
+              </SettingsGroup>
 
-              <section class="settings-group">
-                <h3>预览与外部工具</h3>
+              <SettingsGroup title="预览与外部工具" summary="LibreOffice 路径与预览缓存">
                 <div class="settings-row settings-row--wide">
                   <div class="settings-row__label">
                     <span>LibreOffice 路径</span>
@@ -4619,10 +4863,9 @@ function scriptTypeLabel(type: string) {
                     </UiButton>
                   </div>
                 </div>
-              </section>
+              </SettingsGroup>
 
-              <section class="settings-group">
-                <h3>画布授权</h3>
+              <SettingsGroup title="画布授权" summary="配置 tldraw 授权密钥">
                 <div class="settings-row settings-row--wide">
                   <div class="settings-row__label">
                     <span>tldraw 许可证密钥</span>
@@ -4675,7 +4918,7 @@ function scriptTypeLabel(type: string) {
                     </div>
                   </div>
                 </div>
-              </section>
+              </SettingsGroup>
             </div>
           </section>
 
@@ -4690,8 +4933,7 @@ function scriptTypeLabel(type: string) {
             </div>
 
             <div class="settings-form">
-              <section class="settings-group">
-                <h3>行为</h3>
+              <SettingsGroup title="行为" summary="启用快速启动、失焦隐藏与最大结果数">
                 <div class="settings-row">
                   <div class="settings-row__label">
                     <span>启用快速启动</span>
@@ -4734,10 +4976,9 @@ function scriptTypeLabel(type: string) {
                     />
                   </div>
                 </div>
-              </section>
+              </SettingsGroup>
 
-              <section class="settings-group">
-                <h3>外观</h3>
+              <SettingsGroup title="外观" summary="窗口背景、透明度与搜索结果配色">
                 <div class="settings-row settings-row--wide">
                   <div class="settings-row__label">
                     <span>窗口背景</span>
@@ -4884,10 +5125,9 @@ function scriptTypeLabel(type: string) {
                     </div>
                   </div>
                 </div>
-              </section>
+              </SettingsGroup>
 
-              <section class="settings-group">
-                <h3>搜索源</h3>
+              <SettingsGroup title="搜索源" summary="启用搜索来源与配置 Everything">
                 <div class="settings-row settings-row--wide">
                   <div class="settings-row__label">
                     <span>启用的来源</span>
@@ -4953,14 +5193,14 @@ function scriptTypeLabel(type: string) {
                     </p>
                   </div>
                 </div>
-              </section>
+              </SettingsGroup>
             </div>
           </section>
 
           <section
             v-if="isSettingsTabRendered('shortcuts')"
             key="shortcuts"
-            class="settings-section"
+            class="settings-section settings-section--shortcuts"
           >
             <div class="section-head section-head--standalone">
               <h2>快捷键</h2>
@@ -4968,8 +5208,7 @@ function scriptTypeLabel(type: string) {
             </div>
 
             <div class="settings-form">
-              <section class="settings-group">
-                <h3>终端</h3>
+              <SettingsGroup title="终端" summary="复制与粘贴快捷键">
                 <div class="settings-row">
                   <div class="settings-row__label">
                     <span>终端复制</span>
@@ -4996,10 +5235,9 @@ function scriptTypeLabel(type: string) {
                     />
                   </div>
                 </div>
-              </section>
+              </SettingsGroup>
 
-              <section class="settings-group">
-                <h3>速记窗口</h3>
+              <SettingsGroup title="速记窗口" summary="保存、新建、收起与关闭快捷键">
                 <div class="settings-row">
                   <div class="settings-row__label">
                     <span>保存速记</span>
@@ -5052,10 +5290,9 @@ function scriptTypeLabel(type: string) {
                     />
                   </div>
                 </div>
-              </section>
+              </SettingsGroup>
 
-              <section class="settings-group">
-                <h3>快速启动窗口快捷键</h3>
+              <SettingsGroup title="快速启动窗口快捷键" summary="窗口内的搜索、导航与操作按键">
                 <div class="settings-row settings-row--wide">
                   <div class="settings-row__label">
                     <span>固定操作</span>
@@ -5085,10 +5322,9 @@ function scriptTypeLabel(type: string) {
                     </div>
                   </div>
                 </div>
-              </section>
+              </SettingsGroup>
 
-              <section class="settings-group">
-                <h3>系统</h3>
+              <SettingsGroup title="系统" summary="全局快捷键、占用检测与重新注册">
                 <div class="shortcut-detection-panel">
                   <div class="shortcut-detection-panel__head">
                     <div>
@@ -5377,200 +5613,7 @@ function scriptTypeLabel(type: string) {
                     </div>
                   </div>
                 </div>
-              </section>
-            </div>
-          </section>
-
-          <section
-            v-if="isSettingsTabRendered('ai-agent')"
-            key="ai-agent"
-            class="settings-section settings-section--ai"
-          >
-            <div class="section-head section-head--standalone">
-              <h2>AI</h2>
-              <p>模型接入、问答默认参数、知识检索和 Agent 预留策略。</p>
-            </div>
-
-            <AiSettingsPanel
-              class="settings-ai-panel"
-              @open-provider-drawer="openAiProviderDrawer"
-            />
-
-            <div class="cards-grid cards-grid--1col">
-              <div class="settings-card ui-glass-surface ui-glass-surface--strong">
-                <div class="settings-card__head">
-                  <span class="settings-card__icon">🤖</span>
-                  <h3>入口策略</h3>
-                </div>
-                <div class="settings-card__fields">
-                  <div class="settings-row">
-                    <div class="settings-row__label">
-                      <span>启用 AI 功能</span>
-                      <small>控制 AI 问答和后续 Agent 入口是否可用。</small>
-                    </div>
-                    <div class="settings-row__control settings-row__control--switch">
-                      <UiCheckbox
-                        size="sm"
-                        :checked="appConfigStore.config.features.aiAgent.enabled"
-                        @change="handleAiFeatureEnabledChange"
-                      />
-                    </div>
-                  </div>
-                  <div class="settings-row">
-                    <div class="settings-row__label">
-                      <span>默认入口</span>
-                      <small>打开 AI 模块时优先使用的交互模式。</small>
-                    </div>
-                    <div class="settings-row__control">
-                      <UiSelect
-                        :model-value="appConfigStore.config.features.aiAgent.defaultMode"
-                        :options="aiDefaultModeOptions"
-                        @change="handleAiDefaultModeChange"
-                      />
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <div class="settings-card ui-glass-surface ui-glass-surface--strong">
-                <div class="settings-card__head">
-                  <span class="settings-card__icon">🔐</span>
-                  <h3>工具权限</h3>
-                </div>
-                <div class="settings-card__fields">
-                  <div class="settings-row">
-                    <div class="settings-row__label">
-                      <span>开放 Agent 入口</span>
-                      <small>开启后 AI 页面显示 Agent 预留工作区；本版本仍不执行工具。</small>
-                    </div>
-                    <div class="settings-row__control settings-row__control--switch">
-                      <UiCheckbox
-                        size="sm"
-                        :checked="appConfigStore.config.features.aiAgent.agent.enabled"
-                        @change="updateAiAgentReservedSettings({ enabled: $event })"
-                      />
-                    </div>
-                  </div>
-                  <div class="settings-row">
-                    <div class="settings-row__label">
-                      <span>默认 Agent 类型</span>
-                      <small>后续进入 Agent 模式时默认选中的执行器。</small>
-                    </div>
-                    <div class="settings-row__control">
-                      <UiSelect
-                        :model-value="appConfigStore.config.features.aiAgent.agent.defaultAgentMode"
-                        :options="aiAgentModeOptions"
-                        @change="handleAiAgentDefaultModeChange"
-                      />
-                    </div>
-                  </div>
-                  <div class="settings-row">
-                    <div class="settings-row__label">
-                      <span>最大步骤</span>
-                      <small>限制 Agent 循环步数，当前保存为预留策略。</small>
-                    </div>
-                    <div class="settings-row__control settings-row__control--compact">
-                      <UiInput
-                        v-model="agentMaxStepsInput"
-                        type="number"
-                        :min="1"
-                        :max="32"
-                        @blur="commitAiAgentMaxSteps"
-                        @change="commitAiAgentMaxSteps"
-                        @keydown.enter.prevent="commitAiAgentMaxSteps"
-                      />
-                    </div>
-                  </div>
-                  <div class="settings-row">
-                    <div class="settings-row__label">
-                      <span>写入类工具确认</span>
-                      <small>后续文件写入、命令执行等工具默认需要确认。</small>
-                    </div>
-                    <div class="settings-row__control settings-row__control--switch">
-                      <UiCheckbox
-                        size="sm"
-                        :checked="
-                          appConfigStore.config.features.aiAgent.agent.requireApprovalForWriteTools
-                        "
-                        @change="
-                          updateAiAgentReservedSettings({ requireApprovalForWriteTools: $event })
-                        "
-                      />
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <div class="settings-card ui-glass-surface ui-glass-surface--strong">
-                <div class="settings-card__head">
-                  <span class="settings-card__icon">🧩</span>
-                  <h3>Agent 执行器预留</h3>
-                </div>
-                <div class="settings-card__fields">
-                  <div class="settings-row">
-                    <div class="settings-row__label">
-                      <span>通用 Agent</span>
-                      <small>预留给自定义提示词、工具集合和任务模板。</small>
-                    </div>
-                    <div class="settings-row__control settings-row__control--switch">
-                      <UiCheckbox
-                        size="sm"
-                        :checked="appConfigStore.config.features.aiAgent.agent.general.enabled"
-                        @change="
-                          updateAiAgentReservedSettings({
-                            general: {
-                              ...appConfigStore.config.features.aiAgent.agent.general,
-                              enabled: $event,
-                            },
-                          })
-                        "
-                      />
-                    </div>
-                  </div>
-                  <div class="settings-row">
-                    <div class="settings-row__label">
-                      <span>Code Agent</span>
-                      <small>预留给后续 Codex SDK，不在本版本执行代码或命令。</small>
-                    </div>
-                    <div class="settings-row__control settings-row__control--switch">
-                      <UiCheckbox
-                        size="sm"
-                        :checked="appConfigStore.config.features.aiAgent.agent.codex.enabled"
-                        @change="
-                          updateAiAgentReservedSettings({
-                            codex: {
-                              ...appConfigStore.config.features.aiAgent.agent.codex,
-                              enabled: $event,
-                            },
-                          })
-                        "
-                      />
-                    </div>
-                  </div>
-                  <div class="settings-row">
-                    <div class="settings-row__label">
-                      <span>Git 仓库检查</span>
-                      <small>关闭时 Code Agent 运行前需要确认工作目录是 Git 仓库。</small>
-                    </div>
-                    <div class="settings-row__control settings-row__control--switch">
-                      <UiCheckbox
-                        size="sm"
-                        :checked="
-                          appConfigStore.config.features.aiAgent.agent.codex.skipGitRepoCheck
-                        "
-                        @change="
-                          updateAiAgentReservedSettings({
-                            codex: {
-                              ...appConfigStore.config.features.aiAgent.agent.codex,
-                              skipGitRepoCheck: $event,
-                            },
-                          })
-                        "
-                      />
-                    </div>
-                  </div>
-                </div>
-              </div>
+              </SettingsGroup>
             </div>
           </section>
 
@@ -5582,10 +5625,12 @@ function scriptTypeLabel(type: string) {
 
             <div class="cards-grid cards-grid--1col">
               <!-- 插件通用策略 -->
-              <div class="settings-card ui-glass-surface ui-glass-surface--strong">
-                <div class="settings-card__head">
-                  <span class="settings-card__icon">⚙️</span>
-                  <h3>通用策略</h3>
+              <SettingsGroup title="通用策略" summary="插件目录与闲置自动卸载" variant="plugin">
+                <div v-if="!showSettingsCards || hostSummary" class="settings-card__head">
+                  <template v-if="!showSettingsCards">
+                    <span class="settings-card__icon">⚙️</span>
+                    <h3>通用策略</h3>
+                  </template>
                   <div v-if="hostSummary" class="plugin-dir-badge">
                     <span>📂 {{ hostSummary.pluginDirectory }}</span>
                   </div>
@@ -5602,7 +5647,93 @@ function scriptTypeLabel(type: string) {
                     />
                   </UiField>
                 </div>
-              </div>
+              </SettingsGroup>
+
+              <SettingsGroup
+                title="插件网络白名单"
+                summary="域名、IP 地址与 CIDR 网段"
+                variant="plugin"
+              >
+                <div v-if="!showSettingsCards" class="settings-card__head">
+                  <span class="settings-card__icon">🌐</span>
+                  <h3>插件网络白名单</h3>
+                </div>
+                <p class="settings-card__desc">
+                  域名白名单用于 Windows TUN 合成 DNS，IP 白名单支持单个 IP 或 CIDR 网段。
+                  已获「允许所有网络连接」授权的插件可直接连接这些地址。
+                </p>
+                <div class="settings-manager-section">
+                  <div class="settings-manager-section__heading">
+                    <div><strong>域名</strong><small>例如 *.v2ex.com</small></div>
+                    <span class="settings-badge settings-badge--accent">{{
+                      networkWhitelist.length
+                    }}</span>
+                  </div>
+                  <div v-if="networkWhitelist.length" class="settings-manager-list web-domain-list">
+                    <div v-for="domain in networkWhitelist" :key="domain" class="web-domain-item">
+                      <span>{{ domain }}</span>
+                      <UiButton
+                        variant="danger"
+                        size="sm"
+                        @click="removeNetworkWhitelistDomain(domain)"
+                      >
+                        移除
+                      </UiButton>
+                    </div>
+                  </div>
+                  <div v-else class="settings-manager-empty">暂无插件网络域名白名单</div>
+                  <div class="web-domain-add">
+                    <UiInput
+                      v-model="newNetworkWhitelistDomain"
+                      placeholder="*.v2ex.com"
+                      size="sm"
+                      @keydown.enter.prevent="addNetworkWhitelistDomain"
+                    />
+                    <UiButton
+                      variant="primary"
+                      size="sm"
+                      :disabled="!newNetworkWhitelistDomain.trim()"
+                      @click="addNetworkWhitelistDomain"
+                      >添加</UiButton
+                    >
+                  </div>
+                </div>
+                <div class="settings-manager-section">
+                  <div class="settings-manager-section__heading">
+                    <div><strong>IP / CIDR</strong><small>例如 198.18.0.0/15</small></div>
+                    <span class="settings-badge settings-badge--accent">{{
+                      networkIpWhitelist.length
+                    }}</span>
+                  </div>
+                  <div
+                    v-if="networkIpWhitelist.length"
+                    class="settings-manager-list web-domain-list"
+                  >
+                    <div v-for="value in networkIpWhitelist" :key="value" class="web-domain-item">
+                      <span>{{ value }}</span>
+                      <UiButton variant="danger" size="sm" @click="removeNetworkIpWhitelist(value)">
+                        移除
+                      </UiButton>
+                    </div>
+                  </div>
+                  <div v-else class="settings-manager-empty">暂无插件 IP 白名单</div>
+                  <div class="web-domain-add">
+                    <UiInput
+                      v-model="newNetworkIpWhitelist"
+                      placeholder="198.18.0.0/15"
+                      size="sm"
+                      @keydown.enter.prevent="addNetworkIpWhitelist"
+                    />
+                    <UiButton
+                      variant="primary"
+                      size="sm"
+                      :disabled="!newNetworkIpWhitelist.trim()"
+                      @click="addNetworkIpWhitelist"
+                      >添加</UiButton
+                    >
+                  </div>
+                </div>
+              </SettingsGroup>
 
               <div
                 v-if="pluginLoadError"
@@ -5622,11 +5753,16 @@ function scriptTypeLabel(type: string) {
                 <p class="settings-card__desc">当前没有已安装插件。</p>
               </div>
 
-              <template v-else>
+              <SettingsGroup
+                v-else
+                title="独立配置"
+                :summary="`选择已安装的 ${installedPlugins.length} 个插件，编辑 JSON 配置`"
+                variant="plain"
+              >
                 <UiTabs
                   v-model="settingsStore.activePluginConfigId"
                   :items="pluginTabs"
-                  variant="line"
+                  :variant="showSettingsCards || compactNav ? 'scrollable' : 'line'"
                   size="md"
                 />
 
@@ -5689,7 +5825,7 @@ function scriptTypeLabel(type: string) {
                     </UiButton>
                   </div>
                 </div>
-              </template>
+              </SettingsGroup>
             </div>
           </section>
 
@@ -5704,8 +5840,7 @@ function scriptTypeLabel(type: string) {
             </div>
 
             <div class="settings-form">
-              <section class="settings-group">
-                <h3>域名策略</h3>
+              <SettingsGroup title="域名策略" summary="管理信任与禁止访问的域名">
                 <div class="settings-row settings-row--wide">
                   <div class="settings-row__label">
                     <span>信任与禁止域名</span>
@@ -5727,10 +5862,9 @@ function scriptTypeLabel(type: string) {
                     </div>
                   </div>
                 </div>
-              </section>
+              </SettingsGroup>
 
-              <section class="settings-group">
-                <h3>保活规则</h3>
+              <SettingsGroup title="保活规则" summary="切换页面时继续运行的站点">
                 <div class="settings-row settings-row--wide">
                   <div class="settings-row__label">
                     <span>运行中的保活页面</span>
@@ -5758,10 +5892,9 @@ function scriptTypeLabel(type: string) {
                     </div>
                   </div>
                 </div>
-              </section>
+              </SettingsGroup>
 
-              <section class="settings-group">
-                <h3>Chrome 扩展</h3>
+              <SettingsGroup title="Chrome 扩展" summary="安装、启用与管理浏览器扩展">
                 <div class="settings-row settings-row--wide">
                   <div class="settings-row__label">
                     <span>扩展管理</span>
@@ -5790,10 +5923,9 @@ function scriptTypeLabel(type: string) {
                     </div>
                   </div>
                 </div>
-              </section>
+              </SettingsGroup>
 
-              <section class="settings-group">
-                <h3>增强脚本</h3>
+              <SettingsGroup title="增强脚本" summary="管理页面注入规则与脚本权限">
                 <div class="settings-row settings-row--wide">
                   <div class="settings-row__label">
                     <span>脚本管理</span>
@@ -5808,7 +5940,7 @@ function scriptTypeLabel(type: string) {
                     </div>
                   </div>
                 </div>
-              </section>
+              </SettingsGroup>
             </div>
           </section>
           <div
@@ -5819,7 +5951,7 @@ function scriptTypeLabel(type: string) {
           </div>
         </div>
       </Transition>
-    </div>
+    </SettingsSurface>
 
     <UiDrawer
       v-model="knownHostsDrawerVisible"
@@ -5909,7 +6041,9 @@ function scriptTypeLabel(type: string) {
             filteredBlackDomains.length +
             filteredKeepAliveDomains.length
           }}
-          / {{ webWhitelist.length + webBlacklist.length + webKeepAliveDomains.length }} 条规则
+          /
+          {{ webWhitelist.length + webBlacklist.length + webKeepAliveDomains.length }}
+          条规则
         </div>
         <section class="settings-manager-section">
           <div class="settings-manager-section__heading">
@@ -6228,14 +6362,6 @@ function scriptTypeLabel(type: string) {
       @reset="resetQuickLaunchBackground"
     />
 
-    <AiProviderDrawer
-      v-if="activeSettingsTabForView === 'ai-agent' && !isSearchingSettings"
-      v-model="aiProviderDrawerVisible"
-      v-model:provider-id="editingAiProviderId"
-      :teleported="false"
-      :fixed="false"
-    />
-
     <IconPicker
       v-if="pageIconPickerTarget"
       v-model="pageIconPickerTarget.icon"
@@ -6243,12 +6369,20 @@ function scriptTypeLabel(type: string) {
       @update:modelValue="handlePageIconConfirm"
       @close="pageIconPickerVisible = false"
     />
-  </UiScrollbar>
+  </div>
 </template>
 
 <style lang="scss" scoped>
+/* The hidden sidebar extends past the window. Focus must scroll the form only. */
+:global(.page-container:has(> .page-router-viewport > .settings-page)) {
+  overflow: clip;
+}
+
 .settings-page {
   position: relative;
+  display: flex;
+  flex-direction: column;
+  container: settings-page / inline-size;
   isolation: isolate;
   width: 100%;
   height: 100%;
@@ -6293,18 +6427,34 @@ function scriptTypeLabel(type: string) {
 }
 
 .page-header {
-  position: sticky;
-  top: 0;
+  position: relative;
+  flex-shrink: 0;
   z-index: 2;
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  gap: 12px;
   width: 100%;
-  padding: 8px 32px;
+  padding: 10px 20px;
   border-bottom: 1px solid color-mix(in srgb, var(--ui-border-subtle) 72%, transparent);
   backdrop-filter: var(--ui-backdrop-blur-lg);
   background: color-mix(in srgb, var(--background-color) 82%, transparent);
   box-sizing: border-box;
+
+  h1 {
+    flex-shrink: 0;
+    margin: 0;
+    font-size: var(--ui-font-size-xl);
+    font-weight: 650;
+  }
+}
+
+.settings-hint {
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-xs);
+}
+
+.settings-layout-switch {
+  flex: none;
 }
 
 .page-management-panel {
@@ -6404,8 +6554,11 @@ function scriptTypeLabel(type: string) {
 
 .settings-search {
   position: relative;
+  display: flex;
   width: min(280px, 34vw);
-  flex: 0 1 auto;
+  flex: 0 1 280px;
+  margin-left: auto;
+  min-width: 0;
 
   :deep(.settings-search__input) {
     width: 100%;
@@ -6450,11 +6603,13 @@ function scriptTypeLabel(type: string) {
 }
 
 .settings-nav {
+  position: relative;
+  flex: none;
   width: calc(100% - 64px);
   max-width: 1296px;
   margin: 8px auto 0;
 
-  :is(gt-tabs) {
+  gt-tabs[variant='line'] {
     display: flex;
     gap: 8px;
     border-bottom: 1px solid var(--ui-border-subtle);
@@ -6462,6 +6617,7 @@ function scriptTypeLabel(type: string) {
 
   :is(&, & gt-tabs)::part(tab) {
     min-height: 38px;
+    white-space: nowrap;
     padding: 0 12px;
     color: color-mix(in srgb, var(--ui-text-primary) 70%, transparent);
     font-size: var(--ui-font-size-sm);
@@ -6487,19 +6643,14 @@ function scriptTypeLabel(type: string) {
   }
 }
 
-.page-body {
+.settings-content-stack {
   position: relative;
   z-index: 1;
-  display: block;
   width: 100%;
   max-width: 1360px;
   margin: 0 auto;
   padding: 16px 32px 56px;
   box-sizing: border-box;
-  overflow-x: hidden;
-}
-
-.settings-content-stack {
   display: flex;
   flex-direction: column;
   gap: 18px;
@@ -6621,7 +6772,7 @@ function scriptTypeLabel(type: string) {
     animation-delay: 135ms;
   }
 
-  h3 {
+  :deep(h3) {
     grid-row: 1 / span 20;
     align-self: start;
     margin: 3px 0 0;
@@ -6904,7 +7055,7 @@ function scriptTypeLabel(type: string) {
 
 .quick-launch-shortcut-map {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
   gap: 12px;
   min-width: 0;
 }
@@ -7322,7 +7473,7 @@ function scriptTypeLabel(type: string) {
 }
 
 .cards-grid--1col {
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 /* ─── Settings Card ─── */
@@ -7478,7 +7629,7 @@ function scriptTypeLabel(type: string) {
     grid-template-columns: minmax(150px, 220px) minmax(240px, 1fr);
   }
 
-  .update-version-row {
+  .settings-row.update-version-row {
     grid-template-columns: minmax(170px, 220px) minmax(280px, 1fr);
     gap: 22px;
   }
@@ -7522,10 +7673,9 @@ function scriptTypeLabel(type: string) {
   .settings-nav {
     width: calc(100% - 36px);
     margin-top: 8px;
-    overflow-x: auto;
   }
 
-  .page-body {
+  .settings-content-stack {
     padding: 14px 18px 36px;
   }
 
@@ -7553,7 +7703,7 @@ function scriptTypeLabel(type: string) {
     text-align: left;
   }
 
-  .settings-group h3 {
+  .settings-group :deep(h3) {
     grid-row: auto;
   }
 
@@ -7563,8 +7713,8 @@ function scriptTypeLabel(type: string) {
     gap: 8px;
   }
 
-  .update-version-row {
-    grid-template-columns: 1fr;
+  .settings-row.update-version-row {
+    grid-template-columns: minmax(0, 1fr);
     gap: 10px;
   }
 
@@ -7576,10 +7726,6 @@ function scriptTypeLabel(type: string) {
 
   .settings-row__control--switch {
     justify-content: flex-start;
-  }
-
-  .update-auth__controls {
-    grid-template-columns: 1fr;
   }
 }
 
@@ -8341,6 +8487,192 @@ function scriptTypeLabel(type: string) {
   }
 }
 
-@media (max-width: 760px) {
+@container settings-page (width < 58.75rem) {
+  .settings-hint {
+    display: none;
+  }
+}
+
+@container settings-page (width < 620px) {
+  .page-header {
+    padding: 8px 12px;
+    gap: 6px;
+  }
+
+  .settings-search {
+    flex: 1 1 0;
+  }
+}
+
+@container settings-page (width < 28rem) {
+  .page-header h1 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+/* Size controls by their group, including narrow tabs and search results. */
+.settings-group,
+.settings-card {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  container: settings-group / inline-size;
+}
+
+.settings-content-stack--cards {
+  padding: var(--settings-card-gap);
+
+  .settings-form,
+  .cards-grid {
+    gap: var(--settings-card-gap);
+  }
+
+  .plugin-json-editor {
+    min-height: 0;
+    padding: 0;
+    border: none;
+    background: transparent;
+    resize: none;
+    font-family: var(--app-code-font-family, var(--ui-font-mono));
+    font-size: var(--ui-font-size-sm);
+
+    &::part(control) {
+      min-height: min(260px, 35vh);
+    }
+  }
+
+  .settings-card {
+    border-radius: 0;
+    background: var(--ui-surface-panel);
+    box-shadow: none;
+    padding: 12px;
+
+    &:not(.settings-card--placeholder) {
+      border: none;
+      padding: 0;
+    }
+  }
+
+  .settings-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+    gap: 14px;
+    padding: 12px 6px;
+  }
+
+  .settings-row--wide {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  }
+
+  .settings-row__control--wide {
+    max-width: none;
+  }
+
+  .settings-row__control--switch {
+    justify-content: flex-end;
+    max-width: none;
+  }
+
+  .settings-card__head,
+  .settings-path-actions,
+  .page-management-panel__toolbar,
+  .shortcut-detection-panel__head,
+  .network-priority-panel__actions,
+  .update-auth__status {
+    flex-wrap: wrap;
+  }
+
+  .settings-path-display,
+  .ffmpeg-path-display,
+  .plugin-dir-badge {
+    min-width: 0;
+    max-width: 100%;
+  }
+}
+
+@container settings-detail (width >= 66rem) {
+  .settings-content-stack--cards .settings-form {
+    display: block;
+    columns: 2;
+    column-gap: var(--settings-card-gap);
+  }
+
+  .settings-content-stack--cards .settings-form > .settings-block-slot {
+    break-inside: avoid;
+
+    & + .settings-block-slot {
+      margin-top: var(--settings-card-gap);
+    }
+
+    // Keep the animated contents indivisible while the slot controls column breaks.
+    :deep(.settings-block) {
+      display: inline-block;
+      width: 100%;
+      vertical-align: top;
+    }
+
+    // Keep the split stable as individual groups expand to different heights.
+    &:nth-child(2):last-child,
+    &:nth-child(3):nth-last-child(-n + 2),
+    &:nth-child(4):nth-last-child(2) {
+      break-before: column;
+      margin-top: 0;
+    }
+  }
+
+  .settings-content-stack--cards .cards-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+
+    > :nth-child(n + 3) {
+      grid-column: 1 / -1;
+    }
+  }
+}
+
+@container settings-group (width < 47rem) {
+  .settings-content-stack--cards .settings-row--wide,
+  .settings-content-stack--cards .settings-section--shortcuts .settings-row,
+  .quick-launch-shortcut-map,
+  .plugin-meta-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+}
+
+@container settings-group (width < 29.5rem) {
+  .settings-content-stack--cards .settings-row,
+  .quick-launch-shortcut-map__row,
+  .quick-launch-es-path,
+  .update-summary-grid,
+  .update-auth__controls,
+  .sync-profile-item {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .settings-content-stack--cards .settings-row__control--switch {
+    justify-content: flex-start;
+  }
+
+  .page-management-row,
+  .ffmpeg-path-row,
+  .knowledge-license-row,
+  .settings-path-row,
+  .web-domain-add,
+  :deep(.shortcut-recorder) {
+    flex-wrap: wrap;
+  }
+
+  :deep(.shortcut-recorder__display) {
+    flex-basis: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .quick-launch-shortcut-map__keys {
+    justify-self: start;
+  }
 }
 </style>
