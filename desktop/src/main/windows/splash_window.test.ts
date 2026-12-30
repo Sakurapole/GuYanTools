@@ -218,7 +218,7 @@ describe('splash window bounds and lifecycle', () => {
     expect(formatSplashVersionTag('0.1.0')).toBe('v0.1.0');
     expect(formatSplashVersionTag('v1.2.3')).toBe('v1.2.3');
     expect(formatSplashVersionTag('V2.0.0')).toBe('v2.0.0');
-    expect(formatSplashVersionTag('')).toBe('v0.2.0');
+    expect(formatSplashVersionTag('')).toBe('v0.2.1');
   });
 
   it('holds the splash exit for the hyperspace warp and delayed window fade', () => {

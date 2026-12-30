@@ -6,7 +6,7 @@ on:
       version:
         description: Desktop app version to release
         required: true
-        default: '0.2.0'
+        default: '0.2.1'
   push:
     tags:
       - 'v*'
