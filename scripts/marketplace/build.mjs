@@ -63,6 +63,27 @@ const copy = async (from, to, name) => {
   });
 };
 
+async function buildNative(project, source, dir) {
+  const options = { release: true, outputRoot: dir, targetDir: cargoTarget };
+  if (process.platform !== 'win32' || project.windowsArch !== 'arm64')
+    return buildNativePlugin(source, options);
+
+  // Only this Cargo invocation targets ARM64. Other projects in the same
+  // marketplace batch must retain their own toolchain and compiler flags.
+  const previous = process.env.CARGO_BUILD_TARGET;
+  const flags = process.env.CARGO_ENCODED_RUSTFLAGS;
+  try {
+    process.env.CARGO_BUILD_TARGET = 'aarch64-pc-windows-msvc';
+    // Installed plugins live outside the directory containing the host's CRT.
+    process.env.CARGO_ENCODED_RUSTFLAGS = flags + '\x1f-Ctarget-feature=+crt-static';
+    return await buildNativePlugin(source, options);
+  } finally {
+    if (previous === undefined) delete process.env.CARGO_BUILD_TARGET;
+    else process.env.CARGO_BUILD_TARGET = previous;
+    process.env.CARGO_ENCODED_RUSTFLAGS = flags;
+  }
+}
+
 async function prepare(project) {
   const { name, directory, native } = project;
   const source = path.join(root, directory);
@@ -70,7 +91,7 @@ async function prepare(project) {
   await fs.mkdir(dir, { recursive: true });
   if (native) {
     await copy(source, dir, manifestName);
-    await buildNativePlugin(source, { release: true, outputRoot: dir, targetDir: cargoTarget });
+    await buildNative(project, source, dir);
     return [dir];
   }
   await copy(source, dir, 'src');
@@ -170,9 +191,13 @@ async function buildSelected() {
       if (!/^[a-z0-9][a-z0-9.-]+$/.test(id) || !/^\d+\.\d+\.\d+(?:-[a-z0-9.-]+)?$/i.test(version))
         throw new Error('Invalid release identity: ' + id);
       await copy(root, dir, 'LICENSE');
+      const targetPlatform =
+        process.platform === 'win32' && project.windowsArch
+          ? 'win32-' + project.windowsArch
+          : platform;
       let contentSha256;
       const packed = await packPreparedPlugin(dir, async (staged) => {
-        const files = await inspectPackage(staged);
+        const files = await inspectPackage(staged, [targetPlatform]);
         contentSha256 = await hashContents(staged, files);
       });
       const archive = id + '-' + version + '.zip';
@@ -188,7 +213,7 @@ async function buildSelected() {
         packageSha256: packed.sha256,
         manifestSha256: packed.manifestSha256,
         ...(project.native || plugin.nativeCore || project.name === 'screen-off'
-          ? { platforms: [platform] }
+          ? { platforms: [targetPlatform] }
           : {}),
       };
       const meta = await readJson(path.join(dir, 'catalog-entry.json'));

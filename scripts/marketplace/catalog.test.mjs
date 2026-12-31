@@ -4,7 +4,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import { catalogFor, changes, payload, validateSource } from './catalog.mjs';
 import { builtinIds, repository, selectProjects } from './projects.mjs';
 import { checkSignature } from './signing.mjs';
-import { sha256 } from './package.mjs';
+import { checkWindowsEntry, sha256 } from './package.mjs';
 
 const source = {
   schemaVersion: '1.0',
@@ -69,6 +69,23 @@ test('only explicitly selected projects can enter a public release', () => {
   const item = release('1.0.0').items[0];
   assert.throws(() => changes(source, [item, item]), /duplicate/);
   assert.throws(() => changes(source, [{ ...item, id: 'old.plugin' }]), /Repository conflict/);
+});
+
+test('Windows native packages must match the machine type of the shipped executable', () => {
+  const [project] = selectProjects(['lyric-island']);
+  assert.equal(project.windowsArch, 'arm64');
+  const pe = Buffer.alloc(70);
+  pe.write('MZ');
+  pe.writeUInt32LE(64, 0x3c);
+  pe.write('PE', 64);
+  pe.writeUInt16LE(0xaa64, 68);
+  checkWindowsEntry(pe, ['win32-arm64']);
+  assert.throws(() => checkWindowsEntry(pe, ['win32-x64']), /release platform/);
+  assert.throws(() => checkWindowsEntry(pe, ['win32-arm64', 'win32-x64']), /release platform/);
+  pe.writeUInt16LE(0x8664, 68);
+  checkWindowsEntry(pe, ['win32-x64']);
+  assert.throws(() => checkWindowsEntry(pe, ['win32-arm64']), /release platform/);
+  assert.throws(() => checkWindowsEntry(pe.subarray(0, 65), ['win32-arm64']), /Invalid Windows/);
 });
 
 test('a signed upgrade preserves published versions, publisher identity and unrelated entries', async (t) => {

@@ -25,7 +25,13 @@ for (const name of [
   'text-editor',
   'wallpaper-engine',
 ])
-  projects.push({ name, directory: 'native_apps/apps/' + name, native: true });
+  projects.push({
+    name,
+    directory: 'native_apps/apps/' + name,
+    native: true,
+    // A published version has exactly one ZIP. Keep 0.1.0 available to x64 clients.
+    ...(name === 'lyric-island' && { windowsArch: 'arm64' }),
+  });
 
 export const builtinIds = new Set([
   'guyantools.image-enhancement',

@@ -102,6 +102,37 @@ async function setup(catalog: unknown = body) {
 }
 
 describe('marketplace governance', () => {
+  it.each([
+    ['arm64', latest.version, true],
+    ['x64', '1.0.0', false],
+  ] as const)(
+    'recommends only the compatible Windows %s release',
+    async (arch, version, update) => {
+      const { service } = await setup({
+        ...body,
+        plugins: [
+          {
+            ...latest,
+            platforms: ['win32-arm64'],
+            releases: [{ ...archive, version: '1.0.0', platforms: ['win32-x64'] }],
+          },
+        ],
+      });
+      vi.stubGlobal(
+        'process',
+        Object.create(process, { platform: { value: 'win32' }, arch: { value: arch } })
+      );
+      try {
+        const [listing] = (await service.getMarketplaceOverview(input.id)).listings;
+        expect(listing.recommended).toBe(version);
+        expect(listing.updateAvailable).toBe(update);
+        expect(listing.releases.filter((r) => r.compatibility === 'compatible')).toHaveLength(1);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    }
+  );
+
   it.each(['local', 'zip'] as const)(
     'requires a fresh explicit %s switch, never carrying over grants',
     async (type) => {

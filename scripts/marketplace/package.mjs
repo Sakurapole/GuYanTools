@@ -9,7 +9,18 @@ import { builtinIds, manifestName } from './projects.mjs';
 export const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 export const readJson = async (file) => JSON.parse(await fs.readFile(file, 'utf8'));
 
-export async function inspectPackage(root) {
+export function checkWindowsEntry(binary, platforms) {
+  const offset =
+    binary.length >= 64 && binary.readUInt16LE(0) === 0x5a4d ? binary.readUInt32LE(0x3c) : 0;
+  if (offset < 64 || offset + 6 > binary.length || binary.readUInt32LE(offset) !== 0x4550)
+    throw new Error('Invalid Windows PE entry');
+  const machine = binary.readUInt16LE(offset + 4);
+  const actual = { 0x8664: 'win32-x64', 0xaa64: 'win32-arm64' }[machine];
+  if (!actual || platforms?.length !== 1 || platforms[0] !== actual)
+    throw new Error('Windows entry does not match the release platform: ' + machine.toString(16));
+}
+
+export async function inspectPackage(root, platforms) {
   const manifest = await validatePlugin(root);
   if (builtinIds.has(manifest.id)) throw new Error('Built-in plugin: ' + manifest.id);
   await verifyBundledProcessFiles(root, manifest, { requireHashes: true });
@@ -50,6 +61,7 @@ export async function inspectPackage(root) {
       throw new Error('Unexpected package file: ' + file);
     if (file.endsWith('.exe')) {
       const binary = await fs.readFile(path.join(root, file));
+      if (file === manifest.nativeUi?.entry.win32) checkWindowsEntry(binary, platforms);
       for (const local of [os.homedir(), process.cwd()]) {
         if (binary.includes(local) || binary.includes(Buffer.from(local, 'utf16le')))
           throw new Error('Unmapped build path in ' + file);
@@ -92,7 +104,7 @@ export async function inspectArchive(folder, item) {
       sha256(manifest) !== item.manifestSha256
     )
       throw new Error('Release manifest mismatch: ' + item.id);
-    const files = await inspectPackage(root);
+    const files = await inspectPackage(root, item.platforms);
     if ((await hashContents(root, files)) !== item.contentSha256)
       throw new Error('Release contents mismatch: ' + item.id);
     return { ...item, manifest };

@@ -2,7 +2,7 @@
   "schemaVersion": "1.1",
   "id": "guyantools.lyric-island",
   "name": "guyantools.lyric-island",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "displayName": "灵动词岛",
   "description": "跟随 Windows 正在播放的音乐，自动匹配同步歌词。在屏幕顶部或自由拖动的小岛上显示，支持逐词高亮和设备延迟补偿。",
   "pluginApiVersion": "1.0.0",

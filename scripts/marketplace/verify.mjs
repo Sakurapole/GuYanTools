@@ -11,7 +11,7 @@ const vitest = path.join(
   'vitest.mjs'
 );
 
-export function verifyHost({ catalog, folder, count, tag, signer, ids }) {
+export function verifyHost({ catalog, folder, count, tag, signer, ids, arch }) {
   const env = { ...process.env };
   for (const key of Object.keys(env)) {
     if (/^(GT_MARKETPLACE_|GUYANTOOLS_(PLUGIN|CATALOG)_SIGNING_KEY)/.test(key)) delete env[key];
@@ -23,6 +23,12 @@ export function verifyHost({ catalog, folder, count, tag, signer, ids }) {
   if (tag) env.GT_MARKETPLACE_TAG = tag;
   if (signer) env.GT_MARKETPLACE_SIGNER = signer;
   if (ids) env.GT_MARKETPLACE_IDS = ids.join(',');
+  if (arch && arch !== process.arch) {
+    if (process.platform !== 'win32' || !['arm64', 'x64'].includes(arch))
+      throw new Error('Unsupported Windows verification architecture: ' + arch);
+    env.GT_MARKETPLACE_ARCH = arch;
+    console.log('Simulating Windows ' + arch + ' marketplace selection and installation');
+  }
   const log = execFileSync(
     process.execPath,
     [
@@ -56,14 +62,25 @@ export function verifyHost({ catalog, folder, count, tag, signer, ids }) {
 export async function verifyPreview(folder, data, settings) {
   const preview = path.join(folder, 'catalog.preview.json');
   await fs.writeFile(preview, JSON.stringify(data.catalog, null, 2) + '\n');
-  verifyHost({
-    catalog: preview,
-    signer: data.signer,
-    count: data.entries.length,
-    tag: data.entries[0].ref,
-    ids: data.entries.map((entry) => entry.id),
-    ...settings,
+  const groups = Map.groupBy(data.entries, (entry) => {
+    const platforms = entry.platforms;
+    return entry.runtime === 'native-ui' &&
+      platforms?.length === 1 &&
+      platforms[0].startsWith('win32-')
+      ? platforms[0].slice('win32-'.length)
+      : process.arch;
   });
+  for (const [arch, entries] of groups) {
+    verifyHost({
+      catalog: preview,
+      signer: data.signer,
+      count: entries.length,
+      tag: entries[0].ref,
+      ids: entries.map((entry) => entry.id),
+      arch,
+      ...settings,
+    });
+  }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -75,6 +92,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       count: { type: 'string' },
       tag: { type: 'string' },
       signer: { type: 'string' },
+      arch: { type: 'string' },
     },
   });
   verifyHost(values);

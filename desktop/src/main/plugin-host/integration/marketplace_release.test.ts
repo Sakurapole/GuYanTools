@@ -72,6 +72,14 @@ it.runIf(file || live)(
           }),
       });
       const record = await resolver.refresh(source);
+      // The verification process never runs a plugin. Load the actual host database
+      // first, then expose the target CPU only to this isolated installer test.
+      const arch = process.env.GT_MARKETPLACE_ARCH;
+      if (arch) {
+        expect(process.platform).toBe('win32');
+        expect(['x64', 'arm64']).toContain(arch);
+        vi.stubGlobal('process', Object.create(process, { arch: { value: arch } }));
+      }
       const overview = await market.getMarketplaceOverview(source.id);
       expect(overview.fromCache).toBe(false);
       expect(overview.signature).toBe('signed');
@@ -79,11 +87,13 @@ it.runIf(file || live)(
         expect(overview.signerSha256).toBe(process.env.GT_MARKETPLACE_SIGNER);
       const tag = process.env.GT_MARKETPLACE_TAG;
       const ids = process.env.GT_MARKETPLACE_IDS?.split(',');
-      const selected = overview.listings.flatMap(({ releases }) =>
+      const selected = overview.listings.flatMap(({ releases, recommended }) =>
         releases
           .filter(
             (entry) =>
-              entry.packageUrl && (!tag || entry.ref === tag) && (!ids || ids.includes(entry.id))
+              entry.packageUrl &&
+              (tag ? entry.ref === tag : entry.version === recommended) &&
+              (!ids || ids.includes(entry.id))
           )
           .slice(0, 1)
       );
