@@ -24,7 +24,7 @@ export type PageHostApi = PluginHostApi & {
   }): Promise<string>;
 };
 
-export type SurfaceIssue = 'upgrade' | 'editor' | 'unavailable' | 'failed' | 'changed';
+export type SurfaceIssue = 'upgrade' | 'editor' | 'unavailable' | 'failed' | 'changed' | 'busy';
 type EditorTarget = { editorId: string; formatId: string };
 
 export const SURFACE_GUIDANCE: Record<SurfaceIssue, readonly [string, string]> = {
@@ -34,6 +34,7 @@ export const SURFACE_GUIDANCE: Record<SurfaceIssue, readonly [string, string]> =
   ],
   editor: ['编辑器暂不支持共享运行时', '请在知识库查看文档，或升级到支持宿主文档会话的编辑器。'],
   unavailable: ['插件页面不可用', '请检查插件是否已启用、页面是否可用，以及宿主是否处于安全模式。'],
+  busy: ['插件运行资源已满', '请关闭暂时不用的插件页面，或等其他插件的任务结束后重试。'],
   failed: ['页面加载失败', '请检查插件状态后重试。重试不会重新执行之前的操作。'],
   changed: ['插件已更改', '请关闭此页面，再从插件平台或知识库重新打开。'],
 };
@@ -55,7 +56,7 @@ export function notifyPluginSurfaceError(
   const [title] = SURFACE_GUIDANCE[issue];
   const message = pluginSurfaceErrorText(issue, pluginId, error);
   return notifyError(new Error(message), title, {
-    duration: 0,
+    duration: issue === 'busy' ? 5000 : 0,
     dedupeKey: `plugin-surface:${issue}:${pluginId}:${getErrorMessage(error, '')}`,
     copyText: message,
     clickRoute,
@@ -64,6 +65,7 @@ export function notifyPluginSurfaceError(
 
 export function surfaceError(error: unknown): SurfaceIssue {
   const code = error && typeof error === 'object' && 'code' in error ? error.code : error;
+  if (/RUNTIME_BUSY:\s*wait-timeout/.test(String(error))) return 'busy';
   if (/RUNTIME_INCOMPATIBLE|ISOLATION_UNAVAILABLE|LEGACY_.*(DISABLED|BLOCKED)/.test(String(code)))
     return 'upgrade';
   if (/PLUGIN_NOT_ENABLED|PLUGIN_DISABLED|PERMISSION_DENIED/.test(String(code)))

@@ -651,3 +651,27 @@ it('offers explicit retry without replay or an HTML fallback after a transient e
   expect(api.mountRemotePage).toHaveBeenCalledTimes(1);
   expect(api.mountPage).not.toHaveBeenCalled();
 });
+
+it('explains an exhausted pool and retries only the requested remote page on demand', async () => {
+  const { api, unsubscribe } = setup();
+  api.mountRemotePage.mockRejectedValueOnce(
+    new Error(
+      "Error invoking remote method 'plugin-host:remote-ui:page': PoolError: RUNTIME_BUSY: wait-timeout"
+    )
+  );
+  await openPage('?pluginTarget=input-1');
+  expect(wrapper!.text()).toContain('插件运行资源已满');
+  expect(wrapper!.text()).not.toContain('正在加载插件页面');
+  expect(unsubscribe).toHaveBeenCalledOnce();
+  await vi.advanceTimersByTimeAsync(30000);
+  expect(api.mountRemotePage).toHaveBeenCalledOnce();
+  await wrapper!.get('.remote-plugin-page__retry button').trigger('click');
+  await settle();
+  expect(api.mountRemotePage).toHaveBeenCalledTimes(2);
+  expect(api.mountRemotePage.mock.calls[1]).toEqual(api.mountRemotePage.mock.calls[0]);
+  expect(wrapper!.find('.remote-plugin-page__retry').exists()).toBe(false);
+  expect(api.mountPage).not.toHaveBeenCalled();
+  expect(api.sendRemoteWidget.mock.calls.flat()).not.toContainEqual(
+    expect.objectContaining({ type: 'event' })
+  );
+});

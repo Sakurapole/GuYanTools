@@ -212,6 +212,103 @@ describe('RuntimePool capacity and scheduling', () => {
     await stop;
   });
 
+  it('makes room for an isolated foreground page as a home widget becomes idle', async () => {
+    let idle = false;
+    let closed!: () => void;
+    const suspend = vi.fn(async (context, current) => {
+      if (!current()) return false;
+      expect(context.pluginId).toBe('home');
+      home.release();
+      return true;
+    });
+    const pool = setup({
+      canSuspend: ({ pluginId }) => pluginId === 'home' && idle,
+      suspend,
+      close: ({ id }) =>
+        id === home.slot.id
+          ? new Promise<void>((resolve) => {
+              closed = resolve;
+            })
+          : undefined,
+    });
+    const resident1 = await pool.acquire('resident1', 'L1:user:one');
+    const resident2 = await pool.acquire('resident2', 'L1:user:two');
+    const home = await pool.acquire('home', 'L1:user:home');
+    const page = pool.acquire('page', 'L1:user:page', { priority: 'foreground' });
+    await tick(500);
+    expect(suspend).not.toHaveBeenCalled();
+    idle = true;
+    await tick(500);
+    expect(suspend).toHaveBeenCalledOnce();
+    expect(pool.diagnostics()).toMatchObject({ active: 2, waiting: 1, expired: 0 });
+    expect(pool.diagnostics().slots.map((slot) => slot.phase)).toEqual([
+      'ready',
+      'ready',
+      'closing',
+    ]);
+    closed();
+    const lease = await page;
+    expect(lease.slot.id).not.toBe(home.slot.id);
+    expect(pool.diagnostics()).toMatchObject({ active: 3, waiting: 0, expired: 0 });
+    for (const owned of [resident1, resident2, lease]) owned.release();
+  });
+
+  it('does not displace a busy co-tenant or reclaim for a background request', async () => {
+    const suspend = vi.fn(async () => false);
+    const pool = setup(
+      { canSuspend: ({ pluginId }) => pluginId !== 'busy', suspend },
+      { maxSlots: 1, waitMs: 1000 }
+    );
+    const idle = await pool.acquire('idle', domain);
+    const busy = await pool.acquire('busy', domain);
+    const waiting = expect(
+      pool.acquire('page', 'L1:other', { priority: 'foreground' })
+    ).rejects.toMatchObject({ reason: 'wait-timeout' });
+    await tick(1000);
+    await waiting;
+    busy.release();
+    const bg = expect(pool.acquire('refresh', 'L1:other')).rejects.toMatchObject({
+      reason: 'wait-timeout',
+    });
+    await tick(1000);
+    await bg;
+    expect(suspend).not.toHaveBeenCalled();
+    idle.release();
+  });
+
+  it('withdraws pressure if the waiting request is cancelled during a suspension check', async () => {
+    const abort = new AbortController();
+    let commit!: () => boolean;
+    let finish!: (result: boolean) => void;
+    const pool = setup(
+      {
+        canSuspend: () => true,
+        suspend: (_context, current) =>
+          new Promise<boolean>((resolve) => {
+            commit = current;
+            finish = resolve;
+          }),
+      },
+      { maxSlots: 1 }
+    );
+    const home = await pool.acquire('home', domain);
+    const waiting = expect(
+      pool.acquire('page', 'L1:other', {
+        priority: 'foreground',
+        signal: abort.signal,
+      })
+    ).rejects.toMatchObject({ code: 'STALE_CONTEXT' });
+    await tick(500);
+    expect(commit()).toBe(true);
+    abort.abort();
+    await waiting;
+    expect(commit()).toBe(false);
+    finish(false);
+    await tick(500);
+    expect(pool.diagnostics()).toMatchObject({ active: 1, waiting: 0, cancelled: 1 });
+    home.release();
+  });
+
   it('prioritizes interactions with aging and bounds per-plugin queue, cancellation and waiting', async () => {
     const pool = setup({}, { maxSlots: 1, capacity: 1, agingMs: 10, perPluginQueueLimit: 1 });
     const a = await pool.acquire('a', domain);

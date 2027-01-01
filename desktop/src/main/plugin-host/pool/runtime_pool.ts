@@ -81,6 +81,8 @@ export class RuntimePool {
   private generation = 0;
   private disposed = false;
   private draining = false;
+  private reclaimTimer?: unknown;
+  private reclaiming = false;
   private healthTimer?: unknown;
   private readonly counters = {
     acquired: 0,
@@ -155,6 +157,7 @@ export class RuntimePool {
             clock.clearTimeout(timer);
             signal?.removeEventListener('abort', abort);
             this.waiting.delete(item);
+            if (!this.waiting.size) this.cancelReclaim();
           },
         };
         const abort = () => {
@@ -202,7 +205,7 @@ export class RuntimePool {
     return hosts.sort((a, b) => score(a) - score(b));
   }
 
-  private drain() {
+  private drain(checkIdle = false) {
     if (this.draining || this.disposed) return;
     this.draining = true;
     try {
@@ -269,6 +272,12 @@ export class RuntimePool {
                 ![...this.waiting].some((other) => other.domain === host.domain)
             );
             if (empty) void this.close(empty);
+            else if (item.priority === 'foreground' && this.hooks.suspend && !this.reclaiming) {
+              if (checkIdle) {
+                checkIdle = false;
+                this.reclaimIdle(item, all);
+              } else this.scheduleReclaim();
+            }
           }
           continue;
         }
@@ -277,6 +286,67 @@ export class RuntimePool {
     } finally {
       this.draining = false;
     }
+  }
+
+  private cancelReclaim() {
+    if (this.reclaimTimer === undefined) return;
+    this.config.clock.clearTimeout(this.reclaimTimer);
+    this.reclaimTimer = undefined;
+  }
+
+  // Navigation can queue a new page just before the old surface releases its lease.
+  // Only recheck while a foreground request is actually blocked on capacity.
+  private scheduleReclaim() {
+    if (this.reclaimTimer !== undefined || this.disposed) return;
+    this.reclaimTimer = this.config.clock.setTimeout(() => {
+      this.reclaimTimer = undefined;
+      this.drain(true);
+    }, 200);
+  }
+
+  private reclaimIdle(item: Request, slots: Slot[]) {
+    const idle = (binding: Binding) =>
+      binding.refs === 1 &&
+      !binding.restore &&
+      (binding.health === 'healthy' || binding.health === 'idle') &&
+      this.hooks.canSuspend?.(binding.info) === true;
+    // A foreign slot helps only if every occupant can sleep. Never evict an idle
+    // neighbour of a protected worker just to leave the requester still blocked.
+    const eligible = (slot: Slot) =>
+      slot.phase === 'ready' &&
+      !slot.reserved &&
+      slot.contexts.size > 0 &&
+      (slot.domain === item.domain ||
+        (![...this.waiting].some((other) => other.domain === slot.domain) &&
+          [...slot.contexts].every(idle)));
+    for (const slot of slots.sort((a, b) => size(a) - size(b))) {
+      if (!eligible(slot)) continue;
+      const binding = [...slot.contexts].find(idle);
+      if (!binding) continue;
+      const { info } = binding;
+      const current = () =>
+        this.waiting.has(item) &&
+        authorized(item.options.isCurrent) &&
+        this.active.get(info.pluginId) === binding &&
+        this.slots.size === this.config.maxSlots &&
+        ![...this.slots.values()].some(
+          (other) =>
+            other.phase === 'closing' ||
+            !size(other) ||
+            (other.domain === item.domain && size(other) < this.config.capacity)
+        ) &&
+        eligible(slot) &&
+        idle(binding);
+      this.reclaiming = true;
+      void this.hooks.suspend!(info, current)
+        .catch(() => false)
+        .finally(() => {
+          this.reclaiming = false;
+          this.drain();
+        });
+      return;
+    }
+    this.scheduleReclaim();
   }
 
   private bind(
@@ -855,6 +925,7 @@ export class RuntimePool {
 
   async dispose() {
     this.disposed = true;
+    this.cancelReclaim();
     for (const fence of this.fences.values()) fence.abort();
     for (const item of this.waiting) this.reject(item, stale());
     const cleanup = [...this.active.values()].map((binding) =>

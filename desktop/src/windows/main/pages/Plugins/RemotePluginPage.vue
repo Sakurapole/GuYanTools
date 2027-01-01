@@ -8,9 +8,11 @@ import {
   type ConnectionState,
 } from '../../widgets/home/remote_widget_session';
 import { useConfirmDialog } from '../../composables/useConfirmDialog';
+import UiButton from '../../components/ui/UiButton.vue';
 import {
   notifyPluginSurfaceError,
   surfaceError,
+  SURFACE_GUIDANCE,
   type SurfaceIssue,
   type PageHostApi,
 } from './plugin_surface';
@@ -134,6 +136,17 @@ function focusWindow() {
   focused = true;
   sync();
 }
+function retryPage() {
+  if (status.value !== 'error' || issue !== 'busy') return;
+  session?.dispose();
+  session = undefined;
+  mountError = undefined;
+  issue = 'failed';
+  surfaceErrorNotified = false;
+  connection.value = 'connected';
+  status.value = 'loading';
+  sync();
+}
 function blurWindow() {
   focused = false;
   sync();
@@ -212,7 +225,13 @@ onBeforeUnmount(() => {
     >
       {{ notices[connection] }}
     </div>
-    <div v-if="status === 'error'" class="remote-plugin-page__surface-failed" role="status" />
+    <div v-if="status === 'error'" class="remote-plugin-page__surface-failed" role="status">
+      <div v-if="issue === 'busy'" class="remote-plugin-page__retry">
+        <strong>{{ SURFACE_GUIDANCE.busy[0] }}</strong>
+        <span>{{ SURFACE_GUIDANCE.busy[1] }}</span>
+        <UiButton variant="primary" @click="retryPage">重试</UiButton>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -235,6 +254,18 @@ onBeforeUnmount(() => {
     padding: 6px 10px;
     background: var(--ui-surface-panel);
     pointer-events: none;
+  }
+}
+.remote-plugin-page__retry {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 20px;
+  text-align: center;
+
+  strong {
+    color: var(--ui-text-primary);
+    font-size: 16px;
   }
 }
 .remote-plugin-page__surface {

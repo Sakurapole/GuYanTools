@@ -210,6 +210,9 @@ export class PluginHost {
       signal.throwIfAborted();
       if (event === 'onStartup' || event.startsWith('onEvent:'))
         await this.runtimeRouter.startWorker(resolved, signal, 'background');
+      // The page's 15s first-frame deadline includes both pool waiting and worker startup.
+      else if (event.startsWith('onPage:'))
+        await this.runtimeRouter.startWorker(resolved, signal, 'foreground', 5_000);
       else await this.runtimeRouter.startWorker(resolved, signal);
     },
     stop: async (id) => {
@@ -671,6 +674,7 @@ export class PluginHost {
       memoryPressure: this.pressure,
       onLost: (id) => this.activation.markStopped(id),
       onInterrupted: (runtimeId) => this.remoteWidgets.interruptRuntime(runtimeId),
+      suspendIdle: (id, current) => this.activation.suspend(id, current),
       onRecovered: (id) => {
         this.activation.markRecovered(id);
         this.remoteWidgets.recoverPlugin(id);

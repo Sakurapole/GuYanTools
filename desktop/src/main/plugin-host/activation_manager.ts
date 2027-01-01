@@ -335,7 +335,7 @@ export class PluginActivationManager {
     }
   }
 
-  async suspend(pluginId: string): Promise<boolean> {
+  async suspend(pluginId: string, stillNeeded?: () => boolean): Promise<boolean> {
     const entry = this.entries.get(pluginId);
     if (!entry || entry.closing || entry.leases.size || entry.state !== 'running') return false;
     const revision = entry.revision;
@@ -346,6 +346,7 @@ export class PluginActivationManager {
       guards.push('resident');
     if (await this.hooks.hasActivePlayback?.(pluginId)) guards.push('media');
     if (entry.revision !== revision || entry.state !== 'running' || entry.closing) return false;
+    if (stillNeeded && !stillNeeded()) return false;
     if (guards.length) {
       this.refresh(pluginId);
       entry.guards = guards;

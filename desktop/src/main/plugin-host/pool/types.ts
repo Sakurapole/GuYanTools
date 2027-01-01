@@ -58,6 +58,10 @@ export interface PoolHooks {
   /** Probe an active binding only. Report overload only for attributable worker costs. */
   workerHealth?(context: PoolContext, signal: AbortSignal): MaybeAsync<WorkerHealth>;
   throttle?(context: PoolContext): void;
+  /** The activation manager owns suspension and releases its lease on success.
+   * Recheck demand and the exact binding immediately before committing the stop. */
+  canSuspend?(context: PoolContext): boolean;
+  suspend?(context: PoolContext, current: () => boolean): Promise<boolean>;
   /** Synchronously fence identity and routes, then clean up leases, ports, tasks and media. */
   onFailure?(event: PoolFailure): MaybeAsync<void>;
   /** Must positively reauthorize this exact installation/workspace and confirm live demand. */

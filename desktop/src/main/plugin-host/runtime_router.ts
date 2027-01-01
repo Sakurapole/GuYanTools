@@ -12,7 +12,7 @@ import { prepareWorker } from './execution/admission';
 import { requireRestrictedChannel } from './execution/worker_consent';
 import { BrokerSlot, type WorkerConnection, type RouteWorker } from './pool/broker';
 import { RuntimePool } from './pool/runtime_pool';
-import type { PoolLease, PoolFailure } from './pool/types';
+import type { PoolContext, PoolLease, PoolFailure } from './pool/types';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -106,6 +106,7 @@ interface RuntimeHostPolicy extends RuntimePolicy {
   onRecovered(pluginId: string): void;
   onInterrupted(runtimeId: number): void;
   mayMigrate(pluginId: string): boolean;
+  suspendIdle(pluginId: string, current: () => boolean): Promise<boolean>;
 }
 export class PluginRuntimeRouter {
   private executions?: ExecutionRegistry;
@@ -171,6 +172,8 @@ export class PluginRuntimeRouter {
         return slot.open(signal);
       },
       close: (slot) => (slot as BrokerSlot).close(),
+      canSuspend: (context) => this.canYieldWorker(context),
+      suspend: ({ pluginId }, current) => this.policy!.suspendIdle(pluginId, current),
       load: (slot) => (slot as BrokerSlot).sample(),
       health: (slot) => (slot as BrokerSlot).live,
       workerHealth: async ({ pluginId }, signal) => {
@@ -227,13 +230,17 @@ export class PluginRuntimeRouter {
       return false;
     return this.pool.manualRetry(pluginId, version);
   }
-  async memoryPressure() {
-    await this.pool?.rebalance(
-      ({ pluginId }) =>
-        this.pooled.get(pluginId)?.endpoint.busy === false &&
-        this.policy?.mayMigrate(pluginId) === true &&
-        !Array.from(this.pendingCommands.values()).some((v) => v.pluginId === pluginId)
+  private canYieldWorker({ pluginId, generation }: PoolContext) {
+    const binding = this.pooled.get(pluginId);
+    return (
+      binding?.lease.generation === generation &&
+      !binding.endpoint.busy &&
+      this.policy?.mayMigrate(pluginId) === true &&
+      !Array.from(this.pendingCommands.values()).some((v) => v.pluginId === pluginId)
     );
+  }
+  async memoryPressure() {
+    await this.pool?.rebalance((context) => this.canYieldWorker(context));
     await this.pool?.memoryPressure();
   }
   private failed(event: PoolFailure) {
@@ -266,7 +273,8 @@ export class PluginRuntimeRouter {
   private async startPooled(
     record: InstalledPluginRecord,
     signal?: AbortSignal,
-    priority: 'foreground' | 'background' = 'foreground'
+    priority: 'foreground' | 'background' = 'foreground',
+    queueWaitMs?: number
   ) {
     if (!this.executions || !this.policy || !this.workerDispatch) throw stale();
     const { id } = record.manifest;
@@ -292,6 +300,7 @@ export class PluginRuntimeRouter {
         version,
         signal,
         priority,
+        timeoutMs: queueWaitMs,
         isCurrent,
       });
       try {
@@ -646,7 +655,8 @@ export class PluginRuntimeRouter {
   async startWorker(
     record: InstalledPluginRecord,
     signal?: AbortSignal,
-    priority: 'foreground' | 'background' = 'foreground'
+    priority: 'foreground' | 'background' = 'foreground',
+    queueWaitMs?: number
   ) {
     if (!['worker', 'hybrid'].includes(record.manifest.runtime)) return;
     const entryPath = record.resolvedEntryPaths.worker;
@@ -654,7 +664,7 @@ export class PluginRuntimeRouter {
     await this.stopWorker(record.manifest.id);
 
     if (resolveWorkerRuntimeKind(record) === 'pooled')
-      return this.startPooled(record, signal, priority);
+      return this.startPooled(record, signal, priority, queueWaitMs);
     this.assertLegacyTransport();
 
     const view = new WebContentsView({

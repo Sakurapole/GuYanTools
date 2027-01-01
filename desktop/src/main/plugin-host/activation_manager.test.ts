@@ -163,6 +163,27 @@ describe('PluginActivationManager', () => {
     expect(stop).toHaveBeenCalledOnce();
     await manager.dispose();
   });
+  it('rechecks the pool request after async guards and preserves the original idle timer', async () => {
+    const gate = deferred();
+    const { manager, stop } = setup({
+      hasRunningJobs: async () => {
+        await gate.promise;
+        return false;
+      },
+    });
+    await manager.wake(id, trigger);
+    const deadline = manager.snapshot(id)?.idleDeadline;
+    let needed = true;
+    const suspension = manager.suspend(id, () => needed);
+    needed = false;
+    gate.resolve();
+    expect(await suspension).toBe(false);
+    expect(stop).not.toHaveBeenCalled();
+    expect(manager.snapshot(id)?.idleDeadline).toBe(deadline);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(stop).toHaveBeenCalledOnce();
+    await manager.dispose();
+  });
   it('prevents sleep after activity during asynchronous job checks', async () => {
     const gate = deferred();
     const { manager, stop } = setup({
