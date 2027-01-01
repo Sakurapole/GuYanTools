@@ -296,6 +296,7 @@ pnpm run publish -- --dry-run
 
 ## 13. 示例与复测
 
+- [链接解析下载器](LINK_DOWNLOADER.md) 演示了 Windows 下的 Remote UI、浏览器链接命令和 `nativeCore` 如何共享一个下载会话。[构建与上游更新](../../../examples/link-downloader/README.md) 包括锁定版本、候选包验证和本地 ZIP 安装。
 - [Hello Plugin](../../../examples/hello-plugin/README.md)：`page:main` 与两张声明式卡片复用命令和私有存储。离线测试覆盖工作区摘要、网络失败后重试及卸载；桌面示例源码浏览不等于真实页面预览已验收。
 - [音乐内置化](../music/README.md)：宿主负责播放器、队列、音频分析和视觉器，网易云通过音源插件接入。
 - [任务面板](../../../examples/remote-dashboard/guyantools.plugin.json)：检查清单是否仍使用 `browser` 和 HTML Worker。旧版只作协议参考，不是 pooled 准入示例。

@@ -1,0 +1,30 @@
+{
+  "name": "guyantools-link-downloader",
+  "version": "0.1.0",
+  "private": true,
+  "license": "GPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "tools:prepare": "python -X utf8 scripts/setup.py",
+    "upstream:update": "node scripts/update.mjs",
+    "upstream:check": "python -X utf8 scripts/upstream.py check",
+    "upstream:sync": "python -X utf8 scripts/upstream.py sync",
+    "upstream:prepare": "python -X utf8 scripts/upstream.py prepare",
+    "build": "node scripts/build.mjs build",
+    "validate": "node scripts/build.mjs validate",
+    "pack": "node scripts/build.mjs pack",
+    "typecheck": "vue-tsc --noEmit",
+    "test": "node --test tests/*.test.mjs && python -X utf8 -m unittest discover -s tests && cargo test --locked --manifest-path native/Cargo.toml",
+    "test:engine": "python -X utf8 scripts/engine.py test",
+    "test:package": "node tests/package-smoke.mjs"
+  },
+  "dependencies": {
+    "vue": "^3.5.13"
+  },
+  "devDependencies": {
+    "@guyantools/plugin-cli": "workspace:*",
+    "@guyantools/plugin-sdk": "workspace:*",
+    "typescript": "^5.8.3",
+    "vue-tsc": "^2.2.10"
+  }
+}

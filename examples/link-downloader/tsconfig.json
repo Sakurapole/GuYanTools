@@ -1,0 +1,12 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "moduleDetection": "force",
+    "module": "ESNext",
+    "target": "ES2022",
+    "moduleResolution": "Bundler",
+    "skipLibCheck": true,
+    "types": ["@guyantools/plugin-sdk", "vite/client"]
+  },
+  "include": ["src/**/*.ts", "src/**/*.vue"]
+}

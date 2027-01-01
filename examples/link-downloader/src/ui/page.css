@@ -1,0 +1,259 @@
+.ld-page {
+  --ld-ink: var(--ui-text-primary, var(--gt-color-text, #202b39));
+  --ld-muted: var(--ui-text-muted, var(--gt-color-text-muted, #576779));
+  --ld-accent: var(--gt-color-primary, #1266b8);
+  --ld-line: var(--gt-color-border, color-mix(in srgb, var(--ld-ink) 14%, transparent));
+  --ld-ok: color-mix(in srgb, var(--gt-color-success, #14816e) 65%, var(--ld-ink));
+  --ld-danger: color-mix(in srgb, var(--gt-color-danger, #b64231) 62%, var(--ld-ink));
+  height: 100%;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  container-type: inline-size;
+  color: var(--ld-ink);
+  background: var(--background-color, var(--gt-color-background, transparent));
+  font: 14px/1.5 var(--ui-font-family, var(--gt-font-family, 'Microsoft YaHei UI', sans-serif));
+}
+.ld-scroll {
+  display: block;
+  height: 100%;
+  width: 100%;
+}
+.ld-content {
+  box-sizing: border-box;
+  margin: 0 auto;
+  max-width: 1180px;
+  padding: clamp(14px, 3vw, 32px);
+}
+.ld-line {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.ld-header,
+.ld-between {
+  justify-content: space-between;
+}
+.ld-header {
+  margin-bottom: 22px;
+  gap: 12px;
+}
+.ld-header h1 {
+  font-size: 21px;
+  line-height: 1.3;
+  margin: 0;
+  font-weight: 650;
+}
+.ld-mark,
+.ld-kind {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  flex-shrink: 0;
+}
+.ld-mark {
+  width: 34px;
+  height: 34px;
+  background: var(--ld-accent);
+  color: var(--gt-color-on-primary, white);
+  border-radius: 12px 12px 12px 4px;
+  margin-right: 3px;
+}
+.ld-glyph {
+  display: inline-block;
+  vertical-align: -0.2em;
+  flex-shrink: 0;
+}
+.ld-mark .ld-glyph {
+  width: 22px;
+  height: 22px;
+}
+.ld-tools,
+.ld-controls {
+  gap: 4px;
+}
+.ld-tools .ld-glyph,
+.ld-footer .ld-glyph,
+.ld-controls .ld-glyph {
+  margin-right: 4px;
+}
+.ld-controls gt-icon-button .ld-glyph {
+  margin: 0;
+}
+.ld-compose {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ld-compose gt-textarea {
+  display: block;
+  width: 100%;
+}
+.ld-compose-actions {
+  gap: 8px;
+}
+.ld-compose-actions .ld-controls {
+  margin-left: auto;
+}
+.ld-feedback,
+.ld-warning {
+  margin: 12px 0;
+  font-size: 13px;
+  color: var(--ld-accent);
+}
+.ld-warning {
+  color: var(--ld-danger);
+}
+.ld-toolbar {
+  margin-top: 26px;
+  border-bottom: 1px solid var(--ld-line);
+  padding-bottom: 8px;
+  min-height: 36px;
+}
+.ld-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+  padding: clamp(28px, 7vh, 68px) 12px;
+}
+.ld-empty .ld-glyph {
+  width: 36px;
+  height: 36px;
+  margin-bottom: 5px;
+  color: var(--ld-accent);
+  stroke-width: 1.4;
+}
+.ld-empty p {
+  max-width: 34em;
+  text-wrap: balance;
+  margin: 0 0 6px;
+  font-size: 13px;
+  color: var(--ld-muted);
+}
+.ld-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--ld-line);
+}
+.ld-summary {
+  flex: 1 1 260px;
+  flex-wrap: nowrap;
+  gap: 13px;
+}
+.ld-kind {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--ld-accent) 10%, transparent);
+  color: var(--ld-accent);
+}
+.ld-kind .ld-glyph {
+  width: 21px;
+  height: 21px;
+}
+.ld-info {
+  flex: 1;
+  min-width: 0;
+}
+.ld-info strong {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  font-weight: 580;
+}
+.ld-meta {
+  gap: 4px 12px;
+  margin-top: 4px;
+  color: var(--ld-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.ld-meta span {
+  overflow-wrap: anywhere;
+}
+.ld-state {
+  color: color-mix(in srgb, var(--ld-accent) 50%, var(--ld-ink));
+}
+.ld-done,
+.ld-exists,
+.ld-ok {
+  color: var(--ld-ok);
+}
+.ld-failed,
+.ld-error,
+.ld-password {
+  color: var(--ld-danger);
+}
+.ld-track {
+  height: 4px;
+  background: var(--ld-line);
+  margin-top: 8px;
+  border-radius: 4px;
+  overflow: hidden;
+}
+.ld-track div {
+  height: 100%;
+  background: var(--ld-ok);
+  transition: width var(--gt-motion-normal, 180ms) ease;
+}
+.ld-quality {
+  width: clamp(165px, 22vw, 270px);
+  max-width: 100%;
+  margin-right: 4px;
+}
+.ld-pagination {
+  justify-content: center;
+  margin-top: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.ld-footer {
+  color: var(--ld-muted);
+  padding-top: 16px;
+  padding-right: 56px;
+  margin-top: 4px;
+}
+.ld-footer gt-button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.ld-footer small {
+  font-size: 12px;
+}
+@container (max-width: 640px) {
+  .ld-content {
+    padding: 14px;
+  }
+  .ld-header {
+    margin-bottom: 16px;
+  }
+  .ld-toolbar {
+    margin-top: 16px;
+  }
+  .ld-summary {
+    flex-basis: 100%;
+  }
+  .ld-row .ld-controls {
+    width: 100%;
+  }
+  .ld-quality {
+    flex: 1 1 140px;
+    min-width: 0;
+  }
+  .ld-footer {
+    gap: 6px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ld-track div {
+    transition: none;
+  }
+}

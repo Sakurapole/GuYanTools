@@ -1,0 +1,13 @@
+{
+  "repository": "https://github.com/MoyerZhang-Claude/link-downloader",
+  "commit": "2921d420e8d1e75b8f260bf6c7021f2bb6f5cb88",
+  "version": "2.9.9.1",
+  "panTree": "a2b80b0333597558f560fde9a76572f9ecc952d4",
+  "windows": {
+    "tag": "v2.9.9.1",
+    "commit": "2921d420e8d1e75b8f260bf6c7021f2bb6f5cb88",
+    "panTree": "a2b80b0333597558f560fde9a76572f9ecc952d4",
+    "file": "LinkDownloader-2.9.9.1-windows.zip",
+    "sha256": "0727c5cf61e8a3e916d04b1d3ee10a3422aebd22ab1bbefacf7ea7a84a5bc1d9"
+  }
+}

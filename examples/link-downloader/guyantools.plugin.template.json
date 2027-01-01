@@ -1,0 +1,72 @@
+{
+  "schemaVersion": "1.1",
+  "id": "guyantools.link-downloader",
+  "name": "guyantools-link-downloader",
+  "displayName": "链接解析下载器",
+  "version": "0.1.0",
+  "description": "批量解析分享链接，选择画质和格式，下载视频、图集、小说、网盘、BT 和 Telegram 资源。",
+  "pluginApiVersion": "1.0.0",
+  "uiApiVersion": "1.0.0",
+  "hostVersionRange": ">=1.2.0",
+  "trustLevel": "sandboxed",
+  "runtime": "worker",
+  "workerRuntime": "pooled",
+  "executionApiVersion": 1,
+  "ui": { "theme": "guyantools", "components": "@guyantools/plugin-ui" },
+  "entry": { "worker": "dist/worker.js" },
+  "permissions": [
+    "ui.contribute",
+    "commands.execute",
+    "navigation.open",
+    "browser.link.read",
+    "system.dialog",
+    "files.write",
+    "native.execute",
+    "network.unrestricted"
+  ],
+  "capabilities": [],
+  "nativeCore": {
+    "engine": "native-process",
+    "protocolVersion": 1,
+    "methods": [
+      "link.state",
+      "link.submit",
+      "link.open",
+      "link.result",
+      "link.task",
+      "link.directory"
+    ]
+  },
+  "contributes": {
+    "pages": [
+      {
+        "id": "main",
+        "title": "链接解析下载器",
+        "routePath": "/plugins/runtime/guyantools.link-downloader/main",
+        "openMode": "main"
+      }
+    ],
+    "commands": [
+      {
+        "id": "guyantools.link-downloader.open",
+        "title": "打开链接解析下载器",
+        "visibility": "public"
+      },
+      {
+        "id": "guyantools.link-downloader.browser",
+        "title": "解析浏览器链接",
+        "visibility": "browser"
+      }
+    ],
+    "browser": [
+      {
+        "id": "parse.link",
+        "title": "用链接解析下载器解析",
+        "trigger": "contextMenu.link",
+        "mode": "action",
+        "commandId": "guyantools.link-downloader.browser",
+        "fields": ["linkUrl"]
+      }
+    ]
+  }
+}
