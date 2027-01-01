@@ -220,8 +220,8 @@ export component Advanced inherits VerticalLayout {
     spacing: 4px;
     Section { text: "Windows 桌面"; }
     ToggleRow {
-        label: "双击桌面空白处显隐组件"; disabled: Desk.offline || Desk.read-only;
-        hint: "隐藏收纳盒和卡片时，恢复 Windows 原来的图标显示设置";
+        label: "双击桌面空白处隐藏组件和图标"; disabled: Desk.offline || Desk.read-only;
+        hint: "同时隐藏收纳盒、卡片和系统桌面图标，再次双击恢复";
         checked: Desk.prefs.double-click; clicked => { Desk.action("double-click"); }
     }
     ToggleRow {

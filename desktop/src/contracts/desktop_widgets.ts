@@ -3,6 +3,12 @@ import type { InstalledPluginRecord } from './plugin_host';
 
 export const BUILTIN_DESKTOP_WIDGETS_PLUGIN_ID = 'guyantools.desktop-widgets';
 
+/** Internal runtime.desktop.visibility event. Older engines only send showing. */
+export interface DesktopVisibilityEvent {
+  showing: boolean;
+  blankDesktop?: boolean;
+}
+
 export function isBuiltinDesktop(record: InstalledPluginRecord) {
   return (
     record.installSource.type === 'builtin' &&

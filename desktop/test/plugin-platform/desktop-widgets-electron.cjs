@@ -321,6 +321,20 @@ async function check() {
       key
     );
   };
+  await appearance('settings');
+  await showText('双击桌面空白处隐藏组件和图标');
+  await showText('系统桌面图标，再次双击恢复');
+  // Verify the shipped control without enabling gestures on the user's desktop.
+  const gesture = await run(() => {
+    const row = [...document.querySelectorAll('.desktop-config .dw-row')].find((element) =>
+      element.innerText.includes('双击桌面空白处隐藏组件和图标')
+    );
+    row?.scrollIntoView({ block: 'center' });
+    const control = row?.querySelector('gt-switch');
+    return !!control && !control.disabled && control.getBoundingClientRect().width > 0;
+  });
+  assert(gesture, 'The desktop gesture switch should be available');
+  await capture('double-click');
   await appearance('appearance');
   await showText('自定义背景色');
   const colorValue = () => run(() => document.querySelector('.dw-custom-color gt-input')?.value);

@@ -146,6 +146,25 @@ it('provides a standalone internal page and never starts a stopped desktop just 
   expect(f.control).toHaveBeenCalledWith({ op: 'read', start: true });
   expect(f.wrapper.text()).toContain('下一张');
 });
+it('explains that a desktop double click includes system icons and keeps the existing setting', async () => {
+  const f = setup();
+  await flushPromises();
+  f.wrapper.getComponent(UiTabs).vm.$emit('update:modelValue', 'settings');
+  await flushPromises();
+  const toggle = f.wrapper
+    .findAllComponents(UiSwitch)
+    .find((s) => s.attributes('aria-label') === '双击桌面空白处隐藏组件和图标')!;
+  expect(f.wrapper.text()).toContain('系统桌面图标，再次双击恢复');
+  expect(toggle.props('modelValue')).toBe(false);
+  toggle.vm.$emit('update:modelValue', true);
+  await flushPromises();
+  expect(f.control).toHaveBeenCalledWith({
+    op: 'apply',
+    generation: 2,
+    revision: 3,
+    action: { key: 'double-click' },
+  });
+});
 it('dispatches the selected card identity, drops late events and cancels the pending wait on unmount', async () => {
   const f = setup();
   await flushPromises();

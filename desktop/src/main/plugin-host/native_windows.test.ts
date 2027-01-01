@@ -447,6 +447,85 @@ describe.runIf(process.env.GUYANTOOLS_TEST_NATIVE_WINDOWS === '1' && process.pla
       }
     }, 30000);
 
+    it('blanks and restores a standalone native desktop component without a Web window', async () => {
+      const { PluginHost, BUILTIN_DESKTOP_WIDGETS_PLUGIN_ID: engine } = await import('./index');
+      const host = new PluginHost();
+      const id = 'guyantools.desktop-lyrics';
+      const storage = new Map<string, unknown>();
+      vi.spyOn(host['nativeServices'], 'request').mockImplementation(
+        async (_, __, channel, data) => {
+          if (!channel.startsWith('storage.')) return null;
+          const { key, value } = data as { key: string; value: unknown };
+          if (channel === 'storage.get') return storage.get(key) ?? null;
+          if (channel === 'storage.set') storage.set(key, value);
+          if (channel === 'storage.delete') storage.delete(key);
+          return null;
+        }
+      );
+      host.bindMainWindow({
+        webContents: { id: 123, send: vi.fn(), isDestroyed: () => false },
+      } as unknown as BrowserWindow);
+      // Send the same notification as a blank-area gesture, without touching
+      // the user's actual Explorer icon visibility or injecting global input.
+      const blank = (hidden: boolean) =>
+        host['nativeRuntimes'].notifyEvent(engine, {
+          version: 1,
+          type: 'event',
+          channel: 'runtime.desktop.visibility',
+          payload: { showing: !hidden, blankDesktop: hidden },
+        });
+      try {
+        await host['registerBuiltinDesktopWidgets']();
+        await host.enablePlugin(engine);
+        await host.desktopControl(123, { op: 'read', start: true });
+        await install(host, id);
+        await host.enablePlugin(id);
+        await host.openNativeWindow(id);
+        const runtime = () => host.listNativeRuntimes().find((item) => item.pluginId === id);
+        const pid = runtime()?.pid;
+        expect(pid).toBeGreaterThan(0);
+        const visible = (shown: boolean) =>
+          vi.waitFor(async () => {
+            expect(runtime()?.pid).toBe(pid);
+            expect(runtime()?.state).toBe(shown ? 'visible' : 'hidden');
+            expect(await desktopTitles(pid, 'lyrics')).toEqual(shown ? ['桌面歌词 · GuYanTools'] : []);
+          }, { timeout: 6000, interval: 100 });
+        await visible(true);
+        const web = vi.spyOn(host.desktopWindows, 'setShowing');
+        const events = vi.spyOn(host['nativeRuntimes'], 'notifyEvent');
+        for (const show of [false, true]) {
+          await host.executePluginCommand(engine, engine + '.toggle');
+          await vi.waitFor(() => expect(web).toHaveBeenLastCalledWith(show));
+          expect(events).toHaveBeenCalledWith(
+            engine,
+            expect.objectContaining({
+              channel: 'runtime.desktop.visibility',
+              payload: { showing: show, blankDesktop: false },
+            })
+          );
+          await visible(true);
+        }
+        await blank(true);
+        await visible(false);
+        await blank(false);
+        await visible(true);
+        await host.controlNativeWindow(123, id, 'hide');
+        await visible(false);
+        await blank(true);
+        await blank(false);
+        await visible(false);
+        await host.controlNativeWindow(123, id, 'show');
+        await visible(true);
+        await blank(true);
+        await visible(false);
+        await host.stopNativeRuntime(engine);
+        await visible(true);
+        expect(storage.has('desktop-icons-session.v1')).toBe(false);
+      } finally {
+        await host.dispose();
+      }
+    }, 40000);
+
     it('authenticates desktop configuration and shares state with native controls in one process', async () => {
       const { PluginHost } = await import('./index');
       const host = new PluginHost();

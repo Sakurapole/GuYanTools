@@ -1,5 +1,7 @@
 mod appearance;
 mod box_gestures;
+#[cfg(windows)]
+mod desktop_visibility;
 mod interactions;
 mod motion;
 mod viewport;
@@ -133,7 +135,7 @@ fn preview_is_offline_and_host_hidden_has_priority_over_animation() {
 }
 
 #[test]
-fn double_click_hides_only_the_plugin_windows_and_keeps_assignments() {
+fn double_click_restores_only_previously_visible_cards_and_keeps_assignments() {
     i_slint_backend_testing::init_no_event_loop();
     let mut c = Controller::new(GuyanApp::preview(), true).unwrap();
     c.layout.options.animations = false;

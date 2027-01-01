@@ -1,12 +1,28 @@
 use super::*;
 use crate::desktop_menu::Menu;
 
+/// Temporary double-click state. The worker owns the original Explorer setting.
+#[cfg(windows)]
+#[derive(Default)]
+pub(super) enum GestureIcons {
+    #[default]
+    Idle,
+    Hidden {
+        list: isize,
+    },
+    Resuming {
+        until: Instant,
+    },
+}
+
 #[derive(Default)]
 pub(super) struct Desktop {
     pub menu: Option<Menu>,
     pub pending_toggle: bool,
     pub unavailable: bool,
     pub(super) gesture: DesktopGesture,
+    #[cfg(windows)]
+    pub(super) gesture_icons: GestureIcons,
     #[cfg(windows)]
     pub(super) layer: Option<super::overlay::Overlay>,
     #[cfg(windows)]
@@ -32,6 +48,17 @@ pub(super) struct Desktop {
 }
 
 impl Controller {
+    pub(super) fn desktop_blanked(&self) -> bool {
+        #[cfg(windows)]
+        {
+            matches!(self.shell.gesture_icons, GestureIcons::Hidden { .. })
+        }
+        #[cfg(not(windows))]
+        {
+            false
+        }
+    }
+
     pub(super) fn shell_has_icons(&self) -> bool {
         #[cfg(windows)]
         {
@@ -48,6 +75,10 @@ impl Controller {
             return;
         }
         self.shell.gesture.reset(platform::left_button_down());
+        if !self.layout.options.double_click && self.desktop_blanked() {
+            // Don't leave a blank desktop without a gesture to get it back.
+            self.set_showing(true, false);
+        }
         if !self.layout.options.desktop_menu {
             self.shell.menu = None;
             if startup {
@@ -74,6 +105,7 @@ impl Controller {
         }
         self.bridge.changed();
         self.showing = show;
+        let now = Instant::now();
         self.shell
             .gesture
             .reset(!from_desktop && platform::left_button_down());
@@ -84,24 +116,45 @@ impl Controller {
             self.images.drop_desktop_assets();
             #[cfg(windows)]
             {
+                self.shell.gesture_icons = if from_desktop && self.host_connected && !self.read_only
+                {
+                    GestureIcons::Hidden {
+                        list: crate::surface::desktop_list() as isize,
+                    }
+                } else {
+                    GestureIcons::Idle
+                };
                 self.shell.layer = None;
                 self.shell.layout = None;
                 self.shell.events = None;
                 self.shell.device = None;
-                self.sync_native_visibility(false, Instant::now());
+                self.sync_native_visibility(false, now);
                 self.shell.next_layout = None;
             }
         }
         if show {
-            self.next_scan = Instant::now();
+            self.next_scan = now;
+            #[cfg(windows)]
+            if self.desktop_blanked() {
+                if self.wants_desktop_layer() {
+                    // Do not reveal the ungrouped Explorer view between the
+                    // gesture and the replacement desktop's first frame.
+                    self.shell.gesture_icons = GestureIcons::Resuming {
+                        until: now + Duration::from_secs(2),
+                    };
+                } else {
+                    self.shell.gesture_icons = GestureIcons::Idle;
+                    self.sync_native_visibility(false, now);
+                }
+            }
         }
         self.panel.global::<Desk>().set_showing(show);
         if from_desktop {
             self.notice(
                 if show {
-                    "已显示桌面组件"
+                    "已恢复桌面组件和图标"
                 } else {
-                    "已隐藏桌面组件，再次双击空白处可恢复"
+                    "已隐藏桌面组件和图标，再次双击空白处可恢复"
                 },
                 false,
             );

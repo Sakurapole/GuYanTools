@@ -356,6 +356,7 @@ impl Controller {
         self.shell.gesture.reset(platform::left_button_down());
         #[cfg(windows)]
         {
+            self.shell.gesture_icons = desktop::GestureIcons::Idle;
             self.shell.layer = None;
             self.shell.layout = None;
             self.shell.events = None;

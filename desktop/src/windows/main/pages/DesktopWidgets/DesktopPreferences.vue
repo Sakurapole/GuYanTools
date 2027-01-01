@@ -42,7 +42,12 @@ const groups: { label: string; rows: [keyof DesktopOptions, DesktopKey, string, 
   {
     label: 'Windows 桌面',
     rows: [
-      ['doubleClick', 'double-click', '双击桌面空白处显示或隐藏组件'],
+      [
+        'doubleClick',
+        'double-click',
+        '双击桌面空白处隐藏组件和图标',
+        '同时隐藏收纳盒、卡片和系统桌面图标，再次双击恢复。',
+      ],
       ['desktopMenu', 'desktop-menu', '添加桌面右键菜单', '仅在组件运行期间生效。'],
       ['nativeMenu', 'native-menu', '使用原生组件菜单'],
     ],

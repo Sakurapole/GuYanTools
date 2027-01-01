@@ -13,7 +13,8 @@ const PAGE: usize = 96;
 #[derive(Default)]
 pub(super) struct PanelBridge {
     version: Cell<u32>,
-    web_showing: Option<bool>,
+    hidden: bool,
+    blank_desktop: bool,
     waiter: Option<(u32, Instant, CommandRequest)>,
 }
 
@@ -96,9 +97,6 @@ impl Controller {
                     .as_u64()
                     .is_some_and(crate::surface::anchor_web_card);
                 let showing = self.showing && !self.hidden;
-                if attached {
-                    self.bridge.web_showing = Some(showing);
-                }
                 request.respond(json!({"attached":attached,"showing":showing}));
                 continue;
             }
@@ -135,17 +133,22 @@ impl Controller {
             }
         }
         self.bridge.finish_wait(now, false);
-        let showing = self.showing && !self.hidden;
-        if self
-            .bridge
-            .web_showing
-            .is_some_and(|before| before != showing)
+        // A native desktop component can be running without any Web windows.
+        // Emit only on a change, retrying a full pipe on the next tick.
+        let hidden = self.hidden || !self.showing;
+        let blank = self.desktop_blanked();
+        if self.host_connected
+            && (hidden != self.bridge.hidden || blank != self.bridge.blank_desktop)
             && self
                 .app
-                .try_emit("runtime.desktop.visibility", json!({"showing": showing}))
+                .try_emit(
+                    "runtime.desktop.visibility",
+                    json!({"showing": !hidden, "blankDesktop": blank}),
+                )
                 .is_ok()
         {
-            self.bridge.web_showing = Some(showing);
+            self.bridge.hidden = hidden;
+            self.bridge.blank_desktop = blank;
         }
     }
 

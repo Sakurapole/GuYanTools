@@ -1,5 +1,6 @@
 //! Replacement desktop icons are driven by the Explorer view, including
 //! non-file Shell objects. Box membership is matched by full path.
+use super::desktop::GestureIcons;
 use super::*;
 use crate::{
     placement::Rect,
@@ -779,7 +780,7 @@ impl Controller {
             .collect()
     }
 
-    fn wants_desktop_layer(&self) -> bool {
+    pub(super) fn wants_desktop_layer(&self) -> bool {
         !self.preview
             && self.host_connected
             && !self.read_only
@@ -822,6 +823,7 @@ impl Controller {
                 self.refresh_desktop_layer()?;
             }
             Err(message) => {
+                self.shell.gesture_icons = GestureIcons::Idle;
                 self.shell.layer = None;
                 self.shell.layout = None;
                 self.images.drop_desktop_assets();
@@ -1005,14 +1007,17 @@ impl Controller {
     }
 
     pub(super) fn sync_native_visibility(&mut self, takeover: bool, now: Instant) {
-        if self.preview || self.shell.switching_native || takeover == self.shell.hiding_native {
+        // Releasing the rendered layer on a double click must not relinquish
+        // the worker's saved Explorer state. Normal hide and shutdown still do.
+        let hide = takeover || self.desktop_blanked();
+        if self.preview || self.shell.switching_native || hide == self.shell.hiding_native {
             return;
         }
         if self.shell.retry_native.is_some_and(|retry| now < retry) {
             return;
         }
         self.shell.switching_native = true;
-        self.send(Job::DesktopVisibility(!takeover));
+        self.send(Job::DesktopVisibility(!hide));
     }
 
     pub(super) fn desktop_visibility_received(
@@ -1033,7 +1038,7 @@ impl Controller {
             self.shell.hiding_native = !visible;
             self.shell.retry_native = None;
         }
-        if (self.hidden || !self.showing) && self.shell.hiding_native {
+        if self.hidden || !self.showing {
             self.sync_native_visibility(false, Instant::now());
         }
     }
@@ -1055,6 +1060,19 @@ impl Controller {
         {
             self.shell.events = None;
             self.shell.device = None;
+            if self.showing {
+                self.shell.gesture_icons = GestureIcons::Idle;
+            } else if check_screen && !self.shell.switching_native {
+                // Explorer can replace its list while the overlay and its
+                // event subscription are gone. Use the existing monitor tick.
+                if let GestureIcons::Hidden { list } = &mut self.shell.gesture_icons {
+                    let current = crate::surface::desktop_list() as isize;
+                    if current != 0 && *list != current {
+                        *list = current;
+                        self.shell.hiding_native = false;
+                    }
+                }
+            }
             if self.shell.competing.take() == Some(true) {
                 self.panel.global::<Desk>().set_external_desktop(false);
             }
@@ -1164,6 +1182,16 @@ impl Controller {
             } else if layer.ui.window().is_visible() {
                 layer.hide();
             }
+        }
+        if let GestureIcons::Resuming { until } = self.shell.gesture_icons {
+            if self.shell.layer.is_none()
+                && now < until
+                && self.wants_desktop_layer()
+                && !self.widgets.values().any(|w| w.unavailable)
+            {
+                return Ok(());
+            }
+            self.shell.gesture_icons = GestureIcons::Idle;
         }
         self.sync_native_visibility(takeover, now);
         Ok(())

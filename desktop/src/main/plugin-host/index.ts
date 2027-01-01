@@ -9,7 +9,7 @@ import {
 import type { PluginStateRetention } from '@/contracts/plugin_state_management';
 import { refreshExtensionWindows } from './extension_windows';
 import { PluginWindowManager } from './plugin_window_manager';
-import { isBuiltinDesktop } from '@/contracts/desktop_widgets';
+import { isBuiltinDesktop, type DesktopVisibilityEvent } from '@/contracts/desktop_widgets';
 import {
   BUILTIN_NATIVE_FEATURES,
   isBuiltinNativeFeature,
@@ -18,6 +18,7 @@ import {
 } from '@/contracts/builtin_native';
 import { invokePanel, panelRequest } from './desktop_control';
 import { DesktopWindows } from './desktop_windows';
+import { DesktopNativeWindows } from './desktop_native_windows';
 import { DesktopCards } from './desktop_cards';
 import { createWorkflowRuntime } from './workflow_runtime';
 import { MarketplaceManagementService } from './marketplace_management';
@@ -396,7 +397,9 @@ export class PluginHost {
   private readonly nativeRuntimes: NativeRuntimeManager = new NativeRuntimeManager({
     onRemoved: (id) => {
       this.nativeServices.disposePlugin(id);
+      this.desktopNativeWindows.forget(id);
       if (id === BUILTIN_DESKTOP_WIDGETS_PLUGIN_ID) {
+        this.desktopNativeWindows.setBlank(false);
         this.desktopCards.clear();
         this.desktopWindows.closeAll();
       }
@@ -718,6 +721,30 @@ export class PluginHost {
         },
       },
       request
+    );
+  }
+  private readonly desktopNativeWindows = new DesktopNativeWindows((runtime) =>
+    this.isDesktopComponentWindow(runtime)
+  );
+  private isDesktopComponentWindow(runtime: NativeRuntimeHandle) {
+    const id = runtime.pluginId;
+    const record = this.registry.get(id);
+    if (
+      !record?.manifest.nativeUi?.windows.length ||
+      this.nativeRuntimes.get(id) !== runtime ||
+      !this.activeNativePlugins.has(id) ||
+      this.suspendedCards.has(id) ||
+      this.startup.safeMode ||
+      !this.startup.allowed(record)
+    )
+      return false;
+    // Native Runtime v1 addresses a whole process. Do not hide an unrelated
+    // tool window, an overlay or a card provider that has no visible window.
+    const widgets = this.contributionAssembler.listDesktopWidgets([record]);
+    return record.manifest.nativeUi.windows.every(
+      (w) =>
+        w.role === 'desktop-widget' &&
+        widgets.some(({ contribution: c }) => c.render === 'native' && c.windowId === w.id)
     );
   }
   readonly desktopWindows = new DesktopWindows({
@@ -1095,6 +1122,7 @@ export class PluginHost {
     this.desktopCards.dispose();
     for (const timer of this.cardIdle.values()) clearTimeout(timer);
     this.cardIdle.clear();
+    this.desktopNativeWindows.clear();
     this.desktopWindows.dispose();
     this.nativeLaunches.clear();
     await this.music.dispose();
@@ -1825,8 +1853,12 @@ export class PluginHost {
           message.payload as Parameters<DesktopCards['receive']>[1]
         );
       } else if (message.channel === 'runtime.desktop.visibility') {
-        const input = message.payload as { showing?: unknown } | undefined;
-        if (typeof input?.showing === 'boolean') this.desktopWindows.setShowing(input.showing);
+        const input = message.payload as Partial<DesktopVisibilityEvent> | undefined;
+        if (typeof input?.showing === 'boolean') {
+          this.desktopWindows.setShowing(input.showing);
+          const blank = !input.showing && input.blankDesktop === true;
+          this.desktopNativeWindows.setBlank(blank, blank ? this.nativeRuntimes.list() : []);
+        }
       }
       return;
     }
@@ -2042,7 +2074,8 @@ export class PluginHost {
     if (pluginId === NATIVE_SCREENSHOT_PLUGIN_ID || !supportsStandaloneWindow(record))
       throw new PluginApiError('PERMISSION_DENIED', 'Standalone window unavailable');
     const handle = await this.ensureNativeRuntime(record);
-    if (supportsRuntimeStartup(record)) {
+    if (supportsRuntimeStartup(record) || this.isDesktopComponentWindow(handle)) {
+      this.desktopNativeWindows.forget(pluginId);
       await handle.invoke('runtime.window.action', { action: 'show' });
       handle.setVisible(true);
     }
@@ -3480,6 +3513,7 @@ export class PluginHost {
     if (!command) throw new Error('NATIVE_COMMAND_UNDECLARED');
     const handle = await this.ensureNativeRuntime(record);
     const localId = commandId.slice(pluginId.length + 1);
+    if (localId === 'open') this.desktopNativeWindows.forget(pluginId);
     const result = await handle.invoke('runtime.command.invoke', {
       commandId: localId,
       ...(command.resultType && command.resultType !== 'void' ? { awaitResult: true } : {}),
@@ -3539,6 +3573,7 @@ export class PluginHost {
         ? await this.ensureNativeRuntime(record)
         : this.nativeRuntimes.get(pluginId);
     if (!handle) return;
+    this.desktopNativeWindows.forget(pluginId);
     await handle.invoke('runtime.window.action', { action });
     if (action !== 'close') handle.setVisible(action !== 'hide');
   }

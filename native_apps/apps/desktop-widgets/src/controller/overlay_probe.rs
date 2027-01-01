@@ -143,13 +143,10 @@ fn desktop_render_probe() {
     }
 }
 
-#[test]
-#[ignore = "off-screen native windows, visibility commands intercepted"]
-fn visibility_follows_first_frame_and_late_close_never_reclaims_the_shell() {
+fn first_frame() -> (Controller, std::sync::mpsc::Receiver<Job>) {
     unsafe {
         windows_sys::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(-4isize as _);
     }
-    let _ole = platform::Ole::start();
     i_slint_backend_testing::init_no_event_loop();
     let mut c = Controller::new(GuyanApp::preview(), true).unwrap();
     let (jobs, requests) = std::sync::mpsc::channel();
@@ -207,6 +204,15 @@ fn visibility_follows_first_frame_and_late_close_never_reclaims_the_shell() {
         requests.try_recv(),
         Ok(Job::DesktopVisibility(false))
     ));
+    (c, requests)
+}
+
+#[test]
+#[ignore = "off-screen native windows, visibility commands intercepted"]
+fn visibility_follows_first_frame_and_late_close_never_reclaims_the_shell() {
+    let _ole = platform::Ole::start();
+    let (mut c, requests) = first_frame();
+    let hwnd = c.shell.layer.as_ref().unwrap().surface.hwnd();
     c.set_showing(false, false);
     assert_eq!(
         unsafe { windows_sys::Win32::UI::WindowsAndMessaging::IsWindow(hwnd) },
@@ -221,4 +227,44 @@ fn visibility_follows_first_frame_and_late_close_never_reclaims_the_shell() {
     assert!(!c.shell.hiding_native && !c.shell.switching_native);
     assert!(c.shell.layer.is_none() && c.shell.events.is_none());
     assert!(requests.try_recv().is_err());
+}
+
+#[test]
+#[ignore = "off-screen native windows, visibility commands intercepted"]
+fn double_click_rebuilds_the_icon_layer_without_flashing_explorer() {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{IsWindow, IsWindowVisible};
+    let _ole = platform::Ole::start();
+    let (mut c, requests) = first_frame();
+    let mut layout = c.shell.layout.clone().unwrap();
+    layout.native_visible = false;
+    c.layout.options.double_click = true;
+    c.desktop_visibility_received(false, Ok(()));
+    for _ in 0..3 {
+        let hwnd = c.shell.layer.as_ref().unwrap().surface.hwnd();
+        assert_ne!(unsafe { IsWindowVisible(hwnd) }, 0);
+        c.set_showing(false, true);
+        c.tick_desktop_layer(Instant::now(), false).unwrap();
+        assert_eq!(unsafe { IsWindow(hwnd) }, 0);
+        assert!(c.shell.layer.is_none() && c.shell.events.is_none());
+        c.set_showing(true, true);
+        c.shell.competing = Some(false);
+        c.shell.next_layout = Some(Instant::now() + Duration::from_secs(10));
+        c.tick_desktop_layer(Instant::now(), false).unwrap();
+        c.desktop_layout_received(Ok(layout.clone())).unwrap();
+        c.tick_desktop_layer(Instant::now(), false).unwrap();
+        let rebuilt = c.shell.layer.as_ref().unwrap().surface.hwnd();
+        assert_ne!(unsafe { IsWindowVisible(rebuilt) }, 0);
+        assert!(c.shell.hiding_native && !c.shell.switching_native);
+        assert!(
+            requests.try_recv().is_err(),
+            "unexpected Explorer visibility change"
+        );
+    }
+    c.set_showing(false, true);
+    c.close(Instant::now()).unwrap();
+    assert!(matches!(
+        requests.try_recv(),
+        Ok(Job::DesktopVisibility(true))
+    ));
+    assert!(matches!(requests.try_recv(), Ok(Job::Stop)));
 }
