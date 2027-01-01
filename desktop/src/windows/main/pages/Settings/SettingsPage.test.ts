@@ -58,6 +58,26 @@ function setup(fromFtp = false) {
   return { page, settings, updateConfig, switchLayout, appConfig: useAppConfigStore(pinia) };
 }
 
+it('checks public releases without a token and keeps manual downloads available', async () => {
+  const check = vi.fn().mockResolvedValue({ status: 'manual', supported: true });
+  const openReleasePage = vi.fn();
+  vi.stubGlobal('updateApi', { check, openReleasePage });
+  const { page } = setup();
+  await page.get('[data-tab="general"] button').trigger('click');
+  await page.get('summary[aria-label="更新"]').trigger('click');
+  expect(page.text()).not.toContain('私有仓库 Token');
+  expect(page.find('.update-auth').exists()).toBe(false);
+  const buttons = page.get('.update-actions').findAll('gt-button');
+  const button = (name: string) => buttons.find((item) => item.text() === name)!;
+  await button('检查更新').trigger('click');
+  await flushPromises();
+  expect(check).toHaveBeenCalledOnce();
+  expect(page.get('.update-status').text()).toContain('当前架构暂无可用的自动更新包');
+  expect(button('下载更新').attributes('disabled')).toBeDefined();
+  await button('打开 Release 页').trigger('click');
+  expect(openReleasePage).toHaveBeenCalledOnce();
+});
+
 it('applies liquid glass from the general controls, then restores the previous material', async () => {
   const { page, appConfig, updateConfig } = setup();
   await page.get('[data-tab="general"] button').trigger('click');

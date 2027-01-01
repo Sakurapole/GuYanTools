@@ -1,23 +1,20 @@
-import path from 'node:path';
-import { app, BrowserWindow, ipcMain, safeStorage, shell } from 'electron';
-import fs from 'fs-extra';
+import { app, BrowserWindow, ipcMain, shell } from 'electron';
 import * as electronUpdater from 'electron-updater';
 import type {
   ProgressInfo,
   UpdateDownloadedEvent,
   UpdateInfo as ElectronUpdateInfo,
 } from 'electron-updater';
-import type { UpdateInfo, UpdaterAuthInfo } from '@/contracts/updater';
+import type { UpdateInfo } from '@/contracts/updater';
 
 const { autoUpdater } = electronUpdater;
 
 const GITHUB_OWNER = 'Sakurapole';
 const GITHUB_REPO = 'GuYanTools';
-const PRIVATE_GITHUB_RELEASES = true;
-const RELEASE_PAGE_URL = 'https://github.com/Sakurapole/GuYanTools/releases/latest';
-const SUPPORTED_PLATFORM: NodeJS.Platform = 'win32';
+const RELEASE_PAGE_URL = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`;
+const channel =
+  process.arch === 'arm64' ? 'latest-arm64' : process.arch === 'x64' ? 'latest' : null;
 const INITIAL_DELAY_MS = 10_000;
-const AUTH_FILE_NAME = 'updater-auth.json';
 
 type SetupAutoUpdaterOptions = {
   getMainWindow: () => BrowserWindow | null;
@@ -26,14 +23,11 @@ type SetupAutoUpdaterOptions = {
 
 let registered = false;
 let state: UpdateInfo = createState({ status: 'idle' });
-let storedToken: string | null = null;
-let storedTokenLoaded = false;
-let feedToken: string | null | undefined;
 
 function createState(partial: Partial<UpdateInfo>): UpdateInfo {
   return {
     status: 'idle',
-    supported: app.isPackaged && process.platform === SUPPORTED_PLATFORM,
+    supported: app.isPackaged && process.platform === 'win32' && channel !== null,
     platform: process.platform,
     currentVersion: app.getVersion(),
     latestVersion: null,
@@ -89,127 +83,52 @@ function setState(getMainWindow: () => BrowserWindow | null, partial: Partial<Up
   emitUpdate(getMainWindow);
 }
 
-function getAuthFilePath() {
-  return path.join(app.getPath('userData'), AUTH_FILE_NAME);
-}
-
-function getEnvironmentToken() {
+function matchesInstaller(info: ElectronUpdateInfo): boolean {
+  // NSIS falls back to the first EXE when a matching CPU is absent.
+  // Accept only the single full installer produced by our release build.
+  const expected = `GuYanTools-${info.version}-setup-${process.arch}.exe`;
   return (
-    process.env.GUYANTOOLS_GITHUB_TOKEN || process.env.GH_TOKEN || process.env.GITHUB_TOKEN || null
+    info.files?.length === 1 &&
+    info.files[0].url === expected &&
+    (!info.path || info.path === expected)
   );
 }
 
-async function loadStoredToken() {
-  if (storedTokenLoaded) {
-    return storedToken;
-  }
-
-  storedTokenLoaded = true;
-  try {
-    const payload = (await fs.readJSON(getAuthFilePath())) as { encryptedToken?: string };
-    if (payload.encryptedToken && (await safeStorage.isAsyncEncryptionAvailable())) {
-      storedToken = (await safeStorage.decryptStringAsync(
-        Buffer.from(payload.encryptedToken, 'base64')
-      )).result;
-    }
-  } catch (error: any) {
-    if (error?.code !== 'ENOENT') {
-      console.warn('[Updater] Failed to load stored GitHub token:', error);
-    }
-    storedToken = null;
-  }
-
-  return storedToken;
-}
-
-async function persistStoredToken(token: string) {
-  if (!(await safeStorage.isAsyncEncryptionAvailable())) {
-    throw new Error(
-      '当前系统不支持安全保存 GitHub Token，可改用 GUYANTOOLS_GITHUB_TOKEN 环境变量。'
-    );
-  }
-
-  const encryptedToken = (await safeStorage.encryptStringAsync(token)).toString('base64');
-  await fs.ensureDir(app.getPath('userData'));
-  await fs.writeJSON(getAuthFilePath(), { encryptedToken }, { spaces: 2 });
-  storedToken = token;
-  storedTokenLoaded = true;
-}
-
-async function clearStoredToken() {
-  await fs.remove(getAuthFilePath());
-  storedToken = null;
-  storedTokenLoaded = true;
-}
-
-async function resolveUpdaterToken() {
-  return getEnvironmentToken() || (await loadStoredToken());
-}
-
-async function getAuthInfo(): Promise<UpdaterAuthInfo> {
-  const environmentToken = getEnvironmentToken();
-  const persistedToken = environmentToken ? null : await loadStoredToken();
-  return {
-    required: PRIVATE_GITHUB_RELEASES,
-    hasToken: Boolean(environmentToken || persistedToken),
-    source: environmentToken ? 'environment' : persistedToken ? 'stored' : 'none',
-  };
-}
-
-async function configureFeedUrl() {
-  const token = await resolveUpdaterToken();
-  if (feedToken === token) {
-    return token;
-  }
-
-  feedToken = token;
-  autoUpdater.setFeedURL({
-    provider: 'github',
-    owner: GITHUB_OWNER,
-    repo: GITHUB_REPO,
-    private: PRIVATE_GITHUB_RELEASES,
-    ...(token ? { token } : {}),
-  });
-  return token;
-}
-
-function setMissingPrivateRepoTokenState(getMainWindow: () => BrowserWindow | null) {
+function reportFailure(getMainWindow: () => BrowserWindow | null, error: unknown) {
+  // The updater can emit "error" and reject the same operation.
+  if (state.status === 'error' || state.status === 'manual') return;
+  const missingChannel =
+    error instanceof Error &&
+    'code' in error &&
+    error.code === 'ERR_UPDATER_CHANNEL_FILE_NOT_FOUND';
   setState(getMainWindow, {
-    status: 'error',
-    error: '当前更新源是私有 GitHub 仓库，请先在设置中配置有仓库读取权限的 GitHub Token。',
+    status: missingChannel ? 'manual' : 'error',
+    error: missingChannel ? null : error instanceof Error ? error.message : String(error),
     progress: null,
   });
 }
 
 async function checkForUpdates(getMainWindow: () => BrowserWindow | null) {
-  if (!state.supported) {
-    setState(getMainWindow, { status: 'unsupported' });
+  if (!state.supported || ['checking', 'downloading', 'downloaded'].includes(state.status)) {
     return state;
   }
 
-  const token = await configureFeedUrl();
-  if (PRIVATE_GITHUB_RELEASES && !token) {
-    setMissingPrivateRepoTokenState(getMainWindow);
-    return state;
+  try {
+    await autoUpdater.checkForUpdates();
+  } catch (error) {
+    reportFailure(getMainWindow, error);
   }
-
-  await autoUpdater.checkForUpdates();
   return state;
 }
 
 async function downloadUpdate(getMainWindow: () => BrowserWindow | null) {
-  if (!state.supported) {
-    setState(getMainWindow, { status: 'unsupported' });
-    return state;
+  if (!state.supported || state.status !== 'available') return state;
+  setState(getMainWindow, { status: 'downloading', progress: null, error: null });
+  try {
+    await autoUpdater.downloadUpdate();
+  } catch (error) {
+    reportFailure(getMainWindow, error);
   }
-
-  const token = await configureFeedUrl();
-  if (PRIVATE_GITHUB_RELEASES && !token) {
-    setMissingPrivateRepoTokenState(getMainWindow);
-    return state;
-  }
-
-  await autoUpdater.downloadUpdate();
   return state;
 }
 
@@ -219,28 +138,32 @@ export function setupAutoUpdater({ getMainWindow, prepareForQuit }: SetupAutoUpd
   }
 
   registered = true;
-  state = createState({
-    status: app.isPackaged && process.platform === SUPPORTED_PLATFORM ? 'idle' : 'unsupported',
-  });
+  state = createState({});
+  if (!state.supported) state.status = 'unsupported';
 
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = false;
   autoUpdater.allowPrerelease = false;
-  void configureFeedUrl().catch((error) => {
-    console.warn('[Updater] Failed to configure feed URL:', error);
-  });
+  autoUpdater.allowDowngrade = false;
+  autoUpdater.disableWebInstaller = true;
+  if (state.supported && channel) {
+    autoUpdater.setFeedURL({
+      provider: 'github',
+      owner: GITHUB_OWNER,
+      repo: GITHUB_REPO,
+      private: false,
+      channel,
+    });
+  }
 
   autoUpdater.on('checking-for-update', () => {
-    setState(getMainWindow, {
-      status: 'checking',
-      error: null,
-      progress: null,
-    });
+    state = createState({ status: 'checking' });
+    emitUpdate(getMainWindow);
   });
 
   autoUpdater.on('update-available', (info) => {
     setState(getMainWindow, {
-      status: 'available',
+      status: matchesInstaller(info) ? 'available' : 'manual',
       error: null,
       progress: null,
       ...applyUpdateInfo(info),
@@ -257,6 +180,7 @@ export function setupAutoUpdater({ getMainWindow, prepareForQuit }: SetupAutoUpd
   });
 
   autoUpdater.on('download-progress', (progress: ProgressInfo) => {
+    if (state.status !== 'downloading') return;
     setState(getMainWindow, {
       status: 'downloading',
       progress: {
@@ -269,38 +193,19 @@ export function setupAutoUpdater({ getMainWindow, prepareForQuit }: SetupAutoUpd
   });
 
   autoUpdater.on('update-downloaded', (info) => {
+    if (state.status !== 'downloading') return;
     setState(getMainWindow, {
-      status: 'downloaded',
+      status:
+        info.version === state.latestVersion && matchesInstaller(info) ? 'downloaded' : 'manual',
       progress: null,
       error: null,
       ...applyUpdateInfo(info),
     });
   });
 
-  autoUpdater.on('error', (error) => {
-    setState(getMainWindow, {
-      status: 'error',
-      error: error.message,
-      progress: null,
-    });
-  });
+  autoUpdater.on('error', (error) => reportFailure(getMainWindow, error));
 
   ipcMain.handle('updater:get-status', async () => state);
-  ipcMain.handle('updater:get-auth', async () => getAuthInfo());
-  ipcMain.handle('updater:set-github-token', async (_event, token: string) => {
-    const normalizedToken = token.trim();
-    if (!normalizedToken) {
-      throw new Error('GitHub Token 不能为空');
-    }
-    await persistStoredToken(normalizedToken);
-    await configureFeedUrl();
-    return getAuthInfo();
-  });
-  ipcMain.handle('updater:clear-github-token', async () => {
-    await clearStoredToken();
-    await configureFeedUrl();
-    return getAuthInfo();
-  });
   ipcMain.handle('updater:check', async () => checkForUpdates(getMainWindow));
   ipcMain.handle('updater:download', async () => downloadUpdate(getMainWindow));
   ipcMain.handle('updater:install', async () => {
@@ -321,11 +226,6 @@ export function setupAutoUpdater({ getMainWindow, prepareForQuit }: SetupAutoUpd
   }
 
   setTimeout(() => {
-    void checkForUpdates(getMainWindow).catch((error: Error) => {
-      setState(getMainWindow, {
-        status: 'error',
-        error: error.message,
-      });
-    });
+    if (state.status === 'idle') void checkForUpdates(getMainWindow);
   }, INITIAL_DELAY_MS);
 }

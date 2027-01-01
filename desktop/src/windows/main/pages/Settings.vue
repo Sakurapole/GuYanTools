@@ -164,9 +164,6 @@ const multiDeviceClipboardDevicesLoading = ref(false);
 const sshReconnectMaxAttemptsInput = ref(
   String(appConfigStore.config.features.terminal.sshReconnectMaxAttempts || 3)
 );
-const githubTokenInput = ref('');
-const updaterAuthMessage = ref('');
-const updaterAuthSaving = ref(false);
 const ftpLinkNavigationEnabled = ref(false);
 const ftpThumbnailsEnabled = ref(true);
 const ftpThumbnailMaxBytesKb = ref('256');
@@ -406,6 +403,7 @@ const terminalRendererOptions = [
 const updateStatusLabels: Record<string, string> = {
   idle: '空闲',
   unsupported: '当前环境不支持自动更新',
+  manual: '当前架构暂无可用的自动更新包，请查看发布页',
   checking: '正在检查更新',
   available: '发现可用更新',
   downloading: '正在下载更新',
@@ -591,13 +589,6 @@ const canDownloadUpdate = computed(
   () => updaterStore.status === 'available' && !updaterStore.isBusy
 );
 const canInstallUpdate = computed(() => updaterStore.status === 'downloaded');
-const updaterAuthSourceText = computed(() => {
-  if (!updaterStore.auth.hasToken) return '未配置';
-  return updaterStore.auth.source === 'environment' ? '环境变量' : '本机安全存储';
-});
-const canSaveGithubToken = computed(
-  () => Boolean(githubTokenInput.value.trim()) && !updaterAuthSaving.value
-);
 const shortcutRegisteredCount = computed(() => shortcutInspection.value?.summary.registered ?? 0);
 const shortcutConflictCount = computed(() => shortcutInspection.value?.summary.conflict ?? 0);
 const shortcutAvailableCount = computed(() => shortcutInspection.value?.summary.available ?? 0);
@@ -2204,36 +2195,6 @@ async function downloadAndroidToolchainResources() {
   }
 }
 
-async function saveGithubToken() {
-  if (!canSaveGithubToken.value) return;
-
-  updaterAuthSaving.value = true;
-  updaterAuthMessage.value = '';
-  try {
-    await updaterStore.saveGithubToken(githubTokenInput.value);
-    githubTokenInput.value = '';
-    updaterAuthMessage.value = 'GitHub Token 已保存。';
-  } catch (error: any) {
-    updaterAuthMessage.value = error?.message || 'GitHub Token 保存失败';
-  } finally {
-    updaterAuthSaving.value = false;
-  }
-}
-
-async function clearGithubToken() {
-  updaterAuthSaving.value = true;
-  updaterAuthMessage.value = '';
-  try {
-    await updaterStore.clearGithubToken();
-    githubTokenInput.value = '';
-    updaterAuthMessage.value = '本机保存的 GitHub Token 已清除。';
-  } catch (error: any) {
-    updaterAuthMessage.value = error?.message || 'GitHub Token 清除失败';
-  } finally {
-    updaterAuthSaving.value = false;
-  }
-}
-
 async function commitUnloadAfterMinutes() {
   const numeric = Number(unloadAfterMinutesInput.value);
   await appConfigStore.updateConfig({
@@ -3534,7 +3495,7 @@ function scriptTypeLabel(type: string) {
                 <div class="settings-row settings-row--wide update-version-row">
                   <div class="settings-row__label">
                     <span>版本状态</span>
-                    <small>正式发布包使用 GitHub Release 检查和下载新版本。</small>
+                    <small>从 GitHub 公开发布页检查并下载与当前应用架构匹配的新版本。</small>
                   </div>
                   <div
                     class="settings-row__control settings-row__control--wide update-version-panel"
@@ -3609,64 +3570,6 @@ function scriptTypeLabel(type: string) {
                     <UiScrollbar class="update-release-notes" :x="false" :y="true" :size="6">
                       {{ updaterStore.releaseNotesSummary }}
                     </UiScrollbar>
-                  </div>
-                </div>
-
-                <div class="settings-row settings-row--wide">
-                  <div class="settings-row__label">
-                    <span>私有仓库 Token</span>
-                    <small>用于读取私有 GitHub Release，不会回显已保存的 Token。</small>
-                  </div>
-                  <div class="settings-row__control settings-row__control--wide">
-                    <div class="update-auth">
-                      <div class="update-auth__status">
-                        <span>认证状态</span>
-                        <strong>{{ updaterAuthSourceText }}</strong>
-                      </div>
-                      <div class="update-auth__controls">
-                        <UiInput
-                          v-model="githubTokenInput"
-                          type="password"
-                          placeholder="GitHub fine-grained token 或 classic PAT"
-                          size="sm"
-                          :disabled="
-                            updaterAuthSaving || updaterStore.auth.source === 'environment'
-                          "
-                          @keydown.enter.prevent="saveGithubToken"
-                        />
-                        <UiButton
-                          variant="primary"
-                          size="sm"
-                          :disabled="
-                            !canSaveGithubToken || updaterStore.auth.source === 'environment'
-                          "
-                          @click="saveGithubToken"
-                        >
-                          保存
-                        </UiButton>
-                        <UiButton
-                          variant="danger"
-                          size="sm"
-                          :disabled="
-                            updaterAuthSaving ||
-                            !updaterStore.auth.hasToken ||
-                            updaterStore.auth.source === 'environment'
-                          "
-                          @click="clearGithubToken"
-                        >
-                          清除
-                        </UiButton>
-                      </div>
-                      <p
-                        v-if="updaterStore.auth.source === 'environment'"
-                        class="update-auth__hint"
-                      >
-                        当前使用环境变量中的 Token，不能从设置页清除。
-                      </p>
-                      <p v-else-if="updaterAuthMessage" class="update-auth__hint">
-                        {{ updaterAuthMessage }}
-                      </p>
-                    </div>
                   </div>
                 </div>
 
@@ -8241,40 +8144,6 @@ function scriptTypeLabel(type: string) {
   line-height: 1.6;
 }
 
-.update-auth {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.update-auth__status {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 12px;
-  border-radius: var(--ui-radius-md);
-  background: var(--ui-input-bg);
-  font-size: var(--ui-font-size-xs);
-
-  span {
-    color: var(--ui-text-muted);
-  }
-}
-
-.update-auth__controls {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  gap: 8px;
-  align-items: center;
-}
-
-.update-auth__hint {
-  margin: 0;
-  color: var(--ui-text-muted);
-  font-size: var(--ui-font-size-xs);
-  line-height: 1.5;
-}
-
 .update-actions {
   flex-wrap: wrap;
   justify-content: flex-end;
@@ -8644,8 +8513,7 @@ function scriptTypeLabel(type: string) {
   .settings-path-actions,
   .page-management-panel__toolbar,
   .shortcut-detection-panel__head,
-  .network-priority-panel__actions,
-  .update-auth__status {
+  .network-priority-panel__actions {
     flex-wrap: wrap;
   }
 
@@ -8712,7 +8580,6 @@ function scriptTypeLabel(type: string) {
   .quick-launch-shortcut-map__row,
   .quick-launch-es-path,
   .update-summary-grid,
-  .update-auth__controls,
   .sync-profile-item {
     grid-template-columns: minmax(0, 1fr);
     gap: 8px;

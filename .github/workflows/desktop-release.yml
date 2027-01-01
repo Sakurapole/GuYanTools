@@ -46,6 +46,7 @@ jobs:
         shell: pwsh
         run: |
           rustup default stable
+          rustup target add aarch64-pc-windows-msvc
           "RUST_VERSION=$(rustc --version | ForEach-Object { $_.Split(' ')[1] })" >> $env:GITHUB_ENV
 
       - name: Restore Rust release dependencies and build outputs

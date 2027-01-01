@@ -378,6 +378,7 @@ function windowsBinary(machine) {
 test('release packaging isolates desktop bundles and checks every native resource', async (t) => {
   const { Arch } = require('electron-builder');
   const builder = require('../desktop/electron-builder.config.cjs');
+  assert.equal(builder.publish[0].channel, 'latest');
   const { bundles } = require('./desktop-build.cjs');
   const staged = builder.files.filter((file) => typeof file === 'object');
   for (const target of bundles) {
@@ -452,6 +453,7 @@ test('Windows ARM64 packaging isolates native outputs from the x64 build', (t) =
        const { tasks } = require('./scripts/desktop-build.cjs').buildPlan('dist');
        console.log(JSON.stringify({
          arch: builder.win.target[0].arch,
+         channel: builder.publish[0].channel,
          filter: builder.files.find(f => f.to === 'node_modules/@guyantools/core').filter,
          inputs: builder.win.extraResources.map(r => r.from),
          outputs: tasks.filter(t => t.context === 'arm64').flatMap(t => t.outputDirs),
@@ -464,8 +466,9 @@ test('Windows ARM64 packaging isolates native outputs from the x64 build', (t) =
       encoding: 'utf8',
     }
   );
-  const { arch, filter, inputs, outputs, output } = JSON.parse(result);
+  const { arch, channel, filter, inputs, outputs, output } = JSON.parse(result);
   assert.deepEqual(arch, ['arm64']);
+  assert.equal(channel, 'latest-arm64');
   assert.deepEqual(
     filter.filter((name) => name.endsWith('.node')),
     ['multi-platform-core.win32-arm64-msvc.node']
@@ -477,6 +480,34 @@ test('Windows ARM64 packaging isolates native outputs from the x64 build', (t) =
     assert.ok(inputs.includes(path.resolve(__dirname, '..', dir)));
   }
   assert.ok(inputs.every((input) => input.includes(path.join('.vite', 'package', 'win32-arm64'))));
+});
+
+test('Windows releases require two complete installer and update file sets', (t) => {
+  const { windowsArtifacts } = require('../desktop/scripts/publish-win.cjs');
+  const { root } = createWorkspace();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const arm = path.join(root, 'v1.2.3', 'arm64');
+  fs.mkdirSync(arm, { recursive: true });
+  for (const [dir, arch] of [
+    [root, 'x64'],
+    [arm, 'arm64'],
+  ]) {
+    const exe = `GuYanTools-1.2.3-setup-${arch}.exe`;
+    for (const file of [exe, exe + '.blockmap', 'latest.yml'])
+      fs.writeFileSync(path.join(dir, file), 'fixture');
+  }
+  assert.throws(() => windowsArtifacts(root, '1.2.3'), /latest-arm64\.yml/);
+  fs.writeFileSync(path.join(arm, 'latest-arm64.yml'), 'fixture');
+  const files = windowsArtifacts(root, '1.2.3');
+  assert.equal(files.length, 6);
+  assert.equal(new Set(files.map(({ file }) => path.basename(file))).size, 6);
+  assert.deepEqual(
+    files.filter(({ file }) => file.endsWith('.yml')),
+    [
+      { file: path.join(root, 'latest.yml'), arch: 'x64' },
+      { file: path.join(arm, 'latest-arm64.yml'), arch: 'arm64' },
+    ]
+  );
 });
 
 test('ARM64 packaging validates the actual architecture of each executable and runtime', async (t) => {

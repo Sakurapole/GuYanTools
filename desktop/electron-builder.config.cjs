@@ -87,6 +87,7 @@ module.exports = {
       provider: 'github',
       owner: 'Sakurapole',
       repo: 'GuYanTools',
+      channel: windowsArch === 'arm64' ? 'latest-arm64' : 'latest',
       releaseType: 'release',
     },
   ],
