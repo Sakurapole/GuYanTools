@@ -1,0 +1,1326 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'"
+    />
+    <title>GuYanTools · SSH 文件传输性能报告</title>
+    <style>
+      :root {
+        --paper: #f3f7f8;
+        --ink: #0e2c3b;
+        --sub: #506879;
+        --nav: #103545;
+        --teal: #007868;
+        --mint: #a1efda;
+        --line: #d8e3e7;
+        --old: #778e9c;
+        --num: 'Bahnschrift', 'Segoe UI', sans-serif;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--paper);
+        color: var(--ink);
+        font:
+          15px/1.65 'Microsoft YaHei UI',
+          'PingFang SC',
+          'Noto Sans CJK SC',
+          sans-serif;
+        font-variant-numeric: tabular-nums;
+      }
+      main,
+      header {
+        width: min(1160px, 92vw);
+        margin: auto;
+      }
+      header,
+      .brand,
+      .hero,
+      .top,
+      .intro,
+      .legend,
+      .headrow,
+      .scale,
+      .pair,
+      .bar,
+      .actions {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      header {
+        height: 74px;
+        justify-content: space-between;
+        border-bottom: 1px solid var(--line);
+      }
+      .brand {
+        font: 600 19px var(--num);
+        gap: 10px;
+        letter-spacing: -0.35px;
+      }
+      time,
+      .info,
+      small,
+      .note {
+        color: var(--sub);
+        font-size: 13px;
+      }
+      time {
+        font: 15px var(--num);
+        margin-right: 10px;
+      }
+      button,
+      select {
+        cursor: pointer;
+        font: inherit;
+        color: inherit;
+      }
+      button {
+        border: 0;
+        background: none;
+        padding: 0;
+      }
+      button:focus-visible,
+      summary:focus-visible,
+      select:focus-visible,
+      a:focus-visible {
+        outline: 3px solid #de8a18;
+        outline-offset: 3px;
+      }
+      #csv {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        color: var(--teal);
+        font-weight: 600;
+        font-size: 14px;
+        padding: 6px 12px;
+        border: 1px solid #a2c8c1;
+        border-radius: 7px;
+      }
+      #csv:hover {
+        background: #d8f5ef;
+      }
+      .hero {
+        justify-content: space-between;
+        padding: 32px 0 29px;
+        gap: 28px;
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font-size: clamp(29px, 3vw, 43px);
+        letter-spacing: -1.25px;
+        font-weight: 700;
+        line-height: 1.35;
+      }
+      h2 {
+        font-size: 23px;
+        line-height: 1.45;
+        letter-spacing: -0.5px;
+      }
+      h3 {
+        font-size: 16px;
+        line-height: 1.4;
+      }
+      .hero p {
+        font-size: 15px;
+        color: var(--sub);
+        margin-top: 10px;
+        max-width: 680px;
+      }
+      .route {
+        width: 340px;
+        flex: 0 0 auto;
+        display: block;
+      }
+      .board {
+        display: grid;
+        grid-template-columns: 240px minmax(0, 1fr);
+        border-radius: 15px;
+        overflow: hidden;
+        background: white;
+        box-shadow:
+          0 5px 24px #122b400b,
+          0 1px 2px #122b4018;
+      }
+      aside {
+        background: var(--nav);
+        color: #fff;
+        padding: 24px 14px 20px;
+      }
+      aside h2 {
+        font-size: 15px;
+        color: #a8c6d2;
+        font-weight: 500;
+        margin: 0 13px 17px;
+        letter-spacing: 0;
+      }
+      #choices {
+        display: grid;
+        gap: 6px;
+      }
+      #choices button {
+        display: flex;
+        text-align: left;
+        align-items: center;
+        padding: 11px 13px;
+        border-radius: 8px;
+        gap: 11px;
+        line-height: 1.4;
+      }
+      #choices button svg {
+        width: 24px;
+        flex-shrink: 0;
+      }
+      #choices button:hover {
+        background: #214857;
+      }
+      #choices button[aria-pressed='true'] {
+        background: var(--mint);
+        color: #083e39;
+        font-weight: 700;
+      }
+      #choices small {
+        display: block;
+        font-size: 12px;
+        color: #b3cbd4;
+        font-weight: 400;
+        margin-top: 4px;
+      }
+      #choices [aria-pressed='true'] small {
+        color: #24584f;
+      }
+      #pick {
+        display: none;
+      }
+      .chart {
+        padding: 28px 34px 20px;
+        min-width: 0;
+      }
+      .top {
+        align-items: flex-start;
+        justify-content: space-between;
+      }
+      #context {
+        margin-top: 6px;
+      }
+      #mode {
+        border-radius: 8px;
+        background: #edf3f5;
+        display: flex;
+        padding: 3px;
+        gap: 2px;
+        flex: none;
+      }
+      #mode button {
+        border-radius: 6px;
+        padding: 6px 11px;
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--sub);
+      }
+      #mode button[aria-pressed='true'] {
+        background: white;
+        color: var(--teal);
+        box-shadow: 0 1px 5px #142e4121;
+      }
+      .legend {
+        font-size: 13px;
+        color: var(--sub);
+        gap: 19px;
+        padding: 21px 0 12px;
+        border-bottom: 1px solid var(--line);
+      }
+      .legend i {
+        display: inline-block;
+        height: 9px;
+        width: 20px;
+        border-radius: 2px;
+        background: var(--old);
+        margin-right: 6px;
+      }
+      .legend span + span i {
+        background: var(--teal);
+      }
+      .legend strong {
+        margin-left: auto;
+        font-weight: 500;
+      }
+      .pair {
+        padding: 18px 0;
+        border-bottom: 1px solid var(--line);
+        display: grid;
+        grid-template-columns: 117px minmax(0, 1fr) 101px;
+        gap: 16px;
+      }
+      .pair small {
+        display: block;
+        margin-top: 4px;
+      }
+      .track {
+        flex: 1;
+        background: #edf3f5;
+        height: 13px;
+        border-radius: 2px;
+        overflow: hidden;
+      }
+      .track span {
+        display: block;
+        height: 100%;
+        background: var(--old);
+        border-radius: 2px;
+      }
+      .bar + .bar {
+        margin-top: 8px;
+      }
+      .bar + .bar span {
+        background: var(--teal);
+      }
+      .bar b {
+        font: 500 17px/1.15 var(--num);
+        width: 68px;
+        text-align: right;
+        color: var(--sub);
+      }
+      .bar + .bar b {
+        color: var(--teal);
+        font-weight: 650;
+      }
+      .ratio {
+        text-align: right;
+      }
+      .ratio b {
+        font: 600 25px/1.2 var(--num);
+        letter-spacing: -0.5px;
+      }
+      .ratio small {
+        margin-top: 2px;
+        font-size: 12px;
+      }
+      .note {
+        margin: 16px 0 12px;
+        line-height: 1.75;
+      }
+      #observation {
+        border-left: 3px solid #008e79;
+        padding: 0 0 0 12px;
+        font-size: 14px;
+        line-height: 1.7;
+      }
+      details {
+        margin-top: 16px;
+      }
+      summary {
+        color: var(--teal);
+        cursor: pointer;
+        font-weight: 600;
+        font-size: 14px;
+      }
+      .scroller {
+        overflow-x: auto;
+        scrollbar-color: #a8bfc9 transparent;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        text-align: right;
+        font-size: 14px;
+      }
+      td,
+      th {
+        padding: 12px 15px;
+        border-bottom: 1px solid var(--line);
+        white-space: nowrap;
+      }
+      th {
+        font-size: 13px;
+        color: var(--sub);
+        font-weight: 500;
+      }
+      td:first-child,
+      th:first-child {
+        text-align: left;
+      }
+      td.num {
+        font: 16px var(--num);
+      }
+      td.num b {
+        color: var(--teal);
+        font-weight: 650;
+      }
+      td.num span {
+        color: var(--sub);
+      }
+      #runs table {
+        font-size: 13px;
+      }
+      #runs td,
+      #runs th {
+        padding: 8px 6px;
+      }
+      .headrow {
+        justify-content: space-between;
+        align-items: baseline;
+        margin: 38px 0 12px;
+      }
+      .matrix {
+        background: white;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+      }
+      .matrix td {
+        font-weight: 500;
+      }
+      .matrix tr:last-child td {
+        border-bottom: 0;
+      }
+      .matrix tbody tr.active {
+        background: #e5f7f2;
+      }
+      .matrix tbody tr:hover {
+        background: #eef6f7;
+      }
+      .matrix button:hover {
+        text-decoration: underline;
+        text-underline-offset: 4px;
+      }
+      .matrix th {
+        background: #e6eff2;
+      }
+      .matrix td:first-child {
+        width: 24%;
+      }
+      .method {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 36px;
+        margin: 30px 0 18px;
+        padding: 24px 0;
+        border-top: 1px solid var(--line);
+      }
+      .method p {
+        margin-top: 8px;
+        color: var(--sub);
+        font-size: 14px;
+      }
+      footer {
+        margin-bottom: 30px;
+        color: var(--sub);
+        font-size: 13px;
+      }
+      @media (max-width: 1020px) {
+        .board {
+          grid-template-columns: 202px minmax(0, 1fr);
+        }
+        .chart {
+          padding: 24px;
+        }
+        .top {
+          flex-wrap: wrap;
+        }
+        .pair {
+          grid-template-columns: 98px minmax(0, 1fr) 92px;
+          gap: 12px;
+        }
+        .route {
+          width: 285px;
+        }
+        .ratio b {
+          font-size: 22px;
+        }
+        .bar b {
+          width: 58px;
+        }
+        .hero p {
+          font-size: 14px;
+        }
+      }
+      @media (max-width: 820px) {
+        .route,
+        #choices,
+        aside h2 {
+          display: none;
+        }
+        .board,
+        .method {
+          grid-template-columns: 100%;
+        }
+        #pick {
+          display: block;
+          width: 100%;
+          background: var(--nav);
+          color: white;
+          border: none;
+          font-size: 16px;
+          font-weight: 600;
+          padding: 5px;
+        }
+        aside {
+          padding: 12px 16px;
+        }
+        .hero {
+          padding: 23px 0;
+        }
+        .method {
+          gap: 20px;
+        }
+        .headrow {
+          flex-wrap: wrap;
+          gap: 6px;
+        }
+        .chart {
+          padding: 21px;
+        }
+        time {
+          display: none;
+        }
+        .legend {
+          padding-top: 14px;
+        }
+      }
+      @media (max-width: 530px) {
+        body {
+          font-size: 14px;
+        }
+        header {
+          height: 60px;
+        }
+        .brand {
+          font-size: 17px;
+        }
+        .brand svg {
+          width: 25px;
+        }
+        #csv {
+          font-size: 13px;
+          padding: 5px 9px;
+        }
+        .hero p {
+          font-size: 13px;
+        }
+        .chart {
+          padding: 18px;
+        }
+        .pair {
+          grid-template-columns: 1fr auto;
+          gap: 12px;
+          padding: 15px 0;
+        }
+        .pair h3,
+        .pair small {
+          display: inline;
+        }
+        .pair small {
+          margin-left: 7px;
+          font-size: 12px;
+        }
+        .pair h3 {
+          font-size: 15px;
+        }
+        .pair > div:nth-child(2) {
+          grid-row: 2;
+          grid-column: 1/-1;
+        }
+        .ratio {
+          grid-area: 1/2;
+        }
+        .ratio b {
+          font-size: 20px;
+        }
+        .ratio small {
+          display: none;
+        }
+        .bar + .bar {
+          margin-top: 5px;
+        }
+        .track {
+          height: 11px;
+        }
+        .legend {
+          gap: 10px;
+          font-size: 12px;
+        }
+        .legend i {
+          width: 13px;
+          margin-right: 4px;
+        }
+        h2 {
+          font-size: 20px;
+        }
+        .headrow {
+          margin-top: 28px;
+        }
+        .note {
+          font-size: 12px;
+        }
+        .bar b {
+          font-size: 16px;
+        }
+        #mode {
+          width: 100%;
+        }
+        #mode button {
+          flex: 1;
+          padding: 6px;
+        }
+        .matrix table {
+          font-size: 13px;
+        }
+        .matrix td,
+        .matrix th {
+          padding: 10px;
+          font-size: 13px;
+        }
+        .matrix th:first-child,
+        .matrix td:first-child {
+          position: sticky;
+          left: 0;
+          background: #edf4f6;
+        }
+        .matrix tr.active td:first-child {
+          background: #d0f6ec;
+        }
+      }
+      @media print {
+        body {
+          background: #fff;
+          print-color-adjust: exact;
+        }
+        main,
+        header {
+          width: 100%;
+        }
+        aside,
+        #mode,
+        #csv,
+        details,
+        .route {
+          display: none;
+        }
+        .board {
+          display: block;
+          box-shadow: none;
+        }
+        .chart {
+          padding: 8px 0;
+        }
+        .hero,
+        .pair {
+          padding: 10px 0;
+        }
+        .headrow {
+          margin-top: 16px;
+        }
+        .scroller {
+          overflow: visible;
+        }
+        td,
+        th {
+          padding: 6px;
+        }
+        .method {
+          break-inside: avoid;
+        }
+        .matrix {
+          break-inside: avoid;
+        }
+      }
+      @media (max-width: 560px) {
+        .matrix table,
+        #runs table {
+          table-layout: fixed;
+        }
+        .matrix td:first-child,
+        .matrix th:first-child {
+          width: 31%;
+          white-space: normal;
+          position: static;
+          text-align: left;
+        }
+        .matrix button {
+          text-align: left;
+          word-break: keep-all;
+        }
+        .matrix th,
+        .matrix td {
+          padding: 8px 6px;
+          font-size: 12px;
+        }
+        .matrix td.num {
+          font-size: 14px;
+          line-height: 1.38;
+        }
+        .matrix td.num span {
+          display: block;
+          font-size: 13px;
+        }
+        #runs th,
+        #runs td {
+          font-size: 12px;
+          padding: 7px 1px;
+        }
+        #runs th:first-child {
+          width: 32px;
+        }
+        #runs th:nth-child(2) {
+          width: 43px;
+        }
+        #runs th {
+          font-size: 11px;
+        }
+        #runs td:nth-child(n + 3) {
+          font: 12px var(--num);
+        }
+      }
+      @media (max-width: 370px) {
+        #runs th,
+        #runs td {
+          font-size: 10.5px;
+        }
+        #runs td:nth-child(n + 3) {
+          font-size: 11px;
+        }
+        #runs th:first-child {
+          width: 23px;
+        }
+        #runs th:nth-child(2) {
+          width: 34px;
+        }
+        .matrix th,
+        .matrix td {
+          padding: 8px 3px;
+        }
+        #mode button {
+          font-size: 12px;
+          padding: 7px 3px;
+        }
+        h1 {
+          font-size: 26px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <svg
+          width="31"
+          height="30"
+          viewBox="0 0 34 32"
+          fill="none"
+          stroke-width="4"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M2 10h27l-7-7" stroke="#008673" />
+          <path d="M32 22H5l7 7" stroke="#14394c" /></svg
+        >GuYanTools
+      </div>
+      <div class="actions">
+        <time datetime="2027-01-01">2027 / 01 / 01</time
+        ><button id="csv">
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 20 20"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            aria-hidden="true"
+          >
+            <path d="M10 2v11m-5-5 5 5 5-5M3 13v4h14v-4" /></svg
+          >导出原始 CSV
+        </button>
+      </div>
+    </header>
+    <main>
+      <section class="hero">
+        <div>
+          <h1>SSH 文件传输性能报告</h1>
+          <p id="intro"></p>
+        </div>
+        <svg
+          class="route"
+          viewBox="0 0 360 95"
+          role="img"
+          aria-label="SSH 互传经过本地桌面客户端，在内存中中继"
+        >
+          <g stroke="#184859" stroke-width="2.2" fill="none" stroke-linejoin="round">
+            <path d="M9 21h38v13H9zM9 38h38v13H9zM313 21h38v13h-38zM313 38h38v13h-38z" />
+            <path
+              d="M15 28h4m-4 17h4m300-17h4m-4 17h4M158 16h44v30h-44zm16 30-1 7h14l-1-7m-19 7h26"
+            />
+            <path d="M60 35h86m-7-7 7 7-7 7m75-7h86m-7-7 7 7-7 7" stroke="#008673" />
+            <path
+              d="M80 31v8m13-8v8m13-8v8m129-8v8m13-8v8m13-8v8"
+              stroke="#008673"
+              stroke-width="5"
+            />
+          </g>
+          <g font-size="13" fill="#345668" text-anchor="middle">
+            <text x="28" y="78">SSH A</text>
+            <text x="180" y="78">本地中继</text>
+            <text x="332" y="78">SSH B</text>
+          </g>
+        </svg>
+      </section>
+      <section class="board" id="board" aria-label="场景对比">
+        <aside>
+          <h2>选择测试条件</h2>
+          <nav id="choices" aria-label="测试条件"></nav>
+          <select id="pick" aria-label="测试条件"></select>
+        </aside>
+        <div class="chart">
+          <div class="top">
+            <div>
+              <h2 id="heading"></h2>
+              <p class="info" id="context"></p>
+            </div>
+            <div id="mode" role="group" aria-label="比较指标">
+              <button data-mode="speed">吞吐量</button><button data-mode="time">耗时</button
+              ><button data-mode="events">进度事件</button>
+            </div>
+          </div>
+          <div class="legend">
+            <span><i></i>优化前</span><span><i></i>优化后</span><strong id="units"></strong>
+          </div>
+          <div id="bars" aria-live="polite"></div>
+          <p id="observation" class="note"></p>
+          <p id="latency" class="note"></p>
+          <details id="runs">
+            <summary>查看每轮结果</summary>
+            <div class="scroller"></div>
+          </details>
+        </div>
+      </section>
+      <div class="headrow">
+        <h2>多轮测试结果</h2>
+        <span class="info">表中为吞吐量中位数，单位 MiB/s。点击场景名可切换上图。</span>
+      </div>
+      <div class="matrix scroller">
+        <table>
+          <thead>
+            <tr>
+              <th>测试条件</th>
+              <th>本地上传</th>
+              <th>本地下载</th>
+              <th>SSH 互传</th>
+            </tr>
+          </thead>
+          <tbody id="matrix"></tbody>
+        </table>
+      </div>
+      <div class="headrow">
+        <h2>256 MiB 持续传输</h2>
+        <span class="info">每版各测一次，单独列示，未计入上方中位数和 CSV。</span>
+      </div>
+      <div class="matrix scroller">
+        <table>
+          <thead>
+            <tr>
+              <th>方向</th>
+              <th>耗时（秒）</th>
+              <th>MiB/s</th>
+              <th>速度比</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>本地上传</td>
+              <td class="num"><span>113.91 → </span><b>6.49</b></td>
+              <td class="num"><span>2.25 → </span><b>39.47</b></td>
+              <td class="num"><b>17.56×</b></td>
+            </tr>
+            <tr>
+              <td>本地下载</td>
+              <td class="num"><span>98.26 → </span><b>4.25</b></td>
+              <td class="num"><span>2.61 → </span><b>60.19</b></td>
+              <td class="num"><b>23.10×</b></td>
+            </tr>
+            <tr>
+              <td>SSH 互传</td>
+              <td class="num"><span>56.26 → </span><b>7.95</b></td>
+              <td class="num"><span>4.55 → </span><b>32.20</b></td>
+              <td class="num"><b>7.08×</b></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="note">
+        每段链路附加 20 ms 往返延迟，每个连接只允许一个 SSH 会话通道。6 次传输均通过 SHA-256
+        校验。每 50 ms 采样客户端进程的工作集，新版上传、下载和互传的峰值相对起点分别增加
+        4.14、1.18、5.57 MiB。
+      </p>
+      <section class="method">
+        <div>
+          <h3>计时包含哪些步骤</h3>
+          <p>
+            从桌面原生接口提交任务开始，到收到完成事件为止。包含排队、目录扫描、加密传输、写入确认和任务状态持久化。连接登录、测试数据生成、文件哈希与界面绘制均在计时外。
+          </p>
+        </div>
+        <div>
+          <h3>如何理解外网表现</h3>
+          <p>
+            服务端和客户端在同一台 Windows 电脑上运行。附加延迟按每条 SSH
+            链路计算。互传需经过本地，实际速度会受到两端带宽、磁盘、加密能力和服务器窗口限制，公网速度需在目标网络复测。
+          </p>
+        </div>
+      </section>
+      <footer>GuYanTools · Windows 11 · Release · 2027-01-01</footer>
+    </main>
+    <!-- prettier-ignore -->
+    <script type="text/csv" id="source">
+scenario,stage,direction,run,backend,payload_mib,files,extra_rtt_ms,stat_median_ms,cap_mbps,single_channel,reconnect,elapsed_ms,mib_per_s,progress_events,sha256
+lan,before,upload,1,asyncssh,32,1,0,0.43680,0,0,0,1608.037200,19.90003714,512,f04c3d8080bb4a7d94ce83d4a5cc8a26932c7fd207f809bd9060748c2bff6b98
+lan,before,upload,2,asyncssh,32,1,0,0.43680,0,0,0,2003.091500,15.97530617,512,f04c3d8080bb4a7d94ce83d4a5cc8a26932c7fd207f809bd9060748c2bff6b98
+lan,before,upload,3,asyncssh,32,1,0,0.43680,0,0,0,1350.559400,23.69388566,512,f04c3d8080bb4a7d94ce83d4a5cc8a26932c7fd207f809bd9060748c2bff6b98
+lan,before,upload,4,asyncssh,32,1,0,0.43680,0,0,0,1511.082900,21.17686594,512,f04c3d8080bb4a7d94ce83d4a5cc8a26932c7fd207f809bd9060748c2bff6b98
+lan,before,upload,5,asyncssh,32,1,0,0.43680,0,0,0,1354.225500,23.62974261,512,f04c3d8080bb4a7d94ce83d4a5cc8a26932c7fd207f809bd9060748c2bff6b98
+lan,before,download,1,asyncssh,32,1,0,0.43680,0,0,0,641.275200,49.90057311,512,f04c3d8080bb4a7d94ce83d4a5cc8a26932c7fd207f809bd9060748c2bff6b98
+lan,before,download,2,asyncssh,32,1,0,0.43680,0,0,0,693.890000,46.11681967,512,f04c3d8080bb4a7d94ce83d4a5cc8a26932c7fd207f809bd9060748c2bff6b98
+lan,before,download,3,asyncssh,32,1,0,0.43680,0,0,0,646.138200,49.52500874,512,f04c3d8080bb4a7d94ce83d4a5cc8a26932c7fd207f809bd9060748c2bff6b98
+lan,before,download,4,asyncssh,32,1,0,0.43680,0,0,0,662.105600,48.33065904,512,f04c3d8080bb4a7d94ce83d4a5cc8a26932c7fd207f809bd9060748c2bff6b98
+lan,before,download,5,asyncssh,32,1,0,0.43680,0,0,0,732.005200,43.71553645,512,f04c3d8080bb4a7d94ce83d4a5cc8a26932c7fd207f809bd9060748c2bff6b98
+lan,before,relay,1,asyncssh,32,1,0,0.43680,0,0,0,1183.198800,27.04532831,129,f04c3d8080bb4a7d94ce83d4a5cc8a26932c7fd207f809bd9060748c2bff6b98
+lan,before,relay,2,asyncssh,32,1,0,0.43680,0,0,0,1356.081200,23.59740700,129,f04c3d8080bb4a7d94ce83d4a5cc8a26932c7fd207f809bd9060748c2bff6b98
+lan,before,relay,3,asyncssh,32,1,0,0.43680,0,0,0,1405.160300,22.77320246,129,f04c3d8080bb4a7d94ce83d4a5cc8a26932c7fd207f809bd9060748c2bff6b98
+lan,before,relay,4,asyncssh,32,1,0,0.43680,0,0,0,1338.480700,23.90770371,129,f04c3d8080bb4a7d94ce83d4a5cc8a26932c7fd207f809bd9060748c2bff6b98
+lan,before,relay,5,asyncssh,32,1,0,0.43680,0,0,0,3093.679400,10.34367039,129,f04c3d8080bb4a7d94ce83d4a5cc8a26932c7fd207f809bd9060748c2bff6b98
+lan,after,upload,1,asyncssh,32,1,0,0.34260,0,0,0,229.982300,139.14114260,1,f04c3d8080bb4a7d94ce83d4a5cc8a26932c7fd207f809bd9060748c2bff6b98
+lan,after,upload,2,asyncssh,32,1,0,0.34260,0,0,0,274.547600,116.55538056,2,f04c3d8080bb4a7d94ce83d4a5cc8a26932c7fd207f809bd9060748c2bff6b98
+lan,after,upload,3,asyncssh,32,1,0,0.34260,0,0,0,246.127200,130.01407402,2,f04c3d8080bb4a7d94ce83d4a5cc8a26932c7fd207f809bd9060748c2bff6b98
+lan,after,upload,4,asyncssh,32,1,0,0.34260,0,0,0,254.605300,125.68473634,2,f04c3d8080bb4a7d94ce83d4a5cc8a26932c7fd207f809bd9060748c2bff6b98
+lan,after,upload,5,asyncssh,32,1,0,0.34260,0,0,0,301.940100,105.98128569,2,f04c3d8080bb4a7d94ce83d4a5cc8a26932c7fd207f809bd9060748c2bff6b98
+lan,after,download,1,asyncssh,32,1,0,0.34260,0,0,0,320.953600,99.70288540,3,f04c3d8080bb4a7d94ce83d4a5cc8a26932c7fd207f809bd9060748c2bff6b98
+lan,after,download,2,asyncssh,32,1,0,0.34260,0,0,0,292.983400,109.22120502,2,f04c3d8080bb4a7d94ce83d4a5cc8a26932c7fd207f809bd9060748c2bff6b98
+lan,after,download,3,asyncssh,32,1,0,0.34260,0,0,0,361.168800,88.60123023,3,f04c3d8080bb4a7d94ce83d4a5cc8a26932c7fd207f809bd9060748c2bff6b98
+lan,after,download,4,asyncssh,32,1,0,0.34260,0,0,0,318.948000,100.32983433,3,f04c3d8080bb4a7d94ce83d4a5cc8a26932c7fd207f809bd9060748c2bff6b98
+lan,after,download,5,asyncssh,32,1,0,0.34260,0,0,0,316.999500,100.94653146,3,f04c3d8080bb4a7d94ce83d4a5cc8a26932c7fd207f809bd9060748c2bff6b98
+lan,after,relay,1,asyncssh,32,1,0,0.34260,0,0,0,469.454900,68.16416231,4,f04c3d8080bb4a7d94ce83d4a5cc8a26932c7fd207f809bd9060748c2bff6b98
+lan,after,relay,2,asyncssh,32,1,0,0.34260,0,0,0,487.271300,65.67183415,4,f04c3d8080bb4a7d94ce83d4a5cc8a26932c7fd207f809bd9060748c2bff6b98
+lan,after,relay,3,asyncssh,32,1,0,0.34260,0,0,0,490.154900,65.28548424,4,f04c3d8080bb4a7d94ce83d4a5cc8a26932c7fd207f809bd9060748c2bff6b98
+lan,after,relay,4,asyncssh,32,1,0,0.34260,0,0,0,523.206700,61.16129629,4,f04c3d8080bb4a7d94ce83d4a5cc8a26932c7fd207f809bd9060748c2bff6b98
+lan,after,relay,5,asyncssh,32,1,0,0.34260,0,0,0,534.933000,59.82057566,4,f04c3d8080bb4a7d94ce83d4a5cc8a26932c7fd207f809bd9060748c2bff6b98
+wan,before,upload,1,asyncssh,16,1,20,22.33040,0,0,0,8296.572300,1.92850727,256,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+wan,before,upload,2,asyncssh,16,1,20,22.33040,0,0,0,7211.930900,2.21854594,256,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+wan,before,upload,3,asyncssh,16,1,20,22.33040,0,0,0,7519.236100,2.12787573,256,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+wan,before,upload,4,asyncssh,16,1,20,22.33040,0,0,0,7259.650500,2.20396285,256,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+wan,before,upload,5,asyncssh,16,1,20,22.33040,0,0,0,7440.069900,2.15051743,256,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+wan,before,download,1,asyncssh,16,1,20,22.33040,0,0,0,6025.648000,2.65531608,256,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+wan,before,download,2,asyncssh,16,1,20,22.33040,0,0,0,5986.116100,2.67285160,256,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+wan,before,download,3,asyncssh,16,1,20,22.33040,0,0,0,6031.668000,2.65266590,256,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+wan,before,download,4,asyncssh,16,1,20,22.33040,0,0,0,5996.458900,2.66824142,256,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+wan,before,download,5,asyncssh,16,1,20,22.33040,0,0,0,6008.010800,2.66311106,256,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+wan,before,relay,1,asyncssh,16,1,20,22.33040,0,0,0,3472.697200,4.60736974,65,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+wan,before,relay,2,asyncssh,16,1,20,22.33040,0,0,0,3575.829300,4.47448652,65,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+wan,before,relay,3,asyncssh,16,1,20,22.33040,0,0,0,3488.534700,4.58645287,65,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+wan,before,relay,4,asyncssh,16,1,20,22.33040,0,0,0,3546.856700,4.51103649,65,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+wan,before,relay,5,asyncssh,16,1,20,22.33040,0,0,0,3597.268800,4.44781886,65,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+wan,after,upload,1,asyncssh,16,1,20,22.05870,0,0,0,465.324200,34.38462904,3,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+wan,after,upload,2,asyncssh,16,1,20,22.05870,0,0,0,514.701900,31.08595480,3,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+wan,after,upload,3,asyncssh,16,1,20,22.05870,0,0,0,472.094900,33.89149088,3,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+wan,after,upload,4,asyncssh,16,1,20,22.05870,0,0,0,474.056100,33.75127965,3,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+wan,after,upload,5,asyncssh,16,1,20,22.05870,0,0,0,628.395000,25.46169209,3,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+wan,after,download,1,asyncssh,16,1,20,22.05870,0,0,0,349.026800,45.84175198,3,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+wan,after,download,2,asyncssh,16,1,20,22.05870,0,0,0,394.869000,40.51976732,3,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+wan,after,download,3,asyncssh,16,1,20,22.05870,0,0,0,336.745200,47.51366909,3,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+wan,after,download,4,asyncssh,16,1,20,22.05870,0,0,0,336.374400,47.56604545,3,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+wan,after,download,5,asyncssh,16,1,20,22.05870,0,0,0,342.097100,46.77034678,3,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+wan,after,relay,1,asyncssh,16,1,20,22.05870,0,0,0,658.192000,24.30901621,5,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+wan,after,relay,2,asyncssh,16,1,20,22.05870,0,0,0,683.604600,23.40534280,5,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+wan,after,relay,3,asyncssh,16,1,20,22.05870,0,0,0,686.320300,23.31273022,5,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+wan,after,relay,4,asyncssh,16,1,20,22.05870,0,0,0,653.003400,24.50216951,4,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+wan,after,relay,5,asyncssh,16,1,20,22.05870,0,0,0,1327.652500,12.05134627,5,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+far,before,upload,1,asyncssh,16,1,60,62.47620,0,0,0,17822.422500,0.89774552,256,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+far,before,upload,2,asyncssh,16,1,60,62.47620,0,0,0,17862.387600,0.89573692,256,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+far,before,upload,3,asyncssh,16,1,60,62.47620,0,0,0,17755.292600,0.90113975,256,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+far,before,upload,4,asyncssh,16,1,60,62.47620,0,0,0,17824.196400,0.89765618,256,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+far,before,upload,5,asyncssh,16,1,60,62.47620,0,0,0,17847.806100,0.89646873,256,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+far,before,download,1,asyncssh,16,1,60,62.47620,0,0,0,16987.946100,0.94184429,256,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+far,before,download,2,asyncssh,16,1,60,62.47620,0,0,0,16757.910100,0.95477299,256,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+far,before,download,3,asyncssh,16,1,60,62.47620,0,0,0,16572.124900,0.96547667,256,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+far,before,download,4,asyncssh,16,1,60,62.47620,0,0,0,16524.334200,0.96826897,256,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+far,before,download,5,asyncssh,16,1,60,62.47620,0,0,0,16611.182100,0.96320659,256,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+far,before,relay,1,asyncssh,16,1,60,62.47620,0,0,0,9640.648200,1.65963944,65,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+far,before,relay,2,asyncssh,16,1,60,62.47620,0,0,0,9995.684000,1.60069086,65,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+far,before,relay,3,asyncssh,16,1,60,62.47620,0,0,0,9286.489300,1.72293312,65,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+far,before,relay,4,asyncssh,16,1,60,62.47620,0,0,0,9311.160500,1.71836797,65,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+far,before,relay,5,asyncssh,16,1,60,62.47620,0,0,0,9096.968200,1.75882774,65,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+far,after,upload,1,asyncssh,16,1,60,62.64150,0,0,0,1223.001800,13.08256456,7,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+far,after,upload,2,asyncssh,16,1,60,62.64150,0,0,0,1288.401100,12.41849297,7,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+far,after,upload,3,asyncssh,16,1,60,62.64150,0,0,0,1275.940800,12.53976674,7,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+far,after,upload,4,asyncssh,16,1,60,62.64150,0,0,0,1363.565200,11.73394569,7,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+far,after,upload,5,asyncssh,16,1,60,62.64150,0,0,0,1189.952600,13.44591373,7,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+far,after,download,1,asyncssh,16,1,60,62.64150,0,0,0,518.062600,30.88429854,3,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+far,after,download,2,asyncssh,16,1,60,62.64150,0,0,0,562.637600,28.43748800,4,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+far,after,download,3,asyncssh,16,1,60,62.64150,0,0,0,646.744500,24.73929040,5,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+far,after,download,4,asyncssh,16,1,60,62.64150,0,0,0,743.066700,21.53238733,4,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+far,after,download,5,asyncssh,16,1,60,62.64150,0,0,0,511.488600,31.28124459,4,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+far,after,relay,1,asyncssh,16,1,60,62.64150,0,0,0,1557.789000,10.27096738,8,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+far,after,relay,2,asyncssh,16,1,60,62.64150,0,0,0,1558.924200,10.26348812,8,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+far,after,relay,3,asyncssh,16,1,60,62.64150,0,0,0,1568.123000,10.20328125,8,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+far,after,relay,4,asyncssh,16,1,60,62.64150,0,0,0,1858.984600,8.60684914,8,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+far,after,relay,5,asyncssh,16,1,60,62.64150,0,0,0,1517.879800,10.54101912,8,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+link100,before,upload,1,asyncssh,16,1,20,22.14950,100,0,0,8443.531100,1.89494180,256,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+link100,before,upload,2,asyncssh,16,1,20,22.14950,100,0,0,8551.871900,1.87093541,256,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+link100,before,upload,3,asyncssh,16,1,20,22.14950,100,0,0,8343.724400,1.91760888,256,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+link100,before,upload,4,asyncssh,16,1,20,22.14950,100,0,0,8527.622400,1.87625568,256,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+link100,before,upload,5,asyncssh,16,1,20,22.14950,100,0,0,8490.760900,1.88440120,256,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+link100,before,download,1,asyncssh,16,1,20,22.14950,100,0,0,7503.976900,2.13220273,256,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+link100,before,download,2,asyncssh,16,1,20,22.14950,100,0,0,7654.757200,2.09020346,256,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+link100,before,download,3,asyncssh,16,1,20,22.14950,100,0,0,7469.482300,2.14204939,256,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+link100,before,download,4,asyncssh,16,1,20,22.14950,100,0,0,7547.194000,2.11999321,256,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+link100,before,download,5,asyncssh,16,1,20,22.14950,100,0,0,7545.823000,2.12037839,256,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+link100,before,relay,1,asyncssh,16,1,20,22.14950,100,0,0,6094.052900,2.62551052,65,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+link100,before,relay,2,asyncssh,16,1,20,22.14950,100,0,0,6531.987300,2.44948425,65,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+link100,before,relay,3,asyncssh,16,1,20,22.14950,100,0,0,6130.295200,2.60998850,65,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+link100,before,relay,4,asyncssh,16,1,20,22.14950,100,0,0,6067.712600,2.63690802,65,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+link100,before,relay,5,asyncssh,16,1,20,22.14950,100,0,0,6384.893100,2.50591510,65,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+link100,after,upload,1,asyncssh,16,1,20,22.04330,100,0,0,1449.188100,11.04066477,11,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+link100,after,upload,2,asyncssh,16,1,20,22.04330,100,0,0,1445.531400,11.06859387,11,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+link100,after,upload,3,asyncssh,16,1,20,22.04330,100,0,0,1447.514600,11.05342910,11,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+link100,after,upload,4,asyncssh,16,1,20,22.04330,100,0,0,1448.843300,11.04329226,11,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+link100,after,upload,5,asyncssh,16,1,20,22.04330,100,0,0,1445.961200,11.06530383,11,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+link100,after,download,1,asyncssh,16,1,20,22.04330,100,0,0,1446.666700,11.05990758,13,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+link100,after,download,2,asyncssh,16,1,20,22.04330,100,0,0,1443.185800,11.08658358,13,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+link100,after,download,3,asyncssh,16,1,20,22.04330,100,0,0,1449.956000,11.03481761,13,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+link100,after,download,4,asyncssh,16,1,20,22.04330,100,0,0,1447.238100,11.05554090,13,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+link100,after,download,5,asyncssh,16,1,20,22.04330,100,0,0,1443.192600,11.08653135,13,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+link100,after,relay,1,asyncssh,16,1,20,22.04330,100,0,0,1574.362800,10.16284175,12,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+link100,after,relay,2,asyncssh,16,1,20,22.04330,100,0,0,1572.413400,10.17544114,12,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+link100,after,relay,3,asyncssh,16,1,20,22.04330,100,0,0,1568.912300,10.19814811,12,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+link100,after,relay,4,asyncssh,16,1,20,22.04330,100,0,0,1564.386000,10.22765481,12,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+link100,after,relay,5,asyncssh,16,1,20,22.04330,100,0,0,1563.353600,10.23440890,12,3fe3e5a71d5ff237b3ab55e2a55401e4100ba7d5edd6c37528eb99147b4b5838
+small,before,upload,1,asyncssh,1,32,20,23.09280,0,0,1,2992.522800,0.33416621,32,53dbc4d0d3b2e3e77d744bf8274c002c83e097a046c640bc182a83030c04f06b
+small,before,upload,2,asyncssh,1,32,20,23.09280,0,0,1,3046.070700,0.32829179,32,53dbc4d0d3b2e3e77d744bf8274c002c83e097a046c640bc182a83030c04f06b
+small,before,upload,3,asyncssh,1,32,20,23.09280,0,0,1,3091.547700,0.32346258,32,53dbc4d0d3b2e3e77d744bf8274c002c83e097a046c640bc182a83030c04f06b
+small,before,upload,4,asyncssh,1,32,20,23.09280,0,0,1,3101.891600,0.32238393,32,53dbc4d0d3b2e3e77d744bf8274c002c83e097a046c640bc182a83030c04f06b
+small,before,upload,5,asyncssh,1,32,20,23.09280,0,0,1,3063.762700,0.32639604,32,53dbc4d0d3b2e3e77d744bf8274c002c83e097a046c640bc182a83030c04f06b
+small,before,download,1,asyncssh,1,32,20,23.09280,0,0,1,2312.903000,0.43235709,32,53dbc4d0d3b2e3e77d744bf8274c002c83e097a046c640bc182a83030c04f06b
+small,before,download,2,asyncssh,1,32,20,23.09280,0,0,1,2352.477000,0.42508386,32,53dbc4d0d3b2e3e77d744bf8274c002c83e097a046c640bc182a83030c04f06b
+small,before,download,3,asyncssh,1,32,20,23.09280,0,0,1,2348.448200,0.42581310,32,53dbc4d0d3b2e3e77d744bf8274c002c83e097a046c640bc182a83030c04f06b
+small,before,download,4,asyncssh,1,32,20,23.09280,0,0,1,2383.961100,0.41946993,32,53dbc4d0d3b2e3e77d744bf8274c002c83e097a046c640bc182a83030c04f06b
+small,before,download,5,asyncssh,1,32,20,23.09280,0,0,1,2346.034100,0.42625126,32,53dbc4d0d3b2e3e77d744bf8274c002c83e097a046c640bc182a83030c04f06b
+small,before,relay,1,asyncssh,1,32,20,23.09280,0,0,1,4604.875700,0.21716113,64,53dbc4d0d3b2e3e77d744bf8274c002c83e097a046c640bc182a83030c04f06b
+small,before,relay,2,asyncssh,1,32,20,23.09280,0,0,1,4629.945900,0.21598525,64,53dbc4d0d3b2e3e77d744bf8274c002c83e097a046c640bc182a83030c04f06b
+small,before,relay,3,asyncssh,1,32,20,23.09280,0,0,1,4553.794900,0.21959707,64,53dbc4d0d3b2e3e77d744bf8274c002c83e097a046c640bc182a83030c04f06b
+small,before,relay,4,asyncssh,1,32,20,23.09280,0,0,1,4674.643200,0.21392007,64,53dbc4d0d3b2e3e77d744bf8274c002c83e097a046c640bc182a83030c04f06b
+small,before,relay,5,asyncssh,1,32,20,23.09280,0,0,1,4793.901800,0.20859835,64,53dbc4d0d3b2e3e77d744bf8274c002c83e097a046c640bc182a83030c04f06b
+small,after,upload,1,asyncssh,1,32,20,22.53650,0,0,1,504.575600,1.98186357,4,53dbc4d0d3b2e3e77d744bf8274c002c83e097a046c640bc182a83030c04f06b
+small,after,upload,2,asyncssh,1,32,20,22.53650,0,0,1,461.066100,2.16888641,3,53dbc4d0d3b2e3e77d744bf8274c002c83e097a046c640bc182a83030c04f06b
+small,after,upload,3,asyncssh,1,32,20,22.53650,0,0,1,504.570000,1.98188557,4,53dbc4d0d3b2e3e77d744bf8274c002c83e097a046c640bc182a83030c04f06b
+small,after,upload,4,asyncssh,1,32,20,22.53650,0,0,1,475.058800,2.10500258,4,53dbc4d0d3b2e3e77d744bf8274c002c83e097a046c640bc182a83030c04f06b
+small,after,upload,5,asyncssh,1,32,20,22.53650,0,0,1,478.217200,2.09110003,4,53dbc4d0d3b2e3e77d744bf8274c002c83e097a046c640bc182a83030c04f06b
+small,after,download,1,asyncssh,1,32,20,22.53650,0,0,1,336.792900,2.96918373,2,53dbc4d0d3b2e3e77d744bf8274c002c83e097a046c640bc182a83030c04f06b
+small,after,download,2,asyncssh,1,32,20,22.53650,0,0,1,335.037300,2.98474230,2,53dbc4d0d3b2e3e77d744bf8274c002c83e097a046c640bc182a83030c04f06b
+small,after,download,3,asyncssh,1,32,20,22.53650,0,0,1,324.094500,3.08551981,2,53dbc4d0d3b2e3e77d744bf8274c002c83e097a046c640bc182a83030c04f06b
+small,after,download,4,asyncssh,1,32,20,22.53650,0,0,1,325.915800,3.06827714,2,53dbc4d0d3b2e3e77d744bf8274c002c83e097a046c640bc182a83030c04f06b
+small,after,download,5,asyncssh,1,32,20,22.53650,0,0,1,325.139700,3.07560104,2,53dbc4d0d3b2e3e77d744bf8274c002c83e097a046c640bc182a83030c04f06b
+small,after,relay,1,asyncssh,1,32,20,22.53650,0,0,1,771.912100,1.29548429,4,53dbc4d0d3b2e3e77d744bf8274c002c83e097a046c640bc182a83030c04f06b
+small,after,relay,2,asyncssh,1,32,20,22.53650,0,0,1,771.916700,1.29547657,4,53dbc4d0d3b2e3e77d744bf8274c002c83e097a046c640bc182a83030c04f06b
+small,after,relay,3,asyncssh,1,32,20,22.53650,0,0,1,764.876900,1.30739992,4,53dbc4d0d3b2e3e77d744bf8274c002c83e097a046c640bc182a83030c04f06b
+small,after,relay,4,asyncssh,1,32,20,22.53650,0,0,1,798.205400,1.25281037,4,53dbc4d0d3b2e3e77d744bf8274c002c83e097a046c640bc182a83030c04f06b
+small,after,relay,5,asyncssh,1,32,20,22.53650,0,0,1,786.751400,1.27104953,4,53dbc4d0d3b2e3e77d744bf8274c002c83e097a046c640bc182a83030c04f06b
+single,before,upload,1,asyncssh,4,1,10,13.11310,0,1,0,1458.768800,2.74203835,64,94e299ff52a874ee5e635899503e7fe8ebc5a89fd9fe47227a2a4e5aca3467b3
+single,before,upload,2,asyncssh,4,1,10,13.11310,0,1,0,1466.437800,2.72769837,64,94e299ff52a874ee5e635899503e7fe8ebc5a89fd9fe47227a2a4e5aca3467b3
+single,before,upload,3,asyncssh,4,1,10,13.11310,0,1,0,1193.777200,3.35070899,64,94e299ff52a874ee5e635899503e7fe8ebc5a89fd9fe47227a2a4e5aca3467b3
+single,before,upload,4,asyncssh,4,1,10,13.11310,0,1,0,2330.152100,1.71662614,64,94e299ff52a874ee5e635899503e7fe8ebc5a89fd9fe47227a2a4e5aca3467b3
+single,before,upload,5,asyncssh,4,1,10,13.11310,0,1,0,1250.662400,3.19830515,64,94e299ff52a874ee5e635899503e7fe8ebc5a89fd9fe47227a2a4e5aca3467b3
+single,before,download,1,asyncssh,4,1,10,13.11310,0,1,0,1128.366800,3.54494655,64,94e299ff52a874ee5e635899503e7fe8ebc5a89fd9fe47227a2a4e5aca3467b3
+single,before,download,2,asyncssh,4,1,10,13.11310,0,1,0,1039.754600,3.84706160,64,94e299ff52a874ee5e635899503e7fe8ebc5a89fd9fe47227a2a4e5aca3467b3
+single,before,download,3,asyncssh,4,1,10,13.11310,0,1,0,1066.741000,3.74973869,64,94e299ff52a874ee5e635899503e7fe8ebc5a89fd9fe47227a2a4e5aca3467b3
+single,before,download,4,asyncssh,4,1,10,13.11310,0,1,0,1111.961400,3.59724717,64,94e299ff52a874ee5e635899503e7fe8ebc5a89fd9fe47227a2a4e5aca3467b3
+single,before,download,5,asyncssh,4,1,10,13.11310,0,1,0,950.081800,4.21016380,64,94e299ff52a874ee5e635899503e7fe8ebc5a89fd9fe47227a2a4e5aca3467b3
+single,before,relay,1,asyncssh,4,1,10,13.11310,0,1,0,950.982200,4.20617757,17,94e299ff52a874ee5e635899503e7fe8ebc5a89fd9fe47227a2a4e5aca3467b3
+single,before,relay,2,asyncssh,4,1,10,13.11310,0,1,0,899.662600,4.44611124,17,94e299ff52a874ee5e635899503e7fe8ebc5a89fd9fe47227a2a4e5aca3467b3
+single,before,relay,3,asyncssh,4,1,10,13.11310,0,1,0,1895.213800,2.11057982,17,94e299ff52a874ee5e635899503e7fe8ebc5a89fd9fe47227a2a4e5aca3467b3
+single,before,relay,4,asyncssh,4,1,10,13.11310,0,1,0,851.733100,4.69630686,17,94e299ff52a874ee5e635899503e7fe8ebc5a89fd9fe47227a2a4e5aca3467b3
+single,before,relay,5,asyncssh,4,1,10,13.11310,0,1,0,748.285800,5.34555112,17,94e299ff52a874ee5e635899503e7fe8ebc5a89fd9fe47227a2a4e5aca3467b3
+single,after,upload,1,asyncssh,4,1,10,12.44150,0,1,0,137.947400,28.99655956,0,94e299ff52a874ee5e635899503e7fe8ebc5a89fd9fe47227a2a4e5aca3467b3
+single,after,upload,2,asyncssh,4,1,10,12.44150,0,1,0,141.300000,28.30856334,0,94e299ff52a874ee5e635899503e7fe8ebc5a89fd9fe47227a2a4e5aca3467b3
+single,after,upload,3,asyncssh,4,1,10,12.44150,0,1,0,148.665300,26.90607694,0,94e299ff52a874ee5e635899503e7fe8ebc5a89fd9fe47227a2a4e5aca3467b3
+single,after,upload,4,asyncssh,4,1,10,12.44150,0,1,0,147.095700,27.19318104,0,94e299ff52a874ee5e635899503e7fe8ebc5a89fd9fe47227a2a4e5aca3467b3
+single,after,upload,5,asyncssh,4,1,10,12.44150,0,1,0,155.441100,25.73321985,0,94e299ff52a874ee5e635899503e7fe8ebc5a89fd9fe47227a2a4e5aca3467b3
+single,after,download,1,asyncssh,4,1,10,12.44150,0,1,0,165.691500,24.14125046,1,94e299ff52a874ee5e635899503e7fe8ebc5a89fd9fe47227a2a4e5aca3467b3
+single,after,download,2,asyncssh,4,1,10,12.44150,0,1,0,168.948900,23.67579783,1,94e299ff52a874ee5e635899503e7fe8ebc5a89fd9fe47227a2a4e5aca3467b3
+single,after,download,3,asyncssh,4,1,10,12.44150,0,1,0,189.627900,21.09394240,1,94e299ff52a874ee5e635899503e7fe8ebc5a89fd9fe47227a2a4e5aca3467b3
+single,after,download,4,asyncssh,4,1,10,12.44150,0,1,0,241.395400,16.57032404,2,94e299ff52a874ee5e635899503e7fe8ebc5a89fd9fe47227a2a4e5aca3467b3
+single,after,download,5,asyncssh,4,1,10,12.44150,0,1,0,156.503600,25.55851750,1,94e299ff52a874ee5e635899503e7fe8ebc5a89fd9fe47227a2a4e5aca3467b3
+single,after,relay,1,asyncssh,4,1,10,12.44150,0,1,0,294.160700,13.59800952,2,94e299ff52a874ee5e635899503e7fe8ebc5a89fd9fe47227a2a4e5aca3467b3
+single,after,relay,2,asyncssh,4,1,10,12.44150,0,1,0,348.704300,11.47103721,2,94e299ff52a874ee5e635899503e7fe8ebc5a89fd9fe47227a2a4e5aca3467b3
+single,after,relay,3,asyncssh,4,1,10,12.44150,0,1,0,314.648200,12.71261046,2,94e299ff52a874ee5e635899503e7fe8ebc5a89fd9fe47227a2a4e5aca3467b3
+single,after,relay,4,asyncssh,4,1,10,12.44150,0,1,0,285.511000,14.00996809,2,94e299ff52a874ee5e635899503e7fe8ebc5a89fd9fe47227a2a4e5aca3467b3
+single,after,relay,5,asyncssh,4,1,10,12.44150,0,1,0,345.874900,11.56487505,2,94e299ff52a874ee5e635899503e7fe8ebc5a89fd9fe47227a2a4e5aca3467b3
+openssh,before,upload,1,openssh-msys,4,1,0,15.26710,0,0,0,1915.506900,2.08822009,64,94e299ff52a874ee5e635899503e7fe8ebc5a89fd9fe47227a2a4e5aca3467b3
+openssh,before,upload,2,openssh-msys,4,1,0,15.26710,0,0,0,1881.130900,2.12638047,64,94e299ff52a874ee5e635899503e7fe8ebc5a89fd9fe47227a2a4e5aca3467b3
+openssh,before,upload,3,openssh-msys,4,1,0,15.26710,0,0,0,2104.851800,1.90037132,64,94e299ff52a874ee5e635899503e7fe8ebc5a89fd9fe47227a2a4e5aca3467b3
+openssh,before,download,1,openssh-msys,4,1,0,15.26710,0,0,0,1022.424000,3.91227123,64,94e299ff52a874ee5e635899503e7fe8ebc5a89fd9fe47227a2a4e5aca3467b3
+openssh,before,download,2,openssh-msys,4,1,0,15.26710,0,0,0,1017.706100,3.93040781,64,94e299ff52a874ee5e635899503e7fe8ebc5a89fd9fe47227a2a4e5aca3467b3
+openssh,before,download,3,openssh-msys,4,1,0,15.26710,0,0,0,1032.030500,3.87585444,64,94e299ff52a874ee5e635899503e7fe8ebc5a89fd9fe47227a2a4e5aca3467b3
+openssh,before,relay,1,openssh-msys,4,1,0,15.26710,0,0,0,1648.982600,2.42573815,18,94e299ff52a874ee5e635899503e7fe8ebc5a89fd9fe47227a2a4e5aca3467b3
+openssh,before,relay,2,openssh-msys,4,1,0,15.26710,0,0,0,1657.159100,2.41376944,18,94e299ff52a874ee5e635899503e7fe8ebc5a89fd9fe47227a2a4e5aca3467b3
+openssh,before,relay,3,openssh-msys,4,1,0,15.26710,0,0,0,1525.862500,2.62146819,18,94e299ff52a874ee5e635899503e7fe8ebc5a89fd9fe47227a2a4e5aca3467b3
+openssh,after,upload,1,openssh-msys,4,1,0,15.39880,0,0,0,953.755200,4.19394830,4,94e299ff52a874ee5e635899503e7fe8ebc5a89fd9fe47227a2a4e5aca3467b3
+openssh,after,upload,2,openssh-msys,4,1,0,15.39880,0,0,0,905.834200,4.41581914,4,94e299ff52a874ee5e635899503e7fe8ebc5a89fd9fe47227a2a4e5aca3467b3
+openssh,after,upload,3,openssh-msys,4,1,0,15.39880,0,0,0,903.823800,4.42564137,4,94e299ff52a874ee5e635899503e7fe8ebc5a89fd9fe47227a2a4e5aca3467b3
+openssh,after,download,1,openssh-msys,4,1,0,15.39880,0,0,0,100.656500,39.73911272,0,94e299ff52a874ee5e635899503e7fe8ebc5a89fd9fe47227a2a4e5aca3467b3
+openssh,after,download,2,openssh-msys,4,1,0,15.39880,0,0,0,102.587300,38.99118117,0,94e299ff52a874ee5e635899503e7fe8ebc5a89fd9fe47227a2a4e5aca3467b3
+openssh,after,download,3,openssh-msys,4,1,0,15.39880,0,0,0,98.715800,40.52036250,0,94e299ff52a874ee5e635899503e7fe8ebc5a89fd9fe47227a2a4e5aca3467b3
+openssh,after,relay,1,openssh-msys,4,1,0,15.39880,0,0,0,937.619100,4.26612470,4,94e299ff52a874ee5e635899503e7fe8ebc5a89fd9fe47227a2a4e5aca3467b3
+openssh,after,relay,2,openssh-msys,4,1,0,15.39880,0,0,0,983.344600,4.06775000,4,94e299ff52a874ee5e635899503e7fe8ebc5a89fd9fe47227a2a4e5aca3467b3
+openssh,after,relay,3,openssh-msys,4,1,0,15.39880,0,0,0,872.940700,4.58221274,4,94e299ff52a874ee5e635899503e7fe8ebc5a89fd9fe47227a2a4e5aca3467b3
+</script>
+    <script>
+      const get = (id) => document.getElementById(id);
+      const csv = get('source').textContent.trim();
+      const [fields, ...lines] = csv.split(/\r?\n/).map((row) => row.split(','));
+      const data = lines.map((row) => Object.fromEntries(fields.map((f, i) => [f, row[i]])));
+      const labels = {
+        upload: ['上传', '本地 → SSH'],
+        download: ['下载', 'SSH → 本地'],
+        relay: ['互传', 'SSH → SSH'],
+      };
+      const groups = {
+        lan: [
+          '本机回环',
+          '无附加延迟',
+          '本机直接连接两个隔离的 AsyncSSH 服务端。这组结果主要反映本机加密、磁盘、文件系统和任务调度能力。',
+          'M4 6h16v11H4zM8 20h8m-4-3v3',
+        ],
+        wan: [
+          '20 ms 延迟',
+          '每条 SSH 链路',
+          '每条链路附加 20 ms 往返延迟。优化后，多个请求可以同时等待服务端响应，互传时也能重叠读取和写入。',
+          'M2 12h5l3-7 4 14 3-7h5',
+        ],
+        far: [
+          '60 ms 延迟',
+          '每条 SSH 链路',
+          '每条链路附加 60 ms 往返延迟。两端的 SSH 流量经过本地客户端，较慢的一段会限制互传速度。',
+          'M12 6v6l4 2M21 12a9 9 0 1 0-18 0 9 9 0 1 0 18 0',
+        ],
+        link100: [
+          '100 Mbit/s 限速',
+          '附加 20 ms 延迟',
+          '每段链路的上下行分别限速，按 TCP 载荷计。',
+          'M3 17a10 10 0 0 1 18 0M6 17h12m-6-2 5-6',
+        ],
+        small: [
+          '小文件目录',
+          '32 个文件 × 32 KiB',
+          '每条链路附加 20 ms 延迟，耗时包含扫描和创建目录。优化后每批最多处理 8 个小文件。两版在每轮间重连，均已排除登录用时。',
+          'M2 6h8l2 2h10v11H2zM2 11h20',
+        ],
+        single: [
+          '单通道限制',
+          '附加 10 ms 延迟',
+          '每个 SSH 连接只允许开启一个会话通道。三条路径均复用已认证的 SFTP 通道。',
+          'M5 10h14v11H5zm3 0V7a4 4 0 1 1 8 0v3m-4 4v3',
+        ],
+        openssh: [
+          'OpenSSH 子系统',
+          '本机进程管道',
+          'Git for Windows 的 OpenSSH sftp-server 通过本机进程管道接入 AsyncSSH。这里的查询时间包含管道开销，不代表 Linux 服务器的网络延迟。',
+          'M3 4h18v7H3zm0 10h18v7H3zM6 7h2m-2 10h2',
+        ],
+      };
+      const metrics = {
+        speed: ['mib_per_s', 'MiB/s · 越高越好', 2],
+        time: ['elapsed_ms', '秒 · 越低越好', 3],
+        events: ['progress_events', '次 · 进度通知', 0],
+      };
+      const dir = Object.keys(labels);
+      const icon = (path) =>
+        '<svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="' +
+        path +
+        '"/></svg>';
+      const median = (values) =>
+        values.slice().sort((a, b) => a - b)[Math.floor(values.length / 2)];
+      const sample = (name, direction, stage) =>
+        data.filter((r) => r.scenario === name && r.direction === direction && r.stage === stage);
+      const metric = (row, kind) => Number(row[metrics[kind][0]]) / (kind === 'time' ? 1000 : 1);
+      const pair = (name, direction, kind) =>
+        ['before', 'after'].map((stage) =>
+          median(sample(name, direction, stage).map((row) => metric(row, kind)))
+        );
+      const fmt = (val, kind) => val.toFixed(metrics[kind][2]);
+      let active = 'wan',
+        mode = 'speed';
+      function render() {
+        const [title, sub, info] = groups[active];
+        const from = sample(active, 'upload', 'before'),
+          to = sample(active, 'upload', 'after');
+        get('heading').textContent = title;
+        get('context').textContent =
+          from[0].payload_mib + ' MiB · 每版每方向 ' + from.length + ' 轮 · 中位数';
+        get('units').textContent = metrics[mode][1];
+        const series = dir.map((d) => pair(active, d, mode));
+        const high = Math.max(1, ...series.flat());
+        get('bars').innerHTML = dir
+          .map((d, i) => {
+            const [a, b] = series[i];
+            const ratio =
+              mode === 'speed'
+                ? (b / a).toFixed(2) + '×'
+                : (b <= a ? '−' : '+') + Math.abs(100 - (b / a) * 100).toFixed(1) + '%';
+            const alt = mode === 'speed' ? '速度比' : mode === 'time' ? '耗时变化' : '事件数变化';
+            return (
+              '<div class="pair"><div><h3>' +
+              labels[d][0] +
+              '</h3><small>' +
+              labels[d][1] +
+              '</small></div><div>' +
+              series[i]
+                .map(
+                  (v, j) =>
+                    '<div class="bar" aria-label="' +
+                    (j ? '优化后' : '优化前') +
+                    ' ' +
+                    fmt(v, mode) +
+                    '"><div class="track"><span style="width:' +
+                    (v / high) * 100 +
+                    '%"></span></div><b>' +
+                    fmt(v, mode) +
+                    '</b></div>'
+                )
+                .join('') +
+              '</div><div class="ratio"><b>' +
+              ratio +
+              '</b><small>' +
+              alt +
+              '</small></div></div>'
+            );
+          })
+          .join('');
+        let note = info;
+        if (active === 'link100')
+          note +=
+            '优化后的有效带宽利用率为' +
+            dir
+              .map(
+                (d) =>
+                  labels[d][0] +
+                  ' ' +
+                  ((pair(active, d, 'speed')[1] * 8 * 1024 * 1024) / 1000000).toFixed(1) +
+                  '%'
+              )
+              .join('，') +
+            '。';
+        if (mode === 'events')
+          note =
+            '常规进度通知间隔至少 100 ms。暂停、失败和完成状态会单独通知。较短的任务可能只产生状态通知。';
+        get('observation').textContent = note;
+        get('latency').textContent =
+          '单次 SFTP 查询耗时中位数为优化前 ' +
+          Number(from[0].stat_median_ms).toFixed(2) +
+          ' ms，优化后 ' +
+          Number(to[0].stat_median_ms).toFixed(2) +
+          ' ms。';
+        get('runs').querySelector('.scroller').innerHTML =
+          '<table><thead><tr><th>方向</th><th>版本</th>' +
+          from.map((r) => '<th>第 ' + r.run + ' 轮</th>').join('') +
+          '</tr></thead><tbody>' +
+          dir
+            .map((d) =>
+              ['before', 'after']
+                .map(
+                  (v) =>
+                    '<tr><td>' +
+                    labels[d][0] +
+                    '</td><td>' +
+                    (v === 'after' ? '优化后' : '优化前') +
+                    '</td>' +
+                    sample(active, d, v)
+                      .map((r) => '<td>' + fmt(metric(r, mode), mode) + '</td>')
+                      .join('') +
+                    '</tr>'
+                )
+                .join('')
+            )
+            .join('') +
+          '</tbody></table>';
+        get('pick').value = active;
+        document
+          .querySelectorAll('#mode button')
+          .forEach((b) => b.setAttribute('aria-pressed', b.dataset.mode === mode));
+        document
+          .querySelectorAll('#choices button')
+          .forEach((b) => b.setAttribute('aria-pressed', b.dataset.scenario === active));
+        document
+          .querySelectorAll('#matrix tr')
+          .forEach((tr) => tr.classList.toggle('active', tr.dataset.row === active));
+      }
+      get('intro').textContent =
+        '7 种测试条件，' +
+        data.length +
+        ' 次传输均通过 SHA-256 校验。上传、下载和互传均走桌面端原生接口。';
+      for (const [name, [label, sub, , path]] of Object.entries(groups)) {
+        const btn = document.createElement('button');
+        btn.dataset.scenario = name;
+        btn.innerHTML = icon(path) + '<span>' + label + '<small>' + sub + '</small></span>';
+        btn.onclick = () => {
+          active = name;
+          render();
+        };
+        get('choices').append(btn);
+        get('pick').add(new Option(label + ' · ' + sub, name));
+        const tr = document.createElement('tr');
+        tr.dataset.row = name;
+        tr.innerHTML =
+          '<td><button>' +
+          label +
+          '</button></td>' +
+          dir
+            .map((d) => {
+              const [a, b] = pair(name, d, 'speed');
+              return (
+                '<td class="num"><span>' +
+                a.toFixed(2) +
+                ' → </span><b>' +
+                b.toFixed(2) +
+                '</b></td>'
+              );
+            })
+            .join('');
+        tr.querySelector('button').onclick = () => {
+          active = name;
+          mode = 'speed';
+          render();
+          get('board').scrollIntoView({ block: 'start' });
+          (get('pick').offsetWidth ? get('pick') : btn).focus({ preventScroll: true });
+        };
+        get('matrix').append(tr);
+      }
+      get('pick').onchange = (e) => {
+        active = e.target.value;
+        render();
+      };
+      document.querySelectorAll('#mode button').forEach(
+        (b) =>
+          (b.onclick = () => {
+            mode = b.dataset.mode;
+            render();
+          })
+      );
+      get('csv').onclick = () => {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([csv + '\n'], { type: 'text/csv;charset=utf-8' }));
+        a.download = 'samples.csv';
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      };
+      render();
+    </script>
+  </body>
+</html>

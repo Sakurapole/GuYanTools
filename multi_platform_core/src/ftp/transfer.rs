@@ -2,7 +2,6 @@ use anyhow::{anyhow, Context, Result};
 use async_std::io::{ReadExt as AsyncStdReadExt, WriteExt as AsyncStdWriteExt};
 use russh::ChannelMsg;
 use russh_sftp::client::SftpSession;
-use russh_sftp::protocol::OpenFlags;
 use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::io::SeekFrom;
@@ -17,6 +16,10 @@ use tokio::process::Command;
 use uuid::Uuid;
 
 use super::*;
+
+mod sftp;
+pub(super) use sftp::sftp_config;
+use sftp::{SftpPath, SftpProgress};
 
 #[derive(Debug, Clone)]
 pub(super) struct LocalTransferPlan {
@@ -84,7 +87,6 @@ pub(super) enum TransferJobKind {
     },
     UploadDirectoryArchive {
         session: Arc<FtpRuntimeSession>,
-        sftp: Arc<SftpSession>,
         local_root: PathBuf,
         remote_root: String,
         plan: LocalTransferPlan,
@@ -113,7 +115,6 @@ pub(super) enum TransferJobKind {
     },
     DownloadDirectoryArchive {
         session: Arc<FtpRuntimeSession>,
-        sftp: Arc<SftpSession>,
         remote_root: String,
         local_root: PathBuf,
         plan: RemoteTransferPlan,
@@ -140,19 +141,15 @@ pub(super) enum TransferJobKind {
     // Used for SFTP→SFTP, SFTP→FTP, FTP→SFTP, and FTP→FTP-over-tunnel combinations
     // where a true server-side FXP data channel is not possible.
     RelayFile {
-        source_resolved: ResolvedProfileData,
-        source_sftp: Option<Arc<SftpSession>>,
-        target_resolved: ResolvedProfileData,
-        target_sftp: Option<Arc<SftpSession>>,
+        source: Arc<FtpRuntimeSession>,
+        target: Arc<FtpRuntimeSession>,
         source_path: String,
         target_path: String,
         total_size: u64,
     },
     RelayDirectory {
-        source_resolved: ResolvedProfileData,
-        source_sftp: Option<Arc<SftpSession>>,
-        target_resolved: ResolvedProfileData,
-        target_sftp: Option<Arc<SftpSession>>,
+        source: Arc<FtpRuntimeSession>,
+        target: Arc<FtpRuntimeSession>,
         target_root: String,
         plan: RemoteTransferPlan,
     },
@@ -455,7 +452,6 @@ impl super::FtpManager {
                     if transfer_method == "archive" {
                         TransferJobKind::UploadDirectoryArchive {
                             session: session.clone(),
-                            sftp,
                             local_root: local_path,
                             remote_root: remote_path,
                             plan,
@@ -599,7 +595,6 @@ impl super::FtpManager {
                     if transfer_method == "archive" {
                         TransferJobKind::DownloadDirectoryArchive {
                             session: session.clone(),
-                            sftp,
                             remote_root: remote_path,
                             local_root: local_path,
                             plan,
@@ -805,21 +800,9 @@ impl super::FtpManager {
             (meta.is_dir, meta.size)
         };
 
-        // Acquire optional SFTP handles for source and target (None for FTP ends).
-        let source_sftp = if source_resolved.protocol == "sftp" {
-            Some(source_session.require_sftp()?)
-        } else {
-            None
-        };
-        let target_sftp = if target_resolved.protocol == "sftp" {
-            Some(target_session.require_sftp()?)
-        } else {
-            None
-        };
-
         let task_id = if source_is_dir {
             let plan = if source_resolved.protocol == "sftp" {
-                self.build_remote_transfer_plan(source_sftp.clone().unwrap(), source_path.clone())
+                self.build_remote_transfer_plan(source_session.require_sftp()?, source_path.clone())
                     .await?
             } else {
                 self.build_remote_transfer_plan_ftp(&source_resolved, source_path.clone())
@@ -827,7 +810,7 @@ impl super::FtpManager {
             };
             // Pre-create target root directory.
             if target_resolved.protocol == "sftp" {
-                self.ensure_remote_dir_recursive(target_sftp.clone().unwrap(), &target_path)
+                self.ensure_remote_dir_recursive(target_session.require_sftp()?, &target_path)
                     .await?;
             } else {
                 self.ensure_ftp_dir_recursive_for_resolved(&target_resolved, &target_path)
@@ -846,10 +829,8 @@ impl super::FtpManager {
                 &task,
                 1,
                 TransferJobKind::RelayDirectory {
-                    source_resolved,
-                    source_sftp,
-                    target_resolved,
-                    target_sftp,
+                    source: source_session,
+                    target: target_session,
                     target_root: target_path,
                     plan,
                 },
@@ -869,10 +850,8 @@ impl super::FtpManager {
                 &task,
                 1,
                 TransferJobKind::RelayFile {
-                    source_resolved,
-                    source_sftp,
-                    target_resolved,
-                    target_sftp,
+                    source: source_session,
+                    target: target_session,
                     source_path,
                     target_path,
                     total_size: source_total_size,
@@ -1450,14 +1429,24 @@ impl super::FtpManager {
     async fn run_relay_file_task(
         &self,
         task_id: String,
-        source_resolved: ResolvedProfileData,
-        source_sftp: Option<Arc<SftpSession>>,
-        target_resolved: ResolvedProfileData,
-        target_sftp: Option<Arc<SftpSession>>,
+        source: Arc<FtpRuntimeSession>,
+        target: Arc<FtpRuntimeSession>,
         source_path: String,
         target_path: String,
         total_size: u64,
+        initial_offset: u64,
     ) -> Result<TransferRunResult> {
+        if let (Some(src), Some(dst)) = (&source.sftp, &target.sftp) {
+            return self
+                .run_sftp_file_task(
+                    &task_id,
+                    SftpPath::Remote(src.clone(), source_path),
+                    SftpPath::Remote(dst.clone(), target_path),
+                    total_size,
+                    initial_offset,
+                )
+                .await;
+        }
         let control = self.get_task_control(&task_id)?;
         if control.pause_requested.load(Ordering::SeqCst) {
             return Ok(TransferRunResult::Paused(0));
@@ -1467,11 +1456,11 @@ impl super::FtpManager {
             .relay_copy_file(
                 &task_id,
                 &control,
-                &source_resolved,
-                source_sftp.as_deref(),
+                &source.resolved,
+                source.sftp.as_deref(),
                 &source_path,
-                &target_resolved,
-                target_sftp.as_deref(),
+                &target.resolved,
+                target.sftp.as_deref(),
                 &target_path,
                 total_size,
                 0,
@@ -1496,10 +1485,8 @@ impl super::FtpManager {
     async fn run_relay_directory_task(
         &self,
         task_id: String,
-        source_resolved: ResolvedProfileData,
-        source_sftp: Option<Arc<SftpSession>>,
-        target_resolved: ResolvedProfileData,
-        target_sftp: Option<Arc<SftpSession>>,
+        source: Arc<FtpRuntimeSession>,
+        target: Arc<FtpRuntimeSession>,
         target_root: String,
         plan: RemoteTransferPlan,
         initial_offset: u64,
@@ -1510,14 +1497,17 @@ impl super::FtpManager {
         let mut resume_remaining = initial_offset;
 
         // Pre-create all target directories.
-        if let Some(sftp) = &target_sftp {
+        if let Some(sftp) = &target.sftp {
             for relative_dir in &plan.directories {
+                if control.pause_requested.load(Ordering::SeqCst) {
+                    return Ok(TransferRunResult::Paused(transferred));
+                }
                 let dir_path = join_remote_relative_path(&target_root, relative_dir);
                 self.ensure_remote_dir_recursive(sftp.clone(), &dir_path)
                     .await?;
             }
         } else {
-            let mut ftp = self.connect_ftp_control_session(&target_resolved).await?;
+            let mut ftp = self.connect_ftp_control_session(&target.resolved).await?;
             let result = async {
                 for relative_dir in &plan.directories {
                     let dir_path = join_remote_relative_path(&target_root, relative_dir);
@@ -1528,6 +1518,18 @@ impl super::FtpManager {
             .await;
             ftp.quit().await;
             result?;
+        }
+
+        if let (Some(src), Some(dst)) = (&source.sftp, &target.sftp) {
+            return self
+                .run_sftp_remote_tree(
+                    &task_id,
+                    src.clone(),
+                    SftpPath::Remote(dst.clone(), target_root),
+                    plan,
+                    initial_offset,
+                )
+                .await;
         }
 
         if transferred > 0 {
@@ -1552,11 +1554,11 @@ impl super::FtpManager {
                 .relay_copy_file(
                     &task_id,
                     &control,
-                    &source_resolved,
-                    source_sftp.as_deref(),
+                    &source.resolved,
+                    source.sftp.as_deref(),
                     &file.source_path,
-                    &target_resolved,
-                    target_sftp.as_deref(),
+                    &target.resolved,
+                    target.sftp.as_deref(),
                     &target_path,
                     file.size,
                     0,
@@ -1582,7 +1584,7 @@ impl super::FtpManager {
         Ok(TransferRunResult::Completed(transferred))
     }
 
-    /// Core relay: read from source (SFTP or FTP) and write to target (SFTP or FTP).
+    /// Legacy relay for transfers with at least one FTP/FTPS endpoint.
     /// Returns the number of bytes actually transferred wrapped in a TransferRunResult.
     #[allow(clippy::too_many_arguments)]
     async fn relay_copy_file(
@@ -1603,47 +1605,7 @@ impl super::FtpManager {
         let mut transferred = initial_offset;
 
         match (source_sftp, target_sftp) {
-            // SFTP → SFTP
-            (Some(src_sftp), Some(dst_sftp)) => {
-                let mut src_file = src_sftp
-                    .open(source_path.to_string())
-                    .await
-                    .map_err(|e| anyhow!("relay: failed to open source SFTP file: {}", e))?;
-                let dst_flags = if initial_offset > 0 {
-                    russh_sftp::protocol::OpenFlags::CREATE | russh_sftp::protocol::OpenFlags::WRITE
-                } else {
-                    russh_sftp::protocol::OpenFlags::CREATE
-                        | russh_sftp::protocol::OpenFlags::TRUNCATE
-                        | russh_sftp::protocol::OpenFlags::WRITE
-                };
-                let mut dst_file = dst_sftp
-                    .open_with_flags(target_path.to_string(), dst_flags)
-                    .await
-                    .map_err(|e| anyhow!("relay: failed to open target SFTP file: {}", e))?;
-                if initial_offset > 0 {
-                    src_file.seek(SeekFrom::Start(initial_offset)).await?;
-                    dst_file.seek(SeekFrom::Start(initial_offset)).await?;
-                }
-                loop {
-                    let read = src_file.read(&mut buffer).await?;
-                    if read == 0 {
-                        break;
-                    }
-                    dst_file.write_all(&buffer[..read]).await?;
-                    transferred += read as u64;
-                    self.update_task_progress(
-                        task_id,
-                        transferred,
-                        total_size,
-                        started.elapsed().as_secs_f64(),
-                    )?;
-                    if control.pause_requested.load(Ordering::SeqCst) {
-                        dst_file.flush().await?;
-                        return Ok(TransferRunResult::Paused(transferred));
-                    }
-                }
-                dst_file.flush().await?;
-            }
+            (Some(_), Some(_)) => Err(anyhow!("Expected an FTP relay endpoint")),
             // SFTP → FTP
             (Some(src_sftp), None) => {
                 let mut src_file = src_sftp
@@ -1687,7 +1649,7 @@ impl super::FtpManager {
                 }
                 .await;
                 ftp.quit().await;
-                return result;
+                result
             }
             // FTP → SFTP
             (None, Some(dst_sftp)) => {
@@ -1754,7 +1716,7 @@ impl super::FtpManager {
                 }
                 .await;
                 ftp.quit().await;
-                return result;
+                result
             }
             // FTP → FTP (relay, e.g. one or both ends use an SSH tunnel)
             (None, None) => {
@@ -1803,68 +1765,24 @@ impl super::FtpManager {
                 }
                 .await;
                 src_ftp.quit().await;
-                return result;
+                result
             }
         }
-        Ok(TransferRunResult::Completed(transferred))
     }
 
-    async fn run_upload_task(
+    async fn run_sftp_file_task(
         &self,
-        task_id: String,
-        sftp: Arc<SftpSession>,
-        local_path: PathBuf,
-        remote_path: String,
+        task_id: &str,
+        source: SftpPath,
+        target: SftpPath,
         total_size: u64,
         initial_offset: u64,
     ) -> Result<TransferRunResult> {
-        let mut local_file = fs::File::open(&local_path)
-            .await
-            .with_context(|| format!("failed to open local file {}", local_path.display()))?;
-        if initial_offset > 0 {
-            local_file.seek(SeekFrom::Start(initial_offset)).await?;
-        }
-        let mut remote_file = sftp
-            .open_with_flags(
-                remote_path.clone(),
-                if initial_offset > 0 {
-                    OpenFlags::CREATE | OpenFlags::WRITE
-                } else {
-                    OpenFlags::CREATE | OpenFlags::TRUNCATE | OpenFlags::WRITE
-                },
-            )
-            .await
-            .map_err(|e| anyhow!("failed to open remote file for upload: {}", e))?;
-        if initial_offset > 0 {
-            remote_file.seek(SeekFrom::Start(initial_offset)).await?;
-        }
-
-        let started = Instant::now();
-        let mut buffer = vec![0_u8; 64 * 1024];
-        let mut transferred = initial_offset;
-        let control = self.get_task_control(&task_id)?;
-
-        loop {
-            let read = local_file.read(&mut buffer).await?;
-            if read == 0 {
-                break;
-            }
-            remote_file.write_all(&buffer[..read]).await?;
-            transferred += read as u64;
-            self.update_task_progress(
-                &task_id,
-                transferred,
-                total_size,
-                started.elapsed().as_secs_f64(),
-            )?;
-            if control.pause_requested.load(Ordering::SeqCst) {
-                remote_file.flush().await?;
-                return Ok(TransferRunResult::Paused(transferred));
-            }
-        }
-
-        remote_file.flush().await?;
-        Ok(TransferRunResult::Completed(transferred))
+        let mut progress = SftpProgress::new(self, task_id, total_size, initial_offset)?;
+        progress
+            .copy_file(source, target, total_size, initial_offset)
+            .await?;
+        Ok(progress.result())
     }
 
     async fn run_upload_task_ftp(
@@ -1931,74 +1849,29 @@ impl super::FtpManager {
         plan: LocalTransferPlan,
         initial_offset: u64,
     ) -> Result<TransferRunResult> {
+        let progress = SftpProgress::new(self, &task_id, plan.total_size, initial_offset)?;
         for directory in &plan.directories {
+            if progress.paused() {
+                return Ok(progress.result());
+            }
             let remote_dir = join_remote_relative_path(&remote_root, directory);
             self.ensure_remote_dir_recursive(sftp.clone(), &remote_dir)
                 .await?;
         }
 
-        let started = Instant::now();
-        let mut transferred = initial_offset;
-        let mut resume_remaining = initial_offset;
-        let control = self.get_task_control(&task_id)?;
-        for file in plan.files {
-            if resume_remaining >= file.size {
-                resume_remaining -= file.size;
-                continue;
-            }
-            let file_offset = resume_remaining;
-            resume_remaining = 0;
-            self.update_task_current_path(&task_id, Some(&file.relative_path))?;
-            let remote_file_path = join_remote_relative_path(&remote_root, &file.relative_path);
-            if let Some(parent) = remote_parent_path(&remote_file_path) {
-                self.ensure_remote_dir_recursive(sftp.clone(), &parent)
-                    .await?;
-            }
-
-            let mut local_file = fs::File::open(&file.source_path).await.with_context(|| {
-                format!("failed to open local file {}", file.source_path.display())
-            })?;
-            if file_offset > 0 {
-                local_file.seek(SeekFrom::Start(file_offset)).await?;
-            }
-            let mut remote_file = sftp
-                .open_with_flags(
-                    remote_file_path.clone(),
-                    if file_offset > 0 {
-                        OpenFlags::CREATE | OpenFlags::WRITE
-                    } else {
-                        OpenFlags::CREATE | OpenFlags::TRUNCATE | OpenFlags::WRITE
-                    },
-                )
-                .await
-                .map_err(|e| anyhow!("failed to open remote file for upload: {}", e))?;
-            if file_offset > 0 {
-                remote_file.seek(SeekFrom::Start(file_offset)).await?;
-            }
-
-            let mut buffer = vec![0_u8; 64 * 1024];
-            loop {
-                let read = local_file.read(&mut buffer).await?;
-                if read == 0 {
-                    break;
-                }
-                remote_file.write_all(&buffer[..read]).await?;
-                transferred += read as u64;
-                self.update_task_progress(
-                    &task_id,
-                    transferred,
-                    plan.total_size,
-                    started.elapsed().as_secs_f64(),
-                )?;
-                if control.pause_requested.load(Ordering::SeqCst) {
-                    remote_file.flush().await?;
-                    return Ok(TransferRunResult::Paused(transferred));
-                }
-            }
-            remote_file.flush().await?;
-        }
-
-        Ok(TransferRunResult::Completed(transferred))
+        // The plan includes every parent. Do not re-run LSTAT for each ancestor of each file.
+        progress
+            .copy_tree(
+                SftpPath::Remote(sftp, remote_root),
+                plan.files.into_iter().map(|file| {
+                    (
+                        file.relative_path,
+                        SftpPath::Local(file.source_path),
+                        file.size,
+                    )
+                }),
+            )
+            .await
     }
 
     async fn run_upload_directory_task_ftp(
@@ -2075,72 +1948,6 @@ impl super::FtpManager {
         result
     }
 
-    async fn run_download_task(
-        &self,
-        task_id: String,
-        sftp: Arc<SftpSession>,
-        remote_path: String,
-        local_path: PathBuf,
-        total_size: u64,
-        initial_offset: u64,
-    ) -> Result<TransferRunResult> {
-        if let Some(parent) = local_path.parent() {
-            if !parent.as_os_str().is_empty() {
-                fs::create_dir_all(parent).await?;
-            }
-        }
-        let mut remote_file = sftp
-            .open(remote_path.clone())
-            .await
-            .map_err(|e| anyhow!("failed to open remote file for download: {}", e))?;
-        if initial_offset > 0 {
-            remote_file.seek(SeekFrom::Start(initial_offset)).await?;
-        }
-        let mut local_file = if initial_offset > 0 {
-            fs::OpenOptions::new()
-                .create(true)
-                .write(true)
-                .read(true)
-                .open(&local_path)
-                .await
-                .with_context(|| format!("failed to open local file {}", local_path.display()))?
-        } else {
-            fs::File::create(&local_path)
-                .await
-                .with_context(|| format!("failed to create local file {}", local_path.display()))?
-        };
-        if initial_offset > 0 {
-            local_file.seek(SeekFrom::Start(initial_offset)).await?;
-        }
-
-        let started = Instant::now();
-        let mut buffer = vec![0_u8; 64 * 1024];
-        let mut transferred = initial_offset;
-        let control = self.get_task_control(&task_id)?;
-
-        loop {
-            let read = remote_file.read(&mut buffer).await?;
-            if read == 0 {
-                break;
-            }
-            local_file.write_all(&buffer[..read]).await?;
-            transferred += read as u64;
-            self.update_task_progress(
-                &task_id,
-                transferred,
-                total_size,
-                started.elapsed().as_secs_f64(),
-            )?;
-            if control.pause_requested.load(Ordering::SeqCst) {
-                local_file.flush().await?;
-                return Ok(TransferRunResult::Paused(transferred));
-            }
-        }
-
-        local_file.flush().await?;
-        Ok(TransferRunResult::Completed(transferred))
-    }
-
     async fn run_download_task_ftp(
         &self,
         task_id: String,
@@ -2214,89 +2021,35 @@ impl super::FtpManager {
         result
     }
 
-    async fn run_download_directory_task(
+    async fn run_sftp_remote_tree(
         &self,
-        task_id: String,
-        sftp: Arc<SftpSession>,
-        local_root: PathBuf,
+        task_id: &str,
+        source: Arc<SftpSession>,
+        target: SftpPath,
         plan: RemoteTransferPlan,
         initial_offset: u64,
     ) -> Result<TransferRunResult> {
-        for directory in &plan.directories {
-            let local_dir = local_root.join(directory);
-            fs::create_dir_all(&local_dir).await.with_context(|| {
-                format!("failed to create local directory {}", local_dir.display())
-            })?;
+        let progress = SftpProgress::new(self, task_id, plan.total_size, initial_offset)?;
+        if let SftpPath::Local(root) = &target {
+            for directory in &plan.directories {
+                if progress.paused() {
+                    return Ok(progress.result());
+                }
+                fs::create_dir_all(root.join(directory)).await?;
+            }
         }
-
-        let started = Instant::now();
-        let mut transferred = initial_offset;
-        let mut resume_remaining = initial_offset;
-        let control = self.get_task_control(&task_id)?;
-        for file in plan.files {
-            if resume_remaining >= file.size {
-                resume_remaining -= file.size;
-                continue;
-            }
-            let file_offset = resume_remaining;
-            resume_remaining = 0;
-            self.update_task_current_path(&task_id, Some(&file.relative_path))?;
-            let local_file_path = local_root.join(&file.relative_path);
-            if let Some(parent) = local_file_path.parent() {
-                if !parent.as_os_str().is_empty() {
-                    fs::create_dir_all(parent).await?;
-                }
-            }
-
-            let mut remote_file = sftp
-                .open(file.source_path.clone())
-                .await
-                .map_err(|e| anyhow!("failed to open remote file for download: {}", e))?;
-            if file_offset > 0 {
-                remote_file.seek(SeekFrom::Start(file_offset)).await?;
-            }
-            let mut local_file = if file_offset > 0 {
-                fs::OpenOptions::new()
-                    .create(true)
-                    .write(true)
-                    .read(true)
-                    .open(&local_file_path)
-                    .await
-                    .with_context(|| {
-                        format!("failed to open local file {}", local_file_path.display())
-                    })?
-            } else {
-                fs::File::create(&local_file_path).await.with_context(|| {
-                    format!("failed to create local file {}", local_file_path.display())
-                })?
-            };
-            if file_offset > 0 {
-                local_file.seek(SeekFrom::Start(file_offset)).await?;
-            }
-
-            let mut buffer = vec![0_u8; 64 * 1024];
-            loop {
-                let read = remote_file.read(&mut buffer).await?;
-                if read == 0 {
-                    break;
-                }
-                local_file.write_all(&buffer[..read]).await?;
-                transferred += read as u64;
-                self.update_task_progress(
-                    &task_id,
-                    transferred,
-                    plan.total_size,
-                    started.elapsed().as_secs_f64(),
-                )?;
-                if control.pause_requested.load(Ordering::SeqCst) {
-                    local_file.flush().await?;
-                    return Ok(TransferRunResult::Paused(transferred));
-                }
-            }
-            local_file.flush().await?;
-        }
-
-        Ok(TransferRunResult::Completed(transferred))
+        progress
+            .copy_tree(
+                target,
+                plan.files.into_iter().map(move |file| {
+                    (
+                        file.relative_path,
+                        SftpPath::Remote(source.clone(), file.source_path),
+                        file.size,
+                    )
+                }),
+            )
+            .await
     }
 
     async fn run_download_directory_task_ftp(
@@ -2395,11 +2148,11 @@ impl super::FtpManager {
         &self,
         task_id: String,
         session: Arc<FtpRuntimeSession>,
-        sftp: Arc<SftpSession>,
         local_root: PathBuf,
         remote_root: String,
         _plan: LocalTransferPlan,
     ) -> Result<TransferRunResult> {
+        let sftp = session.require_sftp()?;
         let local_archive = temp_archive_path("upload");
         let remote_archive = remote_temp_archive_path(&remote_root);
         let local_root_display = local_root.display().to_string();
@@ -2424,19 +2177,18 @@ impl super::FtpManager {
         self.update_task_transfer_size(&task_id, archive_size)?;
 
         let transfer_result = self
-            .run_upload_task(
-                task_id.clone(),
-                sftp.clone(),
-                local_archive.clone(),
-                remote_archive.clone(),
+            .run_sftp_file_task(
+                &task_id,
+                SftpPath::Local(local_archive.clone()),
+                SftpPath::Remote(sftp.clone(), remote_archive.clone()),
                 archive_size,
                 0,
             )
             .await;
-        if let Err(error) = transfer_result {
+        if !matches!(transfer_result, Ok(TransferRunResult::Completed(_))) {
             let _ = fs::remove_file(&local_archive).await;
             let _ = sftp.remove_file(remote_archive.clone()).await;
-            return Err(error);
+            return transfer_result;
         }
 
         self.emit_task(&task_id, "taskState", Some("Extracting remote archive"));
@@ -2459,11 +2211,11 @@ impl super::FtpManager {
         &self,
         task_id: String,
         session: Arc<FtpRuntimeSession>,
-        sftp: Arc<SftpSession>,
         remote_root: String,
         local_root: PathBuf,
         _plan: RemoteTransferPlan,
     ) -> Result<TransferRunResult> {
+        let sftp = session.require_sftp()?;
         let local_archive = temp_archive_path("download");
         let remote_archive = remote_temp_archive_path(&remote_root);
         self.emit_task(&task_id, "taskState", Some("Compressing remote directory"));
@@ -2482,19 +2234,18 @@ impl super::FtpManager {
         self.update_task_transfer_size(&task_id, archive_size)?;
 
         let transfer_result = self
-            .run_download_task(
-                task_id.clone(),
-                sftp.clone(),
-                remote_archive.clone(),
-                local_archive.clone(),
+            .run_sftp_file_task(
+                &task_id,
+                SftpPath::Remote(sftp.clone(), remote_archive.clone()),
+                SftpPath::Local(local_archive.clone()),
                 archive_size,
                 0,
             )
             .await;
-        if let Err(error) = transfer_result {
+        if !matches!(transfer_result, Ok(TransferRunResult::Completed(_))) {
             let _ = sftp.remove_file(remote_archive).await;
             let _ = fs::remove_file(&local_archive).await;
-            return Err(error);
+            return transfer_result;
         }
 
         fs::create_dir_all(&local_root).await.with_context(|| {
@@ -2643,6 +2394,12 @@ impl super::FtpManager {
     }
 
     async fn build_retry_job(&self, task: &TransferTask) -> Result<(QueuedTransferJob, u64, u64)> {
+        // A later write or a small file in a batch can finish before an earlier one
+        // fails. The destination's length alone is not a safe restart point.
+        let confirmed = task.transferred_size.max(0) as u64;
+        if task.direction == "remote_copy" {
+            return self.build_sftp_relay_retry(task, confirmed).await;
+        }
         let session = self.find_or_reconnect_session_for_task(task).await?;
         let descriptor = session
             .descriptor
@@ -2671,9 +2428,12 @@ impl super::FtpManager {
                             0
                         } else {
                             self.calculate_upload_directory_offset(
-                                sftp.clone(),
+                                &sftp,
                                 &remote_path,
-                                &plan,
+                                plan.files
+                                    .iter()
+                                    .map(|file| (file.relative_path.as_path(), file.size)),
+                                confirmed,
                             )
                             .await?
                         };
@@ -2685,7 +2445,6 @@ impl super::FtpManager {
                                 operation: if task.transfer_method == "archive" {
                                     TransferJobKind::UploadDirectoryArchive {
                                         session: session.clone(),
-                                        sftp,
                                         local_root: local_path,
                                         remote_root: remote_path,
                                         plan: plan.clone(),
@@ -2698,7 +2457,7 @@ impl super::FtpManager {
                                     }
                                 },
                             },
-                            offset.min(plan.total_size),
+                            offset.min(confirmed).min(plan.total_size),
                             plan.total_size,
                         ))
                     } else {
@@ -2718,7 +2477,7 @@ impl super::FtpManager {
                                     total_size,
                                 },
                             },
-                            offset.min(total_size),
+                            offset.min(confirmed).min(total_size),
                             total_size,
                         ))
                     }
@@ -2750,7 +2509,6 @@ impl super::FtpManager {
                                 operation: if task.transfer_method == "archive" {
                                     TransferJobKind::DownloadDirectoryArchive {
                                         session: session.clone(),
-                                        sftp,
                                         remote_root: remote_path,
                                         local_root: local_path,
                                         plan: plan.clone(),
@@ -2763,7 +2521,7 @@ impl super::FtpManager {
                                     }
                                 },
                             },
-                            offset.min(plan.total_size),
+                            offset.min(confirmed).min(plan.total_size),
                             plan.total_size,
                         ))
                     } else {
@@ -2782,7 +2540,7 @@ impl super::FtpManager {
                                     total_size,
                                 },
                             },
-                            offset.min(total_size),
+                            offset.min(confirmed).min(total_size),
                             total_size,
                         ))
                     }
@@ -3015,28 +2773,99 @@ impl super::FtpManager {
         }
     }
 
-    async fn calculate_upload_directory_offset(
+    async fn build_sftp_relay_retry(
         &self,
-        sftp: Arc<SftpSession>,
+        task: &TransferTask,
+        confirmed: u64,
+    ) -> Result<(QueuedTransferJob, u64, u64)> {
+        // Only the live job identifies both endpoints. Never infer the destination
+        // from a path or reuse a different server after a connection was closed.
+        let job = self
+            .inner
+            .pending_jobs
+            .lock()
+            .map_err(|_| anyhow!("ftp pending jobs lock poisoned"))?
+            .get(&task.id)
+            .cloned()
+            .ok_or_else(|| anyhow!("Remote copy needs its original sessions"))?;
+        let (source, target) = match &job.operation {
+            TransferJobKind::RelayFile { source, target, .. }
+            | TransferJobKind::RelayDirectory { source, target, .. } => (source, target),
+            _ => return Err(anyhow!("Invalid remote copy job")),
+        };
+        source.require_sftp()?;
+        let sftp = target.require_sftp()?;
+        {
+            let sessions = self
+                .inner
+                .sessions
+                .read()
+                .map_err(|_| anyhow!("ftp sessions lock poisoned"))?;
+            for endpoint in [source, target] {
+                if !sessions
+                    .values()
+                    .any(|session| Arc::ptr_eq(session, endpoint))
+                {
+                    return Err(anyhow!("Remote copy needs its original sessions"));
+                }
+            }
+        }
+        let (offset, total) = match &job.operation {
+            TransferJobKind::RelayFile {
+                target_path,
+                total_size,
+                ..
+            } => {
+                let offset = self
+                    .calculate_upload_file_offset(sftp, target_path, (*total_size).min(confirmed))
+                    .await?;
+                (offset, *total_size)
+            }
+            TransferJobKind::RelayDirectory {
+                target_root, plan, ..
+            } => {
+                let offset = self
+                    .calculate_upload_directory_offset(
+                        &sftp,
+                        target_root,
+                        plan.files
+                            .iter()
+                            .map(|file| (file.relative_path.as_path(), file.size)),
+                        confirmed,
+                    )
+                    .await?;
+                (offset, plan.total_size)
+            }
+            _ => return Err(anyhow!("Invalid remote copy job")),
+        };
+        Ok((job, offset, total))
+    }
+
+    async fn calculate_upload_directory_offset<'a>(
+        &self,
+        sftp: &SftpSession,
         remote_root: &str,
-        plan: &LocalTransferPlan,
+        files: impl Iterator<Item = (&'a Path, u64)>,
+        confirmed: u64,
     ) -> Result<u64> {
         let mut offset = 0_u64;
-        for file in &plan.files {
-            let remote_file_path = join_remote_relative_path(remote_root, &file.relative_path);
+        for (path, size) in files {
+            if offset >= confirmed {
+                break;
+            }
+            let remote_file_path = join_remote_relative_path(remote_root, path);
             match sftp.metadata(remote_file_path).await {
                 Ok(metadata) if !metadata.is_dir() => {
-                    let aligned = metadata.len().min(file.size);
+                    let aligned = metadata.len().min(size);
                     offset += aligned;
-                    if aligned < file.size {
+                    if aligned < size {
                         break;
                     }
                 }
-                Ok(_) => break,
-                Err(_) => break,
+                _ => break,
             }
         }
-        Ok(offset.min(plan.total_size))
+        Ok(offset.min(confirmed))
     }
 
     async fn calculate_upload_directory_offset_ftp(
@@ -3097,9 +2926,6 @@ impl super::FtpManager {
                 manager.unregister_transfer_job(&task_id);
                 return;
             }
-            if let Ok(control) = manager.get_task_control(&task_id) {
-                control.pause_requested.store(false, Ordering::SeqCst);
-            }
             let initial_offset = manager
                 .get_task(&task_id)
                 .map(|task| task.transferred_size.max(0) as u64)
@@ -3112,11 +2938,10 @@ impl super::FtpManager {
                     total_size,
                 } => {
                     manager
-                        .run_upload_task(
-                            task_id.clone(),
-                            sftp,
-                            local_path,
-                            remote_path,
+                        .run_sftp_file_task(
+                            &task_id,
+                            SftpPath::Local(local_path),
+                            SftpPath::Remote(sftp, remote_path),
                             total_size,
                             initial_offset,
                         )
@@ -3156,7 +2981,6 @@ impl super::FtpManager {
                 }
                 TransferJobKind::UploadDirectoryArchive {
                     session,
-                    sftp,
                     local_root,
                     remote_root,
                     plan,
@@ -3165,7 +2989,6 @@ impl super::FtpManager {
                         .run_upload_directory_archive_task(
                             task_id.clone(),
                             session,
-                            sftp,
                             local_root,
                             remote_root,
                             plan,
@@ -3194,11 +3017,10 @@ impl super::FtpManager {
                     total_size,
                 } => {
                     manager
-                        .run_download_task(
-                            task_id.clone(),
-                            sftp,
-                            remote_path,
-                            local_path,
+                        .run_sftp_file_task(
+                            &task_id,
+                            SftpPath::Remote(sftp, remote_path),
+                            SftpPath::Local(local_path),
                             total_size,
                             initial_offset,
                         )
@@ -3227,10 +3049,10 @@ impl super::FtpManager {
                     plan,
                 } => {
                     manager
-                        .run_download_directory_task(
-                            task_id.clone(),
+                        .run_sftp_remote_tree(
+                            &task_id,
                             sftp,
-                            local_root,
+                            SftpPath::Local(local_root),
                             plan,
                             initial_offset,
                         )
@@ -3238,7 +3060,6 @@ impl super::FtpManager {
                 }
                 TransferJobKind::DownloadDirectoryArchive {
                     session,
-                    sftp,
                     remote_root,
                     local_root,
                     plan,
@@ -3247,7 +3068,6 @@ impl super::FtpManager {
                         .run_download_directory_archive_task(
                             task_id.clone(),
                             session,
-                            sftp,
                             remote_root,
                             local_root,
                             plan,
@@ -3305,10 +3125,8 @@ impl super::FtpManager {
                         .await
                 }
                 TransferJobKind::RelayFile {
-                    source_resolved,
-                    source_sftp,
-                    target_resolved,
-                    target_sftp,
+                    source,
+                    target,
                     source_path,
                     target_path,
                     total_size,
@@ -3316,31 +3134,26 @@ impl super::FtpManager {
                     manager
                         .run_relay_file_task(
                             task_id.clone(),
-                            source_resolved,
-                            source_sftp,
-                            target_resolved,
-                            target_sftp,
+                            source,
+                            target,
                             source_path,
                             target_path,
                             total_size,
+                            initial_offset,
                         )
                         .await
                 }
                 TransferJobKind::RelayDirectory {
-                    source_resolved,
-                    source_sftp,
-                    target_resolved,
-                    target_sftp,
+                    source,
+                    target,
                     target_root,
                     plan,
                 } => {
                     manager
                         .run_relay_directory_task(
                             task_id.clone(),
-                            source_resolved,
-                            source_sftp,
-                            target_resolved,
-                            target_sftp,
+                            source,
+                            target,
                             target_root,
                             plan,
                             initial_offset,
@@ -3357,7 +3170,7 @@ impl super::FtpManager {
                     let _ = manager.pause_task_after_checkpoint(&task_id, transferred_size);
                 }
                 Err(error) => {
-                    let _ = manager.handle_task_failure(task_id.clone(), error.to_string());
+                    let _ = manager.handle_task_failure(task_id.clone(), format!("{error:#}"));
                 }
             }
         });

@@ -3,12 +3,20 @@ use async_std::net::TcpStream as AsyncStdTcpStream;
 use russh::client::{self, KeyboardInteractiveAuthResponse};
 use russh::keys::key::PrivateKeyWithHashAlg;
 use russh::keys::{load_openssh_certificate, load_secret_key};
-use russh_sftp::client::SftpSession;
 use std::sync::{Arc, Mutex};
 use tokio::net::TcpStream;
 use uuid::Uuid;
 
 use super::*;
+
+// russh replenishes the receive window when less than half remains. Allow a
+// full batch of SFTP reads to arrive while the window adjustment is in flight.
+fn sftp_ssh_config() -> Arc<client::Config> {
+    Arc::new(client::Config {
+        window_size: 8 * 1024 * 1024,
+        ..Default::default()
+    })
+}
 
 impl super::FtpManager {
     pub fn list_sessions(&self) -> Result<Vec<FtpConnectionDescriptor>> {
@@ -40,7 +48,7 @@ impl super::FtpManager {
         let stream = self
             .connect_target_stream(&resolved, input.password.as_deref())
             .await?;
-        let config = Arc::new(client::Config::default());
+        let config = sftp_ssh_config();
         let (handler, algorithm_ref, fingerprint_ref, server_key_bytes_ref) =
             SshClientHandler::new();
         let mut ssh = client::connect_stream(config, stream, handler)
@@ -292,7 +300,7 @@ impl super::FtpManager {
             .request_subsystem(true, "sftp")
             .await
             .map_err(|e| anyhow!("failed to request SFTP subsystem: {}", e))?;
-        let sftp = SftpSession::new(channel.into_stream())
+        let sftp = SftpSession::new_with_config(channel.into_stream(), transfer::sftp_config())
             .await
             .map_err(|e| anyhow!("failed to initialize SFTP session: {}", e))?;
 
@@ -517,6 +525,8 @@ impl super::FtpManager {
         let tcp = TcpStream::connect(&addr)
             .await
             .with_context(|| format!("failed to connect to {}", addr))?;
+        // Do not hold short SFTP requests or the tail of an SSH packet for a delayed ACK.
+        let _ = tcp.set_nodelay(true);
         Ok(Box::new(tcp))
     }
 
@@ -544,8 +554,9 @@ impl super::FtpManager {
         let tcp = TcpStream::connect(&jump_addr)
             .await
             .with_context(|| format!("failed to connect to jump host {}", jump_addr))?;
+        let _ = tcp.set_nodelay(true);
 
-        let config = Arc::new(client::Config::default());
+        let config = sftp_ssh_config();
         let (handler, algorithm_ref, fingerprint_ref, server_key_bytes_ref) =
             SshClientHandler::new();
         let mut jump_ssh = client::connect_stream(config, tcp, handler)
