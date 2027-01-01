@@ -67,7 +67,7 @@ import { registerTrayIpcHandlers } from './tray/ipc';
 import { registerTrayMenuWindowHandlers } from './tray/tray_menu_window';
 import { registerProcessManagerIpcHandlers } from './process-manager/ipc';
 import { setupAutoUpdater } from './updater';
-import { registerAndroidToolsIpcHandlers } from './android-tools/ipc';
+import { disposeAndroidToolsIpcHandlers, registerAndroidToolsIpcHandlers } from './android-tools/ipc';
 import { disposeAndroidInput, registerAndroidInputIpcHandlers } from './android-tools/input_ipc';
 import {
   disposeAndroidTools,
@@ -190,8 +190,15 @@ class App {
     registerWorkspaceWindowIpcHandlers();
     registerWebScriptBridge();
     registerProcessManagerIpcHandlers(() => pluginHost.pluginProcessLabels(), pluginHost);
-    registerAndroidToolsIpcHandlers();
-    registerAndroidInputIpcHandlers();
+    const getAndroidWindow = () => {
+      try {
+        return this.mainWindowCreator.getWindow();
+      } catch {
+        return null;
+      }
+    };
+    registerAndroidToolsIpcHandlers(getAndroidWindow);
+    registerAndroidInputIpcHandlers(getAndroidWindow);
     registerDevInspectorIpcHandlers(() => {
       try {
         return this.mainWindowCreator.getWindow();
@@ -589,6 +596,7 @@ class App {
       shortcutService.dispose();
       destroyTray();
       syncWorkerClient.dispose();
+      disposeAndroidToolsIpcHandlers();
       void (async () => {
         const results = await Promise.allSettled([
           this.homeWallpaper?.dispose(),

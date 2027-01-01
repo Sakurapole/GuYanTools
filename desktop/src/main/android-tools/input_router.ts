@@ -3,7 +3,9 @@ import type {
   AndroidInputState,
   AndroidInputStatus,
 } from '@/contracts/android-tools';
-import { AndroidUhidSession } from './android_uhid_service';
+import type { AndroidUhidSession } from './android_uhid_service';
+import { normalizeAccelerator } from '@/shared/shortcuts';
+import { inputShortcut, keyboardReport } from './input_keys';
 import fs from 'node:fs';
 import path from 'node:path';
 import { app } from 'electron';
@@ -35,8 +37,31 @@ export interface NativeInputEvent {
   isAltTab?: boolean;
   isVolumeKey?: boolean;
 }
+export function parseNativeInputEvent(first: unknown, payload?: unknown): NativeInputEvent | null {
+  // napi-rs CalleeHandled callbacks use (error, value). Older bindings
+  // delivered the value alone.
+  const data = payload === undefined ? first : payload;
+  if (payload !== undefined && first != null) return null;
+  try {
+    const event: unknown = typeof data === 'string' ? JSON.parse(data) : data;
+    if (
+      !event ||
+      typeof event !== 'object' ||
+      !('kind' in event) ||
+      !['move', 'wheel', 'button', 'key'].includes(String(event.kind))
+    )
+      return null;
+    return event as NativeInputEvent;
+  } catch {
+    return null;
+  }
+}
+
 export interface WindowsInputBridge {
-  start(listener: (event: NativeInputEvent) => void): void;
+  start(
+    listener: (event: NativeInputEvent) => void,
+    policy: Pick<AndroidInputConfig, 'preserveWinKey' | 'preserveAltTab' | 'preserveVolumeKeys'>
+  ): void;
   stop(): void;
   getCursor(): { x: number; y: number };
   setCursor(x: number, y: number): void;
@@ -61,6 +86,9 @@ export class AndroidInputRouter {
   private pressedKeys = new Set<number>();
   private lastEscapeAt = 0;
   private mouseButtons = 0;
+  private wheelDelta = 0;
+  private shortcut = '';
+  private starting = false;
   private nativeKeys = new Set<number>();
 
   constructor(private readonly deps: InputRouterDependencies) {
@@ -69,14 +97,21 @@ export class AndroidInputRouter {
 
   async start(config: AndroidInputConfig) {
     routerDebugLog(`router start state=${this.state} serial=${config.deviceSerial}`);
-    if (this.state !== 'windows' && this.state !== 'suspended')
+    if (this.starting || this.config || (this.state !== 'windows' && this.state !== 'suspended'))
       throw new Error('ANDROID_INPUT_ALREADY_RUNNING');
+    this.starting = true;
     this.config = config;
     this.serial = config.deviceSerial;
+    this.shortcut = normalizeAccelerator(config.toggleShortcut);
     try {
       await this.deps.uhid.start(config.deviceSerial);
       routerDebugLog('router uhid started');
-      this.deps.bridge.start((event) => this.handleNativeEvent(event));
+      if (this.config !== config) throw new Error('ANDROID_INPUT_SUSPENDED');
+      this.deps.bridge.start((event) => this.handleNativeEvent(event), {
+        preserveWinKey: config.preserveWinKey,
+        preserveAltTab: config.preserveAltTab,
+        preserveVolumeKeys: config.preserveVolumeKeys,
+      });
       routerDebugLog('router native bridge started');
       this.emit('windows');
       return this.status();
@@ -84,17 +119,17 @@ export class AndroidInputRouter {
       routerDebugLog(
         `router start error=${error instanceof Error ? error.message : String(error)}`
       );
-      await this.deps.uhid.stop();
-      this.config = null;
-      this.serial = '';
-      this.state = 'suspended';
-      this.emit('suspended', error instanceof Error ? error.message : 'ANDROID_INPUT_START_FAILED');
+      await this.stop('start-failed');
       throw error;
+    } finally {
+      this.starting = false;
     }
   }
 
   async stop(reason = 'user') {
     this.clearEdgeTimer();
+    this.config = null;
+    this.serial = '';
     try {
       this.flushKeys();
     } catch {
@@ -106,21 +141,24 @@ export class AndroidInputRouter {
       /* hook cleanup is best effort */
     }
     try {
+      this.deps.bridge.setBlocked(false);
+    } catch {
+      /* release Windows input before waiting for ADB */
+    }
+    const suspended = reason !== 'user';
+    this.emit(
+      suspended ? 'suspended' : 'windows',
+      reason === 'disconnect'
+        ? 'ANDROID_UHID_DISCONNECTED'
+        : suspended
+          ? 'ANDROID_INPUT_SUSPENDED'
+          : undefined
+    );
+    try {
       await this.deps.uhid.stop();
     } catch {
       /* remote cleanup is best effort */
     }
-    try {
-      this.deps.bridge.setBlocked(false);
-    } catch {
-      /* always attempt to release the hook */
-    }
-    this.state = reason === 'user' ? 'windows' : 'suspended';
-    if (reason === 'user') {
-      this.config = null;
-      this.serial = '';
-    }
-    this.emit(this.state, reason === 'user' ? undefined : 'ANDROID_INPUT_SUSPENDED');
   }
 
   async toggle() {
@@ -141,10 +179,18 @@ export class AndroidInputRouter {
   private handleNativeEventInternal(event: NativeInputEvent) {
     if (!this.config || this.state === 'suspended') return;
     if (event.kind === 'key') {
-      if (event.down) this.nativeKeys.add(event.code ?? 0);
-      else this.nativeKeys.delete(event.code ?? 0);
-      const shortcut = event.shortcut ?? this.detectShortcut();
-      if (event.down && shortcut === this.config.toggleShortcut) {
+      const code = event.code ?? 0;
+      if (event.down && code && this.nativeKeys.has(code)) return;
+      if (event.down) this.nativeKeys.add(code);
+      else this.nativeKeys.delete(code);
+      const shortcut = event.shortcut
+        ? normalizeAccelerator(event.shortcut)
+        : inputShortcut(code, this.nativeKeys);
+      if (
+        event.down &&
+        shortcut &&
+        (shortcut === this.shortcut || shortcut === 'CommandOrControl+Alt+A')
+      ) {
         this.nativeKeys.clear();
         void this.toggle();
         return;
@@ -158,8 +204,7 @@ export class AndroidInputRouter {
             this.edgeTimer = setTimeout(() => {
               void this.enterAndroid();
             }, this.config.edgeDelayMs);
-          this.state = 'entering';
-          this.emit('entering');
+          if (this.state !== 'entering') this.emit('entering');
         }
       } else {
         this.edgeTravel = 0;
@@ -181,7 +226,7 @@ export class AndroidInputRouter {
         0,
         Math.min(this.config.androidHeight - 1, this.virtualCursor.y + (event.dy ?? 0))
       );
-      if (this.atAndroidReturnEdge()) {
+      if (this.atAndroidReturnEdge(event.dx ?? 0, event.dy ?? 0)) {
         void this.returnToWindows();
         return;
       }
@@ -191,14 +236,19 @@ export class AndroidInputRouter {
         dy: Math.max(-127, Math.min(127, event.dy ?? 0)),
         wheel: 0,
       });
-    } else if (event.kind === 'wheel')
+    } else if (event.kind === 'wheel') {
+      // Windows sends WHEEL_DELTA units; HID expects individual detents.
+      this.wheelDelta += event.delta ?? 0;
+      const steps = Math.trunc(this.wheelDelta / 120);
+      if (!steps) return;
+      this.wheelDelta %= 120;
       this.deps.uhid.sendMouseReport({
         buttons: this.mouseButtons,
         dx: 0,
         dy: 0,
-        wheel: Math.max(-127, Math.min(127, event.delta ?? 0)),
+        wheel: Math.max(-127, Math.min(127, steps)),
       });
-    else if (event.kind === 'button') {
+    } else if (event.kind === 'button') {
       const mask = 1 << (event.button ?? 0);
       this.mouseButtons = event.down ? this.mouseButtons | mask : this.mouseButtons & ~mask;
       this.deps.uhid.sendMouseReport({ buttons: this.mouseButtons, dx: 0, dy: 0, wheel: 0 });
@@ -212,10 +262,11 @@ export class AndroidInputRouter {
         }
         this.lastEscapeAt = now;
       }
-      if (event.down) this.pressedKeys.add(code);
-      else this.pressedKeys.delete(code);
       const isWinKey = event.isWinKey || code === 91 || code === 92;
-      const isAltTab = event.isAltTab || (code === 9 && (event.modifiers ?? 0) & 0x1);
+      const isAltTab =
+        event.isAltTab ||
+        (code === 9 &&
+          (this.nativeKeys.has(18) || this.nativeKeys.has(164) || this.nativeKeys.has(165)));
       const isVolumeKey = event.isVolumeKey || [175, 174, 173].includes(code);
       if (
         (isWinKey && this.config.preserveWinKey) ||
@@ -223,10 +274,9 @@ export class AndroidInputRouter {
         (isVolumeKey && this.config.preserveVolumeKeys)
       )
         return;
-      this.deps.uhid.sendKeyboardReport({
-        modifiers: event.modifiers ?? 0,
-        keys: event.down ? [code] : [],
-      });
+      if (event.down) this.pressedKeys.add(code);
+      else if (!this.pressedKeys.delete(code)) return;
+      this.deps.uhid.sendKeyboardReport(keyboardReport(this.pressedKeys));
     }
   }
 
@@ -262,6 +312,7 @@ export class AndroidInputRouter {
   }
   private async returnToWindows() {
     if (!this.config) return;
+    this.clearEdgeTimer();
     this.state = 'returning';
     this.emit('returning');
     try {
@@ -297,15 +348,6 @@ export class AndroidInputRouter {
     const ratio = Math.max(0, Math.min(1, value / (sourceSize - 1)));
     return Math.round(ratio * (targetSize - 1));
   }
-  private detectShortcut() {
-    if (
-      this.nativeKeys.has(65) &&
-      [...this.nativeKeys].some((code) => code === 17 || code === 162 || code === 163) &&
-      [...this.nativeKeys].some((code) => code === 18 || code === 164 || code === 165)
-    )
-      return 'Ctrl+Alt+A';
-    return undefined;
-  }
   private atConfiguredEdge(x: number, y: number) {
     const c = this.config!;
     return c.placement === 'right'
@@ -316,39 +358,32 @@ export class AndroidInputRouter {
           ? y <= 0
           : y >= (this.deps.screen?.height ?? 1080) - 1;
   }
-  private atAndroidReturnEdge() {
+  private atAndroidReturnEdge(dx: number, dy: number) {
     const c = this.config!;
     return c.placement === 'right'
-      ? this.virtualCursor.x <= 0
+      ? dx < 0 && this.virtualCursor.x <= 0
       : c.placement === 'left'
-        ? this.virtualCursor.x >= c.androidWidth - 1
+        ? dx > 0 && this.virtualCursor.x >= c.androidWidth - 1
         : c.placement === 'top'
-          ? this.virtualCursor.y >= c.androidHeight - 1
-          : this.virtualCursor.y <= 0;
+          ? dy > 0 && this.virtualCursor.y >= c.androidHeight - 1
+          : dy < 0 && this.virtualCursor.y <= 0;
   }
   private flushKeys() {
-    if (this.pressedKeys.size) this.deps.uhid.sendKeyboardReport({ modifiers: 0, keys: [] });
+    const hadKeys = this.pressedKeys.size > 0;
+    const hadButtons = this.mouseButtons !== 0;
     this.pressedKeys.clear();
+    this.nativeKeys.clear();
+    this.mouseButtons = 0;
+    this.wheelDelta = 0;
+    this.lastEscapeAt = 0;
+    this.edgeTravel = 0;
+    if (hadKeys) this.deps.uhid.sendKeyboardReport({ modifiers: 0, keys: [] });
+    if (hadButtons) this.deps.uhid.sendMouseReport({ buttons: 0, dx: 0, dy: 0, wheel: 0 });
   }
   private handleUhidDisconnect() {
-    if (!this.config || this.state === 'windows' || this.state === 'suspended') return;
+    if (!this.config) return;
     routerDebugLog(`router uhid disconnect state=${this.state}`);
-    this.clearEdgeTimer();
-    try {
-      this.deps.bridge.stop();
-    } catch {
-      /* best effort */
-    }
-    try {
-      this.deps.bridge.setBlocked(false);
-    } catch {
-      /* unconditional release */
-    }
-    void this.deps.uhid.stop().catch((): undefined => undefined);
-    this.config = null;
-    this.serial = '';
-    this.state = 'suspended';
-    this.emit('suspended', 'ANDROID_UHID_DISCONNECTED');
+    void this.stop('disconnect');
   }
   private clearEdgeTimer() {
     if (this.edgeTimer) clearTimeout(this.edgeTimer);

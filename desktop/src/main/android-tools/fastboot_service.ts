@@ -6,6 +6,7 @@ import {
   buildFastbootDevicesArgs,
   buildFastbootGetvarArgs,
   buildFastbootRebootArgs,
+  isAllowedFastbootGetvar,
 } from './fastboot_args';
 
 const execFile = promisify(nodeExecFile);
@@ -29,8 +30,8 @@ function parseFastbootDevices(output: string): AndroidDevice[] {
 function parseGetvars(output: string) {
   const values: Record<string, string> = {};
   for (const line of output.split(/\r?\n/)) {
-    const match = line.match(/^\(bootloader\)\s*([^:]+):\s*(.*?)\s*$/);
-    if (match) values[match[1].trim()] = match[2].trim();
+    const match = line.trim().match(/^(?:\(bootloader\)\s*)?([\w-]+):\s*(.*?)\s*$/);
+    if (match && isAllowedFastbootGetvar(match[1])) values[match[1]] = match[2];
   }
   return values;
 }
@@ -52,6 +53,7 @@ export class FastbootService {
       (async (args) => {
         const output = await execFile(this.toolchain.getToolPath('fastboot'), args, {
           windowsHide: true,
+          timeout: 10_000,
           maxBuffer: 512 * 1024,
         });
         return { stdout: output.stdout, stderr: output.stderr };
@@ -70,7 +72,11 @@ export class FastbootService {
 
     const values: Record<string, string> = {};
     for (const name of Array.from(new Set(names))) {
-      const output = await this.executeCommand(buildFastbootGetvarArgs(name));
+      const output = await this.executeCommand([
+        '-s',
+        device.serial,
+        ...buildFastbootGetvarArgs(name),
+      ]);
       assertFastbootSuccess(output);
       Object.assign(values, parseGetvars(`${output.stdout}\n${output.stderr}`));
     }
@@ -80,7 +86,11 @@ export class FastbootService {
   async reboot(serial: string, target?: 'system' | 'bootloader') {
     const device = (await this.listDevices()).find((item) => item.serial === serial);
     if (!device) throw new Error('ANDROID_FASTBOOT_REQUIRED');
-    const output = await this.executeCommand(buildFastbootRebootArgs(target));
+    const output = await this.executeCommand([
+      '-s',
+      device.serial,
+      ...buildFastbootRebootArgs(target),
+    ]);
     assertFastbootSuccess(output);
   }
 }

@@ -1,14 +1,15 @@
-import { app, BrowserWindow, ipcMain, screen } from 'electron';
+import { app, type BrowserWindow, ipcMain, screen } from 'electron';
 import * as nativeCore from '@guyantools/core';
 import { appConfigManager } from '../app-config/manager';
 import { androidAdbService, androidToolchain } from './index';
 import {
   AndroidInputRouter,
+  parseNativeInputEvent,
   type InputRouterDependencies,
   type WindowsInputBridge,
 } from './input_router';
 import { AndroidUhidSession } from './android_uhid_service';
-import { validateInputConfigPatch } from './ipc_guards';
+import { assertAndroidSender, validateInputConfigPatch } from './ipc_guards';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -22,7 +23,10 @@ const inputDebugLog = (message: string) => {
 };
 
 type NativeInputCore = {
-  windowsInputStart?: (options: string, callback: (event: unknown) => void) => void;
+  windowsInputStart?: (
+    options: string,
+    callback: (error: unknown, event?: unknown) => void
+  ) => void;
   windowsInputStop?: () => void;
   windowsInputGetCursor?: () => number[];
   windowsInputSetCursor?: (x: number, y: number) => void;
@@ -30,15 +34,12 @@ type NativeInputCore = {
 };
 const nativeInput = nativeCore as unknown as NativeInputCore;
 const nativeBridge: WindowsInputBridge = {
-  start: (listener) => {
+  start: (listener, policy) => {
     if (process.platform !== 'win32' || !nativeInput.windowsInputStart)
       throw new Error('ANDROID_INPUT_BRIDGE_UNAVAILABLE');
-    nativeInput.windowsInputStart(JSON.stringify({}), (event) => {
-      try {
-        listener(typeof event === 'string' ? JSON.parse(event) : (event as any));
-      } catch {
-        // Ignore malformed native events rather than breaking the hook callback.
-      }
+    nativeInput.windowsInputStart(JSON.stringify(policy), (first, payload) => {
+      const event = parseNativeInputEvent(first, payload);
+      if (event) listener(event);
     });
   },
   stop: () => nativeInput.windowsInputStop?.(),
@@ -54,30 +55,45 @@ const routerDependencies: InputRouterDependencies = {
   uhid: new AndroidUhidSession(androidToolchain),
 };
 const router = new AndroidInputRouter(routerDependencies);
-let registered = false;
+const cleanups: Array<() => void> = [];
 let active = false;
 
-function broadcast(status: unknown) {
-  for (const window of BrowserWindow.getAllWindows())
-    if (!window.isDestroyed()) window.webContents.send('android:input-status', status);
-}
-
-export function registerAndroidInputIpcHandlers() {
-  if (registered) return;
-  const updateScreenSize = () => {
-    routerDependencies.screen = screen.getPrimaryDisplay().workAreaSize;
+export function registerAndroidInputIpcHandlers(getMainWindow: () => BrowserWindow | null) {
+  if (cleanups.length) return;
+  let owner: Electron.WebContents | undefined;
+  const release = () => {
+    owner = undefined;
+    if (router.status().running) void router.stop('window-closed');
   };
-  if (app.isReady()) updateScreenSize();
-  else app.once('ready', updateScreenSize);
-  router.onStatus(broadcast);
-  // Keep the IPC session guard in sync with asynchronous UHID exits. Without
-  // this, a disconnected service leaves `active` latched and blocks restart.
-  router.onStatus((status) => {
-    active = status.running;
-    if (status.errorCode) console.warn('[android-input] status:', status.errorCode);
-  });
-  ipcMain.handle('android:get-input-config', () => appConfigManager.getCachedConfig().androidInput);
-  ipcMain.handle('android:update-input-config', async (_event, value: unknown) => {
+  cleanups.push(() => owner?.removeListener('destroyed', release));
+  function handle(channel: string, handler: Parameters<typeof ipcMain.handle>[1]) {
+    ipcMain.handle(channel, (event, ...args: unknown[]) => {
+      assertAndroidSender(event, getMainWindow());
+      if (owner !== event.sender) {
+        owner?.removeListener('destroyed', release);
+        owner = event.sender;
+        owner.once('destroyed', release);
+      }
+      return handler(event, ...args);
+    });
+    cleanups.push(() => ipcMain.removeHandler(channel));
+  }
+  const updateScreenSize = () => {
+    const { size, scaleFactor } = screen.getPrimaryDisplay();
+    routerDependencies.screen = {
+      width: Math.round(size.width * scaleFactor),
+      height: Math.round(size.height * scaleFactor),
+    };
+  };
+  cleanups.push(
+    router.onStatus((status) => {
+      active = status.running;
+      if (status.errorCode) console.warn('[android-input] status:', status.errorCode);
+      if (owner && !owner.isDestroyed()) owner.send('android:input-status', status);
+    })
+  );
+  handle('android:get-input-config', () => appConfigManager.getCachedConfig().androidInput);
+  handle('android:update-input-config', async (_event, value: unknown) => {
     const patch = validateInputConfigPatch(value);
     if (patch.deviceSerial !== undefined) {
       const device = androidAdbService.getDevice(patch.deviceSerial);
@@ -86,24 +102,25 @@ export function registerAndroidInputIpcHandlers() {
     const config = await appConfigManager.updateConfig({ androidInput: patch });
     return config.androidInput;
   });
-  ipcMain.handle('android:get-input-status', () => router.status());
-  ipcMain.handle('android:start-input-sharing', async () => {
+  handle('android:get-input-status', () => router.status());
+  handle('android:start-input-sharing', async () => {
     inputDebugLog('ipc start begin');
     if (active) throw new Error('ANDROID_INPUT_ALREADY_RUNNING');
     const config = appConfigManager.getCachedConfig().androidInput;
     const device = androidAdbService.getDevice(config.deviceSerial);
     if (!device || device.state !== 'device') throw new Error('ANDROID_DEVICE_NOT_FOUND');
+    updateScreenSize();
     const status = await router.start(config);
     inputDebugLog(`ipc start complete state=${status.state} running=${status.running}`);
-    active = true;
+    active = status.running;
     return status;
   });
-  ipcMain.handle('android:stop-input-sharing', async (_event, reason?: unknown) => {
+  handle('android:stop-input-sharing', async (_event, reason?: unknown) => {
     inputDebugLog(`ipc stop reason=${String(reason)}`);
     await router.stop(typeof reason === 'string' ? reason : 'user');
     active = false;
   });
-  ipcMain.handle('android:toggle-input-sharing', async () => {
+  handle('android:toggle-input-sharing', async () => {
     inputDebugLog(
       `ipc toggle begin state=${router.status().state} running=${router.status().running}`
     );
@@ -114,10 +131,10 @@ export function registerAndroidInputIpcHandlers() {
     active = status.running;
     return status;
   });
-  registered = true;
 }
 
 export async function disposeAndroidInput() {
+  for (const cleanup of cleanups.splice(0)) cleanup();
   await router.stop('shutdown');
   active = false;
 }

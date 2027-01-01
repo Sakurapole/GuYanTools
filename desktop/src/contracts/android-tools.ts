@@ -6,6 +6,7 @@ export type AndroidDeviceState =
 
 export interface AndroidToolchainStatus {
   available: boolean;
+  inputServiceAvailable?: boolean;
   platform: string;
   architecture: string;
   versions: { adb?: string; fastboot?: string; scrcpy?: string; scrcpyServer?: string };
@@ -37,6 +38,54 @@ export interface AndroidDevice {
   androidVersion?: string;
   sdkLevel?: number;
   usb?: boolean;
+}
+
+export const ANDROID_MIRROR_PROFILES = {
+  turbo: { maxSize: 960, bitRateMbps: 4, defaultFps: 120 },
+  smooth: { maxSize: 1280, bitRateMbps: 4, defaultFps: 60 },
+  balanced: { maxSize: 1600, bitRateMbps: 8, defaultFps: 60 },
+  hd: { maxSize: 1920, bitRateMbps: 12, defaultFps: 60 },
+} as const;
+export const ANDROID_MIRROR_FRAME_RATES = [30, 60, 90, 120] as const;
+export const ANDROID_MIRROR_BUFFERS = [0, 16, 32] as const;
+export type AndroidMirrorProfile = keyof typeof ANDROID_MIRROR_PROFILES;
+export type AndroidMirrorFrameRate = (typeof ANDROID_MIRROR_FRAME_RATES)[number];
+export type AndroidMirrorBuffer = (typeof ANDROID_MIRROR_BUFFERS)[number];
+export type AndroidVideoCodec = 'h264' | 'vp8';
+
+export interface AndroidMirrorInput {
+  deviceSerial: string;
+  keyboard?: 'uhid' | 'sdk';
+  mouse?: 'uhid' | 'sdk';
+  profile?: AndroidMirrorProfile;
+  codec?: 'auto' | AndroidVideoCodec;
+  maxFps?: AndroidMirrorFrameRate;
+  bufferMs?: AndroidMirrorBuffer;
+  audio?: boolean;
+  control?: boolean;
+  fullscreen?: boolean;
+}
+
+export function androidMirrorBitRate(
+  profile: AndroidMirrorProfile,
+  maxFps: AndroidMirrorFrameRate
+) {
+  const { bitRateMbps } = ANDROID_MIRROR_PROFILES[profile];
+  return maxFps > 60 && profile !== 'turbo' ? bitRateMbps * 1.5 : bitRateMbps;
+}
+
+export interface AndroidMirrorStats {
+  sessionId: string;
+  codec: AndroidVideoCodec;
+  fps: number;
+  skipped: number;
+  width?: number;
+  height?: number;
+}
+
+export interface AndroidWirelessPairInput {
+  address: string;
+  code: string;
 }
 
 export interface AndroidSession {
@@ -92,13 +141,13 @@ export interface AndroidInputStatus {
 export interface AndroidToolsApi {
   getToolchainStatus: () => Promise<AndroidToolchainStatus>;
   listDevices: () => Promise<AndroidDevice[]>;
+  pairWireless: (input: AndroidWirelessPairInput) => Promise<void>;
+  connectWireless: (address: string) => Promise<AndroidDevice[]>;
+  disconnectWireless: (deviceSerial: string) => Promise<AndroidDevice[]>;
   onDevicesChanged: (listener: (event: AndroidDeviceEvent) => void) => () => void;
   listSessions: () => Promise<AndroidSession[]>;
-  startMirror: (input: {
-    deviceSerial: string;
-    keyboard?: 'uhid' | 'sdk';
-    mouse?: 'uhid' | 'sdk';
-  }) => Promise<AndroidSession>;
+  startMirror: (input: AndroidMirrorInput) => Promise<AndroidSession>;
+  onMirrorStats: (listener: (stats: AndroidMirrorStats) => void) => () => void;
   startAudio: (input: {
     deviceSerial: string;
     duplicateOnDevice?: boolean;

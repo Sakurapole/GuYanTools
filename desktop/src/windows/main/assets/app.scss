@@ -65,6 +65,26 @@ html.surface-acrylic #guyan-plugin-window::before {
   overflow: clip;
 }
 
+// The Android workbench already paints its own material. Let the Windows
+// backdrop show through unused space and keep other routes' tint unchanged.
+html.surface-acrylic #guyan-tools:has(.page-router-viewport > .android-tools-page) {
+  --ui-acrylic-tint-opacity: 0.04;
+
+  .page-container {
+    background: transparent;
+  }
+}
+
+html.dark.surface-acrylic #guyan-tools:has(.page-router-viewport > .android-tools-page) {
+  --ui-acrylic-tint-opacity: 0.34;
+}
+
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  html.surface-acrylic #guyan-tools:has(.page-router-viewport > .android-tools-page)::before {
+    opacity: 1;
+  }
+}
+
 .page-router-viewport {
   position: relative;
   display: flex;

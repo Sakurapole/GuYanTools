@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { AndroidInputRouter, type NativeInputEvent, type WindowsInputBridge } from './input_router';
+import {
+  AndroidInputRouter,
+  parseNativeInputEvent,
+  type NativeInputEvent,
+  type WindowsInputBridge,
+} from './input_router';
 import { createDefaultAndroidInputConfig } from '@/contracts/app_config';
 import { normalizeAndroidInput } from '../app-config/manager';
 
@@ -122,13 +127,15 @@ describe('AndroidInputRouter', () => {
     expect(bridge.setBlocked).toHaveBeenLastCalledWith(false);
   });
 
-  it('bounds wheel reports to the signed UHID byte range', async () => {
+  it('converts Windows wheel units to bounded HID notches and accumulates partial motion', async () => {
     const { router, uhid, emit } = createRouter();
     await router.start(config());
     await router.toggle();
-    emit({ kind: 'wheel', delta: 120 });
-    expect(uhid.sendMouseReport).toHaveBeenLastCalledWith({ buttons: 0, dx: 0, dy: 0, wheel: 120 });
-    emit({ kind: 'wheel', delta: 500 });
+    emit({ kind: 'wheel', delta: 60 });
+    expect(uhid.sendMouseReport).not.toHaveBeenCalled();
+    emit({ kind: 'wheel', delta: 60 });
+    expect(uhid.sendMouseReport).toHaveBeenLastCalledWith({ buttons: 0, dx: 0, dy: 0, wheel: 1 });
+    emit({ kind: 'wheel', delta: 120 * 500 });
     expect(uhid.sendMouseReport).toHaveBeenLastCalledWith({ buttons: 0, dx: 0, dy: 0, wheel: 127 });
     await router.stop();
   });
@@ -207,11 +214,81 @@ describe('AndroidInputRouter', () => {
     await router.toggle();
     emit({ kind: 'key', code: 30, down: true });
     emit({ kind: 'key', code: 27, down: true });
+    emit({ kind: 'key', code: 27, down: false });
     vi.advanceTimersByTime(200);
     emit({ kind: 'key', code: 27, down: true });
     await vi.runAllTimersAsync();
     expect(router.status().state).toBe('suspended');
+    expect(router.status().running).toBe(false);
     expect(uhid.sendKeyboardReport).toHaveBeenCalledWith({ modifiers: 0, keys: [] });
     vi.useRealTimers();
+  });
+
+  it('accepts both error-first N-API events and direct events, ignoring malformed callbacks', () => {
+    const event = { kind: 'move', dx: 0, dy: 4 };
+    expect(parseNativeInputEvent(null, JSON.stringify(event))).toEqual(event);
+    expect(parseNativeInputEvent(event)).toEqual(event);
+    expect(parseNativeInputEvent('invalid json')).toBeNull();
+    expect(parseNativeInputEvent(new Error('failure'), event)).toBeNull();
+    expect(parseNativeInputEvent(null)).toBeNull();
+  });
+
+  it('maps Windows keys and modifiers to six-key HID, retaining other pressed keys on release', async () => {
+    const { router, emit, uhid } = createRouter();
+    await router.start(config());
+    await router.toggle();
+    for (const code of [162, 160, 65, 66]) emit({ kind: 'key', code, down: true });
+    expect(uhid.sendKeyboardReport).toHaveBeenLastCalledWith({ modifiers: 3, keys: [4, 5] });
+    emit({ kind: 'key', code: 65, down: false });
+    expect(uhid.sendKeyboardReport).toHaveBeenLastCalledWith({ modifiers: 3, keys: [5] });
+    for (const code of [67, 68, 69, 70, 71, 72]) emit({ kind: 'key', code, down: true });
+    expect(uhid.sendKeyboardReport).toHaveBeenLastCalledWith({
+      modifiers: 3,
+      keys: [5, 6, 7, 8, 9, 10],
+    });
+    emit({ kind: 'button', button: 0, down: true });
+    await router.toggle();
+    expect(uhid.sendMouseReport).toHaveBeenLastCalledWith({ buttons: 0, dx: 0, dy: 0, wheel: 0 });
+    expect(uhid.sendKeyboardReport).toHaveBeenLastCalledWith({ modifiers: 0, keys: [] });
+    await router.stop();
+  });
+
+  it('uses raw VK events for a configured accelerator and keeps the default release chord', async () => {
+    const { router, emit } = createRouter();
+    await router.start({ ...config(), toggleShortcut: 'Alt+Shift+F4' });
+    for (const code of [164, 161, 115]) emit({ kind: 'key', code, down: true });
+    expect(router.status().state).toBe('android');
+    for (const code of [163, 165, 65]) emit({ kind: 'key', code, down: true });
+    expect(router.status().state).toBe('windows');
+    await router.stop();
+  });
+
+  it('releases an idle shared device on disconnect and allows a new start', async () => {
+    const { router, disconnect, bridge } = createRouter();
+    await router.start(config());
+    await expect(router.start(config())).rejects.toThrow('ANDROID_INPUT_ALREADY_RUNNING');
+    disconnect();
+    expect(router.status()).toMatchObject({ running: false, state: 'suspended' });
+    expect(bridge.setBlocked).toHaveBeenLastCalledWith(false);
+    await router.start(config());
+    await router.stop();
+  });
+
+  it('only returns on outward motion and cancels a pending edge timer on toggle', async () => {
+    vi.useFakeTimers();
+    try {
+      const { router, emit } = createRouter();
+      await router.start(config());
+      emit({ kind: 'move', x: 1919, y: 500, dx: 20, dy: 0 });
+      await router.toggle();
+      await vi.advanceTimersByTimeAsync(200);
+      expect(router.status().state).toBe('windows');
+      await router.toggle();
+      emit({ kind: 'move', dy: 4, dx: 0 });
+      expect(router.status().state).toBe('android');
+      await router.stop();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

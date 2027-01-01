@@ -2,11 +2,11 @@
 
 日期：2026-08-28
 
-状态：已实施（Windows x64 工具链支持应用内下载）
+状态：已实施。2027-01-01 的[安卓工具箱与 Windows 投屏](2027-01-01-android-windows-mirroring.md)补充了设备管理、无线调试、预设和实测边界。
 
 ## 1. 背景与目标
 
-GuYanTools 需要提供类似 Android 工具箱的桌面能力，依托 ADB、scrcpy 和 fastboot，并允许受信任的插件调用稳定的高层级能力。本期聚焦有线连接：共享 PC 键盘鼠标到 Android 设备，以及将 Android 设备音频转发到电脑播放。
+GuYanTools 通过 ADB、scrcpy 和 fastboot 管理设备。Windows 用户可以用 USB 或同一局域网中的无线调试连接投屏，按需同步音频或使用键鼠控制。OTG 只使用 USB。受信任的插件按授权调用已有的高层接口。
 
 目标是新增一个由 Electron 主进程统一管理的 Android 工具领域：内置并校验工具链、发现设备、管理 scrcpy 会话、暴露 typed IPC 和插件 API，并在设备断开、插件卸载、应用退出时可靠清理进程。主进程编排使用 TypeScript；Rust `multi_platform_core` 不承载 ADB/scrcpy/fastboot 子进程管理，除非后续需要实现底层协议、实时音频解码或跨客户端设备服务。
 
@@ -15,9 +15,9 @@ GuYanTools 需要提供类似 Android 工具箱的桌面能力，依托 ADB、sc
 ### 2.1 本期包含
 
 1. Windows x64 ADB、scrcpy、fastboot 及其运行时依赖；发布包可通过应用内下载并安装，开发/发行资源目录保留为可选内置来源。
-2. 工具路径、版本、SHA-256 和 scrcpy client/server 匹配检查。
-3. ADB 设备列表、授权状态、设备属性和 `track-devices` 热插拔事件。
-4. scrcpy 镜像/控制会话，默认优先 UHID 键盘鼠标，失败时可回退 SDK。
+2. 工具路径、可执行版本及下载包 SHA-256 检查。托管客户端和服务端取自同一个受校验的发行包。
+3. ADB 设备列表、授权状态、系统版本、无线配对/连接/断开和 `track-devices -l` 热插拔事件。
+4. scrcpy 镜像会话支持仅查看和键鼠控制。键鼠默认优先 UHID，启动时报告 UHID 错误可回退 SDK。
 5. scrcpy 音频-only 会话，支持 Android 11+；Android 13+ 可选 `audio-dup`。
 6. OTG 控制模式的显式能力说明：仅键鼠，不提供镜像和音频。
 7. fastboot 只读能力：设备发现、getvar、slot、reboot；写操作只预留安全边界，不在本期默认开放。
@@ -37,8 +37,8 @@ GuYanTools 需要提供类似 Android 工具箱的桌面能力，依托 ADB、sc
 
 ## 3. 上游与版本策略
 
-- scrcpy 固定一个经过验证的官方 release；设计评估时官方最新 release 为 4.1，本机现有版本为 3.3.1，实施前必须选择并锁定实际发布版本。
-- ADB/fastboot 使用同一版本的 Android Platform Tools，随应用发布，不依赖用户 PATH。
+- 托管安装使用官方 scrcpy 4.1 和 Android Platform-Tools 37.0.1。安装目录按用户指定、应用托管、内置资源的优先级选取。显式指定的目录失效时显示诊断。
+- 启动 scrcpy 时指定同一工具链的 ADB 与 server 文件绝对路径。自定义目录应使用版本配套的客户端和服务端。
 - scrcpy client、`scrcpy-server` 和随附 SDL/FFmpeg/libusb DLL 必须来自同一发行包或经过兼容性验证的组合。
 - 发布包保留 Apache License 2.0、Android Platform Tools NOTICE 和各随附动态库许可证。
 - 应用启动时返回工具链诊断；用户在设置或 Android 工具箱页面显式点击下载后，才从固定官方 HTTPS 地址下载并校验资源，不静默替换生产工具。
@@ -67,8 +67,8 @@ Electron Main
 
 ### 4.1 责任边界
 
-- `AndroidToolchainManager`：按平台架构定位可执行文件，校验版本、摘要、依赖和 server/client 匹配。
-- `AdbDeviceManager`：启动/复用受控 ADB server，解析 `adb devices -l`，监听 `track-devices`，查询属性并标准化错误。
+- `AndroidToolchainManager` 定位可执行文件，检查版本、服务端文件和可选的无缝键鼠服务。下载器对归档校验摘要，在暂存目录执行版本检查后安装。
+- `AdbDeviceService` 启动或复用 ADB server，解析 `adb devices -l`，监听 `track-devices -l`，只对已授权设备读取版本属性。
 - `ScrcpySessionManager`：创建、记录、停止和回收镜像、音频-only、OTG 会话；所有会话绑定 device serial 和 owner。
 - `FastbootManager`：只接受结构化只读/重启请求，确认 bootloader 状态并执行固定参数命令。
 - Renderer：展示设备、会话、错误和操作按钮，不访问 Node/Electron/数据库。
@@ -150,18 +150,18 @@ interface AndroidSessionEvent {
 
 ## 7. 高层功能行为
 
-### 7.1 键鼠共享
+### 7.1 屏幕投射和键鼠共享
 
-镜像/控制会话默认参数为：
+USB 默认使用均衡预设。已连接的局域网设备默认选中流畅预设。以下为 USB 默认命令。
 
 ```text
-scrcpy --serial=<serial> --keyboard=uhid --mouse=uhid
+scrcpy --serial=<serial> --video-codec=h264 --max-size=1600 --max-fps=60 --video-bit-rate=8M --video-buffer=0 --print-fps --keyboard=uhid --mouse=uhid
 ```
 
-UHID 不可用或启动失败时，UI 可请求 SDK 回退：
+仅在启动失败且诊断包含 UHID 时，主进程保留视频、音频和窗口参数，替换以下两个选项重试一次。
 
 ```text
-scrcpy --serial=<serial> --keyboard=sdk --mouse=sdk
+--keyboard=sdk --mouse=sdk
 ```
 
 UI 必须提示：UHID 可能需要一次性配置 Android 物理键盘布局；部分设备（尤其小米）需要额外开启“USB 调试（安全设置）”；SDK 模式对非 ASCII 输入和部分游戏的行为有限制。
@@ -173,7 +173,7 @@ OTG 会话使用 `scrcpy --otg --serial=<serial>`（设备选择规则按上游�
 音频-only 会话使用：
 
 ```text
-scrcpy --serial=<serial> --no-video --no-control
+scrcpy --serial=<serial> --no-window --no-video --no-control --require-audio
 ```
 
 Android 11 需要设备在启动时解锁；Android 12+ 通常开箱即用；Android 10 及以下显示“不支持音频转发”。Android 13+ 可选：
@@ -192,9 +192,13 @@ Android 11 需要设备在启动时解锁；Android 12+ 通常开箱即用；And
 interface AndroidToolsApi {
   getToolchainStatus(): Promise<AndroidToolchainStatus>;
   listDevices(): Promise<AndroidDevice[]>;
-  onDevicesChanged(listener: (devices: AndroidDevice[]) => void): () => void;
+  pairWireless(input: AndroidWirelessPairInput): Promise<void>;
+  connectWireless(address: string): Promise<AndroidDevice[]>;
+  disconnectWireless(deviceSerial: string): Promise<AndroidDevice[]>;
+  onDevicesChanged(listener: (event: AndroidDeviceEvent) => void): () => void;
   listSessions(): Promise<AndroidSession[]>;
-  startMirror(input: { deviceSerial: string; keyboard?: 'uhid' | 'sdk'; mouse?: 'uhid' | 'sdk'; }): Promise<AndroidSession>;
+  startMirror(input: AndroidMirrorInput): Promise<AndroidSession>;
+  onMirrorStats(listener: (stats: AndroidMirrorStats) => void): () => void;
   startAudio(input: { deviceSerial: string; duplicateOnDevice?: boolean; }): Promise<AndroidSession>;
   startOtg(input: { deviceSerial: string; keyboard?: boolean; mouse?: boolean; }): Promise<AndroidSession>;
   stopSession(sessionId: string): Promise<void>;
@@ -205,7 +209,7 @@ interface AndroidToolsApi {
 }
 ```
 
-插件 facade 只暴露同等高层方法：
+无线配对、连接管理、画质参数和帧率订阅仅供桌面主窗口使用。插件 facade 沿用已有高层方法。
 
 ```ts
 pluginAPI.android.devices.list()
@@ -244,6 +248,12 @@ ANDROID_DEVICE_UNAUTHORIZED
 ANDROID_DEVICE_OFFLINE
 ANDROID_DEVICE_BUSY
 ANDROID_USB_CONFLICT
+ANDROID_WIRELESS_ADDRESS_INVALID
+ANDROID_WIRELESS_CODE_INVALID
+ANDROID_WIRELESS_PAIR_FAILED
+ANDROID_WIRELESS_CONNECT_FAILED
+ANDROID_WIRELESS_DISCONNECT_FAILED
+ANDROID_SENDER_INVALID
 ANDROID_AUDIO_UNSUPPORTED
 ANDROID_AUDIO_CAPTURE_FAILED
 ANDROID_SESSION_START_FAILED
@@ -266,7 +276,7 @@ ANDROID_FASTBOOT_OPERATION_DENIED
 
 ### 10.1 单元/集成测试
 
-- 工具链路径、版本、摘要和 client/server 匹配校验。
+- 工具链路径、版本、下载摘要及客户端与服务端文件完整性。
 - ADB 输出解析：单设备、多设备、unauthorized、offline、空列表和异常行。
 - `track-devices` 事件去抖与订阅清理。
 - scrcpy 参数白名单、UHID -> SDK 回退、音频-only 和 audio-dup 参数。

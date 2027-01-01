@@ -1,5 +1,72 @@
+import { isIPv4 } from 'node:net';
+import type { BrowserWindow, IpcMainInvokeEvent } from 'electron';
 import { isAllowedFastbootGetvar } from './fastboot_args';
-import type { AndroidInputConfig } from '@/contracts/android-tools';
+import {
+  ANDROID_MIRROR_BUFFERS,
+  ANDROID_MIRROR_FRAME_RATES,
+  ANDROID_MIRROR_PROFILES,
+  type AndroidInputConfig,
+  type AndroidMirrorInput,
+  type AndroidWirelessPairInput,
+} from '@/contracts/android-tools';
+
+export function assertAndroidSender(event: IpcMainInvokeEvent, owner: BrowserWindow | null) {
+  if (
+    !owner ||
+    owner.isDestroyed() ||
+    event.sender !== owner.webContents ||
+    event.sender.isDestroyed() ||
+    !event.senderFrame ||
+    event.senderFrame !== event.sender.mainFrame
+  ) {
+    throw new Error('ANDROID_SENDER_INVALID');
+  }
+}
+
+export function validateWirelessAddress(value: unknown) {
+  if (typeof value !== 'string') throw new Error('ANDROID_WIRELESS_ADDRESS_INVALID');
+  const match = value.trim().match(/^([\d.]+):([1-9]\d{0,4})$/);
+  if (!match || !isIPv4(match[1]) || Number(match[2]) > 65535) {
+    throw new Error('ANDROID_WIRELESS_ADDRESS_INVALID');
+  }
+  const [a, b] = match[1].split('.').map(Number);
+  if (!(a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168))) {
+    throw new Error('ANDROID_WIRELESS_ADDRESS_INVALID');
+  }
+  return match[0];
+}
+
+export function validateWirelessPair(value: unknown): AndroidWirelessPairInput {
+  if (!value || typeof value !== 'object' || Array.isArray(value))
+    throw new Error('ANDROID_PAYLOAD_INVALID');
+  const { address, code } = value as Record<string, unknown>;
+  if (typeof code !== 'string' || !/^\d{6}$/.test(code))
+    throw new Error('ANDROID_WIRELESS_CODE_INVALID');
+  return { address: validateWirelessAddress(address), code };
+}
+
+export function validateMirrorInput(value: unknown): AndroidMirrorInput {
+  if (!value || typeof value !== 'object' || Array.isArray(value))
+    throw new Error('ANDROID_PAYLOAD_INVALID');
+  const { deviceSerial, ...options } = value as Record<string, unknown>;
+  for (const [key, option] of Object.entries(options)) {
+    if (option === undefined) continue;
+    if ((key === 'keyboard' || key === 'mouse') && (option === 'sdk' || option === 'uhid'))
+      continue;
+    if (
+      key === 'profile' &&
+      typeof option === 'string' &&
+      Object.hasOwn(ANDROID_MIRROR_PROFILES, option)
+    )
+      continue;
+    if (key === 'codec' && (option === 'auto' || option === 'h264' || option === 'vp8')) continue;
+    if (key === 'maxFps' && ANDROID_MIRROR_FRAME_RATES.some((fps) => fps === option)) continue;
+    if (key === 'bufferMs' && ANDROID_MIRROR_BUFFERS.some((ms) => ms === option)) continue;
+    if (['audio', 'control', 'fullscreen'].includes(key) && typeof option === 'boolean') continue;
+    throw new Error('ANDROID_PAYLOAD_INVALID');
+  }
+  return { deviceSerial: validateDeviceSerial(deviceSerial), ...options };
+}
 
 export function validateDeviceSerial(value: unknown) {
   if (typeof value !== 'string') throw new Error('ANDROID_DEVICE_NOT_FOUND');

@@ -6,11 +6,15 @@ import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { ANDROID_TOOLCHAIN_DOWNLOAD_DIR } from '../constants/paths';
 import { downloadAndInstallAndroidToolchain } from './downloader';
-import type { AndroidToolchainDownloadProgress } from '@/contracts/android-tools';
+import type {
+  AndroidToolchainDownloadProgress,
+  AndroidToolchainStatus,
+} from '@/contracts/android-tools';
 
 const downloadEmitter = new EventEmitter();
 let downloadProgress: AndroidToolchainDownloadProgress = { phase: 'idle', percent: 0 };
-let downloadPromise: Promise<unknown> | null = null;
+let downloadPromise: Promise<AndroidToolchainStatus> | null = null;
+let downloadAbort: AbortController | undefined;
 let configuredToolchainPath = '';
 let persistConfiguredToolchainPath: ((nextPath: string) => Promise<void>) | undefined;
 
@@ -51,8 +55,10 @@ export async function initializeAndroidTools() {
 }
 
 export async function disposeAndroidTools() {
+  downloadAbort?.abort();
   await androidScrcpyService.dispose();
   androidAdbService.dispose();
+  await downloadPromise?.catch((): undefined => undefined);
   initialized = false;
 }
 
@@ -67,10 +73,7 @@ export function onAndroidToolchainDownloadProgress(
   return () => downloadEmitter.off('progress', listener);
 }
 
-export async function downloadAndroidToolchain() {
-  if (process.platform !== 'win32' || process.arch !== 'x64')
-    throw new Error('ANDROID_PLATFORM_UNSUPPORTED');
-  if (downloadPromise) return downloadPromise.then(() => androidToolchain.verify());
+function checkIdle() {
   if (
     androidScrcpyService
       .listSessions()
@@ -78,34 +81,48 @@ export async function downloadAndroidToolchain() {
   ) {
     throw new Error('ANDROID_TOOLCHAIN_BUSY');
   }
+}
 
-  const destination = getManagedToolchainPath();
-  downloadProgress = { phase: 'downloading', percent: 0 };
+function reportProgress(progress: AndroidToolchainDownloadProgress) {
+  downloadProgress = { ...progress };
   downloadEmitter.emit('progress', downloadProgress);
-  downloadPromise = downloadAndInstallAndroidToolchain(destination, (progress) => {
-    downloadProgress = { ...progress };
-    downloadEmitter.emit('progress', downloadProgress);
-  })
+}
+
+async function installManagedToolchain(signal: AbortSignal) {
+  reportProgress({ phase: 'downloading', percent: 0 });
+  await downloadAndInstallAndroidToolchain(
+    getManagedToolchainPath(),
+    reportProgress,
+    signal,
+    checkIdle
+  );
+  signal.throwIfAborted();
+  await persistConfiguredToolchainPath?.('');
+  setAndroidToolchainConfiguredPath('');
+  const status = await androidToolchain.verify();
+  if (!status.available) throw new Error(status.errorMessage ?? 'ANDROID_TOOL_UNAVAILABLE');
+  reportProgress({ phase: 'completed', percent: 100, current: 'Android 工具链已安装' });
+  return status;
+}
+
+export async function downloadAndroidToolchain() {
+  if (process.platform !== 'win32' || process.arch !== 'x64')
+    throw new Error('ANDROID_PLATFORM_UNSUPPORTED');
+  if (downloadPromise) return downloadPromise;
+  checkIdle();
+  downloadAbort = new AbortController();
+  downloadPromise = installManagedToolchain(downloadAbort.signal)
     .catch((error) => {
-      downloadProgress = {
+      reportProgress({
         phase: 'failed',
         percent: 0,
         errorMessage: error instanceof Error ? error.message : String(error),
-      };
-      downloadEmitter.emit('progress', downloadProgress);
+      });
       throw error;
     })
     .finally(() => {
+      downloadAbort = undefined;
       downloadPromise = null;
     });
-  await downloadPromise;
-
-  // A successful download explicitly selects the application-managed copy.
-  // Keep a user's configured path intact when downloading or persistence
-  // fails, so an unsuccessful update cannot take away a working toolchain.
-  if (persistConfiguredToolchainPath) {
-    await persistConfiguredToolchainPath('');
-  }
-  setAndroidToolchainConfiguredPath('');
-  return androidToolchain.verify();
+  return downloadPromise;
 }

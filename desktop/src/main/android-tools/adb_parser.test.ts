@@ -2,6 +2,20 @@ import { describe, expect, it } from 'vitest';
 import { parseAdbDevices } from './adb_parser';
 
 describe('parseAdbDevices', () => {
+  it('keeps unprivileged USB devices visible without making them controllable', () => {
+    expect(parseAdbDevices('ABC no permissions (missing driver access)')).toEqual([
+      { serial: 'ABC', state: 'no-permissions', transport: 'adb-usb', usb: true },
+    ]);
+  });
+  it('does not offer OTG for wireless debugging service names or emulators on Windows', () => {
+    const devices = parseAdbDevices(
+      'adb-ABC-xyz._adb-tls-connect._tcp device transport_id:5\r\nemulator-5588 device transport_id:7'
+    );
+    expect(devices).toHaveLength(2);
+    for (const device of devices)
+      expect(device).toMatchObject({ transport: 'adb-tcpip', usb: false });
+  });
+
   it('parses USB and TCP/IP devices with model metadata', () => {
     const devices = parseAdbDevices(
       [

@@ -1,4 +1,4 @@
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AndroidInputSharingPanel from './components/AndroidInputSharingPanel.vue';
 
@@ -60,5 +60,35 @@ describe('AndroidInputSharingPanel', () => {
     await Promise.resolve();
     expect(wrapper.text()).toContain('紧急释放');
     expect(wrapper.text()).toContain('Android');
+  });
+
+  it('keeps stop available when a shared device disappears and never reassigns it on selection', async () => {
+    const input = window.androidApi.input!;
+    vi.mocked(input.getStatus).mockResolvedValue({
+      state: 'windows',
+      running: true,
+      deviceSerial: config.deviceSerial,
+      virtualCursor: { x: 0, y: 0 },
+    });
+    const wrapper = mount(AndroidInputSharingPanel, {
+      props: { deviceSerial: 'OTHER', deviceReady: true },
+    });
+    await flushPromises();
+    expect(input.updateConfig).not.toHaveBeenCalled();
+    await wrapper.setProps({ deviceSerial: '', deviceReady: false });
+    await wrapper.get('[data-testid="input-start-stop"]').trigger('click');
+    expect(input.stop).toHaveBeenCalledWith('user');
+    wrapper.unmount();
+  });
+
+  it('explains missing standalone input support without attempting to launch it', async () => {
+    const wrapper = mount(AndroidInputSharingPanel, {
+      props: { deviceSerial: 'ABC', deviceReady: true, serviceAvailable: false },
+    });
+    await flushPromises();
+    await wrapper.get('[data-testid="input-start-stop"]').trigger('click');
+    expect(window.androidApi.input?.start).not.toHaveBeenCalled();
+    expect(wrapper.text()).toContain('缺少独立的 Android UHID 服务');
+    wrapper.unmount();
   });
 });

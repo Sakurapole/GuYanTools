@@ -15,6 +15,41 @@ async function createFixture(files: string[]) {
 }
 
 describe('AndroidToolchainManager', () => {
+  it('allows mirroring with a stock download and coalesces checks without requiring the separate input service', async () => {
+    const root = await createFixture([
+      'platform-tools/adb.exe',
+      'platform-tools/fastboot.exe',
+      'scrcpy/scrcpy.exe',
+      'scrcpy/scrcpy-server',
+    ]);
+    let calls = 0;
+    const manager = new AndroidToolchainManager({
+      rootPath: root,
+      platform: 'win32',
+      arch: 'x64',
+      execute: async (file) => {
+        calls++;
+        const stdout = file.endsWith('adb.exe')
+          ? 'Android Debug Bridge version 1.0.41\nVersion 37.0.1-1337'
+          : file.endsWith('fastboot.exe')
+            ? 'fastboot version 37.0.1'
+            : 'scrcpy 4.1';
+        return { stdout, stderr: '' };
+      },
+    });
+    const [status] = await Promise.all([manager.verify(), manager.verify()]);
+    expect(status).toMatchObject({ available: true, versions: { adb: '37.0.1', scrcpy: '4.1' } });
+    expect(status.inputServiceAvailable).toBe(
+      await fs.stat(manager.getInputServicePath()).then(
+        () => true,
+        () => false
+      )
+    );
+    await manager.verify(true);
+    expect(calls).toBe(3);
+    await manager.verify();
+    expect(calls).toBe(6);
+  });
   it('reports missing required tools without resolving a path outside the toolchain root', async () => {
     const root = await createFixture(['platform-tools/adb.exe']);
     const manager = new AndroidToolchainManager({ rootPath: root, platform: 'win32', arch: 'x64' });

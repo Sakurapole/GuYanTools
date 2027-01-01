@@ -1,18 +1,19 @@
 import { execFile as nodeExecFile, spawn as nodeSpawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { promisify } from 'node:util';
-import type { AndroidDevice, AndroidDeviceEvent } from '@/contracts/android-tools';
+import type {
+  AndroidDevice,
+  AndroidDeviceEvent,
+  AndroidWirelessPairInput,
+} from '@/contracts/android-tools';
 import { parseAdbDevices } from './adb_parser';
 import type { AndroidToolchainManager } from './toolchain';
 
-const execFile = promisify(nodeExecFile);
-
-type Execute = (args: string[]) => Promise<{ stdout: string; stderr: string }>;
+type Execute = (args: string[], stdin?: string) => Promise<{ stdout: string; stderr: string }>;
 
 interface TrackerProcess {
   stdout: EventEmitter;
   stderr?: EventEmitter;
-  on: (event: string, listener: (...args: any[]) => void) => TrackerProcess;
+  on: (event: 'close' | 'error', listener: () => void) => TrackerProcess;
   kill: () => boolean | void;
 }
 
@@ -25,31 +26,49 @@ interface AdbDeviceServiceOptions {
   ) => TrackerProcess;
 }
 
-function sameDevices(left: AndroidDevice[], right: AndroidDevice[]) {
-  return JSON.stringify(left) === JSON.stringify(right);
-}
+type Version = Pick<AndroidDevice, 'sdkLevel' | 'androidVersion'>;
 
 export class AdbDeviceService {
-  private readonly toolchain: AndroidToolchainManager;
   private readonly executeCommand: Execute;
   private readonly spawnTracker: NonNullable<AdbDeviceServiceOptions['spawn']>;
   private readonly emitter = new EventEmitter();
+  private readonly abort = new AbortController();
+  private readonly versions = new Map<string, Promise<Version>>();
   private devices: AndroidDevice[] = [];
+  private snapshot: Promise<AndroidDevice[]> = Promise.resolve([]);
   private tracker: TrackerProcess | null = null;
-  private trackBuffer = '';
+  private trackerPath = '';
+  private retryTimer?: NodeJS.Timeout;
+  private revision = 0;
   private disposed = false;
 
-  constructor(toolchain: AndroidToolchainManager, options: AdbDeviceServiceOptions = {}) {
-    this.toolchain = toolchain;
+  constructor(
+    private readonly toolchain: AndroidToolchainManager,
+    options: AdbDeviceServiceOptions = {}
+  ) {
     this.executeCommand =
       options.execute ??
-      (async (args) => {
-        const result = await execFile(this.toolchain.getToolPath('adb'), args, {
-          windowsHide: true,
-          maxBuffer: 512 * 1024,
-        });
-        return { stdout: result.stdout, stderr: result.stderr };
-      });
+      ((args, stdin) =>
+        new Promise((resolve, reject) => {
+          const child = nodeExecFile(
+            this.toolchain.getToolPath('adb'),
+            args,
+            {
+              windowsHide: true,
+              shell: false,
+              signal: this.abort.signal,
+              timeout: args.includes('getprop') ? 3500 : 15_000,
+              maxBuffer: 512 * 1024,
+            },
+            (error, stdout, stderr) => {
+              if (error) reject(error);
+              else resolve({ stdout, stderr });
+            }
+          );
+          // adb pair reads the code interactively. Keep it out of argv.
+          child.stdin?.on('error', reject);
+          child.stdin?.end(stdin);
+        }));
     this.spawnTracker =
       options.spawn ?? ((file, args, spawnOptions) => nodeSpawn(file, args, spawnOptions));
   }
@@ -59,16 +78,58 @@ export class AdbDeviceService {
     await this.executeCommand(['start-server']);
   }
 
-  async listDevices() {
+  async pairWireless({ address, code }: AndroidWirelessPairInput) {
     if (this.disposed) throw new Error('ANDROID_SERVICE_DISPOSED');
-    // A newly started adb daemon can report an empty snapshot while USB
-    // enumeration is still settling. Poll briefly so startup does not depend
-    // on a later unplug/replug event.
+    const result = await this.executeCommand(['pair', address], code + '\n').catch(
+      (): null => null
+    );
+    if (!result || !/Successfully paired to /i.test(result.stdout + result.stderr)) {
+      throw new Error('ANDROID_WIRELESS_PAIR_FAILED');
+    }
+  }
+
+  async connectWireless(address: string) {
+    if (this.disposed) throw new Error('ANDROID_SERVICE_DISPOSED');
+    const result = await this.executeCommand(['connect', address]).catch((): null => null);
+    const output = result ? result.stdout + '\n' + result.stderr : '';
+    if (/failed to authenticate|unauthorized/i.test(output))
+      throw new Error('ANDROID_DEVICE_UNAUTHORIZED');
+    // adb connect can return exit code 0 even when the target refused the connection.
+    if (!/^(?:already )?connected to /im.test(output))
+      throw new Error('ANDROID_WIRELESS_CONNECT_FAILED');
+    const devices = await this.listDevices(address);
+    if (!devices.some((device) => device.serial === address))
+      throw new Error('ANDROID_WIRELESS_CONNECT_FAILED');
+    return devices;
+  }
+
+  async disconnectWireless(serial: string) {
+    const device = this.getDevice(serial);
+    if (!device || device.transport !== 'adb-tcpip' || /^emulator-\d+$/.test(serial)) {
+      throw new Error('ANDROID_DEVICE_NOT_FOUND');
+    }
+    const result = await this.executeCommand(['disconnect', serial]).catch((): null => null);
+    if (!result || !/^disconnected /im.test(result.stdout + '\n' + result.stderr)) {
+      throw new Error('ANDROID_WIRELESS_DISCONNECT_FAILED');
+    }
+    return this.listDevices();
+  }
+
+  async listDevices(waitForSerial?: string) {
+    if (this.disposed) throw new Error('ANDROID_SERVICE_DISPOSED');
+    if (this.emitter.listenerCount('devices-changed')) this.startTracking();
+    // USB enumeration and newly authenticated TCP transports may still be settling.
     for (let attempt = 0; attempt < 3; attempt += 1) {
+      const revision = this.revision;
       const result = await this.executeCommand(['devices', '-l']);
       const next = parseAdbDevices(result.stdout);
-      this.setDevices(next);
-      if (next.length > 0 || attempt === 2) return next;
+      const ready = waitForSerial
+        ? next.some((device) => device.serial === waitForSerial && device.state === 'device')
+        : next.length > 0;
+      if (ready || attempt === 2) {
+        if (revision !== this.revision) return this.snapshot;
+        return this.updateDevices(next);
+      }
       await new Promise<void>((resolve) => setTimeout(resolve, 150));
     }
     return this.devices;
@@ -81,65 +142,127 @@ export class AdbDeviceService {
   onDevicesChanged(listener: (event: AndroidDeviceEvent) => void) {
     this.emitter.on('devices-changed', listener);
     this.startTracking();
-    return () => this.emitter.off('devices-changed', listener);
+    return () => {
+      this.emitter.off('devices-changed', listener);
+      if (!this.emitter.listenerCount('devices-changed')) this.stopTracking();
+    };
   }
 
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
-    this.tracker?.kill();
-    this.tracker = null;
-    this.trackBuffer = '';
+    this.abort.abort();
+    this.stopTracking();
     this.emitter.removeAllListeners();
   }
 
+  private stopTracking() {
+    clearTimeout(this.retryTimer);
+    this.retryTimer = undefined;
+    const tracker = this.tracker;
+    this.tracker = null;
+    tracker?.kill();
+    this.versions.clear();
+    this.revision++;
+    this.snapshot = Promise.resolve(this.devices);
+  }
+
   private startTracking() {
-    if (this.tracker || this.disposed) return;
-    this.tracker = this.spawnTracker(this.toolchain.getToolPath('adb'), ['track-devices'], {
+    if (this.disposed) return;
+    const file = this.toolchain.getToolPath('adb');
+    if (this.tracker && this.trackerPath === file) return;
+    this.stopTracking();
+    this.trackerPath = file;
+    const tracker = this.spawnTracker(file, ['track-devices', '-l'], {
       windowsHide: true,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
-    this.tracker.stdout.on('data', (chunk: Buffer | string) =>
-      this.consumeTrackData(chunk.toString())
-    );
-    this.tracker.on('close', () => {
-      this.tracker = null;
-      this.trackBuffer = '';
-    });
-    this.tracker.on('error', () => {
-      this.tracker = null;
-      this.trackBuffer = '';
-    });
-  }
-
-  private consumeTrackData(data: string) {
-    this.trackBuffer += data;
-    while (this.trackBuffer.length > 0) {
-      const lengthPrefix = this.trackBuffer.match(/^([0-9a-fA-F]{4})/);
-      if (lengthPrefix) {
-        const frameLength = Number.parseInt(lengthPrefix[1], 16);
-        if (this.trackBuffer.length < 4 + frameLength) return;
-        const frame = this.trackBuffer.slice(4, 4 + frameLength);
-        this.trackBuffer = this.trackBuffer.slice(4 + frameLength);
-        this.emitSnapshot(frame);
-        continue;
+    this.tracker = tracker;
+    let pending = Buffer.alloc(0);
+    tracker.stderr?.on('data', () => undefined);
+    tracker.stdout.on('data', (chunk: Buffer | string) => {
+      if (this.tracker !== tracker) return;
+      // adb prefixes each UTF-8 snapshot with four hex bytes. Windows adds
+      // CRs after counting the bytes, and a pipe may split even the header.
+      const bytes = Buffer.from(chunk);
+      pending = Buffer.concat([
+        pending,
+        bytes.includes(13) ? bytes.filter((b) => b !== 13) : bytes,
+      ]);
+      while (pending.length >= 4) {
+        const header = pending.toString('ascii', 0, 4);
+        if (!/^[\da-f]{4}$/i.test(header)) {
+          pending = Buffer.alloc(0);
+          return;
+        }
+        const end = 4 + Number.parseInt(header, 16);
+        if (pending.length < end) return;
+        const frame = pending.toString('utf8', 4, end);
+        pending = pending.subarray(end);
+        void this.updateDevices(parseAdbDevices(frame));
       }
+    });
+    const closed = (restart: boolean) => {
+      if (this.tracker !== tracker) return;
+      this.tracker = null;
+      this.versions.clear();
+      if (restart && !this.disposed && this.emitter.listenerCount('devices-changed')) {
+        this.retryTimer = setTimeout(() => this.startTracking(), 1500);
+        this.retryTimer.unref();
+      }
+    };
+    tracker.on('close', () => closed(true));
+    // A missing binary is retried on the next explicit enumeration after installation.
+    tracker.on('error', () => closed(false));
+  }
 
-      const frame = this.trackBuffer;
-      this.trackBuffer = '';
-      this.emitSnapshot(frame);
+  private readVersion(serial: string) {
+    let pending = this.versions.get(serial);
+    if (!pending) {
+      const read = (prop: string) =>
+        this.executeCommand(['-s', serial, 'shell', 'getprop', prop]).then(
+          ({ stdout }) => stdout.trim(),
+          () => ''
+        );
+      pending = Promise.all([read('ro.build.version.sdk'), read('ro.build.version.release')]).then(
+        ([sdk, release]) => ({
+          ...(/^\d{1,3}$/.test(sdk) ? { sdkLevel: Number(sdk) } : {}),
+          ...(release ? { androidVersion: release.slice(0, 48) } : {}),
+        })
+      );
+      this.versions.set(serial, pending);
     }
+    return pending;
   }
 
-  private emitSnapshot(output: string) {
-    const next = parseAdbDevices(output);
-    this.setDevices(next);
+  private updateDevices(next: AndroidDevice[]) {
+    this.snapshot = this.enrichDevices(next);
+    return this.snapshot;
   }
 
-  private setDevices(next: AndroidDevice[]) {
-    if (sameDevices(this.devices, next)) return;
-    this.devices = next;
-    const event: AndroidDeviceEvent = { devices: next, timestamp: new Date().toISOString() };
-    this.emitter.emit('devices-changed', event);
+  private async enrichDevices(next: AndroidDevice[]): Promise<AndroidDevice[]> {
+    const revision = ++this.revision;
+    const online = new Set(
+      next.filter((device) => device.state === 'device').map((device) => device.serial)
+    );
+    for (const serial of this.versions.keys()) {
+      if (!online.has(serial)) this.versions.delete(serial);
+    }
+    const enriched = await Promise.all(
+      next.map(async (device) => {
+        if (device.state !== 'device') return device;
+        const version = await this.readVersion(device.serial);
+        if (!version.sdkLevel && this.revision === revision) this.versions.delete(device.serial);
+        return { ...device, ...version };
+      })
+    );
+    if (this.disposed) return [];
+    if (this.revision !== revision) return this.snapshot;
+    if (JSON.stringify(this.devices) !== JSON.stringify(enriched)) {
+      this.devices = enriched;
+      const event: AndroidDeviceEvent = { devices: enriched, timestamp: new Date().toISOString() };
+      this.emitter.emit('devices-changed', event);
+    }
+    return this.devices;
   }
 }

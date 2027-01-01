@@ -71,6 +71,10 @@ function isInsideRoot(candidate: string, root: string) {
 }
 
 function extractVersion(output: string, tool: AndroidToolName) {
+  if (tool === 'adb') {
+    const packageVersion = output.match(/^Version\s+([\d.]+)/im)?.[1];
+    if (packageVersion) return packageVersion;
+  }
   const pattern =
     tool === 'adb'
       ? /Android Debug Bridge version\s+([^\s\r\n]+)/i
@@ -81,6 +85,8 @@ function extractVersion(output: string, tool: AndroidToolName) {
 }
 
 export class AndroidToolchainManager {
+  private verification?: { root: string; promise: Promise<AndroidToolchainStatus> };
+  private lastVerified?: { root: string; at: number; status: AndroidToolchainStatus };
   private readonly explicitRootPath?: string;
   private readonly getConfiguredRootPath?: () => string | undefined;
   private readonly getManagedRootPath?: () => string | undefined;
@@ -109,6 +115,7 @@ export class AndroidToolchainManager {
       (async (file, args) =>
         execFile(file, args, {
           windowsHide: true,
+          timeout: 10_000,
           maxBuffer: 256 * 1024,
         }));
   }
@@ -138,7 +145,32 @@ export class AndroidToolchainManager {
     return candidate;
   }
 
-  async verify(): Promise<AndroidToolchainStatus> {
+  // A page refresh is followed by several IPC calls. Share the checks for
+  // that burst without caching failures or masking a manual refresh.
+  async verify(reuseRecent = false): Promise<AndroidToolchainStatus> {
+    const root = this.selectRoot().rootPath;
+    if (this.verification?.root === root) return this.verification.promise;
+    if (
+      reuseRecent &&
+      this.lastVerified?.root === root &&
+      Date.now() - this.lastVerified.at < 2500
+    ) {
+      return this.lastVerified.status;
+    }
+    this.lastVerified = undefined;
+    const promise = this.verifyRoot();
+    this.verification = { root, promise };
+    try {
+      const status = await promise;
+      if (this.selectRoot().rootPath !== root) throw new Error('ANDROID_TOOLCHAIN_CHANGED');
+      if (status.available) this.lastVerified = { root, status, at: Date.now() };
+      return status;
+    } finally {
+      if (this.verification?.promise === promise) this.verification = undefined;
+    }
+  }
+
+  private async verifyRoot(): Promise<AndroidToolchainStatus> {
     const status: AndroidToolchainStatus = {
       ...this.resolve(),
       available: false,
@@ -149,7 +181,7 @@ export class AndroidToolchainManager {
     for (const tool of REQUIRED_TOOLS) {
       const toolPath = this.getToolPath(tool);
       try {
-        await fs.access(toolPath);
+        if (!(await fs.stat(toolPath)).isFile()) throw new Error('ANDROID_TOOL_UNAVAILABLE');
       } catch {
         status.errorCode = 'ANDROID_TOOL_UNAVAILABLE';
         status.errorMessage = `缺少 ${tool}：${toolPath}`;
@@ -168,13 +200,10 @@ export class AndroidToolchainManager {
       }
     }
 
-    try {
-      await fs.access(this.getInputServicePath());
-    } catch {
-      status.errorCode = 'ANDROID_TOOL_UNAVAILABLE';
-      status.errorMessage = `缺少 Android UHID 服务：${this.getInputServicePath()}`;
-      return status;
-    }
+    status.inputServiceAvailable = await fs.stat(this.getInputServicePath()).then(
+      (info) => info.isFile(),
+      () => false
+    );
 
     for (const [tool, args] of [
       ['adb', ['version']],
@@ -238,6 +267,13 @@ export class AndroidToolchainManager {
 
   private selectRoot() {
     const candidates = this.getRootCandidates();
+    if (
+      candidates[0].source === 'managed' &&
+      !fsSync.existsSync(candidates[0].rootPath) &&
+      fsSync.existsSync(path.join(this.defaultRoot, toolRelativePath('adb', this.platform)))
+    ) {
+      return candidates[1];
+    }
     return candidates[0];
   }
 }

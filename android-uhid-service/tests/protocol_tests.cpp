@@ -2,6 +2,7 @@
 #include "uhid_device.h"
 
 #include <cassert>
+#include <algorithm>
 #include <string>
 
 int main() {
@@ -25,6 +26,11 @@ int main() {
   assert(parse_input_message(R"({"type":"unknown","report":{}})", message) == ParseError::UnknownType);
   assert(parse_input_message("", message) == ParseError::Empty);
   assert(keyboard_descriptor().size() > 30);
+  const auto& descriptor = keyboard_descriptor();
+  const std::vector<std::uint8_t> volume_range = {0x19, 0x00, 0x29, 0x81};
+  assert(std::search(descriptor.begin(), descriptor.end(), volume_range.begin(), volume_range.end()) != descriptor.end());
+  assert(parse_input_message(R"({"type":"keyboard","report":{"modifiers":0,"keys":[129]}})", message) == ParseError::None);
+  assert(message.keyboard.keys[0] == 0x81);
   assert(mouse_descriptor().size() > 30);
   guyan::uhid::UhidDevice device;
   std::string error;

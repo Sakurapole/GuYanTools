@@ -5,6 +5,7 @@ import https from 'node:https';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import extractZip from 'extract-zip';
+import { AndroidToolchainManager } from './toolchain';
 import type { AndroidToolchainDownloadProgress } from '@/contracts/android-tools';
 
 const PLATFORM_TOOLS_URL =
@@ -26,6 +27,7 @@ function downloadFile(
   spec: DownloadSpec,
   target: string,
   onProgress: (received: number, total?: number) => void,
+  signal?: AbortSignal,
   redirectCount = 0
 ): Promise<void> {
   if (redirectCount > 3) return Promise.reject(new Error('ANDROID_DOWNLOAD_REDIRECT_LIMIT'));
@@ -34,7 +36,7 @@ function downloadFile(
     return Promise.reject(new Error('ANDROID_DOWNLOAD_URL_INVALID'));
 
   return new Promise((resolve, reject) => {
-    const request = https.get(parsed, (response) => {
+    const request = https.get(parsed, { signal }, (response) => {
       if (
         response.statusCode &&
         response.statusCode >= 300 &&
@@ -43,7 +45,10 @@ function downloadFile(
       ) {
         response.resume();
         const redirected = { ...spec, url: new URL(response.headers.location, parsed).toString() };
-        void downloadFile(redirected, target, onProgress, redirectCount + 1).then(resolve, reject);
+        void downloadFile(redirected, target, onProgress, signal, redirectCount + 1).then(
+          resolve,
+          reject
+        );
         return;
       }
       if (response.statusCode !== 200) {
@@ -115,9 +120,8 @@ async function replaceInstalledToolchain(installRoot: string, destinationRoot: s
       await fsp.rm(backupRoot, { recursive: true, force: true }).catch((): undefined => undefined);
     }
   } catch (error) {
-    await fsp
-      .rm(destinationRoot, { recursive: true, force: true })
-      .catch((): undefined => undefined);
+    // A failed rename can mean the old installation is locked. Never
+    // delete the destination in that case, or a concurrent replacement.
     if (movedExisting) {
       await fsp.rename(backupRoot, destinationRoot).catch((): undefined => undefined);
     }
@@ -127,7 +131,9 @@ async function replaceInstalledToolchain(installRoot: string, destinationRoot: s
 
 export async function downloadAndInstallAndroidToolchain(
   destinationRoot: string,
-  onProgress: (progress: AndroidToolchainDownloadProgress) => void
+  onProgress: (progress: AndroidToolchainDownloadProgress) => void,
+  signal?: AbortSignal,
+  beforeReplace?: () => void
 ) {
   if (process.platform !== 'win32' || process.arch !== 'x64')
     throw new Error('ANDROID_PLATFORM_UNSUPPORTED');
@@ -146,19 +152,28 @@ export async function downloadAndInstallAndroidToolchain(
         percent: Math.round((completed / SPECS.length) * 80),
         current: spec.name,
       });
-      await downloadFile(spec, archivePath, (received, total) => {
-        const fraction = total ? received / total : 0;
-        onProgress({
-          phase: 'downloading',
-          percent: Math.min(80, Math.round(((completed + fraction) / SPECS.length) * 80)),
-          current: spec.name,
-          receivedBytes: received,
-          totalBytes: total,
-        });
-      });
+      let lastUpdate = 0;
+      await downloadFile(
+        spec,
+        archivePath,
+        (received, total) => {
+          const now = Date.now();
+          if (now - lastUpdate < 100 && received !== total) return;
+          lastUpdate = now;
+          const fraction = total ? received / total : 0;
+          onProgress({
+            phase: 'downloading',
+            percent: Math.min(80, Math.round(((completed + fraction) / SPECS.length) * 80)),
+            current: spec.name,
+            receivedBytes: received,
+            totalBytes: total,
+          });
+        },
+        signal
+      );
       onProgress({
         phase: 'verifying',
-        percent: Math.round(((completed + 0.5) / SPECS.length) * 80),
+        percent: Math.round(((completed + 1) / SPECS.length) * 80),
         current: spec.name,
       });
       if (!(await verifyHash(archivePath, spec.sha256)))
@@ -228,6 +243,8 @@ export async function downloadAndInstallAndroidToolchain(
       path.join(installRoot, 'scrcpy', 'AdbWinUsbApi.dll')
     );
     for (const file of [
+      'scrcpy.png',
+      'disconnected.png',
       'SDL3.dll',
       'libusb-1.0.dll',
       'avcodec-62.dll',
@@ -249,9 +266,12 @@ export async function downloadAndInstallAndroidToolchain(
     );
 
     onProgress({ phase: 'verifying', percent: 96, current: '检查安装文件' });
-    await fsp.access(path.join(installRoot, 'platform-tools', 'adb.exe'));
+    const staged = await new AndroidToolchainManager({ rootPath: installRoot }).verify();
+    if (!staged.available || !staged.versions.fastboot)
+      throw new Error(staged.errorMessage ?? 'ANDROID_TOOL_UNAVAILABLE');
+    signal?.throwIfAborted();
+    beforeReplace?.();
     await replaceInstalledToolchain(installRoot, destinationRoot);
-    onProgress({ phase: 'completed', percent: 100, current: 'Android 工具链已安装' });
   } finally {
     await fsp.rm(stagingRoot, { recursive: true, force: true }).catch((): undefined => undefined);
   }

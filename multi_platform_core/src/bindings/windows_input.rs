@@ -6,6 +6,8 @@ use napi::threadsafe_function::{ErrorStrategy, ThreadSafeCallContext, Threadsafe
 use napi::JsFunction;
 use napi_derive::napi;
 use serde::Serialize;
+#[cfg(target_os = "windows")]
+use std::sync::atomic::AtomicU8;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
 
@@ -21,6 +23,34 @@ static HOOK_RUNNING: AtomicBool = AtomicBool::new(false);
 static HOOK_READY: AtomicBool = AtomicBool::new(false);
 #[cfg(target_os = "windows")]
 static HOOK_THREAD_ID: AtomicU32 = AtomicU32::new(0);
+
+#[cfg(target_os = "windows")]
+static LOCAL_KEYS: AtomicU8 = AtomicU8::new(3);
+
+#[cfg(any(target_os = "windows", test))]
+fn local_key_policy(options: &serde_json::Value) -> u8 {
+    let flag = |key: &str, default| {
+        options
+            .get(key)
+            .and_then(|v| v.as_bool())
+            .unwrap_or(default)
+    };
+    u8::from(flag("preserveWinKey", true))
+        | (u8::from(flag("preserveAltTab", true)) << 1)
+        | (u8::from(flag("preserveVolumeKeys", false)) << 2)
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn keep_local_key(policy: u8, vk: u32, alt_down: bool) -> bool {
+    // Alt itself must reach Windows for its task switcher to see Alt+Tab.
+    match vk {
+        0x5b | 0x5c => policy & 1 != 0,
+        0x12 | 0xa4 | 0xa5 => policy & 2 != 0,
+        0x09 if alt_down => policy & 2 != 0,
+        0xad..=0xaf => policy & 4 != 0,
+        _ => false,
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct NormalizedInputEvent {
@@ -55,6 +85,9 @@ pub fn normalize_button(button: u8, down: bool) -> NormalizedInputEvent {
 pub fn windows_input_start(_options: String, _callback: JsFunction) -> Result<()> {
     #[cfg(target_os = "windows")]
     {
+        let options = serde_json::from_str(&_options)
+            .map_err(|_| Error::from_reason("ANDROID_PAYLOAD_INVALID"))?;
+        LOCAL_KEYS.store(local_key_policy(&options), Ordering::Relaxed);
         let sink = _callback
             .create_threadsafe_function(64, |ctx: ThreadSafeCallContext<String>| {
                 Ok(vec![ctx.value])
@@ -100,11 +133,7 @@ pub fn windows_input_stop() -> Result<()> {
                 PostThreadMessageW(thread_id, WM_QUIT, 0, 0);
             }
         }
-        BLOCKED.store(false, Ordering::Relaxed);
-        use windows_sys::Win32::UI::WindowsAndMessaging::ShowCursor;
-        unsafe {
-            ShowCursor(1);
-        }
+        windows_input_set_blocked(false)?;
     }
     if let Some(sink) = EVENT_SINK.get() {
         if let Ok(mut value) = sink.lock() {
@@ -166,9 +195,13 @@ unsafe extern "system" fn input_mouse_hook(code: i32, wparam: usize, lparam: isi
                 let mut previous = cursor
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner());
+                // While forwarding, the OS cursor stays put. Consecutive
+                // proposed positions are deltas from that fixed anchor.
                 let dx = data.pt.x - previous.0;
                 let dy = data.pt.y - previous.1;
-                *previous = (data.pt.x, data.pt.y);
+                if !BLOCKED.load(Ordering::Relaxed) {
+                    *previous = (data.pt.x, data.pt.y);
+                }
                 serde_json::json!({"kind":"move","x":data.pt.x,"y":data.pt.y,"dx":dx,"dy":dy})
             }
             WM_LBUTTONDOWN | WM_LBUTTONUP => {
@@ -190,7 +223,7 @@ unsafe extern "system" fn input_mouse_hook(code: i32, wparam: usize, lparam: isi
             emit_event(event.to_string(), guaranteed);
         }
     }
-    if BLOCKED.load(Ordering::Relaxed) {
+    if code == HC_ACTION as i32 && BLOCKED.load(Ordering::Relaxed) {
         return 1;
     }
     CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam)
@@ -199,8 +232,8 @@ unsafe extern "system" fn input_mouse_hook(code: i32, wparam: usize, lparam: isi
 #[cfg(target_os = "windows")]
 unsafe extern "system" fn input_keyboard_hook(code: i32, wparam: usize, lparam: isize) -> isize {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        CallNextHookEx, HC_ACTION, KBDLLHOOKSTRUCT, LLKHF_UP, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN,
-        WM_SYSKEYUP,
+        CallNextHookEx, HC_ACTION, KBDLLHOOKSTRUCT, LLKHF_ALTDOWN, LLKHF_UP, WM_KEYDOWN, WM_KEYUP,
+        WM_SYSKEYDOWN, WM_SYSKEYUP,
     };
     if code == HC_ACTION as i32 && !lparam.eq(&0) {
         let data = *(lparam as *const KBDLLHOOKSTRUCT);
@@ -215,10 +248,16 @@ unsafe extern "system" fn input_keyboard_hook(code: i32, wparam: usize, lparam: 
                     .to_string(),
                 true,
             );
+            if BLOCKED.load(Ordering::Relaxed)
+                && !keep_local_key(
+                    LOCAL_KEYS.load(Ordering::Relaxed),
+                    data.vkCode,
+                    data.flags & LLKHF_ALTDOWN != 0,
+                )
+            {
+                return 1;
+            }
         }
-    }
-    if BLOCKED.load(Ordering::Relaxed) {
-        return 1;
     }
     CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam)
 }
@@ -274,12 +313,14 @@ pub fn windows_input_set_cursor(_x: i32, _y: i32) -> Result<()> {
 
 #[napi(js_name = "windowsInputSetBlocked")]
 pub fn windows_input_set_blocked(_blocked: bool) -> Result<()> {
-    BLOCKED.store(_blocked, std::sync::atomic::Ordering::Relaxed);
+    if BLOCKED.swap(_blocked, Ordering::Relaxed) == _blocked {
+        return Ok(());
+    }
     #[cfg(target_os = "windows")]
     {
-        use windows_sys::Win32::UI::Input::KeyboardAndMouse::BlockInput;
+        // Suppress only forwarded input in the hooks. Blocking all Windows
+        // input here also blocks the escape path and reserved system keys.
         unsafe {
-            BlockInput(if _blocked { 1 } else { 0 });
             windows_sys::Win32::UI::WindowsAndMessaging::ShowCursor(if _blocked { 0 } else { 1 });
         }
     }
@@ -288,7 +329,26 @@ pub fn windows_input_set_blocked(_blocked: bool) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{normalize_button, normalize_move};
+    use super::{keep_local_key, local_key_policy, normalize_button, normalize_move};
+
+    #[test]
+    fn local_keys_follow_the_active_sharing_policy() {
+        let defaults = local_key_policy(&serde_json::json!({}));
+        assert!(keep_local_key(defaults, 0x5b, false));
+        assert!(keep_local_key(defaults, 0xa4, false));
+        assert!(keep_local_key(defaults, 9, true));
+        assert!(!keep_local_key(defaults, 9, false));
+        assert!(!keep_local_key(defaults, 0xaf, false));
+        let volume = local_key_policy(&serde_json::json!({
+            "preserveWinKey": false,
+            "preserveAltTab": false,
+            "preserveVolumeKeys": true
+        }));
+        assert!(keep_local_key(volume, 0xad, false));
+        assert!(!keep_local_key(volume, 0x5c, false));
+        assert!(!keep_local_key(volume, 9, true));
+        assert!(!keep_local_key(volume, 0x41, false));
+    }
 
     #[test]
     fn movement_is_bounded_without_dropping_button_semantics() {

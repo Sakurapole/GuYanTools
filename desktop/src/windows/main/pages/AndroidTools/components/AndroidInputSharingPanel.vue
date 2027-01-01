@@ -1,6 +1,7 @@
 <script lang="ts" setup>
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
-import IconRenderer from '../../../components/ui/IconRenderer.vue';
+import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { Play, Square } from '@lucide/vue';
+import UiSelect from '../../../components/ui/UiSelect.vue';
 import UiButton from '../../../components/ui/UiButton.vue';
 import UiCard from '../../../components/ui/UiCard.vue';
 import type {
@@ -9,7 +10,10 @@ import type {
   AndroidInputStatus,
 } from '@/contracts/android-tools';
 
-const props = defineProps<{ deviceSerial: string; deviceReady: boolean }>();
+const props = withDefaults(
+  defineProps<{ deviceSerial: string; deviceReady: boolean; serviceAvailable?: boolean }>(),
+  { serviceAvailable: true }
+);
 const config = ref<AndroidInputConfig | null>(null);
 const status = ref<AndroidInputStatus>({
   state: 'windows',
@@ -18,6 +22,13 @@ const status = ref<AndroidInputStatus>({
   virtualCursor: { x: 0, y: 0 },
 });
 const error = ref('');
+const busy = ref(false);
+const placements = [
+  { label: '左侧', value: 'left' },
+  { label: '右侧', value: 'right' },
+  { label: '上方', value: 'top' },
+  { label: '下方', value: 'bottom' },
+];
 let removeStatus: (() => void) | undefined;
 
 const api = computed(() => window.androidApi?.input);
@@ -47,36 +58,49 @@ async function load() {
   if (!api.value) return;
   try {
     config.value = await api.value.getConfig();
-    if (
-      props.deviceReady &&
-      props.deviceSerial &&
-      config.value.deviceSerial !== props.deviceSerial
-    ) {
-      config.value = await api.value.updateConfig({ deviceSerial: props.deviceSerial });
-    }
     status.value = await api.value.getStatus();
   } catch (cause) {
     error.value = errorMessage(cause);
   }
 }
 async function update(patch: Partial<AndroidInputConfig>) {
-  if (!api.value) return;
+  if (!api.value || busy.value || running.value) return;
+  busy.value = true;
   try {
     config.value = await api.value.updateConfig(patch);
     error.value = '';
   } catch (cause) {
     error.value = errorMessage(cause);
+  } finally {
+    busy.value = false;
   }
 }
-async function startOrStop() {
-  if (!api.value) return;
+async function startOrStop(reason = 'user') {
+  if (!api.value || busy.value) return;
+  busy.value = true;
   try {
-    if (running.value) await api.value.stop();
-    else await api.value.start();
+    if (running.value) await api.value.stop(reason);
+    else {
+      if (
+        !config.value ||
+        !props.deviceReady ||
+        !props.deviceSerial ||
+        props.serviceAvailable === false
+      )
+        return;
+      const deviceSerial = props.deviceSerial;
+      if (config.value.deviceSerial !== deviceSerial) {
+        config.value = await api.value.updateConfig({ deviceSerial });
+      }
+      if (!props.deviceReady || props.deviceSerial !== deviceSerial) return;
+      status.value = await api.value.start();
+    }
     status.value = await api.value.getStatus();
     error.value = '';
   } catch (cause) {
     error.value = errorMessage(cause);
+  } finally {
+    busy.value = false;
   }
 }
 async function toggle() {
@@ -93,13 +117,6 @@ onMounted(() => {
     status.value = next;
   });
 });
-watch(
-  () => [props.deviceSerial, props.deviceReady] as const,
-  ([serial, ready]) => {
-    if (ready && serial && config.value?.deviceSerial !== serial)
-      void update({ deviceSerial: serial });
-  }
-);
 onUnmounted(() => removeStatus?.());
 </script>
 
@@ -124,23 +141,16 @@ onUnmounted(() => removeStatus?.());
         ><span class="android-tools-status__dot" />{{ stateLabel[status.state] }}</span
       >
     </div>
-    <div v-if="config" class="android-input-sharing-form">
+    <fieldset v-if="config" class="android-input-sharing-form" :disabled="busy || running">
       <label
-        >Android 位置<select
-          :value="config.placement"
-          @change="
-            update({
-              placement: ($event.target as HTMLSelectElement)
-                .value as AndroidInputConfig['placement'],
-            })
-          "
-        >
-          <option value="left">左侧</option>
-          <option value="right">右侧</option>
-          <option value="top">上方</option>
-          <option value="bottom">下方</option>
-        </select></label
-      >
+        >Android 位置
+        <UiSelect
+          aria-label="Android 位置"
+          :options="placements"
+          :model-value="config.placement"
+          :disabled="busy || running"
+          @update:model-value="update({ placement: $event as AndroidInputConfig['placement'] })"
+      /></label>
       <label
         >Android 宽度（像素）<input
           type="number"
@@ -199,7 +209,7 @@ onUnmounted(() => removeStatus?.());
           @change="update({ preserveVolumeKeys: ($event.target as HTMLInputElement).checked })"
         />保留音量键</label
       >
-    </div>
+    </fieldset>
     <div
       v-if="config"
       class="android-input-sharing-preview"
@@ -212,20 +222,33 @@ onUnmounted(() => removeStatus?.());
       <UiButton
         variant="primary"
         size="sm"
-        :disabled="!deviceReady || !props.deviceSerial || !config"
-        @click="startOrStop"
-        ><template #prefix
-          ><IconRenderer
-            :icon="running ? 'iconify:lucide:square' : 'iconify:lucide:play'"
-            :size="15" /></template
+        :disabled="
+          busy ||
+          (!running &&
+            (!deviceReady || !props.deviceSerial || !config || serviceAvailable === false))
+        "
+        data-testid="input-start-stop"
+        @click="startOrStop()"
+        ><template #prefix><component :is="running ? Square : Play" :size="15" /></template
         >{{ running ? '停止共享' : '开始共享' }}</UiButton
       ><UiButton variant="secondary" size="sm" :disabled="!running" @click="toggle"
         >切换目标</UiButton
-      ><UiButton variant="ghost" size="sm" :disabled="!running" @click="api?.stop('emergency')"
+      ><UiButton
+        variant="ghost"
+        size="sm"
+        :disabled="!running"
+        data-testid="input-emergency"
+        @click="startOrStop('emergency')"
         >紧急释放</UiButton
       >
     </div>
-    <p v-if="!deviceReady" class="android-tools-help">请先选择一台已授权的 Android 设备。</p>
+    <p v-if="running" class="android-tools-help">
+      正在共享到 {{ status.deviceSerial }}，双击 Esc 可紧急释放。
+    </p>
+    <p v-else-if="serviceAvailable === false" class="android-tools-help">
+      缺少独立的 Android UHID 服务，请在设置中选择包含该服务的工具链。投屏和音频不受影响。
+    </p>
+    <p v-else-if="!deviceReady" class="android-tools-help">请先选择一台已授权的 Android 设备。</p>
     <p
       v-if="error || status.errorCode"
       class="android-tools-alert android-tools-alert--error"
@@ -235,3 +258,118 @@ onUnmounted(() => removeStatus?.());
     </p>
   </UiCard>
 </template>
+
+<style lang="scss" scoped>
+.android-input-sharing-panel {
+  border-radius: var(--ui-layout-card-radius, var(--ui-radius-md));
+  .surface-acrylic &,
+  .surface-liquid-glass & {
+    --gt-card-background: var(--panel);
+    --ui-card-shadow: var(--android-edge, none);
+    background-image: var(--android-sheen, none);
+    backdrop-filter: var(--android-panel-filter, none);
+
+    &::part(base) {
+      background: transparent;
+    }
+  }
+}
+.android-tools-panel__heading,
+.android-tools-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.android-tools-panel__heading {
+  justify-content: space-between;
+  margin-bottom: 20px;
+}
+h2 {
+  font-size: 16px;
+  font-weight: 600;
+  margin: 0;
+}
+p {
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--ui-text-secondary);
+  margin: 8px 0 0;
+}
+.android-tools-alert--error {
+  color: var(--ui-state-error);
+}
+.android-tools-status--ok {
+  color: var(--ui-state-success);
+}
+fieldset {
+  margin: 0;
+  border: 0;
+  padding: 0;
+  min-width: 0;
+}
+.android-input-sharing-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.android-input-sharing-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-xs);
+  font-weight: 650;
+}
+.android-input-sharing-form input:not([type='checkbox']),
+.android-input-sharing-form select {
+  min-width: 0;
+  min-height: var(--ui-control-height-sm);
+  box-sizing: border-box;
+  padding: 6px 10px;
+  border: var(--ui-border-width-thin) solid var(--ui-input-border);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-input-bg);
+  color: var(--ui-input-text);
+  font: inherit;
+}
+.android-input-sharing-check {
+  flex-direction: row !important;
+  align-items: center;
+  gap: 8px !important;
+  margin-top: 8px;
+}
+.android-input-sharing-preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 58px;
+  margin-bottom: 14px;
+  border: var(--ui-border-width-thin) dashed var(--ui-border-subtle);
+  border-radius: var(--ui-radius-sm);
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-xs);
+}
+.android-input-sharing-preview strong {
+  display: grid;
+  min-width: 84px;
+  min-height: 34px;
+  place-items: center;
+  border: var(--ui-border-width-thin) solid var(--ui-border-accent-soft);
+  border-radius: var(--ui-radius-sm);
+  color: var(--ui-text-primary);
+  font-size: var(--ui-font-size-sm);
+}
+.android-input-sharing-preview[data-placement='left'],
+.android-input-sharing-preview[data-placement='top'] {
+  flex-direction: row-reverse;
+}
+.android-input-sharing-preview[data-placement='top'] {
+  flex-direction: column-reverse;
+}
+.android-input-sharing-preview[data-placement='bottom'] {
+  flex-direction: column;
+}
+</style>

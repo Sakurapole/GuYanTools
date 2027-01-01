@@ -35,7 +35,17 @@ describe('FastbootService', () => {
       'current-slot': 'a',
       secure: 'yes',
     });
-    expect(execute).toHaveBeenNthCalledWith(2, ['getvar', 'product']);
+    expect(execute).toHaveBeenNthCalledWith(2, ['-s', 'ABC', 'getvar', 'product']);
+    expect(execute).toHaveBeenNthCalledWith(4, ['-s', 'ABC', 'getvar', 'secure']);
+  });
+
+  it('reads plain fastboot key/value output and only addresses the selected device', async () => {
+    const { service, execute } = createService([
+      { stdout: 'ABC\tfastboot\nDEF\tfastboot\n', stderr: '' },
+      { stdout: '', stderr: 'product: panther\nFinished. Total time: 0.1s\n' },
+    ]);
+    await expect(service.getVars('DEF', ['product'])).resolves.toEqual({ product: 'panther' });
+    expect(execute).toHaveBeenLastCalledWith(['-s', 'DEF', 'getvar', 'product']);
   });
 
   it('rejects variables and reboot requests when the serial is not in bootloader mode', async () => {
@@ -57,6 +67,6 @@ describe('FastbootService', () => {
 
     await service.reboot('ABC', 'bootloader');
 
-    expect(execute).toHaveBeenNthCalledWith(2, ['reboot', 'bootloader']);
+    expect(execute).toHaveBeenNthCalledWith(2, ['-s', 'ABC', 'reboot', 'bootloader']);
   });
 });

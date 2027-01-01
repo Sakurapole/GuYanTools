@@ -945,6 +945,9 @@ contextBridge.exposeInMainWorld('terminalApi', terminalApi);
 const androidApi: AndroidToolsApi = {
   getToolchainStatus: () => ipcRenderer.invoke('android:get-toolchain-status'),
   listDevices: () => ipcRenderer.invoke('android:list-devices'),
+  pairWireless: (input) => ipcRenderer.invoke('android:pair-wireless', input),
+  connectWireless: (address) => ipcRenderer.invoke('android:connect-wireless', address),
+  disconnectWireless: (serial) => ipcRenderer.invoke('android:disconnect-wireless', serial),
   onDevicesChanged: (listener: (event: AndroidDeviceEvent) => void) => {
     const wrappedListener = (_event: Electron.IpcRendererEvent, payload: AndroidDeviceEvent) =>
       listener(payload);
@@ -953,6 +956,12 @@ const androidApi: AndroidToolsApi = {
   },
   listSessions: () => ipcRenderer.invoke('android:list-sessions'),
   startMirror: (input) => ipcRenderer.invoke('android:start-mirror', input),
+  onMirrorStats: (listener) => {
+    const wrapped = (_event: Electron.IpcRendererEvent, stats: Parameters<typeof listener>[0]) =>
+      listener(stats);
+    ipcRenderer.on('android:mirror-stats', wrapped);
+    return () => ipcRenderer.removeListener('android:mirror-stats', wrapped);
+  },
   startAudio: (input) => ipcRenderer.invoke('android:start-audio', input),
   startOtg: (input) => ipcRenderer.invoke('android:start-otg', input),
   stopSession: (sessionId) => ipcRenderer.invoke('android:stop-session', sessionId),
