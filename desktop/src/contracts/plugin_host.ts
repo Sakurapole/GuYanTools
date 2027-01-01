@@ -442,6 +442,7 @@ export interface PluginPageDescriptor {
   pageId: string;
   title: string;
   routePath: string;
+  openMode?: PluginPageOpenMode;
   icon?: string;
   description?: string;
   trustLevel: PluginTrustLevel;

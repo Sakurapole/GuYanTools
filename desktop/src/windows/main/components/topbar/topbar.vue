@@ -23,7 +23,8 @@ import {
 } from '../../composables/useTabSnapshot';
 import type { HostOverlayState, HostOverlayTaskSnapshot } from '@/contracts/host_overlay';
 import type { DevInspectorStatus } from '@/contracts/dev_inspector';
-import type { PluginDevToolsPoint } from '@/contracts/plugin_host';
+import type { PluginDevToolsPoint, PluginPageDescriptor } from '@/contracts/plugin_host';
+import { registerPluginRoutes } from '../../routes/router';
 import UiButton from '../ui/UiButton.vue';
 import UiIconButton from '../ui/UiIconButton.vue';
 import UiInput from '../ui/UiInput.vue';
@@ -122,6 +123,15 @@ async function openTaskSwitcherOverlay() {
       publishTaskSnapshot();
     }
   });
+}
+
+async function openPluginPage(page: PluginPageDescriptor) {
+  try {
+    registerPluginRoutes([page]);
+    await router.push(page.routePath);
+  } catch (error) {
+    notifyError(error, '插件页面打开失败：' + page.title);
+  }
 }
 
 async function openPluginAppMenuOverlay() {
@@ -713,6 +723,7 @@ watch(
         :host-overlay="isPluginRuntimePage"
         :overlay-open="pluginAppMenuOverlayOpen"
         @open-host-overlay="openPluginAppMenuOverlay"
+        @open-page="openPluginPage"
       />
       <UiIconButton
         v-if="showHomeProfileSwitcher"

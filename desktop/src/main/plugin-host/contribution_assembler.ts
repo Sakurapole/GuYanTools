@@ -50,6 +50,7 @@ export class PluginContributionAssembler {
           pageId: page.id,
           title: page.title,
           routePath: page.routePath ?? getPluginPageRoutePath(record.manifest.id, page.id),
+          openMode: page.openMode,
           icon: page.icon,
           description: page.description,
           trustLevel: record.manifest.trustLevel,

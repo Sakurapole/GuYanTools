@@ -219,6 +219,7 @@ export interface PluginPageDescriptor {
   pageId: string;
   title: string;
   routePath: string;
+  openMode?: 'main' | 'window' | 'both';
   icon?: string;
   description?: string;
   trustLevel: PluginTrustLevel;

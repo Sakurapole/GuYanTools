@@ -24,6 +24,7 @@ export function getPluginPageDescriptors(
       pageId: page.id,
       title: page.title,
       routePath: page.routePath ?? getPluginPageRoutePath(plugin.manifest.id, page.id),
+      openMode: page.openMode,
       icon: page.icon,
       description: page.description,
       trustLevel: plugin.manifest.trustLevel,

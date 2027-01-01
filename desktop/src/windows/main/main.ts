@@ -70,19 +70,22 @@ async function bootstrap() {
   await updaterStore.initialize();
   reportSplashProgress(75);
 
+  const globalStore = useGlobalStore(pinia);
+  const syncPageTitle = (title: unknown) =>
+    globalStore.setCurrentPage(typeof title === 'string' ? title : 'GuYanTools');
   router.afterEach((to, _from, failure) => {
     // A tab action can select or close the old tab before a plugin's leave guard runs.
     if (failure) {
       syncRouteToPageTabs(router.currentRoute.value, barStore);
       return;
     }
-    const globalStore = useGlobalStore(pinia);
-    const title = typeof to.meta.title === 'string' ? to.meta.title : 'GuYanTools';
-    globalStore.setCurrentPage(title);
+    syncPageTitle(to.meta.title);
     syncRouteToPageTabs(to, barStore);
   });
 
   await router.isReady();
+  // The initial hash can finish navigating before the async bootstrap installs afterEach.
+  syncPageTitle(router.currentRoute.value.meta.title);
   syncRouteToPageTabs(router.currentRoute.value, barStore);
   reportSplashProgress(90);
   app.mount('#guyan-tools');

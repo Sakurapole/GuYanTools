@@ -1,9 +1,12 @@
 <script lang="ts" setup>
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import type { PluginPageDescriptor, PluginPageOpenTarget } from '@/contracts/plugin_host';
 import { usePluginAppMenu } from '../../composables/usePluginAppMenu';
 import UiIconButton from '../ui/UiIconButton.vue';
 import UiMenu from '../ui/UiMenu.vue';
+import UiMenuDivider from '../ui/UiMenuDivider.vue';
 import UiMenuItem from '../ui/UiMenuItem.vue';
+import PluginPageMenuIcon from './PluginPageMenuIcon.vue';
 
 const props = withDefaults(
   defineProps<{
@@ -14,10 +17,16 @@ const props = withDefaults(
   }>(),
   { hostOverlay: false, overlayOpen: false, hideTrigger: false }
 );
-const emit = defineEmits<{ openHostOverlay: []; closeHostOverlay: [] }>();
+const emit = defineEmits<{
+  openHostOverlay: [];
+  closeHostOverlay: [];
+  openPage: [page: PluginPageDescriptor];
+}>();
 const trigger = ref<HTMLElement | null>(null);
 const position = ref({ x: 0, y: 0 });
+const anchor = computed(() => props.overlayPosition ?? position.value);
 const menu = usePluginAppMenu();
+const openLabels = { main: '在主应用中打开', window: '在独立窗口中打开' };
 
 function updatePosition() {
   const rect = trigger.value?.getBoundingClientRect();
@@ -46,6 +55,8 @@ function toggle() {
 }
 
 function closeMenu() {
+  // A submenu selection also emits gt-close after the selected action has closed the menu.
+  if (!menu.visible.value) return;
   menu.close();
   if (props.hostOverlay) emit('closeHostOverlay');
 }
@@ -55,11 +66,28 @@ function execute(item: (typeof menu.items.value)[number]) {
   if (props.hostOverlay) emit('closeHostOverlay');
 }
 
-watch(() => props.overlayOpen, (open) => {
-  if (!props.hostOverlay) return;
-  if (open) void menu.open();
-  else menu.close();
-}, { immediate: true });
+async function openPage(
+  item: (typeof menu.pages.value)[number],
+  mode: PluginPageOpenTarget['mode']
+) {
+  await menu.openPage(
+    item,
+    mode,
+    (page) => emit('openPage', page),
+    props.hostOverlay ? window.hostOverlayApi : undefined
+  );
+  if (props.hostOverlay && mode === 'main') emit('closeHostOverlay');
+}
+
+watch(
+  () => props.overlayOpen,
+  (open) => {
+    if (!props.hideTrigger) return;
+    if (open) void menu.open(closeMenu);
+    else menu.close();
+  },
+  { immediate: true }
+);
 
 onMounted(() => {
   window.addEventListener('resize', handleViewportChange);
@@ -98,20 +126,48 @@ onBeforeUnmount(() => {
       </svg>
     </UiIconButton>
   </span>
-  <Teleport v-if="!hostOverlay || overlayOpen" to="body">
+  <Teleport v-if="!hostOverlay || hideTrigger" to="body">
     <UiMenu
       :visible="menu.visible.value"
-      :x="props.overlayPosition?.x ?? position.x"
-      :y="props.overlayPosition?.y ?? position.y"
+      :x="anchor.x"
+      :y="anchor.y"
       outside-ignore-selector=".plugin-app-menu__trigger"
       @close="closeMenu"
     >
-      <UiMenuItem v-if="menu.items.value.length === 0" disabled>暂无可用插件菜单</UiMenuItem>
-      <UiMenuItem
-        v-for="item in menu.items.value"
-        :key="`${item.pluginId}:${item.contribution.id}`"
-        @click="execute(item)"
-      >{{ item.contribution.title }}</UiMenuItem>
+      <!-- gt-menu moves its children into a portal. Keep a stable parent for async updates. -->
+      <div class="plugin-app-menu__entries" :style="{ '--menu-anchor-y': `${anchor.y}px` }">
+        <UiMenuItem v-if="menu.loading.value" disabled>正在加载插件…</UiMenuItem>
+        <UiMenuItem v-else-if="!menu.pages.value.length && !menu.items.value.length" disabled>
+          暂无可用插件菜单
+        </UiMenuItem>
+        <UiMenuItem
+          v-for="item in menu.pages.value"
+          :key="`${item.page.pluginId}:${item.page.pageId}`"
+          :title="item.mode === 'both' ? undefined : `${openLabels[item.mode]}「${item.title}」`"
+          @click="item.mode !== 'both' && openPage(item, item.mode)"
+        >
+          <template #icon><PluginPageMenuIcon :mode="item.mode" /></template>
+          <span class="plugin-app-menu__title">{{ item.title }}</span>
+          <gt-menu v-if="item.mode === 'both'" slot="submenu" :aria-label="item.title">
+            <UiMenuItem
+              v-for="(label, mode) in openLabels"
+              :key="mode"
+              @click="openPage(item, mode)"
+            >
+              <template #icon><PluginPageMenuIcon :mode="mode" /></template>
+              {{ label }}
+            </UiMenuItem>
+          </gt-menu>
+        </UiMenuItem>
+        <UiMenuDivider v-if="menu.pages.value.length && menu.items.value.length" />
+        <UiMenuItem
+          v-for="item in menu.items.value"
+          :key="`${item.pluginId}:${item.contribution.id}`"
+          @click="execute(item)"
+        >
+          {{ item.contribution.title }}
+        </UiMenuItem>
+      </div>
     </UiMenu>
   </Teleport>
 </template>
@@ -121,5 +177,19 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: stretch;
   -webkit-app-region: no-drag;
+}
+
+.plugin-app-menu__entries {
+  max-height: min(480px, calc(100vh - var(--menu-anchor-y) - 24px));
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+.plugin-app-menu__title {
+  max-width: min(260px, calc(100vw - 88px));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 </style>

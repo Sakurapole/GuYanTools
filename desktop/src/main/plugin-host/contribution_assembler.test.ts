@@ -56,6 +56,20 @@ describe('PluginContributionAssembler', () => {
     expect(all.pages[0].routePath).toContain('/plugins/runtime/');
   });
 
+  it('preserves the declared page modes alongside approved windows', () => {
+    const plugin = record();
+    plugin.manifest.contributes.pages = [
+      { id: 'home', title: 'Home', openMode: 'window' },
+      { id: 'settings', title: 'Settings', openMode: 'main' },
+    ];
+    const { pages, windows } = assembler.listAll([plugin]);
+    expect(pages.map(({ pageId, openMode }) => [pageId, openMode])).toEqual([
+      ['home', 'window'],
+      ['settings', 'main'],
+    ]);
+    expect(windows.map(({ contribution }) => contribution.pageId)).toEqual(['home']);
+  });
+
   it('publishes enabled startup animation contributions with plugin ownership', () => {
     const plugin = record();
     plugin.manifest.contributes.splashAnimations = [

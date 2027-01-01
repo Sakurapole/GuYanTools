@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { PluginContributionsSummary } from '@/contracts/plugin_host';
+import type { PluginContributionsSummary, PluginPageDescriptor } from '@/contracts/plugin_host';
 
 const { notifyError } = vi.hoisted(() => ({ notifyError: vi.fn() }));
 vi.mock('./useInAppNotification', () => ({ notifyError }));
@@ -30,10 +30,109 @@ const summary: PluginContributionsSummary = {
   ],
 };
 
+const page: PluginPageDescriptor = {
+  pluginId: 'plugin.one',
+  pageId: 'main',
+  title: 'Reader',
+  routePath: '/custom/reader',
+  trustLevel: 'sandboxed',
+};
+const readerWindow = {
+  pluginId: page.pluginId,
+  pluginName: 'Reader',
+  contribution: { id: 'reader-window', title: 'Reader window', pageId: page.pageId },
+};
+
 describe('plugin app menu', () => {
   beforeEach(() => {
     vi.unstubAllGlobals();
     notifyError.mockClear();
+  });
+
+  it('lists only registered destinations, matching windows by both plugin and page', async () => {
+    const contributions: PluginContributionsSummary = {
+      ...summary,
+      pages: [
+        { ...page, openMode: 'both' },
+        { ...page, pluginId: 'plugin.two' },
+        { ...page, pageId: 'settings', title: 'Settings', openMode: 'main' },
+        { ...page, pageId: 'player', title: 'Player', openMode: 'window' },
+        { ...page, pageId: 'unavailable', openMode: 'window' },
+      ],
+      windows: [
+        readerWindow,
+        { ...readerWindow, contribution: { id: 'mini', title: 'Mini player', pageId: 'player' } },
+        { ...readerWindow, contribution: { id: 'other', title: 'Hidden', pageId: 'hidden' } },
+      ],
+    };
+    vi.stubGlobal('window', {
+      pluginHostApi: { listContributions: async () => contributions },
+    });
+    const menu = usePluginAppMenu();
+    await menu.open();
+    expect(
+      menu.pages.value.map(({ page, title, mode, windowId }) => [
+        page.pluginId,
+        title,
+        mode,
+        windowId,
+      ])
+    ).toEqual([
+      ['plugin.one', 'Reader', 'both', 'reader-window'],
+      ['plugin.two', 'Reader', 'main', undefined],
+      ['plugin.one', 'Settings', 'main', undefined],
+      ['plugin.one', 'Mini player', 'window', 'mini'],
+    ]);
+    expect(menu.items.value).toEqual([summary.menus[0]]);
+  });
+
+  it('opens the selected destination once, including windows bound to legacy pages', async () => {
+    const openPluginWindow = vi.fn();
+    const navigate = vi.fn();
+    vi.stubGlobal('window', {
+      pluginHostApi: {
+        listContributions: async () => ({ ...summary, pages: [page], windows: [readerWindow] }),
+        openPluginWindow,
+      },
+    });
+    const menu = usePluginAppMenu();
+    await menu.open();
+    const [entry] = menu.pages.value;
+    expect(entry.mode).toBe('both');
+    await menu.openPage(entry, 'main', navigate);
+    expect(navigate).toHaveBeenCalledExactlyOnceWith(page);
+    expect(menu.visible.value).toBe(false);
+    await menu.open();
+    await menu.openPage(entry, 'window', navigate);
+    expect(openPluginWindow).not.toHaveBeenCalled();
+    await menu.openPage(menu.pages.value[0], 'window', navigate);
+    expect(openPluginWindow).toHaveBeenCalledExactlyOnceWith('plugin.one', 'reader-window');
+    expect(navigate).toHaveBeenCalledOnce();
+    expect(menu.pages.value).toEqual([]);
+  });
+
+  it('sends navigation to the main renderer and releases overlay focus before opening windows', async () => {
+    const overlay = { dispatch: vi.fn(), finish: vi.fn() };
+    const navigate = vi.fn();
+    const openPluginWindow = vi.fn();
+    vi.stubGlobal('window', {
+      pluginHostApi: {
+        listContributions: async () => ({ ...summary, pages: [page], windows: [readerWindow] }),
+        openPluginWindow,
+      },
+    });
+    const menu = usePluginAppMenu();
+    await menu.open();
+    await menu.openPage(menu.pages.value[0], 'main', navigate, overlay);
+    expect(overlay.dispatch).toHaveBeenCalledExactlyOnceWith({
+      type: 'activate-tab',
+      url: page.routePath,
+    });
+    expect(navigate).not.toHaveBeenCalled();
+    await menu.open();
+    await menu.openPage(menu.pages.value[0], 'window', navigate, overlay);
+    expect(overlay.finish).toHaveBeenCalledBefore(openPluginWindow);
+    expect(openPluginWindow).toHaveBeenCalledExactlyOnceWith('plugin.one', 'reader-window');
   });
 
   it('lists app contributions and routes selection through the host', async () => {
