@@ -3,8 +3,8 @@
   "id": "guyantools.music-source-qq",
   "name": "guyantools-music-source-qq",
   "displayName": "QQ音乐音源",
-  "version": "0.1.0",
-  "description": "为 GuYanTools 音乐页提供 QQ 音乐搜索、扫码登录、歌单、播放地址和同步歌词。",
+  "version": "0.4.0",
+  "description": "提供 QQ 音乐搜索、播放、歌词、歌曲评论、音乐云盘、喜欢歌曲智能续播、日推、听歌足迹和最近播放。",
   "pluginApiVersion": "1.0.0",
   "hostVersionRange": ">=1.2.0",
   "trustLevel": "sandboxed",
@@ -31,7 +31,7 @@
         "node-service": "bin/qq-api.cjs"
       },
       "sha256": {
-        "node-service": "fcd8cb2acf4a4107a6aad7889cd9ed296f599ff859c82474ef46f3bac4b31014"
+        "node-service": "c21cbf7a23d4d4f46096983c9a61f93eae297776f71680e01dcfaf2d0237cbb4"
       }
     }
   }

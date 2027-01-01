@@ -1,5 +1,6 @@
 import type {
   MusicAudioDescriptor,
+  MusicComment,
   MusicAudioQuality,
   MusicLyricLine,
   MusicLyricsResult,
@@ -14,6 +15,8 @@ import type {
   MusicSourceSong,
   PluginRuntimeApi,
 } from '@guyantools/plugin-sdk';
+
+import { createNeteaseHistory } from './history.ts';
 
 type Raw = Record<string, unknown>;
 const record = (value: unknown): value is Raw =>
@@ -115,7 +118,7 @@ function normalizeCloudSong(raw: unknown): MusicSourceSong | null {
   if (!record(raw)) return null;
   const simple = normalizeSong(raw.simpleSong);
   const id = simple?.sourceSongId ?? numericId(raw.songId);
-  const title = text(raw.songName) || simple?.title || '';
+  const title = text(raw.songName) || simple?.title || text(raw.fileName);
   if (!id || !title) return null;
   const artistName = text(raw.artist);
   const artists =
@@ -322,7 +325,8 @@ export function createNeteaseSource(
 
   async function request(
     path: string,
-    params: Record<string, string | number>
+    params: Record<string, string | number>,
+    payload?: Record<string, string | number>
   ): Promise<{ body: Raw; origin: string }> {
     signal.throwIfAborted();
     const settings = await api.settings.list();
@@ -341,13 +345,26 @@ export function createNeteaseSource(
     const allowCredential =
       Boolean(savedCookie) &&
       ((url.protocol === 'https:' && savedOrigin === url.origin) || (isLoopback && savedLoopback));
-    const write = path === '/like' || path === '/playlist/tracks';
-    if (write && !allowCredential) return failure('auth-required');
+    const write = !!payload || path === '/like' || path === '/playlist/tracks';
+    const personal =
+      path.startsWith('/record/recent/') ||
+      path.startsWith('/listen/data/') ||
+      [
+        '/user/cloud',
+        '/recommend/songs',
+        '/recommend/resource',
+        '/playmode/intelligence/list',
+      ].includes(path);
+    if ((write || personal) && !allowCredential) return failure('auth-required');
     signal.throwIfAborted();
     const reply = await api.network
       .fetch({
         url: url.href,
         ...(write && { method: 'POST' as const }),
+        ...(payload && {
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        }),
         responseType: 'json',
         timeoutMs: 9000,
         maxBytes: 6 * 1024 * 1024,
@@ -376,7 +393,8 @@ export function createNeteaseSource(
     }
     if (code === 429) return failure('rate-limited');
     if ([301, 401, 403].includes(code)) return failure('auth-required');
-    if (write && code !== 200) return failure('MUSIC_SOURCE_WRITE_FAILED');
+    if (write && (code !== 200 || (payload && (!record(body) || body.code !== 200))))
+      return failure('MUSIC_SOURCE_WRITE_FAILED');
     if (code === 404 && path === '/lyric/new') return request('/lyric', params);
     if (code >= 500) return failure('network');
     if (code !== 200 || !record(body)) return failure('invalid-response');
@@ -428,39 +446,105 @@ export function createNeteaseSource(
     return info.accountId;
   }
 
+  const getHistory = createNeteaseHistory(request, {
+    song: normalizeSong,
+    playlist: normalizePlaylist,
+    album: normalizeAlbum,
+  });
+
   async function fetchRecentSongs(): Promise<MusicSourceSong[]> {
-    const cookie = await api.secrets.get('netease.cookie');
-    if (!cookie) return failure('auth-required');
-    try {
-      const { body } = await request('/record/recent/song', { limit: 100 });
-      const data = record(body.data) ? body.data : body;
-      const list = Array.isArray(data.list) ? data.list : [];
-      const songs = list
-        .map((entry) => normalizeSong(record(entry) ? entry.data : entry))
-        .filter((song): song is MusicSourceSong => Boolean(song));
-      if (songs.length) return songs;
-    } catch (error) {
-      if (error instanceof Error && error.message === 'auth-required') throw error;
-    }
-    const uid = await resolveCurrentAccountId();
-    const { body } = await request('/user/record', { uid, type: 1 });
-    const rows = Array.isArray(body.weekData) ? body.weekData : [];
-    return rows
-      .map((entry) => normalizeSong(record(entry) ? entry.song : entry))
-      .filter((song): song is MusicSourceSong => Boolean(song));
+    const { rows } = await getHistory('song');
+    return rows.flatMap((row) => (row.song ? [row.song] : []));
   }
 
-  async function fetchCloudSongs(limit = 100, offset = 0): Promise<MusicSourceSong[]> {
-    const { body } = await request('/user/cloud', { limit, offset });
-    const rows = Array.isArray(body.data) ? body.data : [];
-    return rows.map(normalizeCloudSong).filter((song): song is MusicSourceSong => Boolean(song));
+  async function fetchCloudSongs(
+    limit: number,
+    offset: number
+  ): Promise<MusicSourceCollectionDetail> {
+    const { body } = await request('/user/cloud', { limit: Math.min(200, limit), offset });
+    if (!Array.isArray(body.data)) return failure('invalid-response');
+    const items = body.data
+      .map(normalizeCloudSong)
+      .filter((song): song is MusicSourceSong => !!song);
+    const nextOffset = offset + body.data.length;
+    const count = Number(body.count);
+    const total = Number.isSafeInteger(count) && count >= nextOffset ? count : undefined;
+    return {
+      collection: {
+        id: 'netease-cloud',
+        sourceId: 'netease',
+        kind: 'cloud',
+        title: '音乐云盘',
+        subtitle: '网易云音乐',
+        tags: ['云盘'],
+        coverUrl: items.find((song) => song.coverUrl)?.coverUrl,
+        trackCount: total,
+      },
+      items,
+      total,
+      nextOffset,
+      hasMore:
+        nextOffset > offset &&
+        (body.hasMore === true ||
+          body.more === true ||
+          (total !== undefined && nextOffset < total)),
+    };
   }
 
   async function fetchDailySongs(): Promise<MusicSourceSong[]> {
     const { body } = await request('/recommend/songs', {});
     const data = record(body.data) ? body.data : body;
-    const rows = Array.isArray(data.dailySongs) ? data.dailySongs : [];
+    const rows = data.dailySongs ?? body.recommend;
+    if (!Array.isArray(rows)) return failure('invalid-response');
     return rows.map(normalizeSong).filter((song): song is MusicSourceSong => Boolean(song));
+  }
+
+  function personalCollection(kind: 'daily' | 'heart'): MusicSourceCollection {
+    return {
+      id: 'netease-' + kind,
+      sourceId: 'netease',
+      kind,
+      title: kind === 'heart' ? '心动模式' : '日推歌曲',
+      subtitle: kind === 'heart' ? '网易云音乐 · 我喜欢的音乐' : '网易云音乐 · 每日推荐',
+    };
+  }
+
+  let nextSeed = 0;
+  async function heartSongs(limit: number) {
+    const uid = await resolveCurrentAccountId();
+    const { body: library } = await request('/user/playlist', { uid, limit: 50, offset: 0 });
+    if (!Array.isArray(library.playlist)) return failure('invalid-response');
+    const favorite = library.playlist.find((row) => record(row) && Number(row.specialType) === 5);
+    const pid = numericId(favorite?.id);
+    if (!pid) return failure('MUSIC_HEART_NO_FAVORITES');
+    const { body: likes } = await request('/likelist', { uid });
+    if (!Array.isArray(likes.ids)) return failure('invalid-response');
+    const seeds = likes.ids.map(numericId).filter((id): id is string => !!id);
+    if (!seeds.length) return failure('MUSIC_HEART_NO_FAVORITES');
+    const id = seeds[nextSeed++ % seeds.length];
+    const count = Math.min(30, limit);
+    const { body } = await request('/playmode/intelligence/list', { id, pid, sid: id, count });
+    if (!Array.isArray(body.data)) return failure('invalid-response');
+    const tracks = new Map<string, MusicSourceSong | null>();
+    for (const row of body.data) {
+      if (!record(row)) continue;
+      const song = normalizeSong(row.songInfo ?? row.song ?? row);
+      const key = song?.sourceSongId ?? numericId(row.id);
+      if (key && (!tracks.has(key) || song)) tracks.set(key, song);
+      if (tracks.size === count) break;
+    }
+    const missing = [...tracks].filter(([, song]) => !song).map(([key]) => key);
+    if (missing.length) {
+      const { body: details } = await request('/song/detail', { ids: missing.join(',') });
+      if (!Array.isArray(details.songs)) return failure('invalid-response');
+      for (const raw of details.songs) {
+        const song = normalizeSong(raw);
+        if (song && tracks.has(song.sourceSongId)) tracks.set(song.sourceSongId, song);
+      }
+    }
+    const songs = [...tracks.values()].filter((song): song is MusicSourceSong => !!song);
+    if (!songs.length && body.data.length) return failure('invalid-response');
+    return songs;
   }
 
   return {
@@ -476,10 +560,29 @@ export function createNeteaseSource(
       'auth',
       'reports',
       'mutations',
+      'comments',
+      'comments.replies',
+      'comments.write',
+      'comments.like',
       'library',
       'catalog',
       'recommendations',
+      'recommendations.daily',
+      'recommendations.daily-playlists',
+      'recommendations.heart',
+      'history.day',
+      'history.week',
+      'history.month',
+      'history.year',
+      'history.song',
+      'history.playlist',
+      'history.album',
+      'history.total',
+      'history.video',
+      'history.voice',
+      'history.dj',
     ],
+    getHistory,
     async search(query: string, page: MusicPageRequest): Promise<MusicPage<MusicSourceSong>> {
       const { body } = await request('/cloudsearch', {
         keywords: query,
@@ -502,6 +605,97 @@ export function createNeteaseSource(
           (Number.isFinite(total) ? nextOffset < total : rows.length === page.limit),
         ...(Number.isFinite(total) ? { total } : {}),
       };
+    },
+    async listComments(song, { sort, offset, limit, cursor, parentId }) {
+      const id = numericId(song.sourceSongId);
+      if (!id || song.sourceId !== 'netease' || (parentId && !numericId(parentId)))
+        return failure('invalid-response');
+      const { body } = parentId
+        ? await request('/comment/floor', {
+            id,
+            type: 0,
+            parentCommentId: parentId,
+            limit,
+            time: cursor ?? '-1',
+          })
+        : await request('/comment/new', {
+            id,
+            type: 0,
+            sortType: sort === 'hot' ? 2 : 3,
+            pageSize: limit,
+            pageNo: 1 + Math.floor(offset / limit),
+            ...(cursor && { cursor }),
+          });
+      const data = record(body.data) ? body.data : body;
+      const rows = data.comments;
+      if (!Array.isArray(rows)) return failure('invalid-response');
+      const items: MusicComment[] = [];
+      for (const row of rows) {
+        if (!record(row)) continue;
+        const commentId = numericId(row.commentId);
+        const content = text(row.content);
+        if (!commentId || !content) continue;
+        const user = record(row.user) ? row.user : {};
+        const quoted = Array.isArray(row.beReplied) ? row.beReplied[0] : undefined;
+        const floor = record(row.showFloorComment) ? row.showFloorComment : {};
+        items.push({
+          id: commentId,
+          content,
+          author: text(user.nickname) || '音乐听众',
+          avatarUrl: httpsUrl(user.avatarUrl),
+          createdAt: Number(row.time) || undefined,
+          likeCount: Number(row.likedCount) || 0,
+          liked: row.liked === true,
+          replyCount: Number(floor.replyCount ?? row.replyCount) || 0,
+          ...(record(quoted) &&
+            record(quoted.user) &&
+            text(quoted.content) && {
+              replyTo: { author: text(quoted.user.nickname), content: text(quoted.content) },
+            }),
+        });
+      }
+      if (rows.length && !items.length) return failure('invalid-response');
+      const total = Number(data.totalCount ?? data.total);
+      const nextCursor = parentId
+        ? numericId(rows.at(-1)?.time)
+        : sort === 'latest'
+          ? String(data.cursor ?? rows.at(-1)?.time ?? '')
+          : undefined;
+      return {
+        items,
+        ...(Number.isSafeInteger(total) && total >= 0 && { total }),
+        hasMore:
+          items.length > 0 &&
+          (data.hasMore === true || data.more === true) &&
+          ((!parentId && sort === 'hot') || (!!nextCursor && nextCursor !== cursor)),
+        nextOffset: offset + limit,
+        ...(nextCursor && { nextCursor }),
+      };
+    },
+    async mutateComment(song, change) {
+      const id = numericId(song.sourceSongId);
+      if (!id || song.sourceId !== 'netease') return failure('invalid-response');
+      if (change.action === 'setLike') {
+        if (!numericId(change.commentId)) return failure('invalid-response');
+        await request(
+          '/comment/like',
+          {},
+          { type: 0, id, cid: change.commentId, t: change.liked ? 1 : 0 }
+        );
+      } else {
+        if (change.replyToId && !numericId(change.replyToId)) return failure('invalid-response');
+        await request(
+          '/comment',
+          {},
+          {
+            type: 0,
+            id,
+            t: change.replyToId ? 2 : 1,
+            content: change.content,
+            ...(change.replyToId && { commentId: change.replyToId }),
+          }
+        );
+      }
     },
     async getFavoriteState(sourceSongId) {
       const id = numericId(sourceSongId);
@@ -572,22 +766,30 @@ export function createNeteaseSource(
       }
 
       if (section === 'cloud') {
-        const songs = await fetchCloudSongs(limit, offset);
+        const { collection, items, nextOffset, hasMore } = await fetchCloudSongs(limit, offset);
         return {
-          items: [
-            {
-              id: 'netease-cloud',
-              sourceId: 'netease',
-              kind: 'cloud',
-              title: '音乐云盘',
-              subtitle: `网易云 · ${songs.length} 首`,
-              coverUrl: songs.find((song) => song.coverUrl)?.coverUrl,
-              trackCount: songs.length,
-              items: songs,
-              tags: ['云盘'],
-            },
-          ],
+          items: [{ ...collection, items, itemsNextOffset: hasMore ? nextOffset : null }],
           hasMore: false,
+        };
+      }
+
+      if (section === 'daily' || section === 'heart') {
+        return { items: offset ? [] : [personalCollection(section)], hasMore: false };
+      }
+
+      if (section === 'daily-playlists') {
+        const { body } = await request('/recommend/resource', {});
+        if (!Array.isArray(body.recommend)) return failure('invalid-response');
+        const playlists = body.recommend
+          .map((row) => normalizePlaylist(row, 'playlist', '每日推荐'))
+          .filter((entry): entry is MusicSourceCollection => entry?.kind === 'playlist');
+        const items = playlists.slice(offset, offset + limit);
+        const nextOffset = offset + items.length;
+        return {
+          items,
+          nextOffset,
+          total: playlists.length,
+          hasMore: nextOffset < playlists.length,
         };
       }
 
@@ -716,41 +918,21 @@ export function createNeteaseSource(
         };
       }
 
-      if (kind === 'cloud') {
-        const songs = await fetchCloudSongs(limit, offset);
-        return {
-          collection: {
-            id: 'netease-cloud',
-            sourceId: 'netease',
-            kind: 'cloud',
-            title: '音乐云盘',
-            subtitle: '网易云网盘曲目',
-            coverUrl: songs.find((song) => song.coverUrl)?.coverUrl,
-            trackCount: songs.length,
-            tags: ['云盘'],
-          },
-          items: songs,
-          total: songs.length,
-          hasMore: false,
-        };
-      }
+      if (kind === 'cloud') return fetchCloudSongs(limit, offset);
 
-      if (kind === 'daily') {
-        const songs = await fetchDailySongs();
+      if (kind === 'daily' || kind === 'heart') {
+        const collection = personalCollection(kind);
+        if (kind === 'heart' && offset > 0) return { collection, items: [], hasMore: false };
+        const songs = kind === 'heart' ? await heartSongs(limit) : await fetchDailySongs();
         return {
           collection: {
-            id: 'netease-daily',
-            sourceId: 'netease',
-            kind: 'daily',
-            title: '每日推荐',
-            subtitle: '根据你的网易云口味生成',
+            ...collection,
             coverUrl: songs.find((song) => song.coverUrl)?.coverUrl,
             trackCount: songs.length,
-            tags: ['每日推荐'],
           },
-          items: songs,
+          items: songs.slice(offset, offset + limit),
           total: songs.length,
-          hasMore: false,
+          hasMore: offset + limit < songs.length,
         };
       }
 

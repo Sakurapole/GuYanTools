@@ -8,6 +8,8 @@ import { createSessionMusicuClient } from './node_modules/@yakult-green-tea/qq-m
 const routes = new Map([
   ['/search', ['keyword', 'type', 'page', 'limit']],
   ['/getSongInfo', ['songmid', 'songid']],
+  ['/comment/hot', ['id', 'offset', 'limit']],
+  ['/comment/new', ['id', 'offset', 'limit', 'cursor']],
   ['/getLyric', ['songmid', 'trans']],
   ['/getMusicPlay', ['songmid', 'quality', 'mediaId', 'preview']],
   ['/getSongListDetail', ['disstid']],
@@ -24,9 +26,13 @@ const routes = new Map([
   ['/user/liked-songs', ['offset', 'limit']],
   ['/user/subscription-status', ['type', 'ids']],
   ['/user/recent-plays', ['type']],
+  ['/user/listening-report', ['range']],
+  ['/user/listening-rank', ['range']],
   ['/user/recent-plays/report', ['songmid', 'songid', 'lastTime', 'listenCnt']],
   ['/user/cloud', ['offset', 'limit']],
   ['/user/daily-songs', []],
+  ['/recommend/feed', []],
+  ['/recommend/autoplay', ['songids', 'limit']],
   ['/recommend/playlists', ['limit']],
   ['/recommend/new-albums', ['area', 'offset', 'limit']],
   ['/recommend/toplists', []],
@@ -173,7 +179,53 @@ async function readMutation(request, route) {
   return { tid: input.tid, op: 'add', songs: [{ id: songs[0].id, type: 0 }] };
 }
 
-async function serve(request, response, nonce, upstream, reportRecent = defaultReportRecent) {
+// The catalog's offset-only /comment/new handler repeats the first page.
+// Retain SeqNo as a string because it exceeds Number.MAX_SAFE_INTEGER.
+async function latestComments(params, client = createSessionMusicuClient(null, { maxRetries: 0 })) {
+  const limit = Number(params.get('limit') ?? 20);
+  const cursor = params.get('cursor') ?? '';
+  const data = await client.execute({
+    module: 'music.globalComment.CommentRead',
+    method: 'GetNewCommentList',
+    operation: 'comment.new',
+    readOnly: true,
+    param: {
+      BizType: 1,
+      BizId: params.get('id'),
+      PageSize: limit,
+      PageNum: Math.floor(Number(params.get('offset') ?? 0) / limit),
+      LastCommentSeqNo: cursor,
+      FromCommentId: '',
+      WithHot: 0,
+      PicEnable: 1,
+    },
+    decode: (value) => value,
+  });
+  const list = data?.CommentList;
+  if (!list || (list.Comments != null && !Array.isArray(list.Comments)))
+    throw new Error('invalid-response');
+  const rows = list.Comments ?? [];
+  const nextCursor = rows.at(-1)?.SeqNo;
+  return {
+    code: 200,
+    comments: rows.map((row) => ({
+      id: row.CmId,
+      content: row.Content,
+      nick: row.Nick,
+      avatar: row.Avatar,
+      praiseCount: row.PraiseNum,
+      time: row.PubTime,
+      replyCount: row.ReplyCnt,
+    })),
+    total: list.Total,
+    more: Boolean(
+      nextCursor && nextCursor !== cursor && (list.HasMore === 1 || list.HasMore === true)
+    ),
+    nextCursor,
+  };
+}
+
+async function serve(request, response, nonce, upstream, reportRecent, commentClient) {
   const origin = 'http://127.0.0.1:' + request.socket.localPort;
   if (
     request.headers.host !== origin.slice(7) ||
@@ -206,6 +258,8 @@ async function serve(request, response, nonce, upstream, reportRecent = defaultR
   const qr = url.pathname.startsWith('/login/qr/');
   const requiresSession =
     url.pathname.startsWith('/user/') ||
+    url.pathname === '/recommend/feed' ||
+    url.pathname === '/recommend/autoplay' ||
     url.pathname === '/getMusicPlay' ||
     url.pathname === '/logout';
   if ((qr || token) && !/^[a-zA-Z0-9_-]{32,256}$/.test(secret ?? '')) {
@@ -219,12 +273,46 @@ async function serve(request, response, nonce, upstream, reportRecent = defaultR
   }
 
   const route = url.pathname;
+  if (
+    (['/user/listening-report', '/user/listening-rank'].includes(route) &&
+      !['day', 'week', 'month', 'year'].includes(url.searchParams.get('range'))) ||
+    (route === '/user/recent-plays' &&
+      !['song', 'playlist', 'album', 'radio', 'mv'].includes(
+        url.searchParams.get('type') ?? 'song'
+      ))
+  )
+    return send(response, 400, { code: 400 });
+  if (route.startsWith('/comment/')) {
+    if (
+      !/^[1-9]\d{0,14}$/.test(url.searchParams.get('id') ?? '') ||
+      !/^\d{1,9}$/.test(url.searchParams.get('offset') ?? '0') ||
+      !/^([1-9]|[1-4]\d|50)$/.test(url.searchParams.get('limit') ?? '20')
+    )
+      return send(response, 400, { code: 400 });
+    if (route === '/comment/new') {
+      const cursor = url.searchParams.get('cursor');
+      if (
+        (cursor !== null && !/^\d{1,64}$/.test(cursor)) ||
+        (Number(url.searchParams.get('offset')) > 0 && !cursor)
+      )
+        return send(response, 400, { code: 400 });
+      return send(response, 200, await latestComments(url.searchParams, commentClient));
+    }
+    const result = await upstream(new Request(url), {});
+    return send(response, result.status, await result.json());
+  }
   const mid = url.searchParams.get('songmid');
   if (
     ['/getMusicPlay', '/getSongInfo', '/user/recent-plays/report'].includes(route) &&
     !/^[a-zA-Z0-9]{1,64}$/.test(mid ?? '')
   ) {
     return send(response, 400, { code: 400 });
+  }
+  if (route === '/recommend/autoplay') {
+    const ids = url.searchParams.get('songids') ?? '';
+    const limit = url.searchParams.get('limit') ?? '50';
+    if (!/^[1-9]\d{0,14}(,[1-9]\d{0,14}){0,4}$/.test(ids) || !/^([1-9]|[1-4]\d|50)$/.test(limit))
+      return send(response, 400, { code: 400 });
   }
   if (route === '/user/recent-plays/report') {
     const rawSongId = url.searchParams.get('songid');
@@ -298,9 +386,10 @@ export function createQqServer({
   nonce,
   upstream = handleRequest,
   reportRecent = defaultReportRecent,
+  commentClient,
 } = {}) {
   return createServer((request, response) => {
-    serve(request, response, nonce, upstream, reportRecent).catch(() =>
+    serve(request, response, nonce, upstream, reportRecent, commentClient).catch(() =>
       send(response, 502, { code: 502 })
     );
   });

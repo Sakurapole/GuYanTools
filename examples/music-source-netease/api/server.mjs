@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { songComments } from './comments.mjs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -26,11 +27,12 @@ import playlistTrackAll from '@mf-creations/neteasecloudmusicapi/module/playlist
 import likelist from '@mf-creations/neteasecloudmusicapi/module/likelist.js';
 import like from '@mf-creations/neteasecloudmusicapi/module/like.js';
 import playlistTracks from '@mf-creations/neteasecloudmusicapi/module/playlist_tracks.js';
-import recordRecentSong from '@mf-creations/neteasecloudmusicapi/module/record_recent_song.js';
+import { historyRequest } from './history.mjs';
 import userRecord from '@mf-creations/neteasecloudmusicapi/module/user_record.js';
 import userCloud from '@mf-creations/neteasecloudmusicapi/module/user_cloud.js';
 import recommendResource from '@mf-creations/neteasecloudmusicapi/module/recommend_resource.js';
 import recommendSongs from '@mf-creations/neteasecloudmusicapi/module/recommend_songs.js';
+import intelligence from '@mf-creations/neteasecloudmusicapi/module/playmode_intelligence_list.js';
 import personalized from '@mf-creations/neteasecloudmusicapi/module/personalized.js';
 import topPlaylist from '@mf-creations/neteasecloudmusicapi/module/top_playlist.js';
 import albumSublist from '@mf-creations/neteasecloudmusicapi/module/album_sublist.js';
@@ -405,7 +407,8 @@ const server = createServer(async (request, response) => {
     const url = new URL(request.url, origin);
     if (url.origin !== origin) return json(403, { code: 403 });
     const { pathname, searchParams } = url;
-    const write = pathname === '/like' || pathname === '/playlist/tracks';
+    const commentWrite = pathname === '/comment' || pathname === '/comment/like';
+    const write = commentWrite || pathname === '/like' || pathname === '/playlist/tracks';
     if (request.method !== (write ? 'POST' : 'GET')) return json(405, { code: 405 });
     if (pathname === '/health') {
       if (managed) response.setHeader('X-GuYan-Service', process.env.GUYANTOOLS_SERVICE_NONCE);
@@ -423,6 +426,10 @@ const server = createServer(async (request, response) => {
         }
       : {};
 
+    if (commentWrite || pathname === '/comment/new' || pathname === '/comment/floor') {
+      const result = await songComments(request, url, auth, client);
+      return json(result.status ?? 200, result.body);
+    }
     const id = searchParams.get(pathname === '/song/detail' ? 'ids' : 'id');
     const uid = searchParams.get('uid');
     let result;
@@ -484,10 +491,8 @@ const server = createServer(async (request, response) => {
     } else if (pathname === '/likelist') {
       if (!uid || !/^\d+$/.test(uid)) return json(400, { code: 400 });
       result = await likelist({ uid, ...auth }, client);
-    } else if (pathname === '/record/recent/song') {
-      const limit = parseBoundedInt(searchParams.get('limit'), 100, 1, 300);
-      if (limit === null) return json(400, { code: 400 });
-      result = await recordRecentSong({ limit, ...auth }, client);
+    } else if (pathname.startsWith('/record/recent/') || pathname.startsWith('/listen/data/')) {
+      result = await historyRequest(url, auth, client);
     } else if (pathname === '/user/record') {
       if (!uid || !/^\d+$/.test(uid)) return json(400, { code: 400 });
       const type = parseBoundedInt(searchParams.get('type'), 1, 0, 1);
@@ -498,6 +503,14 @@ const server = createServer(async (request, response) => {
       const offset = parseBoundedInt(searchParams.get('offset'), 0, 0, 100000);
       if (limit === null || offset === null) return json(400, { code: 400 });
       result = await userCloud({ limit, offset, ...auth }, client);
+    } else if (pathname === '/playmode/intelligence/list') {
+      if (!authCookie?.MUSIC_U) return json(401, { code: 401 });
+      const pid = searchParams.get('pid');
+      const sid = searchParams.get('sid') ?? id;
+      const count = parseBoundedInt(searchParams.get('count'), 20, 1, 30);
+      if (count === null || ![id, pid, sid].every((value) => /^[1-9]\d{0,18}$/.test(value ?? '')))
+        return json(400, { code: 400 });
+      result = await intelligence({ id, pid, sid, count, ...auth }, client);
     } else if (pathname === '/recommend/resource') {
       result = await recommendResource({ ...auth }, client);
     } else if (pathname === '/recommend/songs') {
@@ -582,10 +595,11 @@ const server = createServer(async (request, response) => {
       if (!keywords || keywords.length > 512 || limit === null || offset === null)
         return json(400, { code: 400 });
       result = await cloudsearch({ keywords, limit, offset, type: 1, ...auth }, client);
+    } else if (pathname === '/song/detail') {
+      if (!/^\d{1,19}(,\d{1,19}){0,29}$/.test(id ?? '')) return json(400, { code: 400 });
+      result = await songDetail({ ids: id, ...auth }, client);
     } else if (!id || !/^\d+$/.test(id)) {
       return json(400, { code: 400 });
-    } else if (pathname === '/song/detail') {
-      result = await songDetail({ ids: id, ...auth }, client);
     } else if (pathname === '/lyric/new') {
       result = await lyricNew({ id, ...auth }, client);
     } else if (pathname === '/lyric') {

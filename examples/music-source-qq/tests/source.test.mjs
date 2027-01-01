@@ -12,6 +12,57 @@ const track = {
   album: { mid: 'Album1', name: 'Album' },
   file: { media_mid: 'Media1' },
 };
+test('lists public QQ comments by numeric ID, resolves missing ids and has no write path', async () => {
+  const { source, requests } = await setup((path, params) => {
+    if (path === '/getSongInfo') return { response: { songinfo: { data: { track_info: track } } } };
+    assert.equal(params.get('id'), '37');
+    return {
+      code: 200,
+      total: 42,
+      more: true,
+      nextCursor: '1234567890123456788',
+      comments: [
+        {
+          id: 'qq-1',
+          nick: '听众',
+          content: '评论内容',
+          avatar: '//img.example.org/qq',
+          praiseCount: 16,
+          replyCount: 3,
+          time: 1700000000,
+        },
+      ],
+    };
+  });
+  assert.equal(source.mutateComment, undefined);
+  assert.ok(source.capabilities.includes('comments'));
+  const target = { sourceId: 'qqmusic', sourceSongId: 'Qq123' };
+  const hot = await source.listComments(target, { sort: 'hot', limit: 20, offset: 0 });
+  assert.deepEqual(
+    requests.map((u) => u.pathname),
+    ['/getSongInfo', '/comment/hot']
+  );
+  assert.equal(hot.nextOffset, 20);
+  assert.equal(hot.total, 42);
+  assert.equal(hot.items[0].createdAt, 1700000000000);
+  assert.equal(hot.items[0].likeCount, 16);
+  const latest = await source.listComments(
+    { ...target, publicId: '37' },
+    { sort: 'latest', limit: 20, offset: 20, cursor: '1234567890123456789' }
+  );
+  assert.equal(latest.nextCursor, '1234567890123456788');
+  assert.equal(requests[2].searchParams.get('cursor'), '1234567890123456789');
+  assert.equal(requests[2].pathname, '/comment/new');
+  assert.equal(requests[2].searchParams.get('offset'), '20');
+  await assert.rejects(
+    source.listComments(
+      { ...target, sourceId: 'netease' },
+      { sort: 'latest', limit: 20, offset: 0 }
+    ),
+    /invalid-response/
+  );
+});
+
 async function setup(reply, secret = null) {
   const controller = new AbortController();
   const requests = [];
@@ -269,6 +320,115 @@ test('empty and untrusted playback links do not reach the host', async () => {
     data: { playUrl: { Qq123: { url: 'https://qq.com.example.org/a' } } },
   }));
   await assert.rejects(untrusted.source.getAudioSource(song, 'standard'), /invalid-response/);
+});
+
+test('authenticated recommendations keep QQ feed playlists separate from daily songs', async () => {
+  const list = {
+    type: 'playlist',
+    playlist: { id: 9, title: '日推', subtitle: '今日精选', cover: 'https://a.test/9' },
+  };
+  const { source } = await setup(
+    (path) =>
+      ({
+        '/recommend/feed': {
+          shelves: [{ items: [{ type: 'song', song: track }, list] }, { items: [list] }],
+        },
+        '/user/daily-songs': { songs: [track] },
+      })[path],
+    'qqmusic_session=sealed'
+  );
+  const playlists = await source.listCollections('daily-playlists');
+  assert.equal(playlists.items.length, 1);
+  assert.equal(playlists.items[0].id, '9');
+  assert.equal(playlists.items[0].coverUrl, 'https://a.test/9');
+  assert.equal(playlists.items[0].kind, 'playlist');
+  const {
+    items: [daily],
+  } = await source.listCollections('daily');
+  assert.equal(
+    (await source.getCollectionDetail(daily.id, daily.kind)).items[0].sourceSongId,
+    'Qq123'
+  );
+});
+
+test('heart mode sends QQ numeric favorite IDs for autoplay and handles an empty library', async () => {
+  let likes = [track, track, { ...track, mid: 'Other', id: 12 }];
+  const { source } = await setup((path, params) => {
+    if (path === '/user/liked-songs') return { songs: likes };
+    assert.equal(path, '/recommend/autoplay');
+    assert.equal(params.get('songids'), '37,12');
+    assert.equal(params.get('limit'), '50');
+    return { songs: [track, track] };
+  }, 'qqmusic_session=sealed');
+  const {
+    items: [mix],
+  } = await source.listCollections('heart');
+  const batch = await source.getCollectionDetail(mix.id, mix.kind);
+  assert.equal(batch.items.length, 1);
+  assert.equal(batch.items[0].sourceSongId, 'Qq123');
+  likes = [];
+  await assert.rejects(source.getCollectionDetail(mix.id, mix.kind), /MUSIC_HEART_NO_FAVORITES/);
+});
+
+test('QQ cloud keeps unplayable files visible and uses the raw page position', async () => {
+  const { source } = await setup((path, params) => {
+    assert.equal(path, '/user/cloud');
+    assert.equal(params.get('offset'), '500');
+    return {
+      count: 511,
+      hasMore: true,
+      data: [{}, { fileName: 'Only file.flac', playable: false }, { song: track }],
+    };
+  }, 'qqmusic_session=sealed');
+  const page = await source.getCollectionDetail('qqmusic-cloud', 'cloud', {
+    limit: 500,
+    offset: 500,
+  });
+  assert.equal(page.items[0].title, 'Only file.flac');
+  assert.equal(page.items[0].availability, 'unavailable');
+  assert.equal(page.items[1].sourceSongId, 'Qq123');
+  assert.equal(page.nextOffset, 503);
+  assert.equal(page.hasMore, true);
+  assert.equal(page.total, 511);
+});
+
+test('listening report and rank use the same selected range, tolerate partial results and preserve counts', async () => {
+  const { source } = await setup((path, params) => {
+    if (path === '/user/listening-report')
+      return { listenSeconds: 982, listenCount: 22, highlights: [{ title: '夜晚' }] };
+    assert.equal(path, '/user/listening-rank');
+    return params.get('range') === 'month' ? { code: 503 } : { items: [{ track, listenCount: 9 }] };
+  }, 'qqmusic_session=sealed');
+  assert.ok(source.capabilities.includes('history.week'));
+  assert.ok(!source.capabilities.includes('history.total'));
+  const week = await source.getHistory('week');
+  assert.equal(week.listenSeconds, 982);
+  assert.equal(week.rows[0].song.sourceSongId, 'Qq123');
+  assert.equal(week.rows[0].playCount, 9);
+  assert.deepEqual(week.highlights, ['夜晚']);
+  assert.ok((await source.getHistory('month')).partial);
+  await assert.rejects(source.getHistory('total'), /invalid-response/);
+});
+
+test('recent QQ playback separates song, playlist, album, radio and video records', async () => {
+  const { source } = await setup((path, params) => {
+    assert.equal(path, '/user/recent-plays');
+    const item = {
+      song: { song: track, listenCount: 4 },
+      playlist: { id: 45, name: '歌单', creator: '小林' },
+      album: { mid: 'CD01', name: '专辑' },
+      radio: { name: '电台' },
+      mv: { name: '短片' },
+    }[params.get('type')];
+    return { items: [{ ...item, lastTime: 1700000000 }] };
+  }, 'qqmusic_session=sealed');
+  const song = (await source.getHistory('song')).rows[0];
+  assert.equal(song.playCount, 4);
+  assert.equal(song.playedAt, 1700000000000);
+  assert.equal((await source.getHistory('album')).rows[0].collection.id, 'CD01');
+  assert.equal((await source.getHistory('playlist')).rows[0].collection.id, '45');
+  assert.equal((await source.getHistory('radio')).rows[0].title, '电台');
+  assert.equal((await source.getHistory('mv')).rows[0].title, '短片');
 });
 
 test('remote sections use their own IDs and normalize QQ playlist, album and cloud entries', async () => {

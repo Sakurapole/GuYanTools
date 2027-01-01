@@ -3,8 +3,8 @@
   "id": "guyantools.music-source-netease",
   "name": "guyantools-music-source-netease",
   "displayName": "网易云音乐音源",
-  "version": "0.1.0",
-  "description": "为 GuYanTools 内置音乐功能提供网易云搜索、播放地址和歌词。",
+  "version": "0.4.0",
+  "description": "提供网易云音乐搜索、播放、歌词、评论互动、音乐云盘、心动模式、日推、听歌足迹和最近播放。",
   "pluginApiVersion": "1.0.0",
   "hostVersionRange": ">=1.2.0",
   "trustLevel": "sandboxed",
@@ -67,7 +67,7 @@
         "node-service": "bin/netease-api.cjs"
       },
       "sha256": {
-        "node-service": "e9280ed746be1e3be6400edd9c7d0aab56875c1c1b668feb5a3cfe687e8dfda6"
+        "node-service": "abc615e23db932e1eb51125b71961df727a95bfcb609b076c95fe716dfebdab0"
       }
     }
   }

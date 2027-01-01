@@ -25,6 +25,106 @@ function source(responses, settings = {}, requests = [], secrets = {}) {
   return createNeteaseSource(api, new AbortController().signal);
 }
 
+const libraryAccount = { 'netease.cookie': 'MUSIC_U=test', 'netease.cookie.origin': 'loopback' };
+
+test('personal daily songs and playlists use independent authenticated endpoints', async () => {
+  const calls = [];
+  const api = source(
+    {
+      '/recommend/resource': {
+        recommend: [{ id: 17, name: '今天听', picUrl: 'https://a.test/1' }],
+      },
+      '/recommend/songs': { data: { dailySongs: [item] } },
+    },
+    {},
+    calls,
+    libraryAccount
+  );
+  assert.ok(api.capabilities.includes('recommendations.daily-playlists'));
+  const lists = await api.listCollections('daily-playlists');
+  assert.deepEqual(
+    lists.items.map(({ id, kind }) => [id, kind]),
+    [['17', 'playlist']]
+  );
+  const {
+    items: [daily],
+  } = await api.listCollections('daily');
+  const detail = await api.getCollectionDetail(daily.id, daily.kind);
+  assert.equal(detail.items[0].sourceSongId, '7');
+  assert.deepEqual(
+    calls.map((req) => new URL(req.url).pathname),
+    ['/recommend/resource', '/recommend/songs']
+  );
+  assert.ok(calls.every((req) => req.credential?.secretKey === 'netease.cookie'));
+  const guest = source({});
+  await assert.rejects(guest.listCollections('daily-playlists'), /auth-required/);
+  await assert.rejects(guest.getCollectionDetail('netease-cloud', 'cloud'), /auth-required/);
+  await assert.rejects(guest.getCollectionDetail(daily.id, 'daily'), /auth-required/);
+});
+
+test('heart mode uses the liked playlist and rotates seeds without changing response order', async () => {
+  const calls = [];
+  const replies = {
+    '/login/status': { profile: { userId: 123 } },
+    '/user/playlist': {
+      playlist: [
+        { id: 99, name: '普通' },
+        { id: 42, name: '喜欢', specialType: 5 },
+      ],
+    },
+    '/likelist': { ids: [7, 12] },
+    '/playmode/intelligence/list': { data: [{ id: 11 }, { songInfo: item }, { songInfo: item }] },
+    '/song/detail': { songs: [{ ...item, id: 11 }] },
+  };
+  const api = source(replies, {}, calls, libraryAccount);
+  const {
+    items: [mix],
+  } = await api.listCollections('heart');
+  for (const id of ['7', '12']) {
+    const detail = await api.getCollectionDetail(mix.id, mix.kind);
+    const params = calls
+      .map((req) => new URL(req.url))
+      .filter((url) => url.pathname === '/playmode/intelligence/list')
+      .at(-1).searchParams;
+    assert.equal(params.get('id'), id);
+    assert.equal(params.get('pid'), '42');
+    assert.equal(params.get('count'), '30');
+    assert.deepEqual(
+      detail.items.map((song) => song.sourceSongId),
+      ['11', '7']
+    );
+    assert.equal(detail.hasMore, false);
+  }
+  replies['/likelist'].ids = [];
+  await assert.rejects(api.getCollectionDetail(mix.id, mix.kind), /MUSIC_HEART_NO_FAVORITES/);
+});
+
+test('cloud tracks use raw offsets, respect the service limit and keep file names', async () => {
+  const calls = [];
+  const api = source(
+    {
+      '/user/cloud': {
+        count: 210,
+        data: [{}, { songId: 71, fileName: '演出.flac' }],
+        hasMore: true,
+      },
+    },
+    {},
+    calls,
+    libraryAccount
+  );
+  const page = await api.getCollectionDetail('netease-cloud', 'cloud', { offset: 200, limit: 500 });
+  const params = new URL(calls[0].url).searchParams;
+  assert.equal(params.get('limit'), '200');
+  assert.equal(params.get('offset'), '200');
+  assert.equal(page.items[0].title, '演出.flac');
+  assert.equal(page.nextOffset, 202);
+  assert.equal(page.total, 210);
+  assert.equal(page.hasMore, true);
+  const list = await api.listCollections('cloud');
+  assert.equal(list.items[0].itemsNextOffset, 2);
+});
+
 test('search, details, provider playback and absolute word timings', async () => {
   const requests = [];
   const api = source({

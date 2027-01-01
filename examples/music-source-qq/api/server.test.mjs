@@ -7,8 +7,8 @@ const secret = 'a'.repeat(64);
 const keyCookie = 'qqmusic_local_key=' + secret;
 const sessionCookie = keyCookie + '; qqmusic_session=sealed-token';
 
-async function start(t, upstream) {
-  const server = createQqServer({ nonce: 'test-nonce', upstream });
+async function start(t, upstream, commentClient) {
+  const server = createQqServer({ nonce: 'test-nonce', upstream, commentClient });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => server.close());
@@ -16,6 +16,104 @@ async function start(t, upstream) {
   assert.equal(address, '127.0.0.1');
   return (path, options) => fetch('http://127.0.0.1:' + port + path, options);
 }
+
+test('restricts cloud and personalized feeds to the caller session with bounded seeds', async (t) => {
+  const seen = [];
+  const call = await start(t, async (request, options) => {
+    assert.equal(request.headers.get('x-qq-session'), 'sealed-token');
+    assert.equal(options.QQ_SESSION_SECRET, secret);
+    seen.push(new URL(request.url).pathname);
+    return Response.json({ code: 200, songs: [] });
+  });
+  const auth = { headers: { cookie: sessionCookie } };
+  for (const path of [
+    '/user/cloud',
+    '/user/daily-songs',
+    '/recommend/feed',
+    '/recommend/autoplay?songids=21,32&limit=30',
+  ]) {
+    assert.equal((await call(path)).status, 401);
+    assert.equal((await call(path, auth)).status, 200);
+  }
+  for (const args of [
+    'songids=bad',
+    'songids=1,2,3,4,5,6',
+    'songids=1&limit=51',
+    'songids=1&songids=2',
+  ]) {
+    assert.equal((await call('/recommend/autoplay?' + args, auth)).status, 400);
+  }
+  assert.equal(seen.length, 4);
+});
+
+test('history reads require the source session and reject user IDs and invalid ranges', async (t) => {
+  const call = await start(t, async (request) => {
+    assert.equal(request.headers.get('x-qq-session'), 'sealed-token');
+    return Response.json({ code: 200, items: [] });
+  });
+  const auth = { headers: { cookie: sessionCookie } };
+  for (const route of ['/user/listening-rank', '/user/listening-report']) {
+    assert.equal((await call(route + '?range=week')).status, 401);
+    assert.equal((await call(route + '?range=week&uin=1', auth)).status, 400);
+    assert.equal((await call(route + '?range=total', auth)).status, 400);
+    for (const range of ['day', 'week', 'month', 'year'])
+      assert.equal((await call(route + '?range=' + range, auth)).status, 200);
+  }
+  assert.equal((await call('/user/recent-plays?type=album', auth)).status, 200);
+  assert.equal((await call('/user/recent-plays?type=unknown', auth)).status, 400);
+});
+
+test('forwards anonymous comment reads with bounded pagination only', async (t) => {
+  const seen = [];
+  const call = await start(
+    t,
+    async (request) => {
+      assert.equal(request.headers.has('x-qq-session'), false);
+      seen.push(new URL(request.url).pathname);
+      return Response.json({ code: 200, comments: [] });
+    },
+    {
+      async execute({ param, method }) {
+        assert.equal(method, 'GetNewCommentList');
+        assert.equal(param.LastCommentSeqNo, '1234567890123456789');
+        assert.equal(param.PageNum, 1);
+        return {
+          CommentList: {
+            HasMore: 1,
+            Comments: [
+              {
+                CmId: 'id',
+                Content: '新评论',
+                SeqNo: '1234567890123456788',
+                EncryptUin: 'private',
+              },
+            ],
+          },
+        };
+      },
+    }
+  );
+  assert.equal(
+    (await call('/comment/hot?id=37&limit=20&offset=20', { headers: { cookie: sessionCookie } }))
+      .status,
+    200
+  );
+  const second = await call('/comment/new?id=37&offset=20&limit=20&cursor=1234567890123456789');
+  assert.deepEqual(await second.json(), {
+    code: 200,
+    more: true,
+    comments: [{ id: 'id', content: '新评论' }],
+    nextCursor: '1234567890123456788',
+  });
+  assert.equal((await call('/comment/new?id=37&offset=20')).status, 400);
+  assert.equal((await call('/comment/new?id=37&cursor=wrong')).status, 400);
+  assert.equal((await call('/comment/hot?id=Qq123')).status, 400);
+  assert.equal((await call('/comment/hot?id=37&limit=51')).status, 400);
+  assert.equal((await call('/comment/new?id=37&offset=-1')).status, 400);
+  assert.equal((await call('/comment/new?id=37&cookie=x')).status, 400);
+  assert.equal((await call('/comment/like', { method: 'POST' })).status, 405);
+  assert.deepEqual(seen, ['/comment/hot']);
+});
 
 test('the service advertises its nonce only on health and blocks other operations', async (t) => {
   const call = await start(t, () => assert.fail('Unexpected upstream request'));

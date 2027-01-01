@@ -1,4 +1,5 @@
 import type {
+  MusicComment,
   MusicSourceDefinition,
   MusicSourceAuthState,
   MusicSourceSong,
@@ -7,6 +8,7 @@ import type {
   PluginRuntimeApi,
 } from '@guyantools/plugin-sdk';
 import { createCollections } from './collections.ts';
+import { qqHistory } from './history.ts';
 import { parseLyrics } from './lyrics.ts';
 import {
   array,
@@ -93,7 +95,8 @@ export function createQqSource(
     signal.throwIfAborted();
     const url = new URL(path, origin);
     for (const [name, value] of Object.entries(params)) url.searchParams.set(name, String(value));
-    const cookie = await api.secrets.get(secretKey);
+    // The upstream comment catalog is public and does not use the account session.
+    const cookie = path.startsWith('/comment/') ? null : await api.secrets.get(secretKey);
     if (payload && !cookie?.includes('qqmusic_session=')) throw new SourceError('auth-required');
     signal.throwIfAborted();
     const reply = await api.network
@@ -126,6 +129,16 @@ export function createQqSource(
         await api.secrets.delete(secretKey);
       }
       throw new SourceError('auth-required');
+    }
+    if (
+      path.startsWith('/comment/') &&
+      reply.status === 422 &&
+      body.errorKey === 'resource.not-found'
+    )
+      return { comments: [], more: false };
+    if (reply.status === 422 && body.errorKey === 'resource.not-found') {
+      if (path === '/recommend/feed') return { shelves: [] };
+      if (path === '/user/daily-songs' || path === '/user/liked-songs') return { songs: [] };
     }
     if (reply.status === 429) throw new SourceError('rate-limited');
     if (reply.status >= 500) throw new SourceError('network');
@@ -284,9 +297,23 @@ export function createQqSource(
       'library',
       'catalog',
       'recommendations',
+      'recommendations.daily',
+      'recommendations.daily-playlists',
+      'recommendations.heart',
+      'history.day',
+      'history.week',
+      'history.month',
+      'history.year',
+      'history.song',
+      'history.playlist',
+      'history.album',
+      'history.radio',
+      'history.mv',
       'reports',
       'mutations',
+      'comments',
     ],
+    getHistory: (view) => qqHistory(request, view),
     async search(query, { limit, offset }) {
       const keyword = query.trim();
       if (!keyword) return { items: [], hasMore: false, total: 0 };
@@ -322,6 +349,45 @@ export function createQqSource(
       };
     },
     getSong,
+    async listComments(song, { sort, offset, limit, parentId, cursor }) {
+      const songmid = mid(song.sourceSongId);
+      if (parentId || song.sourceId !== sourceId || !songmid)
+        throw new SourceError('invalid-response');
+      const id = count(song.publicId) || count((await getSong(songmid))?.publicId);
+      if (!id) throw new SourceError('invalid-response');
+      const body = await request(sort === 'hot' ? '/comment/hot' : '/comment/new', {
+        id,
+        offset,
+        limit,
+        ...(sort === 'latest' && cursor && { cursor }),
+      });
+      const rows = array(body.comments);
+      const items: MusicComment[] = [];
+      for (const raw of rows) {
+        const entry = record(raw);
+        const id = text(entry.id);
+        const content = text(entry.content);
+        if (!id || !content) continue;
+        const time = count(entry.time);
+        items.push({
+          id,
+          content,
+          author: text(entry.nick) || '音乐听众',
+          avatarUrl: cover(entry.avatar),
+          createdAt: time && time < 1e12 ? time * 1000 : time,
+          likeCount: count(entry.praiseCount),
+          replyCount: count(entry.replyCount),
+        });
+      }
+      if (rows.length && !items.length) throw new SourceError('invalid-response');
+      return {
+        items,
+        total: count(body.total),
+        hasMore: body.more === true && items.length > 0,
+        nextOffset: offset + limit,
+        ...(text(body.nextCursor) && { nextCursor: text(body.nextCursor) }),
+      };
+    },
     async getFavoriteState(sourceSongId) {
       const songmid = mid(sourceSongId);
       if (!songmid) throw new SourceError('invalid-response');

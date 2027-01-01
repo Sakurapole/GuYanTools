@@ -5,6 +5,7 @@ import type {
   MusicSourceCollectionDetail,
   MusicSourceCollectionKind,
   MusicSourceDefinition,
+  MusicSourceSong,
 } from '@guyantools/plugin-sdk';
 import {
   array,
@@ -12,9 +13,11 @@ import {
   cover,
   mid,
   normalizeCollection,
+  normalizeSong,
   record,
   songs,
   sourceId,
+  SourceError,
   text,
   type Raw,
 } from './metadata.ts';
@@ -25,11 +28,19 @@ const quick = {
   favorites: '我喜欢的音乐',
   recent: '最近播放',
   cloud: '音乐云盘',
-  daily: '每日推荐',
+  daily: '日推歌曲',
+  heart: '心动模式',
 };
 
 function quickCollection(kind: keyof typeof quick): Collection {
-  return { id: 'qqmusic-' + kind, sourceId, kind, title: quick[kind] };
+  return {
+    id: 'qqmusic-' + kind,
+    sourceId,
+    kind,
+    title: quick[kind],
+    ...(kind === 'heart' && { subtitle: 'QQ 音乐 · 喜欢歌曲智能续播' }),
+    ...(kind === 'daily' && { subtitle: 'QQ 音乐 · 每日推荐' }),
+  };
 }
 
 function collections(rows: unknown[], kind: 'album' | 'playlist') {
@@ -92,9 +103,36 @@ export function createCollections(
     return { songs: rows, total, more };
   }
 
+  let nextSeed = 0;
+  async function heartTracks(limit: number) {
+    const liked = await request('/user/liked-songs', { offset: 0, limit: 50 });
+    const ids = [
+      ...new Set(
+        songs(array(liked.songs)).flatMap((song) =>
+          song.publicId && song.availability !== 'unavailable' ? [song.publicId] : []
+        )
+      ),
+    ];
+    if (!ids.length) throw new SourceError('MUSIC_HEART_NO_FAVORITES');
+    const start = nextSeed++ % ids.length;
+    const seeds = [...ids.slice(start), ...ids.slice(0, start)].slice(0, 5);
+    const body = await request('/recommend/autoplay', {
+      songids: seeds.join(','),
+      limit: Math.min(50, limit),
+    });
+    const batch = songs(array(body.songs));
+    return [...new Map(batch.map((song) => [song.sourceSongId, song])).values()];
+  }
+
   return {
     async listCollections(section, page = { offset: 0, limit: 50 }) {
-      if (section === 'favorites' || section === 'recent' || section === 'cloud') {
+      if (
+        section === 'favorites' ||
+        section === 'recent' ||
+        section === 'cloud' ||
+        section === 'daily' ||
+        section === 'heart'
+      ) {
         return pageOf([quickCollection(section)], page);
       }
       if (section === 'playlists') {
@@ -106,6 +144,26 @@ export function createCollections(
           items.push(...collections(array(extra.playlist), 'playlist'));
         }
         return pageOf(items, page);
+      }
+      if (section === 'daily-playlists') {
+        const feed = await request('/recommend/feed');
+        const playlists = new Map<string, Collection>();
+        for (const shelf of array(feed.shelves)) {
+          for (const item of array(record(shelf).items).map(record)) {
+            if (item.type !== 'playlist') continue;
+            const raw = record(item.playlist);
+            const list = normalizeCollection(
+              { ...raw, coverUrl: raw.cover, desc: raw.subtitle },
+              'playlist'
+            );
+            if (list && !playlists.has(list.id))
+              playlists.set(list.id, {
+                ...list,
+                subtitle: text(raw.subtitle) || 'QQ 音乐 · 个性推荐',
+              });
+          }
+        }
+        return pageOf([...playlists.values()], page);
       }
       if (section === 'recommend') {
         const body = await request('/recommend/playlists', {
@@ -176,23 +234,52 @@ export function createCollections(
         );
       }
       if (kind === 'cloud') {
-        const body = await request('/user/cloud', params);
+        const body = await request('/user/cloud', {
+          offset: page.offset,
+          limit: Math.min(1000, page.limit),
+        });
         const rows = array(body.data).map(record);
-        const result = remoteDetail(
-          quickCollection(kind),
-          { songs: rows.map((row) => row.song), total: body.count, more: body.hasMore },
-          page
-        );
-        const blocked = new Set(
-          rows.filter((row) => row.playable === false).map((row) => mid(record(row.song).mid))
-        );
-        for (const song of result.items) {
-          if (blocked.has(song.sourceSongId)) {
-            song.availability = 'unavailable';
-            song.availabilityReason = 'restricted';
+        const items: MusicSourceSong[] = [];
+        for (const [index, row] of rows.entries()) {
+          const song = normalizeSong(row.song);
+          if (song) {
+            if (row.playable === false) {
+              song.availability = 'unavailable';
+              song.availabilityReason = 'restricted';
+            }
+            items.push(song);
+          } else if (text(row.fileName)) {
+            // An unmatched upload only has a display name. Never treat its row key as a QQ MID.
+            items.push({
+              sourceId,
+              sourceSongId: 'cloud-file:' + (page.offset + index),
+              title: text(row.fileName).slice(0, 1024),
+              artists: [],
+              availability: 'unavailable',
+              availabilityReason: 'restricted',
+            });
           }
         }
-        return result;
+        const nextOffset = page.offset + rows.length;
+        const total = count(body.count);
+        return {
+          collection: { ...quickCollection(kind), trackCount: total },
+          items,
+          total,
+          nextOffset,
+          hasMore:
+            rows.length > 0 &&
+            (body.hasMore === true || (total !== undefined && nextOffset < total)),
+        };
+      }
+      if (kind === 'heart') {
+        const items = page.offset ? [] : await heartTracks(page.limit);
+        return {
+          collection: { ...quickCollection(kind), trackCount: items.length },
+          items,
+          total: items.length,
+          hasMore: false,
+        };
       }
       if (kind === 'daily') {
         const body = await request('/user/daily-songs');

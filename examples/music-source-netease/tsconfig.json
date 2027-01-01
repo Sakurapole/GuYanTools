@@ -6,7 +6,9 @@
     "target": "ES2022",
     "moduleResolution": "Bundler",
     "skipLibCheck": true,
-    "types": ["@guyantools/plugin-sdk"]
+    "types": ["@guyantools/plugin-sdk"],
+    "allowImportingTsExtensions": true,
+    "noEmit": true
   },
   "include": ["src/**/*.ts"]
 }
