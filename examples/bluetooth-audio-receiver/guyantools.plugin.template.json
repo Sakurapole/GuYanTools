@@ -1,0 +1,41 @@
+{
+  "schemaVersion": "1.1",
+  "id": "guyantools.bluetooth-audio-receiver",
+  "name": "guyantools-bluetooth-audio-receiver",
+  "displayName": "蓝牙音频接收器",
+  "version": "0.1.0",
+  "description": "在 Windows 电脑上播放已配对手机或平板的蓝牙媒体声音。",
+  "pluginApiVersion": "1.0.0",
+  "uiApiVersion": "1.0.0",
+  "hostVersionRange": ">=1.2.0",
+  "trustLevel": "sandboxed",
+  "runtime": "worker",
+  "workerRuntime": "pooled",
+  "executionApiVersion": 1,
+  "ui": { "theme": "guyantools", "components": "@guyantools/plugin-ui" },
+  "entry": { "worker": "dist/worker.js" },
+  "permissions": ["ui.contribute", "navigation.open", "commands.execute", "native.execute"],
+  "capabilities": [],
+  "nativeCore": {
+    "engine": "native-process",
+    "protocolVersion": 1,
+    "methods": ["receiver.refresh", "receiver.connect", "receiver.disconnect", "receiver.settings"]
+  },
+  "contributes": {
+    "pages": [
+      {
+        "id": "main",
+        "title": "蓝牙音频接收器",
+        "routePath": "/plugins/runtime/guyantools.bluetooth-audio-receiver/main",
+        "openMode": "main"
+      }
+    ],
+    "commands": [
+      {
+        "id": "guyantools.bluetooth-audio-receiver.open",
+        "title": "打开蓝牙音频接收器",
+        "visibility": "public"
+      }
+    ]
+  }
+}

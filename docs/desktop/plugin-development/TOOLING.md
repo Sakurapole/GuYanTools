@@ -137,4 +137,6 @@ test('点击计数器', async t => {
 
 Web 插件的原生核心通过 api.nativeCore.invoke() 和 api.nativeCore.onEvent() 调用。它需要独立的 native.execute 权限，业务插件自行声明方法和原生制品。
 
+[蓝牙音频接收器](../../../examples/bluetooth-audio-receiver/README.md) 演示了如何在 Vue 页面中控制 Windows 长连接、订阅设备状态并释放资源。它在打包时生成清单，使用较短的程序路径并保留完整的 SHA-256 校验。验证这类插件时应从 ZIP 安装后再测试系统 API，因为实际安装路径包含插件 ID 和版本目录。
+
 在仓库根目录运行 `guyantools-plugin check-api`，或将仓库路径作为第一个参数。它检查 SDK 导出、运行时请求通道、IPC 权限、权限矩阵、事件和扩展点补全、API 版本、示例清单以及文档中的 SDK 命名空间和命令。它读取源码中的静态声明，动态生成的通道和实际处理行为仍需集成测试。更新公共契约时同步检查 `packages/plugin-cli/src/catalog.ts`、Schema、模板、示例和 API 文档。

@@ -1,0 +1,246 @@
+.receiver {
+  --receiver-ink: var(--ui-text-primary, var(--gt-color-text, #182539));
+  --receiver-muted: var(--ui-text-secondary, var(--gt-color-text-muted, #546980));
+  --receiver-accent: var(--ui-link-color, var(--gt-color-primary, #2463cf));
+  --receiver-online: var(--ui-state-success, color-mix(in srgb, #0aa27e 72%, var(--receiver-ink)));
+  --receiver-line: var(--ui-border-subtle, var(--gt-color-border, #d6e0eb));
+  --receiver-panel: var(--ui-surface-panel, var(--gt-color-surface, #f5f8fc));
+  container-type: inline-size;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--background-color, var(--gt-color-background, transparent));
+  color: var(--receiver-ink);
+  font-family: var(
+    --ui-font-family,
+    var(--gt-font-family, 'Segoe UI', 'Microsoft YaHei UI', sans-serif)
+  );
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.receiver * {
+  box-sizing: border-box;
+}
+
+.receiver-scroll {
+  display: block;
+  height: 100%;
+  --gt-scrollbar-thumb: var(--ui-scrollbar-thumb-color);
+  --gt-scrollbar-track: transparent;
+}
+
+.receiver-content {
+  width: min(100%, 880px);
+  margin: 0 auto;
+  padding: clamp(16px, 4cqi, 42px);
+}
+
+.receiver h1,
+.receiver h2,
+.receiver h3,
+.receiver p,
+.receiver ul {
+  margin: 0;
+}
+
+.receiver-header,
+.receiver-list-header,
+.receiver-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.receiver-header,
+.receiver-list-header {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.receiver-header h1 {
+  font-size: clamp(19px, 3cqi, 24px);
+  font-weight: 650;
+}
+
+.receiver-icon,
+.receiver-source {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.85;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.receiver-status {
+  display: flex;
+  align-items: center;
+  gap: clamp(24px, 5cqi, 56px);
+  margin: 22px 0 28px;
+  padding: clamp(24px, 4.5cqi, 48px);
+  border-radius: var(--gt-radius-lg, 16px);
+  --signal: var(--receiver-accent);
+  background: color-mix(in srgb, var(--signal) 7%, var(--receiver-panel));
+}
+
+.receiver-status.connected {
+  --signal: var(--receiver-online);
+}
+
+.receiver-path {
+  flex: 0 0 39%;
+  min-width: 0;
+  width: 39%;
+  color: var(--signal);
+}
+
+.receiver-screen {
+  fill: var(--receiver-panel);
+}
+
+.receiver-mark {
+  stroke: var(--gt-color-background, white);
+}
+
+.receiver-status.connecting .receiver-link {
+  animation: receiver-connecting 900ms linear infinite;
+}
+
+@keyframes receiver-connecting {
+  to {
+    stroke-dashoffset: -18;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .receiver-status.connecting .receiver-link {
+    animation: none;
+  }
+}
+
+.receiver-summary {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.receiver-summary h2 {
+  font-size: clamp(17px, 2.6cqi, 21px);
+  font-weight: 650;
+  line-height: 1.4;
+}
+
+.receiver-summary p,
+.receiver-note {
+  color: var(--receiver-muted);
+}
+
+.receiver-summary p {
+  margin-top: 6px;
+}
+
+.receiver-summary gt-button {
+  margin-top: 16px;
+}
+
+.receiver-list-header {
+  margin-bottom: 10px;
+}
+
+.receiver-list-header h3 {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.receiver-devices ul {
+  list-style: none;
+  padding: 0;
+  background: var(--receiver-panel);
+  border: 1px solid var(--receiver-line);
+  border-radius: var(--gt-radius-md, 12px);
+}
+
+.receiver-row {
+  padding: 16px 20px;
+}
+
+.receiver-row + .receiver-row {
+  border-top: 1px solid var(--receiver-line);
+}
+
+.receiver-source {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  color: var(--receiver-muted);
+  stroke-width: 1.6;
+}
+
+.receiver-device-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 550;
+}
+
+.receiver-row.selected {
+  --signal: var(--receiver-accent);
+}
+
+.receiver-row.connected {
+  --signal: var(--receiver-online);
+}
+
+.receiver-row.selected .receiver-source {
+  color: var(--signal);
+}
+
+.receiver-indicator {
+  display: flex;
+  color: color-mix(in srgb, var(--signal) 65%, var(--receiver-ink));
+  align-items: center;
+  gap: 7px;
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.receiver-indicator::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.receiver p.receiver-note,
+.receiver p.receiver-feedback {
+  margin: 10px 0;
+  font-size: 13px;
+}
+
+.receiver-feedback {
+  color: var(--ui-state-warning, var(--gt-color-warning, #9c540d));
+}
+
+@container (max-width: 540px) {
+  .receiver-status {
+    flex-direction: column;
+    text-align: center;
+    gap: 14px;
+    padding: 20px;
+    margin: 16px 0 20px;
+  }
+
+  .receiver-path {
+    flex: none;
+    width: min(68%, 210px);
+  }
+
+  .receiver-row {
+    gap: 10px;
+    padding: 12px;
+  }
+}
