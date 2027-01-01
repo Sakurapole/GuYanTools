@@ -30,6 +30,7 @@ import type {
 import { PluginApiError } from './plugin_api_error';
 import { knowledgeEditorSessions } from './knowledge_editor_sessions';
 import type { FtpPluginTransferInput } from './services/ftp_service';
+import type { AutoHotkeyStartRequest } from '@guyantools/plugin-sdk';
 
 let registered = false;
 const guard = new PluginContextGuard();
@@ -41,6 +42,13 @@ function getSenderPluginContext(senderId: number) {
   }
 
   return context;
+}
+
+function autoHotkeyOwner(runtimeId: number) {
+  const context = getSenderPluginContext(runtimeId);
+  if (context.runtime !== 'worker' || context.pageId !== '__worker__')
+    throw new PluginApiError('PERMISSION_DENIED', 'PLUGIN_AUTOHOTKEY_WORKER_REQUIRED');
+  return { pluginId: context.pluginId, runtimeId };
 }
 
 function requireFileAccess(
@@ -475,6 +483,26 @@ const runtimeRoutes: RuntimeRoutes = {
       const context = getSenderPluginContext(event.sender.id);
       return pluginHost.getHostServices().network.fetch(input, context.pluginId);
     },
+  },
+  'plugin-runtime:autohotkey:status': {
+    permission: 'autohotkey.execute',
+    handler: ({ sender }) =>
+      pluginHost.getHostServices().autoHotkey.getStatus(autoHotkeyOwner(sender.id)),
+  },
+  'plugin-runtime:autohotkey:pick-interpreter': {
+    permission: ['autohotkey.execute', 'system.dialog'],
+    handler: ({ sender }) =>
+      pluginHost.getHostServices().autoHotkey.pickInterpreter(autoHotkeyOwner(sender.id)),
+  },
+  'plugin-runtime:autohotkey:start': {
+    permission: 'autohotkey.execute',
+    handler: ({ sender }, input: AutoHotkeyStartRequest) =>
+      pluginHost.getHostServices().autoHotkey.start(autoHotkeyOwner(sender.id), input),
+  },
+  'plugin-runtime:autohotkey:stop': {
+    permission: 'autohotkey.execute',
+    handler: ({ sender }, scriptId: string) =>
+      pluginHost.getHostServices().autoHotkey.stop(autoHotkeyOwner(sender.id), scriptId),
   },
   'plugin-runtime:process:status': {
     handler: (event, executableId: string) => {

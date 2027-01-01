@@ -94,7 +94,8 @@ export function hasPluginContractChanged(previous: PluginManifest, next: PluginM
     previous.workerRuntime !== next.workerRuntime ||
     previous.executionApiVersion !== next.executionApiVersion ||
     stableSerialize(previous.entry) !== stableSerialize(next.entry) ||
-    stableSerialize(previous.bundledProcesses) !== stableSerialize(next.bundledProcesses)
+    stableSerialize(previous.bundledProcesses) !== stableSerialize(next.bundledProcesses) ||
+    stableSerialize(previous.autoHotkey) !== stableSerialize(next.autoHotkey)
   );
 }
 

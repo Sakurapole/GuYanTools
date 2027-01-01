@@ -48,6 +48,7 @@ vi.mock('../host_services', async () => {
       capabilities = { register: vi.fn(), list: (): unknown[] => [] };
       commandRouter = { register: vi.fn() };
       loopback = { stopPlugin: vi.fn() };
+      autoHotkey = { stopPlugin: vi.fn(), stopRuntime: vi.fn(), stopAll: vi.fn() };
       android = { stopSessionsForOwner: vi.fn() };
       resetPluginQuota = vi.fn();
     },
@@ -207,6 +208,7 @@ describe('Hello Plugin after restarting the host', () => {
       items[id] = { openWindowOnStartup: true };
       expect(host.listStartupPages().map((p) => p.pageId)).toEqual(['main']);
       await host.disablePlugin(id);
+      expect(host['hostServices'].autoHotkey.stopPlugin).toHaveBeenCalledWith(id);
       expect(host.listStartupPages()).toEqual([]);
     }
   );

@@ -46,6 +46,16 @@ function setup() {
   return { first, second, registry, bind, records, options };
 }
 describe('main-owned execution bindings', () => {
+  it('invalidates the worker if an AutoHotkey script changes without a version bump', () => {
+    const { first, registry, bind } = setup();
+    first.manifest.autoHotkey = {
+      scripts: { clock: { path: 'scripts/clock.ahk', sha256: 'a'.repeat(64) } },
+    };
+    const current = bind(first);
+    first.manifest.autoHotkey.scripts.clock.sha256 = 'b'.repeat(64);
+    expect(() => registry.validate(current)).toThrow('STALE_CONTEXT');
+  });
+
   it('isolates two logical authorities inside the same physical slot', () => {
     const { first, second, registry, bind } = setup(),
       a = bind(first),

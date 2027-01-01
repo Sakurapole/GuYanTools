@@ -6,6 +6,8 @@
 
 Rust 插件开发请直接阅读 [Rust 原生插件开发指南](./plugin-development/RUST.md)。应用内入口为“插件 → 插件开发文档 → Rust 原生插件”。
 
+Windows 上已有的 Worker 插件可以通过 `api.autoHotkey` 启停包内 AutoHotkey v2 脚本。详见 [脚本声明与授权](./plugin-development/AUTOHOTKEY.md) 和 [热键时钟示例](../../examples/autohotkey/README.md)。
+
 ## Web 插件技术边界
 
 插件 UI 可以使用 Vue 3 或 React。UI 通过 `@guyantools/plugin-ui` 的 Custom Elements 和 `--gt-*` token 接入宿主主题；业务逻辑通过 `@guyantools/plugin-sdk` 调用，不能直接访问 Electron、Node、数据库或宿主源码。

@@ -8,6 +8,10 @@ Rust 代码与 `guyantools.plugin.json` 放在同一工程。用 `native create`
 
 清单中的 `trustLevel: "trusted"` 是运行模式声明。宿主在运行前校验 `ui.native-window` 授权、平台入口和文件真实路径。参考应用内“Rust 原生插件”或 [完整命令与验收步骤](RUST.md)。
 
+## 在现有 Worker 中使用 AutoHotkey v2
+
+参考 `examples/autohotkey`。把 UTF-8 脚本放入 `scripts/`，在 `autoHotkey.scripts` 中声明 ID、相对路径和 SHA-256，并申请 `autohotkey.execute`。用 CLI 的 `pack` 生成 ZIP，在 Windows 宿主中选择完整运行、手动授权后启用。API 参考中的「Windows 上的 AutoHotkey v2」包含启动和停止示例。
+
 ## 谁能执行 Worker
 
 安装普通 pooled Worker 时，主进程显示插件 ID、版本、来源、Worker SHA-256 和风险。可选受限运行、接受风险并完整运行或取消安装。更新、重新安装和回退时重新选择。选择与清单、安装来源和 Worker 内容一起保存在本机安装记录中，启动时复核。直接覆盖已确认的 Worker 后需要重新注册。

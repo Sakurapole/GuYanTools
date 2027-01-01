@@ -7,6 +7,7 @@ describe('remote plugin installation', () => {
       'ui.contribute',
       'native.execute',
       'process.execute',
+      'autohotkey.execute',
       'background.resident',
       'media.playback',
     ] as const;

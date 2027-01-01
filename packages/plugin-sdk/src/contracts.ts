@@ -446,6 +446,7 @@ export interface PluginRuntimeApi {
   browser: import('./browser.js').BrowserPluginApi;
   nativeCore: import('./native_core.js').NativeCoreApi;
   process: import('./processes.js').PluginProcessApi;
+  autoHotkey: import('./autohotkey.js').PluginAutoHotkeyApi;
   remoteUI: import('./remote_ui.js').RemoteWorkerApi;
   events: {
     on: <N extends PluginEventName>(

@@ -36,6 +36,35 @@ async function createPackFixture(parent = os.tmpdir()) {
 }
 
 describe('plugin pack', () => {
+  it('packs only declared AutoHotkey scripts and rechecks bytes in the staged tree', async () => {
+    const root = await createPackFixture();
+    try {
+      const input = path.join(root, 'guyantools.plugin.json');
+      const manifest = JSON.parse(await fs.readFile(input, 'utf8'));
+      const script = '#Requires AutoHotkey v2.0\nExitApp\n';
+      const sha256 = crypto.createHash('sha256').update(script).digest('hex');
+      manifest.permissions = ['autohotkey.execute'];
+      manifest.autoHotkey = { scripts: { clock: { path: 'scripts/clock.ahk', sha256 } } };
+      await fs.writeFile(input, JSON.stringify(manifest));
+      await expect(packPlugin(root)).rejects.toThrow('PLUGIN_ENTRY_MISSING');
+      await fs.mkdir(path.join(root, 'scripts'));
+      await fs.writeFile(path.join(root, 'scripts/clock.ahk'), script);
+      await fs.writeFile(path.join(root, 'scripts/private.ahk'), '; not declared');
+      const { archive } = await packPlugin(root);
+      const names = execFileSync('tar', ['-tf', archive], { encoding: 'utf8' });
+      expect(names).toContain('scripts/clock.ahk');
+      expect(names).not.toContain('private.ahk');
+      const extracted = path.join(root, 'unpacked');
+      await fs.mkdir(extracted);
+      execFileSync('tar', ['-xf', archive, '-C', extracted]);
+      expect((await validatePlugin(extracted)).autoHotkey).toEqual(manifest.autoHotkey);
+      await fs.writeFile(path.join(extracted, 'scripts/clock.ahk'), '; modified');
+      await expect(validatePlugin(extracted)).rejects.toThrow('PLUGIN_AUTOHOTKEY_HASH_MISMATCH');
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
   it('creates a hashable archive without development session files', async () => {
     const root = await createPackFixture();
     await fs.mkdir(path.join(root, '.guyantools'));

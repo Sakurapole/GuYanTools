@@ -4,6 +4,7 @@ import {
   POOLED_WORKER_ENTRY,
   resolveActivationEvents,
   verifyPooledBundleIndex,
+  validateAutoHotkey,
   validateBundledProcesses,
   validateCapabilityDeclarations,
   validateCapabilityDependencies,
@@ -31,6 +32,7 @@ import type {
   ResolvedPluginEntryPaths,
 } from '@/contracts/plugin_host';
 import { PLUGIN_UI_TOKENS_VERSION } from './theme_bridge';
+import { readAutoHotkeyScript } from './services/autohotkey_script';
 
 const DEFAULT_PLUGIN_API_VERSION = '1.0.0';
 const DEFAULT_HOST_VERSION_RANGE = '>=1.0.0';
@@ -66,6 +68,7 @@ const VALID_PERMISSIONS = new Set<PluginPermission>([
   'ui.main-window',
   'ui.native-window',
   'process.execute',
+  'autohotkey.execute',
   'native.execute',
   'commands.execute',
   'system.dialog',
@@ -389,6 +392,7 @@ export function validatePluginManifest(
   }
 
   validateBundledProcesses(manifest);
+  validateAutoHotkey(manifest);
   if (manifest.nativeCore !== undefined) {
     validateNativeCoreDeclaration(manifest.nativeCore);
     if (manifest.runtime !== 'worker' || manifest.workerRuntime !== 'pooled') {
@@ -702,6 +706,7 @@ function toManifestShape(
     ...(input.settings ? { settings: input.settings } : {}),
     ...(input.modelRuntime ? { modelRuntime: input.modelRuntime } : {}),
     ...(input.bundledProcesses !== undefined ? { bundledProcesses: input.bundledProcesses } : {}),
+    ...(input.autoHotkey !== undefined ? { autoHotkey: input.autoHotkey } : {}),
     ...(input.nativeUi ? { nativeUi: input.nativeUi } : {}),
     ...(input.nativeCore ? { nativeCore: input.nativeCore } : {}),
     ...(input.dependencies ? { dependencies: input.dependencies } : {}),
@@ -828,6 +833,8 @@ export class PluginManifestResolver {
       }
     }
     if (manifest.workerRuntime === 'pooled') {
+      for (const script of Object.values(manifest.autoHotkey?.scripts ?? {}))
+        await readAutoHotkeyScript(realRoot, script);
       const worker = await fs.readFile(resolvedEntryPaths.worker!);
       const source = worker.toString('utf8');
       if (/^\s*</.test(source) || !/\bexport\b/.test(source) || !/\bactivate\b/.test(source))

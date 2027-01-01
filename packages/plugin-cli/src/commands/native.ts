@@ -29,7 +29,11 @@ export type NativeManifest = Record<string, any> & {
 const moduleRoot = path.dirname(fileURLToPath(import.meta.url));
 const workspace = path.resolve(moduleRoot, '../../../../native_apps');
 const filename = 'guyantools.plugin.json';
-export const nativePermissions = [...permissions, 'data.project.write', 'data.settings.write'];
+export const nativePermissions = [
+  ...permissions.filter((permission) => permission !== 'autohotkey.execute'),
+  'data.project.write',
+  'data.settings.write',
+];
 
 export function nativeAppsRoot() {
   return path.join(workspace, 'apps');
@@ -57,6 +61,7 @@ export function checkNativeManifest(m: Record<string, any>): asserts m is Native
     'workerRuntime',
     'executionApiVersion',
     'bundledProcesses',
+    'autoHotkey',
   ])
     if (field in m) throw new Error('PLUGIN_NATIVE_MANIFEST_INVALID: ' + field);
   if (

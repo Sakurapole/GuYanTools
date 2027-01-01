@@ -19,6 +19,7 @@ GuYanTools 插件运行在受限的 Electron WebContentsView 中。插件可以�
 | 网络与下载   | 受权限控制的 HTTP(S) 请求、重定向控制、直链下载到 FileGrant                                                                                                                             |
 | 任务与媒体   | 插件任务队列、媒体探测、转码、预览代理、媒体标签写入                                                                                                                                    |
 | 受控外部工具 | 普通第三方插件可声明 bundled Windows EXE，或声明 external: true 后在插件页面让用户选择本机 EXE；用户明确批准 process.execute 后通过 broker 运行，不提供 shell、任意路径或 native window |
+| [AutoHotkey v2](./plugin-development/AUTOHOTKEY.md) | Windows 上的 pooled Worker 经用户授权 `autohotkey.execute` 后，通过 `api.autoHotkey` 查询解释器和启停包内脚本。宿主校验入口摘要并按 Worker 回收进程 |
 | 其他宿主能力 | 导航、命令分发、通知、日志、插件私有 secrets；命令可由 UI 或 sandboxed worker 注册并返回结果                                                                                            |
 | 本地开发     | 插件自有 Vite Server、127.0.0.1 DevSession、热更新、桌面端连接/重连/停止                                                                                                                |
 | 交付         | 校验、构建、zip 打包、SHA-256、GitHub Release、Marketplace PR 或 direct 更新                                                                                                            |

@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {
   POOLED_WORKER_ENTRY,
+  validateAutoHotkey,
   validateBundledProcesses,
   validateCapabilityDeclarations,
   validateCapabilityDependencies,
@@ -39,6 +40,7 @@ export function validateProductionManifest(
     throw new Error('PLUGIN_MANIFEST_INVALID: invalid id');
   if (value.nativeUi !== undefined) throw new Error('PLUGIN_RUNTIME_INCOMPATIBLE: nativeUi');
   validateBundledProcesses(value);
+  validateAutoHotkey(value);
   rejectLegacySurface(value);
   rejectLegacySurface(value.ui);
   rejectLegacySurface(value.contributes);

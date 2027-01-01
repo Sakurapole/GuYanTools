@@ -6,6 +6,7 @@ export * from './activation.js';
 export * from './quick_launch.js';
 export * from './contracts.js';
 export * from './processes.js';
+export * from './autohotkey.js';
 export * from './widgets.js';
 export * from './desktop_widgets.js';
 export * from './desktop_instances.js';

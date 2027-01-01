@@ -40,6 +40,7 @@ export function installationKey(record: InstalledPluginRecord) {
       record.packageSha256,
       record.resolvedEntryPaths,
       record.manifest.entry,
+      record.manifest.autoHotkey,
       record.manifest.workerRuntime,
       record.manifest.executionApiVersion,
       record.manifest.trustLevel,

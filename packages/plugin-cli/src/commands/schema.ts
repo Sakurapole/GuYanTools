@@ -1,4 +1,8 @@
 import { POOLED_HOST_RANGE } from '@guyantools/plugin-vite';
+import {
+  AUTOHOTKEY_SCRIPT_ID,
+  AUTOHOTKEY_SCRIPT_PATH,
+} from '@guyantools/plugin-sdk';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { events, locations, permissions } from '../catalog.js';
@@ -519,11 +523,21 @@ export const mainWindowApprovalSchema = {
   },
 };
 export function manifestSchema() {
+  const autoHotkeyGrant = { contains: { const: 'autohotkey.execute' } };
   return {
     $schema: 'http://json-schema.org/draft-07/schema#',
     title: 'GuYanTools Plugin Manifest',
     definitions: { trayNode },
     allOf: [
+      {
+        oneOf: [
+          { required: ['autoHotkey'], properties: { permissions: autoHotkeyGrant } },
+          {
+            not: { required: ['autoHotkey'] },
+            properties: { permissions: { not: autoHotkeyGrant } },
+          },
+        ],
+      },
       mainWindowApprovalSchema,
       {
         if: {
@@ -600,6 +614,26 @@ export function manifestSchema() {
           ...object({ worker: { const: 'dist/worker.js' } }, ['worker']),
           additionalProperties: false,
         },
+        autoHotkey: object(
+          {
+            scripts: {
+              type: 'object',
+              minProperties: 1,
+              maxProperties: 8,
+              propertyNames: { pattern: AUTOHOTKEY_SCRIPT_ID.source },
+              additionalProperties: object(
+                {
+                  path: { ...text, maxLength: 200, pattern: AUTOHOTKEY_SCRIPT_PATH.source },
+                  sha256: { ...text, pattern: '^[a-fA-F0-9]{64}$' },
+                },
+                ['path', 'sha256'],
+                { additionalProperties: false }
+              ),
+            },
+          },
+          ['scripts'],
+          { additionalProperties: false }
+        ),
         bundledProcesses: {
           type: 'object',
           minProperties: 1,

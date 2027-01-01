@@ -4,7 +4,7 @@ import fs from 'fs-extra';
 import os from 'node:os';
 import path from 'node:path';
 import { PluginPermissionManager } from './permission_manager';
-import { validateMarketplaceSummary } from './lifecycle_manager';
+import { hasPluginContractChanged, validateMarketplaceSummary } from './lifecycle_manager';
 import type { MarketplacePluginSummary } from '@/contracts/plugin_host';
 import { PluginManifestResolver, validatePluginManifest } from './manifest_resolver';
 
@@ -35,6 +35,31 @@ function manifest(overrides: ManifestInput = {}): ManifestInput {
 }
 
 describe('plugin manifest validation', () => {
+  it('binds AutoHotkey declarations to local files and the installed contract', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'guyan-ahk-install-'));
+    const source = '#Requires AutoHotkey v2.0\nExitApp\n';
+    const sha256 = createHash('sha256').update(source).digest('hex');
+    const autoHotkey = { scripts: { clock: { path: 'scripts/clock.ahk', sha256 } } };
+    const permissions = ['autohotkey.execute'];
+    const resolve = () => new PluginManifestResolver().resolveFromDirectory(root);
+    try {
+      expect(() => validatePluginManifest(manifest({ autoHotkey }))).toThrow(
+        'PLUGIN_AUTOHOTKEY_PERMISSION_REQUIRED'
+      );
+      expect(() => validatePluginManifest(manifest({ permissions }))).toThrow('PLUGIN_AUTOHOTKEY_INVALID');
+      await fs.outputFile(path.join(root, 'dist/worker.js'), 'export async function activate() {}');
+      await fs.writeJson(path.join(root, 'guyantools.plugin.json'), manifest({ permissions, autoHotkey }));
+      await fs.outputFile(path.join(root, 'scripts/clock.ahk'), source);
+      const { manifest: installed } = await resolve();
+      expect(installed.autoHotkey).toEqual(autoHotkey);
+      expect(hasPluginContractChanged(installed, { ...installed, autoHotkey: undefined })).toBe(true);
+      await fs.writeFile(path.join(root, 'scripts/clock.ahk'), '; changed');
+      await expect(resolve()).rejects.toThrow('PLUGIN_AUTOHOTKEY_HASH_MISMATCH');
+    } finally {
+      await fs.remove(root);
+    }
+  });
+
   it('rejects invalid desktop widget identities, package entries and missing permissions', () => {
     const row = { id: 'meter', title: 'Meter', render: 'remote', entry: 'dist/meter.js' };
     const check = (rows: unknown[], permissions = ['ui.contribute']) =>

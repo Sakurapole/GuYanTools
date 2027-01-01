@@ -329,6 +329,7 @@ export class PluginHost {
       queueMicrotask(() => void this.desktopCards.sync());
       this.desktopWindows.restore();
       this.playback.stopAll();
+      this.hostServices.autoHotkey.stopAll();
       this.runtimeRouter.invalidateWorkspace();
       this.widgets.closeAll();
       this.widgetSizes.clear();
@@ -558,6 +559,7 @@ export class PluginHost {
     (runtimeId) => {
       this.playback.disposeRuntime(runtimeId);
       this.hostServices.loopback.stopRuntime(runtimeId);
+      this.hostServices.autoHotkey.stopRuntime(runtimeId);
       this.remoteWidgets.clearRuntime(runtimeId);
       this.extensions.clearRuntime(runtimeId);
       this.musicSources.clearRuntime(runtimeId);
@@ -1121,6 +1123,7 @@ export class PluginHost {
 
   async dispose() {
     this.lifecycleManager.cancelDownloads();
+    this.hostServices.autoHotkey.stopAll();
     for (const close of this.nativeWatchers.values()) close();
     this.nativeWatchers.clear();
     this.startupDispatched = true;
@@ -1685,6 +1688,7 @@ export class PluginHost {
   }
 
   private async cleanupPluginRuntime(pluginId: string) {
+    this.hostServices.autoHotkey.stopPlugin(pluginId);
     clearTimeout(this.cardIdle.get(pluginId));
     this.cardIdle.delete(pluginId);
     if (this.registry.get(pluginId)?.manifest.contributes.desktopWidgets?.length) {
@@ -2356,6 +2360,7 @@ export class PluginHost {
   private pluginChildren() {
     return [
       ...this.hostServices.process.listProcesses(),
+      ...this.hostServices.autoHotkey.listProcesses(),
       ...this.hostServices.media.listProcesses(),
       ...this.modelRuntime.listProcesses(),
     ];

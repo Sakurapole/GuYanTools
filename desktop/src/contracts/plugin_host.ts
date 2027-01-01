@@ -65,6 +65,7 @@ export type PluginPermission =
   | 'ui.main-window'
   | 'ui.native-window'
   | 'process.execute'
+  | 'autohotkey.execute'
   | 'native.execute'
   | 'commands.execute'
   | 'system.dialog'
@@ -240,6 +241,7 @@ export interface PluginManifest extends PluginActivationPolicy {
   nativeUi?: PluginNativeUiDeclaration;
   nativeCore?: import('@guyantools/plugin-sdk').PluginNativeCoreDeclaration;
   bundledProcesses?: import('@guyantools/plugin-sdk').BundledProcesses;
+  autoHotkey?: import('@guyantools/plugin-sdk').AutoHotkeyDeclaration;
   /** Capabilities this plugin expects other enabled plugins to provide. */
   dependencies?: PluginCapabilityDependency[];
 }
@@ -424,6 +426,7 @@ export interface PluginCapabilitySummary {
   observability: string[];
   network: string[];
   process: string[];
+  autoHotkey: string[];
   downloads: string[];
   jobs: string[];
   files: string[];
@@ -863,6 +866,7 @@ export interface PluginRuntimeApi {
   knowledge: import('@guyantools/plugin-sdk').PluginRuntimeApi['knowledge'];
   todo: import('@guyantools/plugin-sdk').PluginRuntimeApi['todo'];
   process: import('@guyantools/plugin-sdk').PluginProcessApi;
+  autoHotkey: import('@guyantools/plugin-sdk').PluginAutoHotkeyApi;
   i18n: import('@guyantools/plugin-sdk').PluginRuntimeApi['i18n'];
   widgets: import('@guyantools/plugin-sdk').PluginRuntimeApi['widgets'];
   getContext: () => Promise<PluginRuntimeContext>;

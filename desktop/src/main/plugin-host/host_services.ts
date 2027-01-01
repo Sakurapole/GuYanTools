@@ -12,6 +12,7 @@ import { createResourceSampler } from './services/resource_sampler';
 import { LoopbackServices } from './services/loopback_service';
 import { FileGrantService } from './services/file_grant_service';
 import { PluginProcessService, type PluginProcessRecord } from './services/process_service';
+import { AutoHotkeyService } from './services/autohotkey_service';
 import { DownloadsService } from './services/downloads_service';
 import { MediaService } from './services/media_service';
 import { SecretService } from './services/secret_service';
@@ -265,6 +266,7 @@ export class HostServiceRegistry {
   readonly secrets: SecretService;
   readonly network: NetworkService;
   readonly process: PluginProcessService;
+  readonly autoHotkey: AutoHotkeyService;
   readonly loopback = new LoopbackServices();
   readonly downloads: DownloadsService;
   readonly media: MediaService;
@@ -320,6 +322,21 @@ export class HostServiceRegistry {
       },
       (pluginId, level, message) => this.logs.append(pluginId, 'process', level, message),
       this.loopback
+    );
+    this.autoHotkey = new AutoHotkeyService(
+      path.join(pluginDataRoot, '_autohotkey'),
+      (pluginId) => resolveProcessRecord?.(pluginId),
+      async () => {
+        const result = await dialog.showOpenDialog({
+          title: '选择可信的 AutoHotkey v2 解释器（AutoHotkey64.exe 或 AutoHotkey32.exe）',
+          properties: ['openFile'],
+          filters: [{ name: 'AutoHotkey v2', extensions: ['exe'] }],
+        });
+        return result.canceled ? null : (result.filePaths[0] ?? null);
+      },
+      (pluginId, level, message) => {
+        if (this.quota.allowLog(pluginId)) this.logs.append(pluginId, 'process', level, message);
+      }
     );
     this.downloads = new DownloadsService(this.network, this.files);
     this.media = new MediaService(this.files, undefined, undefined, (pluginId, key) =>
@@ -438,6 +455,12 @@ export class HostServiceRegistry {
       observability: this.observability.getCapabilities(),
       network: ['network.fetch'],
       process: ['process.run'],
+      autoHotkey: [
+        'autoHotkey.getStatus',
+        'autoHotkey.pickInterpreter',
+        'autoHotkey.start',
+        'autoHotkey.stop',
+      ],
       downloads: ['downloads.direct'],
       jobs: ['jobs.create', 'jobs.list', 'jobs.update', 'jobs.onEvent'],
       files: [

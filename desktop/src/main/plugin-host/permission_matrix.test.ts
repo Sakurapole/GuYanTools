@@ -41,6 +41,11 @@ describe('permission matrix', () => {
     expect(getAllowedPermissionsForTrust('sandboxed')).toContain('system.metrics.read');
     expect(getDefaultApprovedSuggestions(['ui.contribute', 'system.metrics.read'])).toEqual(['ui.contribute']);
     expect(getPermissionTier('process.execute')).toBe('elevated');
+    expect(getPermissionTier('autohotkey.execute')).toBe('elevated');
+    expect(getAllowedPermissionsForTrust('sandboxed')).toContain('autohotkey.execute');
+    expect(getDefaultApprovedSuggestions(['autohotkey.execute', 'ui.contribute'])).toEqual([
+      'ui.contribute',
+    ]);
     expect(getPermissionTier('ui.native-window')).toBe('elevated');
     expect(getPermissionTier('ui.main-window')).toBe('elevated');
     expect(getDefaultApprovedSuggestions(['ui.main-window'])).toEqual([]);

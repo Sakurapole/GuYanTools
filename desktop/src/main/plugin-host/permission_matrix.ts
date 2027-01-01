@@ -49,6 +49,12 @@ export const PLUGIN_PERMISSION_META: readonly PluginPermissionMeta[] = [
     description: '允许插件以当前用户身份运行原生程序，程序可以访问系统资源',
   },
   {
+    permission: 'autohotkey.execute',
+    tier: 'elevated',
+    title: '运行 AutoHotkey v2 脚本',
+    description: '以当前 Windows 用户身份执行插件声明的脚本，可控制键鼠、访问文件和网络',
+  },
+  {
     permission: 'process.execute',
     tier: 'elevated',
     title: '运行插件包内程序',
@@ -452,6 +458,7 @@ export function getDefaultApprovedSuggestions(
       permission !== 'desktop.instances.manage' &&
       permission !== 'network.unrestricted' &&
       permission !== 'process.execute' &&
+      permission !== 'autohotkey.execute' &&
       permission !== 'native.execute' &&
       permission !== 'ui.native-window' &&
       permission !== 'ui.main-window' &&

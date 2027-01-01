@@ -121,6 +121,9 @@ function confirm() {
       >
         此插件包含原生核心、可执行程序或本机服务。授权运行后，程序可使用当前用户的系统权限。
       </p>
+      <p v-if="declaredPermissions.includes('autohotkey.execute')" class="permission-dialog__danger">
+        AutoHotkey 脚本在插件沙箱外运行，可控制键鼠、读取文件和启动程序。请仅授权可信来源。
+      </p>
       <p class="permission-dialog__lead">
         只授权你需要的功能。未勾选的权限不会授予插件，之后可在插件详情中调整。
       </p>

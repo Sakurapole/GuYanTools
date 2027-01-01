@@ -50,6 +50,7 @@ const grants: Record<string, string> = {
   logger: 'observability.logs',
   network: 'network.fetch',
   process: 'process.execute',
+  autohotkey: 'autohotkey.execute',
   downloads: 'downloads.manage',
   secrets: 'secrets.self',
   jobs: 'jobs.manage',
@@ -137,7 +138,10 @@ export function createPluginMock(options: PluginMockOptions = {}) {
         domain === 'settings' && allowed.has('settings.self')
           ? 'settings.self'
           : (grants[op] ?? grants[domain]);
-      if (permission && !allowed.has(permission)) {
+      if (
+        (permission && !allowed.has(permission)) ||
+        (op === 'autohotkey:pick-interpreter' && !allowed.has('system.dialog'))
+      ) {
         outcome = 'denied';
         throw new Error('PLUGIN_PERMISSION_DENIED');
       }

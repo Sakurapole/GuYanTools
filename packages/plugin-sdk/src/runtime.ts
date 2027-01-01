@@ -283,6 +283,12 @@ export function createPluginApi(
       error: (message, meta) => call('plugin-runtime:logger:error', message, meta),
     },
     network: { fetch: (input) => call('plugin-runtime:network:fetch', input) },
+    autoHotkey: {
+      getStatus: () => call('plugin-runtime:autohotkey:status'),
+      pickInterpreter: () => call('plugin-runtime:autohotkey:pick-interpreter'),
+      start: (input) => call('plugin-runtime:autohotkey:start', input),
+      stop: (scriptId) => call('plugin-runtime:autohotkey:stop', scriptId),
+    },
     process: {
       ensureService: (id) => call('plugin-runtime:process:ensure-service', id),
       stopService: (id) => call('plugin-runtime:process:stop-service', id),

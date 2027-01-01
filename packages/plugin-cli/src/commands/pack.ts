@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import type { AutoHotkeyDeclaration } from '@guyantools/plugin-sdk';
 import { buildPlugin } from './build.js';
 import { validatePlugin } from './validate.js';
 import { verifyBundledProcessFiles } from './bundled_processes.js';
@@ -69,6 +70,8 @@ export async function packPreparedPlugin(
       for (const entry of new Set(Object.values(manifest.nativeUi.entry))) await copy(entry);
     } else {
       await copy('dist');
+      const autoHotkey: AutoHotkeyDeclaration | undefined = input.autoHotkey;
+      for (const script of Object.values(autoHotkey?.scripts ?? {})) await copy(script.path);
       if (input.bundledProcesses) {
         const tools = Object.values(input.bundledProcesses) as {
           platforms: Record<string, string>;

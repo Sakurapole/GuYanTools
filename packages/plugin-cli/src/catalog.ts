@@ -26,6 +26,7 @@ export const permissions = [
   'media.tag',
   'tools.ffmpeg',
   'process.execute',
+  'autohotkey.execute',
   'native.execute',
   'secrets.self',
   'background.resident',

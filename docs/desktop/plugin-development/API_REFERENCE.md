@@ -378,6 +378,46 @@ onUnmounted(() => unsubscribe?.());
 
 SDK 调用失败会携带稳定错误码，如 `PERMISSION_DENIED`、`QUOTA_EXCEEDED`、`INVALID_INPUT` 和 `TOOL_UNAVAILABLE`。给用户展示可理解的操作结果，日志中不要输出密钥或完整凭据。现有 Windows 示例验证不能外推到所有宿主和隔离等级；Flutter 插件执行、第三方 Node 原生模块和第三方 UtilityProcess 不属于当前支持范围。
 
+## Windows 上的 AutoHotkey v2
+
+完整运行的 pooled Worker 可以用 `api.autoHotkey` 启停包内脚本。用户需要单独勾选「运行 AutoHotkey v2 脚本」(`autohotkey.execute`)，默认关闭。解释器使用当前用户的系统权限，可读写文件、访问网络、控制键鼠和启动其他程序。请先检查脚本及插件来源。
+
+将 UTF-8 编码的 `.ahk` 放在插件根目录的 `scripts/` 下。以下片段使用 `examples/autohotkey` 中的原始脚本，修改脚本或换行符后需要更新 SHA-256。
+
+```json
+{
+  "permissions": ["ui.contribute", "autohotkey.execute", "system.dialog"],
+  "autoHotkey": {
+    "scripts": {
+      "clock": {
+        "path": "scripts/clock.ahk",
+        "sha256": "dde89b5693276f0d76bb60195a114337101586ae1be7a501468627b47cb34e5e"
+      }
+    }
+  }
+}
+```
+
+```ts
+// 从用户点击的启动按钮调用。
+async function startClock() {
+  let status = await api.autoHotkey.getStatus();
+  if (!status.supported || status.running.includes('clock')) return;
+  if (!status.available) status = await api.autoHotkey.pickInterpreter();
+  if (status.available) await api.autoHotkey.start({ scriptId: 'clock', args: ['现在'] });
+}
+
+// 在停止按钮或页面卸载时调用。
+const stopClock = () => api.autoHotkey.stop('clock');
+```
+
+- `getStatus()` 返回 Windows 支持情况 `supported`、是否找到解释器 `available`、是否采用手动配置 `configured`、文件名 `name?` 和当前 Worker 运行中的脚本 ID 列表 `running`。
+- `pickInterpreter()` 需要额外的 `system.dialog` 权限，返回新的状态。选择可信的 `AutoHotkey64.exe` 或 `AutoHotkey32.exe`，取消时保留原配置。
+- `start({ scriptId, args? })` 校验入口文件并启动脚本后返回。字符串参数可在脚本的 `A_Args` 中读取。脚本输出和语法错误可在插件日志查看。
+- `stop(scriptId)` 只停止当前 Worker 启动的对应脚本。Worker 被回收、权限撤回、插件停用、工作区切换、正常退出都会触发清理。后台常驻仍需遵循已有的 `background.resident` 授权与激活策略。
+
+详细限制与构建步骤见 [AutoHotkey 接入说明](AUTOHOTKEY.md)。
+
 ## 第三方包内 Windows 命令行工具
 
 第三方 Windows 工具包另有一条**用户确认**路径：安装、更新和回退前由主进程核对 Worker、清单与包内 EXE 的摘要并弹出系统警告。拒绝则不启用该版本。确认只准许这份包的 Worker 在独立于 L1 共享组的执行域运行，不能自授 trusted 或替代普通 L2 审核。实际启动 EXE 还需在权限页手动勾选 `process.execute`（默认不选）。EXE **不在 JS 沙箱中**，拥有当前用户的文件和网络权限，请只安装你信任的来源。
