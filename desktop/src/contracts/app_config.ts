@@ -86,6 +86,7 @@ export type AppPageId =
   | 'home'
   | 'desktop-widgets'
   | 'music'
+  | 'ai-workbench'
   | 'android-tools'
   | 'terminal'
   | 'settings'
@@ -117,6 +118,13 @@ export const APP_INTERNAL_FUNCTIONS: AppInternalFunctionDefinition[] = [
     route: '/home',
     icon: 'iconify:lucide:house',
     description: '工具组件、快捷入口和工作区。',
+  },
+  {
+    id: 'ai-workbench',
+    label: 'AI 工作台',
+    route: '/ai-workbench',
+    icon: 'iconify:lucide:messages-square',
+    description: 'AI 对话、在线生图、参考图编辑与模型服务。',
   },
   {
     id: 'music',

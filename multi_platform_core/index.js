@@ -310,7 +310,7 @@ if (!nativeBinding) {
   throw new Error(`Failed to load native binding`)
 }
 
-const { JsTerminalHost, JsDatabase, JsSshHost, JsFtpHost, JsMultiDeviceClipboardHost, recognizeScreenshotUiBlocks, windowsInputStart, windowsInputStop, windowsInputGetCursor, windowsInputSetCursor, windowsInputSetBlocked, listVisibleWindowsNative, readProcessCounters } = nativeBinding
+const { JsTerminalHost, JsDatabase, JsSshHost, JsFtpHost, JsMultiDeviceClipboardHost, recognizeScreenshotUiBlocks, windowsInputStart, windowsInputStop, windowsInputGetCursor, windowsInputSetCursor, windowsInputSetBlocked, listVisibleWindowsNative, readProcessCounters, JsCreativeStore, inspectCreativeImage } = nativeBinding
 
 module.exports.JsTerminalHost = JsTerminalHost
 module.exports.JsDatabase = JsDatabase
@@ -333,3 +333,6 @@ module.exports.listVisibleWindowsNative = listVisibleWindowsNative
 
 module.exports.readProcessCounters = readProcessCounters
 module.exports.JsAudioEngineHost = nativeBinding.JsAudioEngineHost
+
+module.exports.JsCreativeStore = JsCreativeStore
+module.exports.inspectCreativeImage = inspectCreativeImage

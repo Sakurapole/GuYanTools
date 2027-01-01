@@ -11,6 +11,8 @@ if (!fs.existsSync(target)) {
 let source = fs.readFileSync(target, 'utf8');
 source = source.replace(/const \{ ([^}]+) \} = nativeBinding/, (_match, names) => {
   const required = [
+    'JsCreativeStore',
+    'inspectCreativeImage',
     'recognizeScreenshotUiBlocks',
     'windowsInputStart',
     'windowsInputStop',
@@ -31,6 +33,8 @@ source = source.replace(/const \{ ([^}]+) \} = nativeBinding/, (_match, names) =
 });
 
 const exportStatements = [
+  'module.exports.JsCreativeStore = JsCreativeStore',
+  'module.exports.inspectCreativeImage = inspectCreativeImage',
   'module.exports.recognizeScreenshotUiBlocks = recognizeScreenshotUiBlocks',
   'module.exports.windowsInputStart = windowsInputStart',
   'module.exports.windowsInputStop = windowsInputStop',

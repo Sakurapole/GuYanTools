@@ -5,6 +5,8 @@ mod frb_generated;
 
 #[cfg(feature = "audio")]
 pub mod audio;
+#[cfg(any(feature = "desktop-native", test))]
+pub mod creative;
 pub mod crypto;
 pub mod db;
 #[cfg(feature = "desktop-native")]

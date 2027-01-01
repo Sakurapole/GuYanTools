@@ -1,3 +1,4 @@
+import type { AiWorkbenchApi } from '@/contracts/ai_workbench';
 import type { HomeWallpaperApi } from '@/contracts/home_wallpaper';
 import type { HomeLayoutApi } from '@/contracts/home_layout';
 import type { AppConfigApi } from '@/contracts/app_config';
@@ -61,6 +62,7 @@ declare global {
     quickNoteWindowApi?: QuickNoteWindowApi;
     screenshotApi?: ScreenshotApi;
     musicApi?: MusicHostApi;
+    aiWorkbenchApi?: AiWorkbenchApi;
     trayApi?: TrayApi;
     multiDeviceClipboardApi?: MultiDeviceClipboardApi;
     ftpApi: FtpApi;

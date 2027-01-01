@@ -1,3 +1,15 @@
+export class JsCreativeStore {
+  constructor(path: string);
+  snapshot(): string;
+  apply(changesJson: string): void;
+}
+export function inspectCreativeImage(bytes: Buffer): Promise<{
+  mime: string;
+  width: number;
+  height: number;
+  preview: Buffer;
+}>;
+
 export function recognizeScreenshotUiBlocks(pngBytes: Buffer, optionsJson?: string): Promise<string>;
 export function listVisibleWindowsNative(): Promise<string>;
 export interface ProcessCounters {

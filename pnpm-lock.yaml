@@ -128,6 +128,9 @@ importers:
       '@lezer/highlight':
         specifier: ^1.2.3
         version: 1.2.3
+      '@lucide/vue':
+        specifier: 1.96.0
+        version: 1.96.0(vue@3.5.30(typescript@5.9.2))
       '@opentelemetry/api':
         specifier: ^1.9.1
         version: 1.9.1
@@ -182,6 +185,9 @@ importers:
       axios:
         specifier: ^1.7.9
         version: 1.13.6
+      dompurify:
+        specifier: 3.4.8
+        version: 3.4.8
       electron-updater:
         specifier: ^6.6.2
         version: 6.8.3
@@ -1915,6 +1921,11 @@ packages:
 
   '@lit/reactive-element@2.1.2':
     resolution: {integrity: sha512-pbCDiVMnne1lYUIaYNN5wrwQXDtHaYtg7YEFPeW+hws6U47WeFvISGUWekPGKWOP1ygrs0ef0o1VJMk1exos5A==}
+
+  '@lucide/vue@1.96.0':
+    resolution: {integrity: sha512-d7vCKQX8XcYbZHMWEn26w2hkc4uWuqKypY7ig8lt7TSixmMhM0itGukE7M7MM00Jq6ImmwsZozTzpAPRy7vjYg==}
+    peerDependencies:
+      vue: '>=3.0.1'
 
   '@malept/cross-spawn-promise@1.1.1':
     resolution: {integrity: sha512-RTBGWL5FWQcg9orDOCcp4LvItNzUPcyEU9bwaeJX0rJ1IQxzucC48Y0/sQLp/g6t99IQgAlGIaesJS+gTn7tVQ==}
@@ -10997,6 +11008,10 @@ snapshots:
   '@lit/reactive-element@2.1.2':
     dependencies:
       '@lit-labs/ssr-dom-shim': 1.6.0
+
+  '@lucide/vue@1.96.0(vue@3.5.30(typescript@5.9.2))':
+    dependencies:
+      vue: 3.5.30(typescript@5.9.2)
 
   '@malept/cross-spawn-promise@1.1.1':
     dependencies:

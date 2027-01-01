@@ -15,6 +15,7 @@ import { registerHomeLayoutIpcHandlers } from './home-layout/ipc';
 import { registerHomeProfileIpcHandlers } from './home-profile/ipc';
 import { registerHomeWorkspaceIpcHandlers } from './home-workspace/ipc';
 import { registerKnowledgeIpcHandlers } from './knowledge/ipc';
+import { registerAiWorkbench } from './ai-workbench/ipc';
 import {
   captureClipboardToQuickNoteWindow,
   registerQuickNoteWindowHandlers,
@@ -124,6 +125,7 @@ class App {
   private splashWindowCreator: ReturnType<typeof splash_window>;
   private pluginQuitCleanupStarted = false;
   private systemPlugins: any;
+  private readonly disposeAiWorkbench: () => Promise<void>;
   private readonly cliRelayResponsePath = hasFtpCliArgs(process.argv)
     ? createFtpCliRelayResponsePath()
     : undefined;
@@ -148,6 +150,13 @@ class App {
     registerHomeLayoutIpcHandlers();
     registerHomeWorkspaceIpcHandlers();
     registerKnowledgeIpcHandlers();
+    this.disposeAiWorkbench = registerAiWorkbench(() => {
+      try {
+        return this.mainWindowCreator.getWindow();
+      } catch {
+        return null;
+      }
+    });
     registerQuickNoteWindowHandlers();
     registerMediaIpcHandlers();
     registerMultiDeviceClipboardIpcHandlers();
@@ -599,6 +608,7 @@ class App {
       disposeAndroidToolsIpcHandlers();
       void (async () => {
         const results = await Promise.allSettled([
+          this.disposeAiWorkbench(),
           this.homeWallpaper?.dispose(),
           browserIntegrationServer.dispose(),
           pluginHost.dispose(),

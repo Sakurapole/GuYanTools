@@ -2,6 +2,7 @@ import { marketplaceManagementChannels } from './contracts/plugin_marketplace_ma
 // See the Electron documentation for details on how to use preload scripts:
 // https://www.electronjs.org/docs/latest/tutorial/process-model#preload-scripts
 import { contextBridge, ipcRenderer } from 'electron';
+import { aiWorkbenchApi } from './ai_workbench_preload';
 import type {
   CreateHomeCategoryPayload,
   CreateHomeWidgetPayload,
@@ -104,6 +105,8 @@ contextBridge.exposeInMainWorld('ipcRenderer', {
     return () => ipcRenderer.removeListener(channel, wrappedListener);
   },
 });
+
+contextBridge.exposeInMainWorld('aiWorkbenchApi', aiWorkbenchApi);
 
 contextBridge.exposeInMainWorld('homeLayoutApi', {
   getHomeLayout: () => ipcRenderer.invoke('home-layout:get'),

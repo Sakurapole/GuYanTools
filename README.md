@@ -2,7 +2,7 @@
 
 GuYanTools 是一款本地优先的桌面工作台。你可以把常用工具、插件卡片和音乐播放器放在同一张画布上。
 
-[首页](#首页) · [插件平台](#插件平台) · [音乐](#音乐) · [插件系统设计](#插件系统设计) · [插件开发文档](#插件开发文档) · [Windows 打包](docs/desktop/WINDOWS_PACKAGING.md)
+[首页](#首页) · [AI 工作台](docs/desktop/AgentFunc/AI_WORKBENCH.md) · [插件平台](#插件平台) · [音乐](#音乐) · [插件系统设计](#插件系统设计) · [插件开发文档](#插件开发文档) · [Windows 打包](docs/desktop/WINDOWS_PACKAGING.md)
 
 ## 首页
 

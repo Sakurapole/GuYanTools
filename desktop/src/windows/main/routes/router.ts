@@ -10,6 +10,12 @@ const routes: RouteRecordRaw[] = [
     meta: { title: '首页', keepAlive: true },
   },
   {
+    path: '/ai-workbench',
+    name: 'AiWorkbench',
+    component: () => import('../pages/AiWorkbench/AiWorkbenchPage.vue'),
+    meta: { title: 'AI 工作台', keepAlive: true, icon: 'iconify:lucide:messages-square' },
+  },
+  {
     path: '/music',
     name: 'Music',
     component: () => import('../pages/Music/MusicPage.vue'),

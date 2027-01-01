@@ -4,7 +4,19 @@ const path = require('node:path');
 const packageRoot = path.resolve(__dirname, '..');
 const target = path.join(packageRoot, 'index.d.ts');
 
-const content = `export function recognizeScreenshotUiBlocks(pngBytes: Buffer, optionsJson?: string): Promise<string>;
+const content = `export class JsCreativeStore {
+  constructor(path: string);
+  snapshot(): string;
+  apply(changesJson: string): void;
+}
+export function inspectCreativeImage(bytes: Buffer): Promise<{
+  mime: string;
+  width: number;
+  height: number;
+  preview: Buffer;
+}>;
+
+export function recognizeScreenshotUiBlocks(pngBytes: Buffer, optionsJson?: string): Promise<string>;
 export function listVisibleWindowsNative(): Promise<string>;
 export interface ProcessCounters {
   pid: number;
