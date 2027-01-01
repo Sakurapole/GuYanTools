@@ -46,7 +46,12 @@ process.env.CARGO_ENCODED_RUSTFLAGS = rustFlags.join('\x1f');
 const artifacts = [];
 const links = [];
 const run = (program, args, cwd) =>
-  execFileSync(program, args, { cwd, stdio: 'inherit', windowsHide: true });
+  execFileSync(program, args, {
+    cwd,
+    stdio: 'inherit',
+    windowsHide: true,
+    env: { ...process.env, CARGO_TARGET_DIR: cargoTarget },
+  });
 const link = async (from, to) => {
   await fs.mkdir(path.dirname(to), { recursive: true });
   await fs.symlink(from, to, 'junction');
@@ -105,6 +110,45 @@ async function prepare(project) {
   ]) {
     if (await fs.stat(path.join(source, file)).catch(() => null)) await copy(source, dir, file);
   }
+  if (name === 'autohotkey') {
+    await copy(source, dir, 'scripts/clock.ahk');
+    await copy(source, dir, 'README.md');
+  }
+  if (name === 'link-downloader') {
+    if (platform !== 'win32-x64') throw new Error('Link downloader requires Windows x64');
+    for (const file of [
+      'native/src',
+      'native/Cargo.toml',
+      'native/Cargo.lock',
+      'README.md',
+      'scripts',
+      'bridge',
+      'tests',
+      'package.json',
+      'tsconfig.json',
+      'upstream.lock.json',
+    ])
+      await copy(source, dir, file);
+    // Reuse the pinned engine inventory. Build and pack a fresh adapter in staging.
+    await link(path.join(source, '.cache'), path.join(dir, '.cache'));
+    run(process.execPath, ['scripts/build.mjs', 'build'], dir);
+    const { directory } = await readJson(path.join(dir, 'build/current.json'));
+    const built = path.resolve(dir, 'build', directory);
+    if (
+      path.dirname(path.dirname(built)) !== path.join(dir, 'build') ||
+      path.basename(built) !== name
+    )
+      throw new Error('Unexpected link downloader staging directory');
+    return [built];
+  }
+  if (name === 'bluetooth-audio-receiver') {
+    for (const file of ['native/src', 'native/Cargo.toml', 'native/Cargo.lock'])
+      await copy(source, dir, file);
+    run(process.execPath, ['build.mjs', 'build', 'both'], dir);
+    const built = path.join(dir, 'build', 'win32-both', name);
+    await copy(source, built, 'README.md');
+    return [built];
+  }
   if (name === 'pixi-splash') {
     run(process.execPath, ['build.mjs'], dir);
     const built = (await fs.readdir(path.join(dir, 'dist'), { withFileTypes: true }))
@@ -153,7 +197,9 @@ async function prepare(project) {
   if (name.startsWith('music-source-')) {
     await copy(source, dir, 'scripts/prepare-service.mjs');
     await copy(source, dir, 'api/server.mjs');
-    if (name === 'music-source-netease') await copy(source, dir, 'api/playback-log.mjs');
+    if (name === 'music-source-netease')
+      for (const file of ['playback-log', 'comments', 'history'])
+        await copy(source, dir, 'api/' + file + '.mjs');
     await link(path.join(source, 'api/node_modules'), path.join(dir, 'api/node_modules'));
     await fs.mkdir(path.join(dir, 'bin'));
     run(process.execPath, ['scripts/prepare-service.mjs'], dir);
@@ -181,6 +227,7 @@ async function buildSelected() {
   ])
     await link(path.join(root, name), path.join(work, name));
   await copy(root, work, 'native_apps/Cargo.toml');
+  await copy(root, work, 'LICENSE');
   for (const project of selected) {
     console.log('Building', project.name);
     for (const dir of await prepare(project)) {
@@ -190,14 +237,21 @@ async function buildSelected() {
         throw new Error('Duplicate or built-in plugin: ' + id);
       if (!/^[a-z0-9][a-z0-9.-]+$/.test(id) || !/^\d+\.\d+\.\d+(?:-[a-z0-9.-]+)?$/i.test(version))
         throw new Error('Invalid release identity: ' + id);
-      await copy(root, dir, 'LICENSE');
+      // The link downloader ships its own GPL license and corresponding sources.
+      if (project.name !== 'link-downloader') await copy(root, dir, 'LICENSE');
       const targetPlatform =
         process.platform === 'win32' && project.windowsArch
           ? 'win32-' + project.windowsArch
           : platform;
+      const platforms =
+        project.name === 'bluetooth-audio-receiver' || project.name === 'autohotkey'
+          ? ['win32-x64', 'win32-arm64']
+          : project.native || plugin.nativeCore || project.name === 'screen-off'
+            ? [targetPlatform]
+            : undefined;
       let contentSha256;
       const packed = await packPreparedPlugin(dir, async (staged) => {
-        const files = await inspectPackage(staged, [targetPlatform]);
+        const files = await inspectPackage(staged, platforms);
         contentSha256 = await hashContents(staged, files);
       });
       const archive = id + '-' + version + '.zip';
@@ -212,9 +266,7 @@ async function buildSelected() {
         contentSha256,
         packageSha256: packed.sha256,
         manifestSha256: packed.manifestSha256,
-        ...(project.native || plugin.nativeCore || project.name === 'screen-off'
-          ? { platforms: [targetPlatform] }
-          : {}),
+        ...(platforms ? { platforms } : {}),
       };
       const meta = await readJson(path.join(dir, 'catalog-entry.json'));
       if (meta.id !== id || meta.version !== version) throw new Error('Packed manifest changed');

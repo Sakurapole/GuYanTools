@@ -26,10 +26,22 @@ export async function inspectPackage(root, platforms) {
   await verifyBundledProcessFiles(root, manifest, { requireHashes: true });
   const allowed = new Set([manifestName, 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'README.md']);
   for (const entry of Object.values(manifest.nativeUi?.entry ?? {})) allowed.add(entry);
+  for (const script of Object.values(manifest.autoHotkey?.scripts ?? {})) allowed.add(script.path);
   for (const tool of Object.values(manifest.bundledProcesses ?? {}))
     for (const entry of Object.values(tool.platforms)) allowed.add(entry);
   for (const artifact of Object.values(manifest.nativeCore?.artifacts ?? {}))
     allowed.add(artifact.path);
+  const windowsCores = new Map();
+  for (const [target, artifact] of Object.entries(manifest.nativeCore?.artifacts ?? {})) {
+    if (!/^win32-(x64|arm64)-msvc$/.test(target)) continue;
+    windowsCores.set(artifact.path, target.slice(0, -5));
+  }
+  if (
+    windowsCores.size &&
+    (windowsCores.size !== platforms?.length ||
+      [...windowsCores.values()].some((platform) => !platforms.includes(platform)))
+  )
+    throw new Error('Native core targets do not match release platforms');
   if (manifest.entry.worker) {
     const bundle = await readJson(path.join(root, 'dist/worker.bundle.json'));
     for (const file of [
@@ -62,12 +74,13 @@ export async function inspectPackage(root, platforms) {
     if (file.endsWith('.exe')) {
       const binary = await fs.readFile(path.join(root, file));
       if (file === manifest.nativeUi?.entry.win32) checkWindowsEntry(binary, platforms);
+      if (windowsCores.has(file)) checkWindowsEntry(binary, [windowsCores.get(file)]);
       for (const local of [os.homedir(), process.cwd()]) {
         if (binary.includes(local) || binary.includes(Buffer.from(local, 'utf16le')))
           throw new Error('Unmapped build path in ' + file);
       }
     }
-    if (/\.(?:json|html|css|svg|md|[cm]?js)$/i.test(file)) {
+    if (/\.(?:ahk|json|html|css|svg|md|[cm]?js)$/i.test(file)) {
       const text = await fs.readFile(path.join(root, file), 'utf8');
       if (
         /(?:[A-Z]:[\\/](?:Users|LaityHCode|MakePicAndEffects)[\\/]|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----|(?:ghp_|github_pat_)[a-zA-Z0-9_]{30,})/i.test(

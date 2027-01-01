@@ -63,6 +63,10 @@ const newKey = () =>
 
 test('only explicitly selected projects can enter a public release', () => {
   assert.equal(selectProjects(['pixi-splash', 'screen-off']).length, 2);
+  assert.equal(
+    selectProjects(['autohotkey', 'bluetooth-audio-receiver', 'link-downloader']).length,
+    3
+  );
   assert.throws(() => selectProjects(['../outside']), /Unknown/);
   for (const id of builtinIds)
     assert.throws(() => changes(source, [{ id, version: '1.0.0' }]), /built-in/);
