@@ -143,6 +143,7 @@ import {
   NATIVE_SCREENSHOT_PLUGIN_ID,
   type NativeScreenshotCaptureInput,
   type NativeScreenshotRecordInput,
+  type NativeRecordingEvent,
   type NativeScreenshotOutputInput,
   type NativeScreenshotOcrProvider,
   type NativeScreenshotSessionRequest,
@@ -1126,6 +1127,7 @@ export class PluginHost {
     this.desktopWindows.dispose();
     this.nativeLaunches.clear();
     await this.music.dispose();
+    await this.nativeScreenshotHost.shutdownRecording();
     await this.nativeRuntimes.stopAll('app-quit');
     this.devSessions.disconnectAll();
     this.activeNativePlugins.clear();
@@ -1689,6 +1691,7 @@ export class PluginHost {
     // storage writes until the native process has drained.
     this.desktopWindows.closePlugin(pluginId);
     this.nativeLaunches.delete(pluginId);
+    if (pluginId === NATIVE_SCREENSHOT_PLUGIN_ID) await this.nativeScreenshotHost.shutdownRecording();
     await this.nativeRuntimes.stop(pluginId, 'plugin-cleanup');
     this.clearNativeDevSession(pluginId);
     this.activeNativePlugins.delete(pluginId);
@@ -1772,15 +1775,30 @@ export class PluginHost {
       case NATIVE_SCREENSHOT_CHANNELS.capture:
         return this.nativeScreenshotHost.capture(payload as NativeScreenshotCaptureInput);
       case NATIVE_SCREENSHOT_CHANNELS.record: {
-        const { approvedPermissions } = this.screenshotPlugin();
-        const { theme, surfaceMode } = appConfigManager.getCachedConfig().appearance;
         return this.nativeScreenshotHost.record(payload as NativeScreenshotRecordInput, {
-          theme,
-          surfaceMode,
-          canSave:
-            approvedPermissions.includes('files.write') &&
-            approvedPermissions.includes('system.dialog'),
+          get theme() {
+            return appConfigManager.getCachedConfig().appearance.theme;
+          },
+          get surfaceMode() {
+            return appConfigManager.getCachedConfig().appearance.surfaceMode;
+          },
+          canSave: () => {
+            try {
+              const { approvedPermissions } = this.screenshotPlugin();
+              return (
+                approvedPermissions.includes('files.write') &&
+                approvedPermissions.includes('system.dialog')
+              );
+            } catch {
+              return false;
+            }
+          },
         });
+      }
+      case NATIVE_SCREENSHOT_CHANNELS.recordEvent: {
+        const runtime = this.nativeRuntimes.get(NATIVE_SCREENSHOT_PLUGIN_ID);
+        if (!runtime) throw new Error('SCREEN_RECORDING_INVALID');
+        return this.nativeScreenshotHost.recordingEvent(payload as NativeRecordingEvent, runtime);
       }
       case NATIVE_SCREENSHOT_CHANNELS.output: {
         const input = payload as NativeScreenshotOutputInput;
@@ -3580,7 +3598,10 @@ export class PluginHost {
 
   async stopNativeRuntime(pluginId: string) {
     if (pluginId === BUILTIN_DESKTOP_WIDGETS_PLUGIN_ID) this.desktopWindows.closeAll();
-    if (pluginId === NATIVE_SCREENSHOT_PLUGIN_ID) await this.nativeScreenshotHost.dismiss();
+    if (pluginId === NATIVE_SCREENSHOT_PLUGIN_ID) {
+      await this.nativeScreenshotHost.dismiss();
+      await this.nativeScreenshotHost.shutdownRecording();
+    }
     this.nativeLaunches.delete(pluginId);
     await this.nativeRuntimes.stop(pluginId, 'user-request');
   }

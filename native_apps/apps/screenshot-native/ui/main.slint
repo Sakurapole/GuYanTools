@@ -2,8 +2,10 @@ import { UiTheme, NativeText } from "../../../crates/native-ui-kit-slint/ui/comp
 import { NativeThemeTransition } from "../../../crates/native-ui-kit-slint/ui/base.slint";
 import { NativeIconAction } from "../../../crates/native-ui-kit-slint/ui/page.slint";
 import { CaptureSurface, CaptureToolbar } from "toolbar.slint";
+import { OcrTextView } from "ocr-text.slint";
 import { PixelLoupe } from "color-picker.slint";
 export { ScreenshotPinWindow, ScreenshotPinMenu } from "pin.slint";
+export { RecordingToolbar } from "recording.slint";
 export { MenuPanel, MenuRow } from "../../../crates/native-ui-kit-slint/ui/menu.slint";
 export { ScreenshotSaveWindow, FixedDirectory } from "save.slint";
 import { Slider } from "std-widgets.slint";
@@ -71,6 +73,8 @@ export component ScreenshotOverlay inherits Window {
     in property <bool> ocr-visible: false;
     in property <string> ocr-status: "";
     in property <string> ocr-text: "";
+    in property <bool> ocr-symbols;
+    private property <string> ocr-font: root.ocr-symbols ? "Segoe UI Symbol" : "Consolas";
     in property <[OcrLineView]> ocr-lines;
     in property <length> ocr-image-width: 1px;
     in property <length> ocr-image-height: 1px;
@@ -107,7 +111,8 @@ export component ScreenshotOverlay inherits Window {
     callback output(string);
     callback ocr();
     callback copy-ocr();
-    callback toggle-ocr();
+    callback copy-ocr-selection(int, int);
+    callback close-ocr();
     callback retry-output();
     callback finish();
     callback select-tool(string);
@@ -128,6 +133,20 @@ export component ScreenshotOverlay inherits Window {
 
     forward-focus: shortcuts;
     NativeThemeTransition { enabled: root.animate-appearance; }
+
+    // Measure table cells with the same fallback fonts and DPI as the preview.
+    ocr-measure := Text {
+        visible: false;
+        accessible-role: none;
+        font-family: root.ocr-font;
+        font-size: UiTheme.font-size-sm;
+    }
+    public function measure-ocr-text(value: string) -> float {
+        ocr-measure.text = value;
+        let width = ocr-measure.preferred-width / 1px;
+        ocr-measure.text = "";
+        return width;
+    }
 
     // The host has already frozen the display. The mask and input do not wait for texture upload.
     if root.background-ready : Image {
@@ -455,34 +474,56 @@ export component ScreenshotOverlay inherits Window {
             }
         }
 
-        if root.editing && root.ocr-status != "" : CaptureSurface {
-            x: min(root.width - self.width - 8px, root.selection-x + root.selection-width + 8px);
-            y: root.selection-y;
-            width: 300px;
-            height: min(220px, max(54px, root.height - root.selection-y - 16px));
-            acrylic: root.acrylic;
-            blurred-screen: root.blurred-screen;
-            screen-width: root.width;
-            screen-height: root.height;
-            VerticalLayout {
-                padding: 10px;
-                spacing: 6px;
-                HorizontalLayout {
-                    height: 30px;
-                    NativeText { text: root.ocr-status; horizontal-stretch: 1; }
-                    NativeIconAction { icon: "copy"; label: "复制识别文本"; clicked => { root.copy-ocr(); } }
-                    NativeIconAction { icon: "close"; label: "隐藏识别框"; clicked => { root.toggle-ocr(); } }
+        if root.editing && root.ocr-visible : Rectangle {
+            property <length> right-of-crop: root.selection-x + root.selection-width + 8px;
+            property <length> left-of-crop: root.selection-x - self.width - 8px;
+            property <length> above: root.toolbar-y - self.height - 8px;
+            property <length> below: root.toolbar-y + root.toolbar-height + 8px;
+            property <length> preferred-y: clamp(root.selection-y, 8px, root.height - self.height - 8px);
+            x: self.right-of-crop + self.width <= root.width - 8px ? self.right-of-crop
+                : self.left-of-crop >= 8px ? self.left-of-crop : root.width - self.width - 8px;
+            y: self.x >= root.toolbar-x + root.toolbar-width || self.x + self.width <= root.toolbar-x
+                || self.preferred-y <= self.above || self.preferred-y >= self.below ? self.preferred-y
+                : self.above >= 8px ? self.above : self.below;
+            width: min(420px, root.width - 16px);
+            height: root.ocr-text == "" ? 54px
+                : min(280px, max(118px, 86px + root.ocr-lines.length * 24px),
+                    (root.height - root.toolbar-height) / 2 - 18px);
+            // Only the rounded backdrop clips. Hints may extend past the panel.
+            CaptureSurface {
+                acrylic: root.acrylic;
+                blurred-screen: root.blurred-screen;
+                screen-width: root.width;
+                screen-height: root.height;
+            }
+            TouchArea {}
+            if root.ocr-text != "" : OcrTextView {
+                x: 10px;
+                y: 46px;
+                width: parent.width - 20px;
+                height: parent.height - self.y - 10px;
+                text: root.ocr-text;
+                font-family: root.ocr-font;
+                copy-selection(anchor, cursor) => { root.copy-ocr-selection(anchor, cursor); }
+            }
+            // Draw the header last so downward hints also cover the scroll view.
+            HorizontalLayout {
+                x: 10px;
+                y: 10px;
+                width: parent.width - 20px;
+                height: 32px;
+                NativeText { text: root.ocr-status; horizontal-stretch: 1; }
+                NativeIconAction {
+                    icon: "copy"; label: "复制识别文本"; disabled: root.ocr-text == "";
+                    tooltip-below: self.absolute-position.y < 37px;
+                    viewport-width: root.width;
+                    clicked => { root.copy-ocr(); }
                 }
-                Text {
-                    text: root.ocr-text;
-                    color: UiTheme.text;
-                    font-family: UiTheme.font-family;
-                    font-size: UiTheme.font-size-sm;
-                    wrap: word-wrap;
-                    vertical-alignment: top;
-                    overflow: elide;
-                    horizontal-stretch: 1;
-                    vertical-stretch: 1;
+                NativeIconAction {
+                    icon: "close"; label: "关闭文字识别";
+                    tooltip-below: self.absolute-position.y < 37px;
+                    viewport-width: root.width;
+                    clicked => { root.close-ocr(); }
                 }
             }
         }

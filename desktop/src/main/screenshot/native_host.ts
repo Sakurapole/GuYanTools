@@ -1,7 +1,7 @@
 import { randomUUID, createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { app, dialog, type BrowserWindow } from 'electron';
+import { app, dialog } from 'electron';
 import { writeClipboardImage } from '@/main/clipboard/clipboard_api';
 import {
   NATIVE_SCREENSHOT_CHANNELS as channels,
@@ -12,17 +12,17 @@ import {
   type NativeScreenshotFileFormat,
   type NativeScreenshotOutputInput,
   type NativeScreenshotRecordInput,
+  type NativeRecordingEvent,
   type NativeScreenshotSessionBootstrap,
   type NativeScreenshotOcrProvider,
   type NativeScreenshotSessionRequest,
 } from '@/contracts/native_screenshot';
 import type { ScreenshotRecognitionResult } from '@/contracts/screenshot';
-import type { ScreenRecordingSetup } from '@/contracts/screen_recording';
 import type { NativeRuntimeHandle } from '@/main/native-runtime/manager';
 import { dbManager } from '@/core/database';
 import { getCaptureDisplay } from './capture';
 import { broadcastScreenshotState } from './events';
-import { createRecordingWindow } from './recording_window';
+import { RecordingSessions, type RecordingAccess } from './recording_sessions';
 
 type Runtime = Pick<NativeRuntimeHandle, 'invoke' | 'setVisible' | 'generation'>;
 type StartResult = { accepted: boolean; sessionId: string };
@@ -57,7 +57,7 @@ export class NativeScreenshotHost {
   private current?: Session;
   private closing?: Promise<void>;
   private readonly pins = new Map<number, NativePinHostState>();
-  private readonly recorders = new Set<BrowserWindow>();
+  private readonly recordings = new RecordingSessions();
   private restoreShortcutRegistered = false;
 
   constructor(private readonly stopBrokenRuntime: (generation: number) => Promise<void>) {}
@@ -194,42 +194,38 @@ export class NativeScreenshotHost {
     return asset;
   }
 
-  async record(
-    input: NativeScreenshotRecordInput,
-    options: Pick<ScreenRecordingSetup, 'theme' | 'surfaceMode' | 'canSave'>
-  ) {
+  async record(input: NativeScreenshotRecordInput, options: RecordingAccess) {
     const session = this.getSession(input.sessionId);
     const asset = this.getAsset(session, input.assetId);
-    const { display, pixelRegion } = session;
-    if (!display || !pixelRegion || session.openingRecorder || this.closing)
+    const { runtime, display, pixelRegion } = session;
+    if (!runtime || !display || !pixelRegion || session.openingRecorder || this.closing)
       throw new Error('SCREENSHOT_SESSION_INVALID');
-
-    // Never trust a second rectangle or a display supplied by a recording request.
-    const recorder = createRecordingWindow(display, asset.logicalRegion, {
-      ...options,
-      region: pixelRegion,
-      displayWidth: display.physicalBounds.width,
-      displayHeight: display.physicalBounds.height,
-    });
     session.openingRecorder = true;
-    const win = recorder.window;
-    this.recorders.add(win);
-    win.once('closed', () => this.recorders.delete(win));
     try {
-      // Keep the editor available for retry until the isolated toolbar is ready.
-      await recorder.ready;
-      if (this.current !== session || session.asset !== asset || this.closing || win.isDestroyed())
-        throw new Error('SCREENSHOT_SESSION_INVALID');
-      await this.dismiss(session.id);
-      if (win.isDestroyed()) return { accepted: false };
-      recorder.show();
+      // Construct a new payload. Only the crop already registered with this
+      // session can be handed back to the trusted native overlay.
+      await this.recordings.open(
+        { sessionId: session.id, assetId: asset.assetId, display, region: pixelRegion },
+        runtime,
+        options,
+        () => this.current === session && session.asset === asset && !this.closing
+      );
+      // The acknowledgement includes the Slint editor -> toolbar hand-off.
+      this.finish(session.id, 'completed', '已切换至录屏');
       return { accepted: true };
-    } catch (error) {
-      if (!win.isDestroyed()) win.destroy();
-      throw error;
     } finally {
       session.openingRecorder = false;
     }
+  }
+
+  async recordingEvent(input: NativeRecordingEvent, runtime: Runtime) {
+    const result = await this.recordings.event(input, runtime.generation);
+    if (!this.current && !this.recordings.busy) runtime.setVisible(false);
+    return result;
+  }
+
+  shutdownRecording() {
+    return this.recordings.shutdown();
   }
 
   async output(input: NativeScreenshotOutputInput) {
@@ -362,7 +358,7 @@ export class NativeScreenshotHost {
     const session = this.current;
     if (!session || session.id !== sessionId) return;
     this.disposeSession();
-    session.runtime?.setVisible(false);
+    session.runtime?.setVisible(this.recordings.busy);
     broadcastScreenshotState({ sessionId, state, message });
   }
 
@@ -400,10 +396,7 @@ export class NativeScreenshotHost {
   dispose() {
     this.disposeSession();
     this.pins.clear();
-    for (const win of this.recorders) {
-      if (!win.isDestroyed()) win.destroy();
-    }
-    this.recorders.clear();
+    this.recordings.dispose();
   }
 
   private disposeSession() {

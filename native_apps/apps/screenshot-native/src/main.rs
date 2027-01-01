@@ -8,13 +8,20 @@ mod fixed_directories;
 mod headless;
 mod ocr;
 #[cfg(windows)]
+mod ocr_image;
+#[cfg(windows)]
+mod ocr_layout;
+#[cfg(windows)]
 mod ocr_onnx;
+mod ocr_text;
 #[cfg(windows)]
 mod ocr_windows;
 mod output;
 mod pin;
 mod pin_menu;
 mod pixels;
+#[cfg(windows)]
+mod recording;
 mod runtime;
 mod save;
 
@@ -445,7 +452,7 @@ struct Session {
     crop_dirty: bool,
     selection_drag_initial_crop: Option<Crop>,
     asset: Option<String>,
-    cropped: bool,
+    cropped: Option<pixels::Pixels>,
     outputting: bool,
     last_output: Option<String>,
     preview_epoch: u64,
@@ -459,11 +466,10 @@ struct Session {
     text_editing: bool,
     text_anchor: Option<Point>,
     ocr_generation: u64,
-    ocr_running: bool,
-    ocr_inflight: bool,
-    ocr_visible: bool,
+    ocr_task: Option<ocr::Pending>,
     ocr_result: Option<OcrResult>,
-    ocr_copy_pending: bool,
+    ocr_tabs: ocr_text::TabStops,
+    ocr_copy_pending: Option<u64>,
     ocr_provider: guyantools_native_screenshot_contract::OcrProvider,
 }
 
@@ -481,74 +487,92 @@ impl Session {
     fn state(&self, state: &str) {
         self.send(CHANNEL_STATE, json!({"state":state}));
     }
-    fn invalidate_ocr(&mut self, w: &ScreenshotOverlay) {
+    fn close_ocr(&mut self, w: &ScreenshotOverlay) {
         self.ocr_generation = self.ocr_generation.wrapping_add(1).max(1);
-        self.ocr_running = false;
-        self.ocr_result = None;
-        self.ocr_visible = true;
+        self.ocr_task = None;
         w.set_ocr_running(false);
+        w.set_ocr_visible(false);
         w.set_ocr_status("".into());
+    }
+    fn invalidate_ocr(&mut self, w: &ScreenshotOverlay) {
+        self.close_ocr(w);
+        self.ocr_result = None;
+        self.ocr_tabs = Default::default();
         w.set_ocr_text("".into());
         w.set_ocr_lines(slint::ModelRc::new(slint::VecModel::default()));
-        w.set_ocr_visible(false);
+    }
+    fn show_ocr_result(w: &ScreenshotOverlay, result: &OcrResult) {
+        w.set_ocr_status(if result.text.is_empty() {
+            "未识别到文本".into()
+        } else {
+            format!("识别到 {} 行文字", result.lines.len()).into()
+        });
+        w.set_ocr_visible(true);
     }
     fn start_ocr(&mut self, w: &ScreenshotOverlay, events: &Events) {
-        let (Some(crop), Some(asset)) = (self.crop, self.asset.clone()) else {
+        let (Some(pixels), Some(asset)) = (&self.cropped, &self.asset) else {
             return;
         };
-        if !self.cropped || self.ocr_running || self.ocr_inflight {
+        if self.outputting || self.ocr_task.is_some() {
+            return;
+        }
+        if let Some(result) = self.ocr_result.as_ref().filter(|r| {
+            r.asset_id == *asset && r.crop_revision == self.crop_revision && !r.text.is_empty()
+        }) {
+            Self::show_ocr_result(w, result);
             return;
         }
         self.ocr_generation = self.ocr_generation.wrapping_add(1).max(1);
         let generation = self.ocr_generation;
-        let session_id = self.id.clone();
-        let event_session_id = session_id.clone();
-        let background = self.background.clone();
         let revision = self.crop_revision;
-        let provider = self.ocr_provider;
+        let task = ocr::Pending::default();
+        let started = Instant::now();
+        // SharedPixelBuffer clones share the unannotated crop that T8 already
+        // prepared. Never map or copy the entire display on an OCR click.
+        let request = ocr::OcrRequest {
+            session_id: self.id.clone(),
+            asset_id: asset.clone(),
+            crop_revision: revision,
+            pixels: pixels.clone(),
+            language: guyantools_native_screenshot_contract::OcrLanguage::Auto,
+            quality: guyantools_native_screenshot_contract::OcrQuality::Balanced,
+            provider: self.ocr_provider,
+            cancelled: task.0.clone(),
+        };
+        let crop_ms = started.elapsed().as_secs_f64() * 1000.;
+        let event_session_id = self.id.clone();
         let events = events.clone();
-        self.ocr_running = true;
-        self.ocr_inflight = true;
+        self.ocr_task = Some(task);
         self.ocr_result = None;
-        self.ocr_visible = true;
         w.set_ocr_running(true);
-        w.set_ocr_visible(false);
+        w.set_ocr_visible(true);
         w.set_ocr_status("正在识别文字".into());
         self.send(
             CHANNEL_OCR_STATE,
             json!({"state":"running","cropRevision":revision}),
         );
         self.stage("O0-ocr-request", json!({"cropRevision": revision}));
-        self.stage("O1-crop-ready", json!({"cropRevision": revision}));
-        std::thread::Builder::new()
+        self.stage(
+            "O1-crop-ready",
+            json!({"cropRevision": revision,"cropMs":crop_ms}),
+        );
+        let worker = std::thread::Builder::new()
             .name("screenshot-ocr".into())
             .spawn(move || {
-                let crop_started = Instant::now();
-                let result = background
-                    .crop_pixels(crop)
-                    .map_err(|error| error.to_string())
-                    .and_then(|pixels| {
-                        let crop_ms = crop_started.elapsed().as_secs_f64() * 1000.0;
-                        let request = ocr::OcrRequest {
-                            session_id,
-                            asset_id: asset,
-                            crop_revision: revision,
-                            pixels,
-                            language: guyantools_native_screenshot_contract::OcrLanguage::Auto,
-                            quality: guyantools_native_screenshot_contract::OcrQuality::Balanced,
-                            provider,
-                        };
-                        let mut result = ocr::recognize(request);
-                        if let Ok((_, metrics)) = &mut result {
-                            metrics["cropMs"] = json!(crop_ms);
-                            metrics["totalMs"] =
-                                json!(crop_started.elapsed().as_secs_f64() * 1000.0);
-                        }
-                        result
-                    });
+                let mut result = ocr::recognize(request);
+                if let Ok((_, metrics)) = &mut result {
+                    metrics["cropMs"] = json!(crop_ms);
+                    metrics["totalMs"] = json!(started.elapsed().as_secs_f64() * 1000.);
+                }
                 let _ = events.send(Event::OcrResult(event_session_id, generation, result));
-            })
-            .ok();
+            });
+        if let Err(error) = worker {
+            self.apply_ocr_result(
+                w,
+                generation,
+                Err(format!("SCREENSHOT_OCR_UNAVAILABLE: {error}")),
+            );
+        }
     }
     fn apply_ocr_result(
         &mut self,
@@ -557,11 +581,9 @@ impl Session {
         result: Result<(OcrResult, Value), String>,
     ) {
         if generation != self.ocr_generation {
-            self.ocr_inflight = false;
             return;
         }
-        self.ocr_running = false;
-        self.ocr_inflight = false;
+        self.ocr_task = None;
         w.set_ocr_running(false);
         match result {
             Ok((result, metrics)) => {
@@ -578,13 +600,12 @@ impl Session {
                     })
                     .collect::<Vec<_>>();
                 w.set_ocr_lines(slint::ModelRc::new(slint::VecModel::from(lines)));
-                w.set_ocr_visible(true);
-                w.set_ocr_text(result.text.clone().into());
-                w.set_ocr_status(if result.text.is_empty() {
-                    "未识别到文本".into()
-                } else {
-                    format!("识别到 {} 行文字", result.lines.len()).into()
-                });
+                w.set_ocr_symbols(result.text.contains(['☐', '☑', '☒', '□', '■']));
+                let (text, tabs) =
+                    ocr_text::preview(&result.text, |cell| w.invoke_measure_ocr_text(cell.into()));
+                self.ocr_tabs = tabs;
+                w.set_ocr_text(text);
+                Self::show_ocr_result(w, &result);
                 self.ocr_result = Some(result);
                 self.send(
                     CHANNEL_OCR_STATE,
@@ -594,7 +615,6 @@ impl Session {
                 self.stage("O9-ocr-complete", json!({"success":true,"metrics":metrics}));
             }
             Err(error) => {
-                w.set_ocr_visible(false);
                 w.set_ocr_text("".into());
                 w.set_ocr_status(format!("OCR 失败: {error}").into());
                 self.send(CHANNEL_OCR_STATE, json!({"state":"failed","error":error}));
@@ -602,12 +622,20 @@ impl Session {
             }
         }
     }
-    fn copy_ocr(&mut self, w: &ScreenshotOverlay) {
+    fn copy_ocr(&mut self, w: &ScreenshotOverlay, selection: Option<(i32, i32)>) {
+        if !w.get_ocr_visible() || self.ocr_copy_pending.is_some() {
+            return;
+        }
         let Some(result) = self.ocr_result.as_ref() else {
             return;
         };
-        self.ocr_copy_pending = true;
-        self.send(CLIPBOARD_WRITE, json!({"text":result.text}));
+        let text = match selection {
+            Some((anchor, cursor)) => self.ocr_tabs.selection(&result.text, anchor, cursor),
+            None => Some(result.text.as_str()).filter(|s| !s.is_empty()),
+        };
+        let Some(text) = text else { return };
+        self.ocr_copy_pending = Some(self.ocr_generation);
+        self.send(CLIPBOARD_WRITE, json!({"text":text}));
         w.set_ocr_status("正在复制识别文本".into());
     }
     fn picking_color(&self) -> bool {
@@ -680,7 +708,7 @@ impl Session {
         self.crop_revision = self.crop_revision.wrapping_add(1).max(1);
         self.crop = Some(crop);
         self.invalidate_ocr(w);
-        self.cropped = false;
+        self.cropped = None;
         self.asset = None;
         w.set_crop_ready(false);
         w.set_asset_ready(false);
@@ -1232,17 +1260,17 @@ impl Session {
         self.send_preview(self.history.annotations().to_vec());
     }
     fn sync_ready(&self, w: &ScreenshotOverlay) {
-        let ready = self.asset.is_some() && self.cropped && !self.outputting;
+        let ready = self.asset.is_some() && self.cropped.is_some() && !self.outputting;
         w.set_asset_ready(ready);
         if ready {
             w.set_status("可编辑或输出".into());
         }
     }
     fn output(&mut self, w: &ScreenshotOverlay, kind: Option<String>) {
-        let Some(asset) = self.asset.as_ref() else {
+        let Some(asset) = self.asset.clone() else {
             return;
         };
-        if !self.cropped || self.outputting {
+        if self.cropped.is_none() || self.outputting {
             return;
         }
         if kind.as_deref() == Some("file") {
@@ -1269,11 +1297,7 @@ impl Session {
         };
         self.outputting = true;
         w.set_output_failed(false);
-        w.set_ocr_running(false);
-        w.set_ocr_visible(false);
-        w.set_ocr_status("".into());
-        w.set_ocr_text("".into());
-        w.set_ocr_lines(slint::ModelRc::new(slint::VecModel::default()));
+        self.invalidate_ocr(w);
         w.set_asset_ready(false);
         self.last_output = kind.clone();
         self.state("outputting");
@@ -1308,7 +1332,7 @@ impl Session {
             ImageUpdate::Cropped(revision, crop, pixels)
                 if revision == self.crop_revision && self.crop == Some(crop) =>
             {
-                self.cropped = true;
+                self.cropped = Some(pixels.clone());
                 w.set_ocr_image_width(crop.width as f32);
                 w.set_ocr_image_height(crop.height as f32);
                 w.set_captured_image(slint::Image::from_rgba8(pixels));
@@ -1333,8 +1357,10 @@ impl Session {
     ) -> Result<(), String> {
         match channel {
             CLIPBOARD_WRITE => {
-                if self.ocr_copy_pending {
-                    self.ocr_copy_pending = false;
+                if let Some(generation) = self.ocr_copy_pending.take() {
+                    if generation != self.ocr_generation {
+                        return Ok(());
+                    }
                     w.set_ocr_status(
                         if result.is_ok() {
                             "已复制识别文本"
@@ -1383,6 +1409,8 @@ impl Session {
 
 struct Overlay {
     current: RefCell<Option<Session>>,
+    #[cfg(windows)]
+    recorder: RefCell<Option<Rc<recording::Controller>>>,
     save_state: RefCell<Option<SaveState>>,
     save_ui: Option<ScreenshotSaveWindow>,
     commands: Commands,
@@ -1458,6 +1486,24 @@ impl Overlay {
     }
     fn control(&self, w: &ScreenshotOverlay, action: Control) -> Result<Value, String> {
         match action {
+            #[cfg(windows)]
+            Control::RecordStop(stop) => {
+                let matches = self
+                    .recorder
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|c| c.id() == stop.recording_id);
+                if matches {
+                    if let Some(reason) = stop.reason {
+                        if let Some(c) = self.recorder.borrow().as_ref() {
+                            c.interrupt(reason);
+                        }
+                    } else {
+                        self.recorder.take();
+                    }
+                }
+                Ok(json!({ "accepted": matches }))
+            }
             Control::Prepare => {
                 if w.window().is_visible() || self.current.borrow().is_some() {
                     return Err("SCREENSHOT_SESSION_BUSY".into());
@@ -1546,8 +1592,9 @@ impl Overlay {
                 w.window()
                     .set_size(slint::PhysicalSize::new(bg.width, bg.height));
                 w.set_status("拖动选择截图区域".into());
-                let configured_ocr_provider =
-                    bootstrap.ocr_provider.unwrap_or_else(ocr::configured_provider);
+                let configured_ocr_provider = bootstrap
+                    .ocr_provider
+                    .unwrap_or_else(ocr::configured_provider);
                 self.current.replace(Some(Session {
                     id: id.clone(),
                     started,
@@ -1564,7 +1611,7 @@ impl Overlay {
                     crop_dirty: false,
                     selection_drag_initial_crop: None,
                     asset: None,
-                    cropped: false,
+                    cropped: None,
                     outputting: false,
                     last_output: None,
                     history: AnnotationHistory::default(),
@@ -1577,11 +1624,10 @@ impl Overlay {
                     text_editing: false,
                     text_anchor: None,
                     ocr_generation: 0,
-                    ocr_running: false,
-                    ocr_inflight: false,
-                    ocr_visible: false,
+                    ocr_task: None,
                     ocr_result: None,
-                    ocr_copy_pending: false,
+                    ocr_tabs: Default::default(),
+                    ocr_copy_pending: None,
                     ocr_provider: configured_ocr_provider,
                     deferred: Some(Vec::new()),
                 }));
@@ -1629,7 +1675,7 @@ impl Overlay {
             .as_ref()
             .filter(|session| session.id == session_id)
             .ok_or("SCREENSHOT_SESSION_INVALID")?;
-        if session.asset.as_deref() != Some(asset_id) || !session.cropped {
+        if session.asset.as_deref() != Some(asset_id) || session.cropped.is_none() {
             return Err("SCREENSHOT_ASSET_INVALID".into());
         }
         let crop = session.crop.ok_or("SCREENSHOT_ASSET_INVALID")?;
@@ -1672,6 +1718,36 @@ impl Overlay {
     fn is_current(&self, id: &str) -> bool {
         self.current.borrow().as_ref().is_some_and(|s| s.id == id)
     }
+    #[cfg(windows)]
+    async fn open_recording(
+        &self,
+        w: &ScreenshotOverlay,
+        grant: guyantools_native_screenshot_contract::RecordingOpen,
+    ) -> Result<Value, String> {
+        if self.recorder.borrow().is_some() {
+            return Err("SCREEN_RECORDING_BUSY".into());
+        }
+        let recorder = {
+            let current = self.current.borrow();
+            let session = current.as_ref().ok_or("SCREENSHOT_SESSION_INVALID")?;
+            recording::Controller::open(grant, session, w)?
+        };
+        // A Slint show request can complete before Winit creates the HWND.
+        // Preserve the editor until the native toolbar can be positioned.
+        recorder.ready().await?;
+        if !self
+            .current
+            .borrow()
+            .as_ref()
+            .is_some_and(|s| recorder.matches(s))
+        {
+            return Err("SCREENSHOT_SESSION_INVALID".into());
+        }
+        self.recorder.replace(Some(recorder));
+        self.close(w, false, None);
+        Ok(json!({ "accepted": true }))
+    }
+
     fn event(&self, w: &ScreenshotOverlay, event: Event) {
         let result = match event {
             Event::Theme(appearance) => {
@@ -1679,6 +1755,10 @@ impl Overlay {
                 let dark = appearance.mode == "dark";
                 let liquid_glass = appearance.surface_mode == "liquid-glass";
                 let acrylic = liquid_glass || appearance.surface_mode == "acrylic";
+                #[cfg(windows)]
+                if let Some(c) = self.recorder.borrow().as_ref() {
+                    c.appearance(dark, liquid_glass, reduced);
+                }
                 self.pins.set_appearance(pin_menu::PinAppearance {
                     dark,
                     acrylic,
@@ -1776,6 +1856,18 @@ impl Overlay {
                 }
                 return;
             }
+            #[cfg(windows)]
+            Event::Reply(id, guyantools_native_screenshot_contract::CHANNEL_RECORD_EVENT, result) => {
+                let closed = self
+                    .recorder
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|c| c.reply(&id, result));
+                if closed {
+                    self.recorder.take();
+                }
+                return;
+            }
             Event::Reply(id, channel, result) if self.is_current(&id) => {
                 if matches!(channel, FIXED_DIRECTORIES_GET | FIXED_DIRECTORIES_SET) {
                     self.fixed_directories_reply(channel, result);
@@ -1799,6 +1891,8 @@ impl Overlay {
                     .reply(w, channel, result)
             }
             Event::Disconnected => {
+                #[cfg(windows)]
+                self.recorder.take();
                 self.close(w, false, None);
                 let _ = slint::quit_event_loop();
                 return;
@@ -1835,6 +1929,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let pins = PinManager::new(commands.clone());
     let overlay = Rc::new(Overlay {
         current: RefCell::new(None),
+        #[cfg(windows)]
+        recorder: RefCell::new(None),
         save_state: RefCell::new(None),
         save_ui: Some(save_window),
         commands,
@@ -1853,6 +1949,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let Some(w) = weak.upgrade() else {
                 break;
             };
+            #[cfg(windows)]
+            if let Event::RecordOpen(grant, reply) = event {
+                let _ = reply.send(overlay.open_recording(&w, grant).await);
+                continue;
+            }
             overlay.event(&w, event);
         }
     })?;
@@ -1935,15 +2036,22 @@ fn wire_input(window: &ScreenshotOverlay, overlay: &Rc<Overlay>) {
     let weak = window.as_weak();
     window.on_copy_ocr(move || {
         if let (Some(w), Some(s)) = (weak.upgrade(), copy_ocr.current.borrow_mut().as_mut()) {
-            s.copy_ocr(&w);
+            s.copy_ocr(&w, None);
         }
     });
-    let toggle_ocr = overlay.clone();
+    let copy_selection = overlay.clone();
     let weak = window.as_weak();
-    window.on_toggle_ocr(move || {
-        if let (Some(w), Some(s)) = (weak.upgrade(), toggle_ocr.current.borrow_mut().as_mut()) {
-            s.ocr_visible = !s.ocr_visible;
-            w.set_ocr_visible(s.ocr_visible);
+    window.on_copy_ocr_selection(move |anchor, cursor| {
+        if let (Some(w), Some(s)) = (weak.upgrade(), copy_selection.current.borrow_mut().as_mut()) {
+            s.copy_ocr(&w, Some((anchor, cursor)));
+        }
+    });
+    let close_ocr = overlay.clone();
+    let weak = window.as_weak();
+    window.on_close_ocr(move || {
+        if let (Some(w), Some(s)) = (weak.upgrade(), close_ocr.current.borrow_mut().as_mut()) {
+            s.close_ocr(&w);
+            w.invoke_focus_overlay();
         }
     });
     let text = overlay.clone();

@@ -7,6 +7,9 @@ export const NATIVE_SCREENSHOT_CHANNELS = {
   dismiss: 'runtime.screenshot.session.dismiss',
   capture: 'runtime.screenshot.capture',
   record: 'runtime.screenshot.record',
+  recordOpen: 'runtime.screenshot.record.open',
+  recordStop: 'runtime.screenshot.record.stop',
+  recordEvent: 'runtime.screenshot.record.event',
   output: 'runtime.screenshot.output',
   state: 'runtime.screenshot.session.state',
   cancel: 'runtime.screenshot.session.cancel',
@@ -78,6 +81,8 @@ export interface NativeScreenshotOcrResult {
 export interface NativeScreenshotDisplay {
   id: number;
   scaleFactor: number;
+  /** Captured before selection so a 180 degree change cannot go unnoticed. */
+  rotation?: number;
   logicalBounds: ScreenshotRect;
   physicalBounds: ScreenshotRect;
   workArea: ScreenshotRect;
@@ -144,6 +149,31 @@ export interface NativeScreenshotRecordInput {
   sessionId: string;
   assetId: string;
 }
+
+export interface NativeRecordingOpen extends NativeScreenshotRecordInput {
+  recordingId: string;
+  display: NativeScreenshotDisplay;
+  /** Physical pixels relative to display.physicalBounds. */
+  region: ScreenshotRect;
+  outputPath: string;
+  hasRecovery: boolean;
+}
+
+export interface NativeRecordingStop {
+  recordingId: string;
+  reason?: string;
+}
+
+export type NativeRecordingEvent = { sessionId: string; recordingId: string } & (
+  | {
+      action: 'completed';
+      width: number;
+      height: number;
+      durationMs: number;
+      notice?: string | null;
+    }
+  | { action: 'discarded' | 'retained' | 'recover' }
+);
 
 export interface NativeScreenshotOutputInput {
   sessionId: string;

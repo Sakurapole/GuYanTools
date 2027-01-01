@@ -11,6 +11,7 @@ it('forwards only the current recording window appearance and releases its liste
     await import('./preload');
     const [name, api] = exposeInMainWorld.mock.calls[0];
     expect(name).toBe('screenRecording');
+    expect(Object.keys(api).sort()).toEqual(['onAppearanceChanged', 'save', 'setup']);
     const listener = vi.fn();
     const release = api.onAppearanceChanged(listener);
     const config = createDefaultAppConfig();

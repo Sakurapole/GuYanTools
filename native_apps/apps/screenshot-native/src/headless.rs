@@ -1,4 +1,6 @@
 //! Synthetic shared memory + Slint software surface. No OS window, hotkey or screen capture.
+mod ocr_panel;
+
 use super::*;
 use guyantools_native_screenshot_contract::{CaptureMode, Display, Rect, SessionRequest};
 use runtime::Bootstrap;
@@ -65,7 +67,7 @@ fn evidence(name: &str, frame: &slint::SharedPixelBuffer<slint::Rgba8Pixel>) {
     std::fs::write(std::path::Path::new(&folder).join(name), bytes).unwrap();
 }
 
-fn display_for(background: &Background) -> Display {
+pub(super) fn display_for(background: &Background) -> Display {
     let physical_bounds = Rect {
         x: background.origin_x as f64,
         y: background.origin_y as f64,
@@ -75,6 +77,7 @@ fn display_for(background: &Background) -> Display {
     Display {
         id: background.display_id,
         scale_factor: 1.0,
+        rotation: None,
         logical_bounds: background.logical_bounds,
         physical_bounds,
         work_area: physical_bounds,
@@ -228,6 +231,7 @@ fn path_tag_dialog_blocks_click_through_and_saves_named_locations_via_plugin_sto
         commands,
         events,
         current: RefCell::new(None),
+        recorder: RefCell::new(None),
         save_ui: Some(save.clone_strong()),
         save_state: RefCell::new(None),
         first_frame: Rc::new(RefCell::new(None)),
@@ -446,7 +450,7 @@ fn path_tag_dialog_blocks_click_through_and_saves_named_locations_via_plugin_sto
     assert!(!save.window().is_visible() && !w.window().is_visible());
 }
 
-fn frame(width: u32, height: u32) -> (OwnedHandle, Background) {
+pub(super) fn frame(width: u32, height: u32) -> (OwnedHandle, Background) {
     let suffix = format!(
         "{:036x}",
         std::time::SystemTime::now()
@@ -512,6 +516,7 @@ fn mask_accepts_an_early_drag_then_reuses_the_same_hidden_window() {
         commands,
         events,
         current: RefCell::new(None),
+        recorder: RefCell::new(None),
         save_state: RefCell::new(None),
         save_ui: None,
         first_frame: Rc::new(RefCell::new(None)),
@@ -939,6 +944,7 @@ fn plugin_capture_owns_a_raw_bgra_mapping_and_can_crop_it() {
     let display = Display {
         id: 1,
         scale_factor: 1.0,
+        rotation: None,
         logical_bounds: bounds,
         physical_bounds: bounds,
         work_area: bounds,
@@ -957,4 +963,113 @@ fn plugin_capture_owns_a_raw_bgra_mapping_and_can_crop_it() {
     assert_eq!(pixels.height(), 1);
     assert_eq!(pixels.as_bytes().len(), 4);
     assert_eq!(pixels.as_bytes()[3], 255);
+}
+
+#[test]
+fn recording_toolbar_in_both_layouts_and_playback_handoff() {
+    let clock = TestClock::install();
+    let bar = RecordingToolbar::new().unwrap();
+    apply_ui_theme!(bar.global::<UiTheme>(), animated UiPalette);
+    let display = |v: &[&str]| {
+        slint::ModelRc::new(slint::VecModel::from(
+            v.iter()
+                .map(|s| slint::SharedString::from(*s))
+                .collect::<Vec<_>>(),
+        ))
+    };
+    bar.set_devices(display(&["系统默认输入", "USB 话筒"]));
+    bar.set_targets(display(&["当前选区", "测试窗口"]));
+    bar.set_encoders(display(&["自动选择", "仅硬件编码", "CPU 软件编码"]));
+    bar.set_dimensions("1279 × 719".into());
+    bar.set_has_recovery(true);
+    bar.set_selection("MP4   ·   H.264   ·   边缘补齐至 1280 × 720".into());
+    let clicked = Rc::new(RefCell::new(String::new()));
+    let result = clicked.clone();
+    bar.on_command(move |action| *result.borrow_mut() = action.to_string());
+    let shot = |name: &str, width, height| {
+        bar.window()
+            .set_size(slint::PhysicalSize::new(width, height));
+        clock.frame(bar.window(), 5);
+        let pixels = clock.frame(bar.window(), 400);
+        assert_eq!((pixels.width(), pixels.height()), (width, height));
+        evidence(name, &pixels);
+        pixels
+    };
+    let click = |x, y| {
+        let position = slint::LogicalPosition::new(x, y);
+        bar.window()
+            .dispatch_event(WindowEvent::PointerMoved { position });
+        bar.window().dispatch_event(WindowEvent::PointerPressed {
+            position,
+            button: PointerEventButton::Left,
+        });
+        bar.window().dispatch_event(WindowEvent::PointerReleased {
+            position,
+            button: PointerEventButton::Left,
+        });
+        clicked.take()
+    };
+    bar.show().unwrap();
+    shot("recording-idle.ppm", 706, 78);
+    assert_eq!(click(600., 39.), "toggle");
+    assert_eq!(click(534., 39.), "settings");
+    click(328., 38.);
+    assert!(bar.get_system_audio());
+    bar.set_expanded(true);
+    let settings = shot("recording-settings.ppm", 706, 446);
+    assert_eq!(click(600., 39.), "toggle");
+    assert_eq!(click(644., 403.), "recover");
+    click(615., 190.);
+    assert_eq!(bar.get_quality(), "自定义");
+    click(647., 109.);
+    assert!(!bar.get_include_cursor());
+    bar.set_expanded(false);
+    bar.global::<UiTheme>().set_dark(true);
+    clock.frame(bar.window(), 1);
+    clock.frame(bar.window(), 500);
+    shot("recording-compact.ppm", 440, 116);
+    assert_eq!(click(334., 39.), "toggle");
+    click(310., 94.);
+    assert!(bar.get_microphone());
+    bar.set_expanded(true);
+    let advanced = shot("recording-advanced.ppm", 440, 524);
+    bar.set_expanded(false);
+    bar.set_phase("recording".into());
+    bar.set_status("1280 × 720  ·  DXGI".into());
+    bar.set_encoder("NVIDIA H.264".into());
+    bar.set_clock("00:04:23".into());
+    bar.set_meter("30 FPS  ·  117.1 MB".into());
+    let active = shot("recording-active.ppm", 706, 78);
+    assert_eq!(click(648., 39.), "stop");
+    bar.set_phase("paused".into());
+    bar.set_meter("已暂停  ·  117.1 MB".into());
+    bar.set_selection("D3D11 纹理编码  ·  7890 帧  ·  跳过 0 帧".into());
+    shot("recording-paused.ppm", 440, 116);
+    assert_eq!(click(310., 39.), "toggle");
+    bar.set_expanded(true);
+    shot("recording-levels.ppm", 440, 272);
+    assert_eq!(click(394., 39.), "stop");
+    bar.set_expanded(false);
+    bar.set_phase("idle".into());
+    bar.set_message("麦克风不可用，请检查录音权限和设备".into());
+    shot("recording-error.ppm", 440, 152);
+    assert_eq!(click(334., 39.), "toggle");
+    bar.set_message("".into());
+    shot("recording-small.ppm", 360, 152);
+    click(33., 128.);
+    assert!(!bar.get_system_audio());
+    assert_eq!(click(250., 39.), "toggle");
+    if let Some(folder) = std::env::var_os("GUYANTOOLS_SCREENSHOT_TEST_FRAMES") {
+        let mut sheet = image::RgbaImage::from_pixel(1202, 580, image::Rgba([227, 234, 241, 255]));
+        for (frame, x, y) in [(settings, 20, 20), (active, 20, 482), (advanced, 742, 28)] {
+            let rgba = image::RgbaImage::from_raw(
+                frame.width(),
+                frame.height(),
+                frame.as_bytes().to_vec(),
+            )
+            .unwrap();
+            image::imageops::overlay(&mut sheet, &rgba, x, y);
+        }
+        sheet.save(std::path::Path::new(&folder).join("toolbar.png")).unwrap();
+    }
 }

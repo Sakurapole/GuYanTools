@@ -4,7 +4,8 @@
   "backend": "onnxruntime-cpu",
   "license": "Apache-2.0",
   "modelSource": "https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx",
-  "recognitionModelSource": "https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx",
+  "recognitionModelSource": "https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx/tree/b8f84f0b80c529de40b4fbb3544b84fa7233a513",
+  "fastRecognitionModelSource": "https://huggingface.co/PaddlePaddle/PP-OCRv6_tiny_rec_onnx/tree/2612ab37152ae0a677521bae4e1e3d4fb4cf7c30",
   "runtimeSource": "https://github.com/microsoft/onnxruntime/releases/tag/v1.22.0",
   "runtimeVersion": "1.22.0",
   "models": [
@@ -21,16 +22,28 @@
       "sha256": "98069072e1b6b37d727fd9d9f11725faa46d6ea0de012f2ed26caea011c37699"
     },
     {
-      "id": "PP-OCRv5_mobile_rec",
-      "path": "rec/inference.onnx",
-      "bytes": 16534782,
-      "sha256": "da72dc72ca4dc220df0dfde68c1dedc31c58d3e76a25871122e5056227d50092"
+      "id": "PP-OCRv6_tiny_rec",
+      "path": "rec-tiny/inference.onnx",
+      "bytes": 4462639,
+      "sha256": "9ef676d6ed3c88256a2d92c640c44f25b0c40947e111b14b8be8f594091563e6"
     },
     {
-      "id": "PP-OCRv5_mobile_rec_config",
+      "id": "PP-OCRv6_tiny_rec_config",
+      "path": "rec-tiny/inference.yml",
+      "bytes": 55571,
+      "sha256": "66170210bad538e83fff3c4a3867e547d6bf20b50d64b20347c4b913f3034ea1"
+    },
+    {
+      "id": "PP-OCRv6_small_rec",
+      "path": "rec/inference.onnx",
+      "bytes": 21159378,
+      "sha256": "5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634"
+    },
+    {
+      "id": "PP-OCRv6_small_rec_config",
       "path": "rec/inference.yml",
-      "bytes": 148345,
-      "sha256": "5dfeb2777f6d0db8177d8128a8acfcf6e6276dc4ac73ea3bf0dc06d6a5e85d8e"
+      "bytes": 150579,
+      "sha256": "ab078671bb49f06228eadccd34f1bb501e157f7a047095ffb943ba81512c77d1"
     },
     {
       "id": "onnxruntime-win-x64",

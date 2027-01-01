@@ -1,0 +1,306 @@
+import { UiTheme, NativeText, NativeButton } from "../../../crates/native-ui-kit-slint/ui/components.slint";
+import { NativeToggle } from "../../../crates/native-ui-kit-slint/ui/forms.slint";
+import { NativeThemeTransition } from "../../../crates/native-ui-kit-slint/ui/base.slint";
+import { NativeSegmentedControl, NativeIconAction } from "../../../crates/native-ui-kit-slint/ui/page.slint";
+import { ComboBox, Palette, Slider, ScrollView } from "std-widgets.slint";
+
+component Caption inherits NativeText {
+    width: 68px;
+    tone: "muted";
+    font-size: 12px;
+}
+
+component SourceToggle inherits NativeToggle {
+    in-out property <bool> checked;
+    v: { kind: "checkbox", checked: self.checked, aria-label: self.label };
+    clicked => { root.checked = !root.checked; }
+}
+
+component Level inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled;
+    in property <float> level;
+    in-out property <float> volume: 100;
+    callback changed();
+    height: 36px;
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: stretch;
+        Caption { text: root.label; }
+        Slider {
+            minimum: 0;
+            maximum: 100;
+            value <=> root.volume;
+            enabled: root.enabled;
+            changed(_) => {root.changed();}
+        }
+        NativeText {
+            width: 40px;
+            text: round(root.volume) + "%";
+            color: root.enabled ? UiTheme.text : UiTheme.text-muted;
+            horizontal-alignment: right;
+        }
+        Rectangle {
+            width: 54px;
+            Rectangle {
+                height: 5px;
+                background: UiTheme.border;
+                border-radius: 2px;
+                Rectangle {
+                    x: 0;
+                    width: parent.width * min(1, root.level);
+                    border-radius: 2px;
+                    background: root.level > 0.94 ? UiTheme.danger : UiTheme.primary;
+                }
+            }
+        }
+    }
+}
+
+export component RecordingToolbar inherits Window {
+    title: "GuYanTools · 区域录屏";
+    preferred-width: 706px;
+    preferred-height: 78px;
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    in property <string> phase: "idle";
+    in property <string> dimensions;
+    in property <string> clock: "00:00:00";
+    in property <string> status;
+    in property <string> encoder;
+    in property <string> meter;
+    in property <string> message;
+    in property <string> selection;
+    in property <bool> has-recovery;
+    in property <bool> expanded;
+    in property <[string]> devices;
+    in property <[string]> encoders;
+    in property <[string]> targets;
+    in property <float> mic-level;
+    in property <float> system-level;
+    in-out property <int> device-index: 0;
+    in-out property <int> encoder-index: 0;
+    in-out property <int> source-index: 0;
+    in-out property <float> mic-volume: 100;
+    in-out property <float> system-volume: 100;
+    in-out property <bool> include-cursor: true;
+    in-out property <bool> system-audio;
+    in-out property <bool> microphone;
+    in-out property <string> rate: "30";
+    in-out property <string> quality: "高清";
+    in-out property <string> audio-rate: "192";
+    in-out property <float> custom-rate: 15;
+    private property <bool> active: phase == "recording" || phase == "paused";
+    private property <bool> idle: phase == "idle";
+    private property <bool> narrow: self.width < 674px;
+    private property <bool> small: self.width < 390px;
+    private property <bool> dark: UiTheme.dark;
+    private property <length> bar-height: small ? 152px : narrow ? 116px : 78px;
+    init => { Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light; }
+    changed dark => { Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light; }
+    callback command(string);
+    callback drag-window();
+    callback change-volume();
+    callback target-selected(int);
+
+    NativeThemeTransition { enabled: true; }
+    Rectangle {
+        background: UiTheme.surface;
+        border-color: UiTheme.border;
+        border-width: 1px;
+        border-radius: UiTheme.radius-md;
+        clip: true;
+        Rectangle {
+            x: 0; y: 0;
+            height: root.bar-height;
+            TouchArea {
+                pointer-event(e) => {
+                    if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                        root.drag-window();
+                    }
+                }
+            }
+            Rectangle {
+                x: 14px; y: 14px; height: 48px;
+                width: root.idle ? 114px : max(114px, parent.width - 248px);
+                Rectangle {
+                    width: 8px; height: 8px;
+                    x: 1px; y: 9px;
+                    border-radius: 4px;
+                    background: root.phase == "recording" ? UiTheme.danger : root.phase == "paused" ? #efae32 : UiTheme.primary;
+                }
+                NativeText {
+                    x: 16px; width: parent.width - 16px; y: 0; height: 26px;
+                    font-size: 16px; font-weight: 650;
+                    text: root.idle ? "区域录屏" : root.clock;
+                }
+                NativeText {
+                    x: 0; y: 26px; height: 20px; width: parent.width;
+                    font-size: 12px; tone: "muted";
+                    text: root.idle ? (root.source-index > 0 ? "指定窗口" : root.dimensions)
+                        : root.active && !root.narrow ? root.status + "  ·  " + root.encoder : root.status;
+                }
+            }
+            if root.idle: Rectangle {
+                x: root.narrow ? 12px : 134px;
+                y: root.narrow ? 68px : 15px;
+                width: 168px; height: 44px;
+                NativeText {
+                    text: "帧率 FPS"; tone: "muted"; font-size: 11px;
+                    height: 14px; y: -2px;
+                }
+                NativeSegmentedControl {
+                    y: 16px; height: 28px; width: parent.width;
+                    background: UiTheme.surface-muted;
+                    items: ["15", "24", "30", "60"];
+                    value: root.rate;
+                    selected-index: root.rate == "15" ? 0 : root.rate == "24" ? 1 : root.rate == "30" ? 2 : 3;
+                    changed(v) => { root.rate = v; }
+                }
+            }
+            if root.idle: HorizontalLayout {
+                x: root.small ? 12px : root.narrow ? 194px : 318px;
+                y: root.small ? 116px : root.narrow ? 78px : 26px;
+                width: 180px; height: 28px;
+                spacing: 8px;
+                SourceToggle { width: 92px; label: "系统声音"; checked <=> root.system-audio; }
+                SourceToggle { width: 80px; label: "麦克风"; checked <=> root.microphone; }
+            }
+            if root.active: NativeText {
+                x: root.narrow ? parent.width - 190px : parent.width - 404px;
+                y: root.small ? 109px : root.narrow ? 72px : 14px; width: 175px; height: 25px;
+                font-size: 13px; color: UiTheme.primary;
+                horizontal-alignment: right; text: root.meter;
+            }
+            HorizontalLayout {
+                x: parent.width - self.width - 12px;
+                y: 22px; height: 34px;
+                spacing: 6px;
+                width: root.active ? 208px : 184px;
+                if root.idle || root.active: NativeButton {
+                    label: root.expanded ? "收起" : root.active ? "音量" : "设置";
+                    width: 52px; variant: "ghost"; size: "sm";
+                    clicked => {root.command("settings");}
+                }
+                if root.idle || root.active: NativeButton {
+                    label: root.idle ? "开始" : root.phase == "paused" ? "继续" : "暂停";
+                    aria-label: self.label + "录制"; width: 66px; size: "sm";
+                    clicked => { root.command("toggle"); }
+                }
+                if root.active: NativeButton {
+                    label: "结束"; aria-label: "结束录制"; width: 70px;
+                    variant: "secondary"; size: "sm";
+                    clicked => { root.command("stop"); }
+                }
+                if root.phase == "preview-error": NativeButton {
+                    label: "重新打开回放"; width: 112px; size: "sm";
+                    clicked => {root.command("retry-preview");}
+                }
+                if !root.idle && !root.active && root.phase != "preview-error": NativeText {
+                    text: root.phase == "starting" ? "正在准备" : "正在处理";
+                    horizontal-alignment: right; tone: "muted";
+                }
+                if !root.active: NativeIconAction {
+                    width: 32px; height: 32px;
+                    icon: "close"; label: "退出录屏"; tooltip-enabled: false;
+                    disabled: root.phase == "stopping";
+                    clicked => {root.command("close");}
+                }
+            }
+            if root.narrow && !root.idle: NativeText {
+                x: 14px; y: 72px; width: parent.width - (root.small ? 28px : 206px); height: 28px;
+                tone: "muted"; font-size: 12px; text: root.active ? root.encoder : root.selection;
+            }
+        }
+
+        if root.message != "": NativeText {
+            x: 14px; width: parent.width - 28px;
+            y: root.bar-height - 4px; height: 36px;
+            wrap: word-wrap; tone: "danger"; font-size: 12px;
+            text: root.message;
+        }
+        if root.expanded: Rectangle {
+            y: root.bar-height + (root.message == "" ? 0px : 36px);
+            height: max(1px, parent.height - self.y - 6px);
+            width: parent.width - 2px; x: 1px;
+            Rectangle { y: 0; height: 1px; background: UiTheme.border; }
+            ScrollView {
+                y: 2px; height: parent.height - 2px;
+                content-width: self.visible-width;
+                content-height: options.preferred-height;
+                options := VerticalLayout {
+                    width: parent.width;
+                    padding: 12px; spacing: 8px;
+                    if root.idle: HorizontalLayout {
+                        height: 34px; spacing: 8px;
+                        Caption {text: "录制来源";}
+                        ComboBox {
+                            model: root.targets; current-index <=> root.source-index;
+                            selected(_) => { root.target-selected(self.current-index); }
+                        }
+                        SourceToggle {width: 104px; label: "显示鼠标"; checked <=> root.include-cursor;}
+                    }
+                    if root.idle: HorizontalLayout {
+                        height: 34px; spacing: 8px;
+                        Caption {text: "视频编码";}
+                        ComboBox {model: root.encoders; current-index <=> root.encoder-index;}
+                    }
+                    if root.idle: HorizontalLayout {
+                        height: 34px; spacing: 8px;
+                        Caption {text: "画面质量";}
+                        NativeSegmentedControl {
+                            height: 32px; background: UiTheme.surface-muted;
+                            items: ["标准", "高清", "超清", "自定义"]; value: root.quality;
+                            selected-index: root.quality == "标准" ? 0 : root.quality == "高清" ? 1 : root.quality == "超清" ? 2 : 3;
+                            changed(v) => {root.quality = v; root.command("layout");}
+                        }
+                    }
+                    if root.idle && root.quality == "自定义": HorizontalLayout {
+                        height: 32px; spacing: 8px;
+                        Caption {text: "视频码率";}
+                        Slider {minimum: 1; maximum: 100; value <=> root.custom-rate;}
+                        NativeText {width: 82px; text: round(root.custom-rate) + " Mbps";}
+                    }
+                    if root.idle: HorizontalLayout {
+                        height: 34px; spacing: 8px;
+                        Caption {text: "麦克风";}
+                        ComboBox {model: root.devices; current-index <=> root.device-index; enabled: root.microphone;}
+                    }
+                    if root.idle: HorizontalLayout {
+                        height: 34px; spacing: 8px;
+                        Caption {text: "音频码率";}
+                        NativeSegmentedControl {
+                            height: 32px; background: UiTheme.surface-muted;
+                            items: ["128", "192", "256"]; value: root.audio-rate;
+                            disabled: !root.microphone && !root.system-audio;
+                            selected-index: root.audio-rate == "128" ? 0 : root.audio-rate == "192" ? 1 : 2;
+                            changed(v) => {root.audio-rate = v;}
+                        }
+                        NativeText {width: 50px; tone: "muted"; text: "kbps";}
+                    }
+                    Level {
+                        label: "系统音量"; enabled: root.system-audio;
+                        volume <=> root.system-volume; level: root.system-level;
+                        changed => {root.change-volume();}
+                    }
+                    Level {
+                        label: "麦克风"; enabled: root.microphone;
+                        volume <=> root.mic-volume; level: root.mic-level;
+                        changed => {root.change-volume();}
+                    }
+                    HorizontalLayout {
+                        height: 30px; spacing: 8px;
+                        NativeText {
+                            text: root.selection; tone: "muted"; font-size: 12px;
+                        }
+                        if root.idle && root.has-recovery: NativeButton {
+                            label: "恢复上次录屏"; width: 110px; size: "sm"; variant: "secondary";
+                            clicked => { root.command("recover"); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

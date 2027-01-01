@@ -178,7 +178,8 @@ impl Overlay {
             let (Some(asset_id), Some(crop)) = (&session.asset, session.crop) else {
                 return;
             };
-            if !session.cropped || session.outputting || self.save_state.borrow().is_some() {
+            if session.cropped.is_none() || session.outputting || self.save_state.borrow().is_some()
+            {
                 return;
             }
             let annotations = session.history.annotations().to_vec();

@@ -8,12 +8,14 @@ import {
 import { NativeRuntimeManager } from '../native-runtime/manager';
 import { spawnNativeRuntimeProcess } from '../native-runtime/supervisor';
 
-// Requires a built binary; neither a capture nor an open request is issued.
+// Requires a built binary. Probe only the hidden UI and invalid grants.
 it.runIf(process.platform === 'win32' && process.env.GUYANTOOLS_TEST_SCREENSHOT_PREWARM === '1')(
   'acknowledges a hidden window after the old 30s session timeout with no polling',
   async () => {
     const id = NATIVE_SCREENSHOT_PLUGIN_ID;
-    const rootPath = resolve(process.cwd(), 'resources/screenshot-native');
+    const rootPath = resolve(
+      process.env.GUYANTOOLS_TEST_SCREENSHOT_ROOT ?? 'resources/screenshot-native'
+    );
     const channels: string[] = [];
     const manager = new NativeRuntimeManager({
       createProcess: (context) => spawnNativeRuntimeProcess({ ...context, rootPath }),
@@ -39,6 +41,17 @@ it.runIf(process.platform === 'win32' && process.env.GUYANTOOLS_TEST_SCREENSHOT_
       expect(pid).toBeGreaterThan(0);
       const prepare = () => runtime.invoke(NATIVE_SCREENSHOT_CHANNELS.prepare, {});
       await expect(prepare()).resolves.toMatchObject({ accepted: true });
+      // An unbound recording cannot be controlled just by guessing its ID.
+      await expect(
+        runtime.invoke(NATIVE_SCREENSHOT_CHANNELS.recordStop, {
+          recordingId: 'stale-recording',
+        })
+      ).resolves.toEqual({ accepted: false });
+      await expect(
+        runtime.invoke(NATIVE_SCREENSHOT_CHANNELS.recordOpen, {
+          sessionId: 'no-session',
+        })
+      ).rejects.toThrow();
       await wait(31_000);
       await expect(prepare()).resolves.toMatchObject({ accepted: true });
       expect(manager.get(id)?.summary().pid).toBe(pid);

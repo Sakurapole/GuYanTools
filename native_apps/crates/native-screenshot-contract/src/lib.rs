@@ -7,6 +7,9 @@ pub const CHANNEL_OPEN: &str = "runtime.screenshot.session.open";
 pub const CHANNEL_DISMISS: &str = "runtime.screenshot.session.dismiss";
 pub const CHANNEL_CAPTURE: &str = "runtime.screenshot.capture";
 pub const CHANNEL_RECORD: &str = "runtime.screenshot.record";
+pub const CHANNEL_RECORD_OPEN: &str = "runtime.screenshot.record.open";
+pub const CHANNEL_RECORD_STOP: &str = "runtime.screenshot.record.stop";
+pub const CHANNEL_RECORD_EVENT: &str = "runtime.screenshot.record.event";
 pub const CHANNEL_OUTPUT: &str = "runtime.screenshot.output";
 pub const CHANNEL_STATE: &str = "runtime.screenshot.session.state";
 pub const CHANNEL_CANCEL: &str = "runtime.screenshot.session.cancel";
@@ -148,9 +151,57 @@ pub enum AnnotationTool {
 pub struct Display {
     pub id: i64,
     pub scale_factor: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rotation: Option<i32>,
     pub logical_bounds: Rect,
     pub physical_bounds: Rect,
     pub work_area: Rect,
+}
+
+/// Pixel coordinates are local to the frozen monitor. The host, never the UI,
+/// assigns the output path and binds it to this recording ID.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecordingOpen {
+    pub session_id: String,
+    pub asset_id: String,
+    pub recording_id: String,
+    pub display: Display,
+    pub region: Rect,
+    pub output_path: String,
+    pub has_recovery: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecordingStop {
+    pub recording_id: String,
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(
+    tag = "action",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum RecordingEvent {
+    Completed {
+        recording_id: String,
+        width: u32,
+        height: u32,
+        duration_ms: u64,
+        notice: Option<String>,
+    },
+    Discarded {
+        recording_id: String,
+    },
+    Retained {
+        recording_id: String,
+    },
+    Recover {
+        recording_id: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -432,6 +483,38 @@ mod tests {
         let json = serde_json::to_value(request).unwrap();
         assert_eq!(json["mode"], "fullscreen");
         assert_eq!(PLUGIN_ID, "guyantools.screenshot-native");
+    }
+
+    #[test]
+    fn recording_uses_an_opaque_identifier_for_completion_and_stop() {
+        let event = RecordingEvent::Completed {
+            recording_id: "opaque".into(),
+            width: 1280,
+            height: 720,
+            duration_ms: 1001,
+            notice: None,
+        };
+        assert_eq!(
+            serde_json::to_value(event).unwrap(),
+            serde_json::json!({
+                "action": "completed",
+                "recordingId": "opaque",
+                "width": 1280,
+                "height": 720,
+                "durationMs": 1001,
+                "notice": null
+            })
+        );
+        let stop: RecordingStop = serde_json::from_value(serde_json::json!({
+            "recordingId": "opaque"
+        }))
+        .unwrap();
+        assert!(stop.reason.is_none());
+        assert_eq!(stop.recording_id, "opaque");
+        assert!(serde_json::from_value::<RecordingOpen>(serde_json::json!({
+            "sessionId": "no-grant"
+        }))
+        .is_err());
     }
 
     #[test]

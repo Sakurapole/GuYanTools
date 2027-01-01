@@ -1,33 +1,45 @@
 #![cfg(windows)]
 
-use crate::ocr::OcrRequest;
-use guyantools_native_screenshot_contract::{OcrLine, OcrResult, OcrWord, Rect};
+use crate::{ocr::OcrRequest, ocr_layout};
+use guyantools_native_screenshot_contract::{OcrResult, OcrWord, Rect};
+use image::{imageops, ImageBuffer, Rgba};
 use windows::core::Interface;
 use windows::Graphics::Imaging::{BitmapAlphaMode, BitmapPixelFormat, SoftwareBitmap};
 use windows::Media::Ocr::OcrEngine;
 use windows::Storage::Streams::Buffer;
-use windows::Win32::System::WinRT::{IBufferByteAccess, RoInitialize, RO_INIT_MULTITHREADED};
+use windows::Win32::System::WinRT::{
+    IBufferByteAccess, RoInitialize, RoUninitialize, RO_INIT_MULTITHREADED,
+};
 
 pub(crate) fn recognize(request: &OcrRequest) -> Result<OcrResult, String> {
-    let _ = unsafe { RoInitialize(RO_INIT_MULTITHREADED) };
+    struct Apartment;
+    impl Drop for Apartment {
+        fn drop(&mut self) {
+            unsafe { RoUninitialize() }
+        }
+    }
+    // This function runs on a fresh screenshot worker thread.
+    unsafe { RoInitialize(RO_INIT_MULTITHREADED) }
+        .map_err(|error| format!("SCREENSHOT_OCR_RUNTIME_LOAD_FAILED: {error}"))?;
+    let _apartment = Apartment;
 
     let engine = OcrEngine::TryCreateFromUserProfileLanguages()
         .map_err(|error| format!("SCREENSHOT_OCR_LANGUAGE_UNAVAILABLE: {error}"))?;
-    let bitmap = software_bitmap(&request.pixels)?;
+    let limit = OcrEngine::MaxImageDimension()
+        .map_err(|error| format!("SCREENSHOT_OCR_BACKEND_FAILED: {error}"))?;
+    let (bitmap, scale_x, scale_y) = software_bitmap(&request.pixels, limit)?;
+    request.check_active()?;
     let operation = engine
         .RecognizeAsync(&bitmap)
         .map_err(|error| format!("SCREENSHOT_OCR_BACKEND_FAILED: {error}"))?;
-    let result = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|error| format!("SCREENSHOT_OCR_BACKEND_FAILED: {error}"))?
-        .block_on(async move { operation.await })
+    let result = operation
+        .join()
         .map_err(|error| format!("SCREENSHOT_OCR_BACKEND_FAILED: {error}"))?;
 
     let lines_view = result
         .Lines()
         .map_err(|error| format!("SCREENSHOT_OCR_BACKEND_FAILED: {error}"))?;
-    let mut lines = Vec::with_capacity(lines_view.Size().unwrap_or(0) as usize);
+    let mut words = Vec::new();
     for line_index in 0..lines_view.Size().unwrap_or(0) {
         let line = lines_view
             .GetAt(line_index)
@@ -35,8 +47,7 @@ pub(crate) fn recognize(request: &OcrRequest) -> Result<OcrResult, String> {
         let words_view = line
             .Words()
             .map_err(|error| format!("SCREENSHOT_OCR_BACKEND_FAILED: {error}"))?;
-        let mut words = Vec::with_capacity(words_view.Size().unwrap_or(0) as usize);
-        let mut bounds = None::<Rect>;
+        request.check_active()?;
         for word_index in 0..words_view.Size().unwrap_or(0) {
             let word = words_view
                 .GetAt(word_index)
@@ -49,36 +60,21 @@ pub(crate) fn recognize(request: &OcrRequest) -> Result<OcrResult, String> {
                 .map_err(|error| format!("SCREENSHOT_OCR_BACKEND_FAILED: {error}"))?
                 .to_string();
             let rect = Rect {
-                x: rect.X as f64,
-                y: rect.Y as f64,
-                width: rect.Width as f64,
-                height: rect.Height as f64,
+                x: rect.X as f64 * scale_x,
+                y: rect.Y as f64 * scale_y,
+                width: rect.Width as f64 * scale_x,
+                height: rect.Height as f64 * scale_y,
             };
-            bounds = Some(union(bounds, rect));
             words.push(OcrWord {
                 text,
                 confidence: 1.0,
                 rect,
             });
         }
-        let text = line
-            .Text()
-            .map_err(|error| format!("SCREENSHOT_OCR_BACKEND_FAILED: {error}"))?
-            .to_string();
-        if let Some(rect) = bounds {
-            lines.push(OcrLine {
-                text,
-                confidence: 1.0,
-                rect,
-                words,
-            });
-        }
     }
-
-    let text = result
-        .Text()
-        .map_err(|error| format!("SCREENSHOT_OCR_BACKEND_FAILED: {error}"))?
-        .to_string();
+    // OcrResult.Text flattens line breaks and inserts a space between
+    // individual Chinese words. Preserve the original geometry instead.
+    let (lines, text) = ocr_layout::compose(words);
     Ok(OcrResult {
         session_id: request.session_id.clone(),
         asset_id: request.asset_id.clone(),
@@ -98,29 +94,38 @@ pub(crate) fn recognize(request: &OcrRequest) -> Result<OcrResult, String> {
     })
 }
 
-fn union(left: Option<Rect>, right: Rect) -> Rect {
-    let Some(left) = left else { return right };
-    let x = left.x.min(right.x);
-    let y = left.y.min(right.y);
-    let right_edge = (left.x + left.width).max(right.x + right.width);
-    let bottom = (left.y + left.height).max(right.y + right.height);
-    Rect {
-        x,
-        y,
-        width: right_edge - x,
-        height: bottom - y,
+fn software_bitmap(
+    pixels: &crate::pixels::Pixels,
+    limit: u32,
+) -> Result<(SoftwareBitmap, f64, f64), String> {
+    let (w, h) = (pixels.width(), pixels.height());
+    if w == 0 || h == 0 || limit == 0 {
+        return Err("SCREENSHOT_OCR_BACKEND_FAILED: empty crop".into());
     }
-}
-
-fn software_bitmap(pixels: &crate::pixels::Pixels) -> Result<SoftwareBitmap, String> {
-    let mut bgra = Vec::with_capacity(pixels.as_bytes().len());
-    for rgba in pixels.as_bytes().chunks_exact(4) {
-        bgra.extend_from_slice(&[rgba[2], rgba[1], rgba[0], 255]);
-    }
-    let buffer = Buffer::Create(bgra.len() as u32)
+    // Small UI text benefits from an extra sampling pass. Bound the working
+    // image on large desktops and map all word boxes back to crop pixels.
+    let scale = if w.max(h) > limit {
+        limit as f64 / w.max(h) as f64
+    } else if w.max(h) <= limit / 2 && u64::from(w) * u64::from(h) <= 350_000 {
+        2.0
+    } else {
+        1.0
+    };
+    let width = ((w as f64 * scale).round() as u32).max(1);
+    let height = ((h as f64 * scale).round() as u32).max(1);
+    let resized;
+    let rgba = if width == w && height == h {
+        pixels.as_bytes()
+    } else {
+        let source = ImageBuffer::<Rgba<u8>, _>::from_raw(w, h, pixels.as_bytes())
+            .ok_or_else(|| "SCREENSHOT_OCR_BACKEND_FAILED: invalid RGBA crop".to_owned())?;
+        resized = imageops::resize(&source, width, height, imageops::FilterType::Triangle);
+        resized.as_raw().as_slice()
+    };
+    let buffer = Buffer::Create(rgba.len() as u32)
         .map_err(|error| format!("SCREENSHOT_OCR_RUNTIME_LOAD_FAILED: {error}"))?;
     buffer
-        .SetLength(bgra.len() as u32)
+        .SetLength(rgba.len() as u32)
         .map_err(|error| format!("SCREENSHOT_OCR_RUNTIME_LOAD_FAILED: {error}"))?;
     let access: IBufferByteAccess = buffer
         .cast()
@@ -129,14 +134,20 @@ fn software_bitmap(pixels: &crate::pixels::Pixels) -> Result<SoftwareBitmap, Str
         let destination = access
             .Buffer()
             .map_err(|error| format!("SCREENSHOT_OCR_RUNTIME_LOAD_FAILED: {error}"))?;
-        std::ptr::copy_nonoverlapping(bgra.as_ptr(), destination, bgra.len());
+        // The WinRT buffer has exactly rgba.len() writable bytes and remains
+        // alive here. Initialize each BGRA pixel without a second full image.
+        let target = destination.cast::<[u8; 4]>();
+        for (i, px) in rgba.as_chunks::<4>().0.iter().enumerate() {
+            target.add(i).write([px[2], px[1], px[0], 255]);
+        }
     }
-    SoftwareBitmap::CreateCopyWithAlphaFromBuffer(
+    let bitmap = SoftwareBitmap::CreateCopyWithAlphaFromBuffer(
         &buffer,
         BitmapPixelFormat::Bgra8,
-        pixels.width() as i32,
-        pixels.height() as i32,
+        width as i32,
+        height as i32,
         BitmapAlphaMode::Ignore,
     )
-    .map_err(|error| format!("SCREENSHOT_OCR_RUNTIME_LOAD_FAILED: {error}"))
+    .map_err(|error| format!("SCREENSHOT_OCR_RUNTIME_LOAD_FAILED: {error}"))?;
+    Ok((bitmap, w as f64 / width as f64, h as f64 / height as f64))
 }

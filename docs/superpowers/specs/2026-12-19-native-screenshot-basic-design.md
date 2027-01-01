@@ -81,43 +81,32 @@ main renderer or global shortcut
 
 ## Region recording
 
-The **录屏** action uses the latest registered crop. The native runtime sends only
-the session and asset IDs over `runtime.screenshot.record`. The host resolves the
-display and physical pixel bounds from the same validated selection as the editor.
-The editor stays visible until the sandboxed recorder has rendered its controls.
-After the editor hides, the host shows a transparent, click-through outline at the
-selection and raises the floating toolbar on the same monitor. Edges at the monitor
-boundary move inside the display without changing the crop. The toolbar skips the
-taskbar until it becomes a playback window. The frozen screenshot and its annotations
-stay out of the video.
+The **录屏** action uses the current asset and session IDs. The host validates the
+registered display and selection, allocates a private output slot, then asks the
+native runtime to show the Slint toolbar. The editor remains available until
+Winit creates the toolbar window. Four input-transparent Win32 strips mark the
+selection. Capture exclusion covers the strips and the controls. The frozen
+image and its annotations remain in the screenshot editor.
 
-The controls show elapsed time, the frame rate and two independent audio checkboxes.
-The initial rate is 30 FPS. The other options are 15, 24 and 60 FPS. Both audio
-sources start unchecked. Only **开始录制** requests live media. Windows loopback
-and microphone input can be mixed into one audio track. If a requested device is
-unavailable, the user can change the settings and retry. Pausing freezes elapsed
-time. Ending from either state releases the tracks and opens a playable WebM preview
-in the same window. Saving requires the plugin's existing `files.write` and
-`system.dialog` grants. The preview holds an object URL for a session-local Blob.
-Closing it releases the unsaved recording. The application does not keep a recovery
-copy or a directory of temporary videos.
+Only **开始** starts live capture. Frame rates are 15, 24, 30 (default) and 60 FPS.
+The default source is the selected area. **设置** also offers an explicit window
+selection, cursor control, encoder preference, quality and volume controls.
+WASAPI loopback and microphone input both start unchecked. Pause suspends
+capture and the timeline. Stop is available while running and paused.
 
-Capture requests the monitor's native pixel dimensions and draws the selected
-rectangle at its original resolution. Odd-sized crops use CPU canvas readback to
-avoid rescaling during color conversion. WebM recording prefers VP9, falls back to
-VP8, and uses Opus when audio is selected. The initial player fits the current
-monitor's work area and shows one screen pixel per recorded pixel when space allows.
-Use **原始大小** to inspect larger recordings at that scale, or **适应窗口** to
-see the whole frame. Neither playback option changes the file.
+Desktop Duplication supplies a monitor texture. D3D11 copies the physical
+selection into a bounded texture and converts it to NV12. A compatibility
+path reads only the selected rectangle via GDI. Windows Graphics Capture
+handles explicitly selected windows. The native worker tests H.264 transforms
+with the chosen format, can fall back to CPU encoding in automatic mode,
+and writes fragmented MP4 with optional AAC sound as recording proceeds.
 
-The selected FPS is a target. During recording the toolbar samples the rate of
-frames drawn to the crop canvas. The recording keeps its initial frame rate and
-source choices through pause and resume. Windows capture exclusion starts when
-the user requests capture, before the host grants the screen. It covers both the
-toolbar and border through pause and resume. The initial controls, error messages
-after a failed start and the player remain visible in desktop previews.
-A display removal or a change in display geometry
-ends capture to prevent the selection from drifting to different content.
+The host opens a sandboxed player after recording. The player requests byte
+ranges for a session-local URL and offers **原始大小** and **适应窗口**.
+Saving requires both `files.write` and `system.dialog`. Closing the player normally
+discards its temporary recording. After an abnormal exit, **设置 → 恢复上次录屏**
+can reopen the last complete fragments. See the [recording design](2026-12-31-native-screen-recording-design.md)
+and [verification notes](../verification/2026-12-31-native-screen-recording.md).
 
 Verify with a moving target on a scaled secondary display, including an edge or
 full-display selection. Check that the toolbar remains reachable, the desktop
@@ -194,25 +183,27 @@ The main renderer and native runtime communicate through the existing PluginHost
 boundary. The renderer receives screenshot:capture-state and screenshot:capture-result.
 The renderer can invoke screenshot:cancel-capture.
 
-The screenshot runtime accepts only these session controls:
+The following channels cover selection and its recording handoff.
 
 - runtime.screenshot.window.prepare
 - runtime.screenshot.session.open
 - runtime.screenshot.session.dismiss
 - runtime.screenshot.capture
 - runtime.screenshot.record
+- runtime.screenshot.record.open
+- runtime.screenshot.record.stop
+- runtime.screenshot.record.event
 - runtime.screenshot.output
 - runtime.screenshot.session.complete
 - runtime.screenshot.session.cancel
 - runtime.screenshot.session.state
 
-The recorder has its own sandboxed preload and non-persistent session.
-`screen-recording:setup` returns the crop and display dimensions, theme and save
-availability. `screen-recording:toolbar-ready` signals that the controls have
-rendered on initial setup or on returning to idle after a failure.
-`screen-recording:preview` switches the toolbar to the player.
-`screen-recording:display-changed` invalidates capture geometry. Video and audio
-stay local to that renderer. No recording data is sent through the plugin channel.
+The playback preload exposes `screen-recording:setup`, `screen-recording:save`
+and an appearance listener. The setup response contains a private playback URL,
+video dimensions, duration, a possible interruption notice, theme and save
+availability. The renderer never receives the temporary path. The host
+rechecks save grants after the user chooses a destination. Capture controls
+remain native, and media frames stay out of plugin IPC.
 
 Host-initiated dismiss waits for a native acknowledgement before a new session can start.
 Late frame, output and state events are rejected by session identity. Duplicate hotkeys
@@ -220,10 +211,10 @@ coalesce while the current session is still active rather than creating another 
 
 ## Asset and lifecycle ownership
 
-The host owns the shared-frame handle for the current session. The mapping name, physical
-size, stride, display id and logical bounds are passed as metadata; no file path or PNG
-payload is sent to the native runtime. The native worker opens the mapping, creates the
-RGBA editor buffers and releases them when the session ends.
+The native plugin owns the frozen frame mapping. The host registers only its
+display and crop metadata. The native worker releases the mapping and the
+editor buffers at handoff. A separate single-use recording ID binds the
+authorized monitor, selection and host-assigned MP4 slot to the active runtime.
 
 The AssetRef is a bounded pixel view (displayId, logical region, width and height).
 capture records that view only. readRegion and PNG encoding happen at output time, and

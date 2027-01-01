@@ -4,7 +4,7 @@
   "name": "guyantools.screenshot-native",
   "version": "0.1.0",
   "displayName": "原生截图",
-  "description": "Rust 截图与标注界面",
+  "description": "原生截图、标注与 MP4 录屏，支持区域、窗口和硬件编码",
   "pluginApiVersion": "1.0.0",
   "hostVersionRange": ">=1.1.0",
   "trustLevel": "trusted",
@@ -25,12 +25,12 @@
     "ocrProvider": {
       "type": "select",
       "title": "OCR 方案",
-      "description": "截图识别优先使用的本地 OCR 方案。失败时仍会回退到另一个可用方案。",
+      "description": "文字识别在本机完成。自动模式先快速识别，再用较大模型复核疑难行。生僻字较多时可直接选用高精度模型。",
       "default": "auto",
       "options": [
-        { "label": "自动（Windows OCR 优先）", "value": "auto" },
+        { "label": "自动（快速识别与复核）", "value": "auto" },
         { "label": "Windows OCR", "value": "windows-media-ocr" },
-        { "label": "PaddleOCR ONNX", "value": "paddleocr-onnx" }
+        { "label": "PaddleOCR（高精度）", "value": "paddleocr-onnx" }
       ]
     }
   },

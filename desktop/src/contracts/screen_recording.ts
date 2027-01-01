@@ -1,18 +1,17 @@
 import type { AppAppearanceConfig, AppSurfaceMode, AppTheme } from './app_config';
-import type { ScreenshotRect } from './screenshot';
 
 export const SCREEN_RECORDING_CHANNELS = {
   setup: 'screen-recording:setup',
-  toolbarReady: 'screen-recording:toolbar-ready',
-  preview: 'screen-recording:preview',
-  displayChanged: 'screen-recording:display-changed',
+  save: 'screen-recording:save',
 } as const;
 
 export interface ScreenRecordingSetup {
-  /** Display-local physical pixels from the registered native crop. */
-  region: ScreenshotRect;
-  displayWidth: number;
-  displayHeight: number;
+  /** Session-local URL. Only the playback window can resolve it. */
+  mediaUrl: string;
+  width: number;
+  height: number;
+  durationMs: number;
+  notice?: string;
   theme: AppTheme;
   surfaceMode?: AppSurfaceMode;
   canSave: boolean;
@@ -20,9 +19,7 @@ export interface ScreenRecordingSetup {
 
 export interface ScreenRecordingApi {
   setup(): Promise<ScreenRecordingSetup>;
-  toolbarReady(): void;
-  preview(): Promise<void>;
-  onDisplayChanged(listener: () => void): () => void;
+  save(): Promise<'saved' | 'cancelled'>;
   onAppearanceChanged(
     listener: (appearance: Pick<AppAppearanceConfig, 'theme' | 'surfaceMode'>) => void
   ): () => void;

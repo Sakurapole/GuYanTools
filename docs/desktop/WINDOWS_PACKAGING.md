@@ -17,7 +17,7 @@
 
 ## 验证与分发
 
-- 运行 `node --test scripts/start-desktop-incremental.test.cjs`，检查资源清单、架构校验和两份 OCR 运行库的哈希。打包时还会检查主程序、核心模块、终端代理、原生桌面组件和截图程序的 PE 机器类型。
+- 运行 `node --test scripts/start-desktop-incremental.test.cjs`，检查资源清单、架构校验，以及 OCR 检测器、两个识别模型、字典和两份运行库的哈希。打包时还会检查主程序、核心模块、终端代理、原生桌面组件和截图程序的 PE 机器类型。
 - 在 ARM64 设备上安装后，启动应用，打开本地终端、显示桌面组件并执行一次截图文字识别。需要验证内置模型时，选择 PaddleOCR。
 - 正式版根据正在运行的应用架构匿名读取公开的 GitHub Release。x64 使用 `latest.yml`，ARM64 使用 `latest-arm64.yml`。Windows ARM 设备上运行的 x64 应用继续使用 x64 通道。客户端不会读取本机旧更新凭据或向 GitHub 发送 Token。
 - 每份清单只引用同版本、同架构的 `GuYanTools-<版本>-setup-<架构>.exe`。缺少清单、清单包含多个安装包或安装包与架构不符时，设置页提示手动查看发布页，禁止自动下载和安装。

@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { NATIVE_SCREENSHOT_CHANNELS as channels } from '../../contracts/native_screenshot';
+import {
+  NATIVE_SCREENSHOT_CHANNELS as channels,
+  type NativeRecordingOpen,
+} from '../../contracts/native_screenshot';
 import { NativeScreenshotHost } from './native_host';
 
 const mocks = vi.hoisted(() => ({
@@ -15,10 +18,14 @@ const physicalBounds = { x: -700, y: 0, width: 500, height: 375 };
 
 vi.mock('electron', () => ({
   screen: {
+    getAllDisplays: () => [{ id: 5, scaleFactor: 1.25, rotation: 0, bounds: displayBounds }],
+    on: vi.fn(),
+    off: vi.fn(),
     getCursorScreenPoint: () => ({ x: -31, y: 10 }),
     getDisplayNearestPoint: () => ({
       id: 5,
       scaleFactor: 1.25,
+      rotation: 0,
       bounds: displayBounds,
       workArea: displayBounds,
     }),
@@ -35,6 +42,12 @@ vi.mock('../../core/database', () => ({
 }));
 vi.mock('./events', () => ({ broadcastScreenshotState: mocks.emit }));
 vi.mock('./recording_window', () => ({ createRecordingWindow: mocks.recorder }));
+vi.mock('./recording_files', () => ({
+  reserveRecording: async () => ({ id: 'recording', file: 'private/clip.mp4' }),
+  discardRecording: async () => {},
+  releaseReservation: async () => {},
+  recoveryCandidates: async (): Promise<string[]> => [],
+}));
 vi.mock('../clipboard/clipboard_api', () => ({ writeClipboardImage: mocks.clipboard }));
 
 function deferred<T>() {
@@ -96,6 +109,7 @@ describe('native screenshot session lifecycle', () => {
         display: {
           id: 5,
           scaleFactor: 1.25,
+          rotation: 0,
           logicalBounds: displayBounds,
           physicalBounds,
           workArea: physicalBounds,
@@ -149,66 +163,79 @@ describe('native screenshot session lifecycle', () => {
     expect(mocks.emit).toHaveBeenLastCalledWith(expect.objectContaining({ sessionId, state: 'completed' }));
   });
 
-  it('hands the latest physical crop to the recorder only after hiding the editor', async () => {
+  it('hands only the latest registered pixels to native recording without creating a WebView', async () => {
     const { host, runtime, start } = fixture();
     const { sessionId } = await start();
-    const options = { theme: 'dark', surfaceMode: 'liquid-glass', canSave: true } as const;
+    const options = { theme: 'dark', surfaceMode: 'liquid-glass', canSave: () => true } as const;
     const old = host.capture({ sessionId, displayId: 5, pixelRegion });
     const region = { x: 10, y: 50, width: 315, height: 205 };
     const asset = host.capture({ sessionId, displayId: 5, pixelRegion: region, cropRevision: 2 });
     await expect(host.record({ sessionId, assetId: old.assetId }, options)).rejects.toThrow(
       'SCREENSHOT_ASSET_INVALID'
     );
-    expect(mocks.recorder).not.toHaveBeenCalled();
-    const win = { once: vi.fn(), isDestroyed: () => false, destroy: vi.fn() };
-    const show = vi.fn();
-    const loading = deferred<void>();
-    mocks.recorder.mockReturnValue({ window: win, ready: loading.promise, show });
-    const input = { sessionId, assetId: asset.assetId, pixelRegion, displayId: 999 };
+    const pending = deferred<{ accepted: boolean }>();
+    runtime.invoke.mockImplementationOnce(() => pending.promise);
+    const input = {
+      sessionId,
+      assetId: asset.assetId,
+      pixelRegion,
+      displayId: 999,
+      outputPath: 'C:/untrusted.mp4',
+      recordingId: 'fake',
+    };
     const opening = host.record(input, options);
-    expect(mocks.recorder).toHaveBeenCalledWith(
-      expect.objectContaining({ id: 5 }),
-      { x: -392, y: 40, width: 252, height: 164 },
-      { ...options, region, displayWidth: 500, displayHeight: 375 }
-    );
-    expect(runtime.invoke).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(runtime.invoke).toHaveBeenCalledTimes(2));
+    const grant = runtime.invoke.mock.calls[1][1] as NativeRecordingOpen;
+    expect(grant).toEqual({
+      sessionId,
+      assetId: asset.assetId,
+      display: expect.objectContaining({ id: 5 }),
+      recordingId: 'recording',
+      region,
+      outputPath: 'private/clip.mp4',
+      hasRecovery: false,
+    });
+    expect(runtime.invoke).toHaveBeenLastCalledWith(channels.recordOpen, grant, 10000);
     await expect(host.record(input, options)).rejects.toThrow('SCREENSHOT_SESSION_INVALID');
-    expect(show).not.toHaveBeenCalled();
-    loading.resolve();
+    expect(mocks.recorder).not.toHaveBeenCalled();
+    pending.resolve({ accepted: true });
     await expect(opening).resolves.toEqual({ accepted: true });
-    expect(runtime.invoke).toHaveBeenLastCalledWith(channels.dismiss, { sessionId }, 1500);
-    expect(runtime.setVisible).toHaveBeenLastCalledWith(false);
-    expect(show.mock.invocationCallOrder[0]).toBeGreaterThan(
-      runtime.setVisible.mock.invocationCallOrder.at(-1)!
-    );
     await expect(host.record(input, options)).rejects.toThrow('SCREENSHOT_SESSION_INVALID');
-    host.dispose();
-    expect(win.destroy).toHaveBeenCalledOnce();
+    const terminal = { sessionId, recordingId: grant.recordingId, action: 'discarded' } as const;
+    await expect(
+      host.recordingEvent({ ...terminal, recordingId: 'stale' }, runtime)
+    ).rejects.toThrow('SCREEN_RECORDING_INVALID');
+    await expect(host.recordingEvent(terminal, { ...runtime, generation: 2 })).rejects.toThrow(
+      'SCREEN_RECORDING_INVALID'
+    );
+    await expect(host.recordingEvent(terminal, runtime)).resolves.toEqual({ accepted: true });
+    expect(runtime.setVisible).toHaveBeenLastCalledWith(false);
+    await expect(host.recordingEvent(terminal, runtime)).rejects.toThrow(
+      'SCREEN_RECORDING_INVALID'
+    );
   });
 
-  it('can retry a failed recorder load and ignores it after cancellation', async () => {
+  it('can retry a failed native toolbar and cancels a pending handoff when the editor closes', async () => {
     const { host, runtime, start } = fixture();
     const { sessionId } = await start();
-    const { assetId } = host.capture({ sessionId, displayId: 5, pixelRegion });
-    const record = () => host.record({ sessionId, assetId }, { theme: 'light', canSave: false });
-    const win = { once: vi.fn(), isDestroyed: () => false, destroy: vi.fn() };
-    const show = vi.fn();
-    mocks.recorder.mockReturnValueOnce({
-      window: win,
-      ready: Promise.reject(new Error('load')),
-      show,
-    });
-    await expect(record()).rejects.toThrow('load');
-    expect(win.destroy).toHaveBeenCalledOnce();
-    expect(runtime.invoke).toHaveBeenCalledTimes(1);
-    const loading = deferred<void>();
-    mocks.recorder.mockReturnValueOnce({ window: win, ready: loading.promise, show });
-    const pending = record();
+    const asset = host.capture({ sessionId, displayId: 5, pixelRegion });
+    const options = { theme: 'light', canSave: () => false } as const;
+    const input = { sessionId, assetId: asset.assetId };
+    runtime.invoke.mockRejectedValueOnce(new Error('toolbar failed'));
+    await expect(host.record(input, options)).rejects.toThrow('toolbar failed');
+    expect(runtime.invoke).toHaveBeenLastCalledWith(
+      channels.recordStop,
+      expect.objectContaining({ recordingId: 'recording' }),
+      6000
+    );
+    const pending = deferred<{ accepted: boolean }>();
+    runtime.invoke.mockImplementationOnce(() => pending.promise);
+    const opening = host.record(input, options);
+    await vi.waitFor(() => expect(runtime.invoke).toHaveBeenCalledTimes(4));
     await host.dismiss();
-    loading.resolve();
-    await expect(pending).rejects.toThrow('SCREENSHOT_SESSION_INVALID');
-    expect(show).not.toHaveBeenCalled();
-    expect(win.destroy).toHaveBeenCalledTimes(2);
+    pending.resolve({ accepted: true });
+    await expect(opening).rejects.toThrow('SCREENSHOT_SESSION_INVALID');
+    expect(mocks.recorder).not.toHaveBeenCalled();
   });
 
   it('tracks a plugin-created native pin without creating a host frame', async () => {

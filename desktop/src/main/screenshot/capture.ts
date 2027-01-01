@@ -9,6 +9,7 @@ export function getCaptureDisplay(): NativeScreenshotDisplay {
   return {
     id: display.id,
     scaleFactor: display.scaleFactor,
+    rotation: display.rotation,
     logicalBounds: display.bounds,
     physicalBounds,
     workArea,

@@ -199,6 +199,8 @@ test('screenshot startup detects source, UI, model and contract changes and rest
       'native_apps/apps/screenshot-native/src/main.rs',
       'native_apps/apps/screenshot-native/ui/toolbar.slint',
       'native_apps/apps/screenshot-native/models/ocr/det/inference.onnx',
+      'native_apps/apps/screenshot-native/models/ocr/rec-tiny/inference.onnx',
+      'native_apps/apps/screenshot-native/models/ocr/rec/inference.yml',
       'native_apps/apps/screenshot-native/guyantools.plugin.json',
       'native_apps/crates/native-screenshot-contract/src/lib.rs',
       'native_apps/crates/native-ui-kit-slint/ui/base.slint',
@@ -541,10 +543,25 @@ test('ARM64 packaging validates the actual architecture of each executable and r
   }
 });
 
-test('Windows OCR runtimes match the pinned release and their target architectures', () => {
+test('bundled OCR models, dictionaries and Windows runtimes match their manifest', () => {
   const { createHash } = require('node:crypto');
   const root = path.resolve(__dirname, '../native_apps/apps/screenshot-native/models/ocr');
   const { models } = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
+  for (const dir of ['det', 'rec-tiny', 'rec']) {
+    for (const extension of ['onnx', 'yml']) {
+      const file = dir + '/inference.' + extension;
+      const entry = models.find((model) => model.path === file);
+      assert.ok(entry, file);
+      const source = fs.readFileSync(path.join(root, file));
+      // Git may check text files out with CRLF on Windows.
+      const bytes =
+        extension === 'yml'
+          ? Buffer.from(source.toString('utf8').replaceAll('\r\n', '\n'))
+          : source;
+      assert.equal(bytes.length, entry.bytes, file);
+      assert.equal(createHash('sha256').update(bytes).digest('hex'), entry.sha256, file);
+    }
+  }
   for (const [arch, machine] of [
     ['arm64', 0xaa64],
     ['x64', 0x8664],

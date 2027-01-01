@@ -1,23 +1,23 @@
 # Native Screenshot OCR Design
 
-Date: 2026-12-24
+Created 2026-12-24 · Updated 2026-12-31
 
 ## Decision
 
-The OCR tool is implemented inside `guyantools.screenshot-native`. It consumes the
-already-cropped raw BGRA pixels owned by the current screenshot session. It does not
-encode the crop as PNG, send image bytes through Electron IPC, or block the Slint UI
-thread.
+The built-in `guyantools.screenshot-native` tool shares the unannotated RGBA
+crop already prepared by the screenshot worker. The OCR request avoids mapping
+the complete BGRA display again. Image data stays in the native process.
 
 The OCR surface has a provider boundary. The implementation provides the existing
-local Windows OCR provider and a bundled PaddleOCR ONNX provider using PP-OCRv5
-mobile models. Windows OCR remains the default. The main application's plugin page
+local Windows OCR provider and bundled PaddleOCR ONNX models. Auto prioritizes
+local recognition with a small first pass and a larger vocabulary for uncertain
+lines. An explicit Windows selection keeps the system recognizer. The plugin page
 exposes the screenshot plugin's `ocrProvider` setting, which is passed into the
 native screenshot session bootstrap. The development environment variable
 `GUYANTOOLS_SCREENSHOT_OCR_PROVIDER` and typed `OcrProvider` contract remain
-available for local diagnostics. A provider failure never invalidates the capture,
-editor, save, copy, or pin paths, and the manager attempts the other local provider
-before reporting a terminal OCR error.
+available for local diagnostics. If the optional second pass fails, the first pass
+remains usable. An ONNX failure falls back to Windows OCR. Explicit Windows mode
+reports system errors and keeps the editor usable without starting a model.
 
 The production default is a lazy local provider. Opening the screenshot overlay does
 not load OCR models or create an OCR session. The first explicit OCR action initializes
@@ -29,7 +29,7 @@ the provider on a worker, reports preparation state, and keeps the native UI res
 - Recognize Chinese and English screenshot text and return ordered text lines.
 - Return word and line rectangles in crop pixel coordinates.
 - Render OCR rectangles locally in Slint without changing saved image pixels.
-- Copy all recognized text or one selected line to the system clipboard.
+- Copy the entire recognition result or a selected range of text, including parts of cells.
 - Cancel stale work when the session closes or the crop revision changes.
 - Keep OCR initialization out of screenshot-open and region-selection latency.
 - Bound CPU threads, scratch buffers, model sessions, and OCR concurrency.
@@ -53,11 +53,13 @@ the provider on a worker, reports preparation state, and keeps the native UI res
 3. The OCR tool becomes enabled.
 4. The user clicks OCR.
 5. The native editor shows `正在识别文字` while the worker runs.
-6. The worker reads the current crop from the raw BGRA frame.
+6. The worker reads the confirmed crop shared by the editor.
 7. The provider returns ordered lines, words, rectangles, confidence and timing.
 8. Slint renders the OCR rectangles locally.
-9. A result panel shows the recognized text and copy actions.
-10. If the crop changes, the old OCR result is hidden and its request is cancelled.
+9. The result panel supports free text selection, copying a range and copying the full result.
+10. Closing the panel hides both the text and the boxes. The screenshot stays open.
+11. Clicking OCR again restores the successful result for an unchanged selection.
+12. Changing the crop clears that result and cancels any in-flight work.
 
 ## Architecture
 
@@ -76,10 +78,11 @@ Screenshot Session
                     └── Slint OCR overlay and result panel
 ```
 
-The worker owns provider initialization and scratch memory. The UI thread only owns
-request state, result state, and rendering models. At most one OCR task runs for a
-plugin instance. A newer request replaces a queued request and invalidates a running
-request through a cancellation generation.
+The worker owns provider initialization and scratch memory. Each session retains
+its current request and a successful result for an unchanged crop. Closing,
+changing the crop or starting output retires the cancellation token. Model calls
+check cancellation between batches. Submission and delivery use session and
+generation checks so a late result cannot replace the new selection.
 
 ## Contract
 
@@ -112,16 +115,20 @@ The result is accepted only when the session, asset and crop revision still matc
 
 ## Pixel and memory policy
 
-- The raw BGRA crop remains the source of truth.
+- The original unannotated crop remains the source of truth.
 - No full-screen PNG or Base64 bridge is used.
 - Detector input is resized to a bounded long edge.
 - Recognition crops are allocated per batch and released or reused after the batch.
 - Detector and recognizer sessions are initialized once per provider generation.
-- OCR is serialized per plugin instance.
-- The default worker uses two intra-op threads and one inter-op thread.
-- Four threads is the maximum automatic CPU setting.
-- The provider may keep model sessions warm while the screenshot plugin is active.
-- Sessions are released after an idle timeout to return memory to the host.
+- ONNX inference is serialized per process. The CPU provider uses one inter-op
+  thread and up to four intra-op threads, capped by available parallelism.
+- Batches group similar widths, with a maximum of eight lines and 1,536 padded
+  columns. A single wider line can use up to 3,200 columns. CTC decoding borrows
+  the output tensor. The CPU arena and memory pattern cache are disabled.
+- Only the model sessions and dictionaries stay warm between screenshots.
+  A 60-second idle timer releases them even if no further OCR request arrives.
+  `GUYANTOOLS_SCREENSHOT_OCR_KEEP_SESSIONS=false` disables retention in a
+  standalone diagnostic process.
 
 The first resource budget is an acceptance target and must be measured on the actual
 development machine. OCR must add no model memory before the OCR button is clicked.
@@ -134,20 +141,32 @@ memory. A future WinML path must report dedicated and shared GPU memory separate
 ### Windows OCR provider
 
 This provider is a low-installation-cost path for Windows systems with an available
-OCR language resource. It uses raw pixels converted to a `SoftwareBitmap`, then maps
-the returned words and lines to the crop coordinate system. If the host lacks package
-identity or an OCR language resource, it reports an unavailable provider and the
-manager can continue with the bundled ONNX provider.
+OCR language resource. It enlarges small inputs within the system image limit,
+converts to a `SoftwareBitmap` and maps word rectangles back to crop pixels.
+Text assembly uses the word boxes. The system's combined string can lose
+line breaks, add spaces within Chinese words and change column order.
 
 ### PaddleOCR ONNX provider
 
-The target bundled model is PP-OCRv5 mobile detection plus recognition. The model
-files, dictionary and hashes are plugin-owned. The runtime is native and does not
-start Python or PaddlePaddle. PP-OCRv6 small is reserved for a later multilingual
-start Python or PaddlePaddle. The delivered Windows package embeds the official
-PaddlePaddle ONNX exports and the Microsoft ONNX Runtime 1.22.0 CPU DLL. The DLL is
-materialized in a private temporary directory only when this provider is first used.
-PP-OCRv6 small is reserved for a later multilingual model pack.
+The package embeds the official PP-OCRv6 Tiny and Small recognizers alongside
+PP-OCRv5 Mobile detection and the architecture-specific ONNX Runtime 1.22.0
+CPU library. Flat screenshots use text bands and whitespace to locate cells.
+Complex backgrounds use the detector. Auto uses Tiny first and rechecks
+uncertain lines and ambiguous symbols with Small. Short passages can be
+reviewed together. On long high-confidence lines the review can target an
+isolated word or a short span around a doubtful character. This path accepts
+only a single-character correction with unchanged surrounding text. A small
+set of detector crops goes directly to Small.
+Explicit PaddleOCR selects Small. No Python, network access or separately
+installed model is needed at runtime.
+
+The layout pass keeps cell coordinates, orders them by row, estimates letter
+spacing and indentation, and recovers blank lines from the line pitch. When
+cells align with a more complete neighboring row, missing columns receive
+empty fields. List markers require optical evidence. The enclosure radical
+`囗` can be corrected to `口` inside a Chinese word. Standalone characters and
+list symbols are preserved by that rule. Identical pixel layouts can still
+come from different whitespace or visually indistinguishable characters.
 
 ### Future WinML provider
 
@@ -161,7 +180,19 @@ the screenshot editor or contract.
 - The button is disabled until a valid crop exists.
 - OCR progress is shown in the editor status area.
 - OCR boxes are a separate overlay layer.
-- OCR boxes can be hidden without discarding text.
+- The header buttons show hints above the panel when space permits and below
+  the buttons near the top edge. Each hint stays within the window width.
+- The read-only preview scrolls on both axes without soft wrapping. One selection
+  can cross lines, blank lines and table cells in either direction. With focus
+  inside the preview, Ctrl+A selects the result. Ctrl+C, Ctrl+Insert and the
+  context menu copy the selection.
+- The header copy button always sends the complete text. Both copy paths preserve
+  the original line breaks, indentation and tab-separated fields, including empty
+  cells. Only the preview uses measured spaces to align adjacent tabular rows.
+- Closing the panel cancels an active recognition request and hides the boxes.
+  Late recognition and clipboard responses cannot reopen the panel. A completed
+  non-empty result remains available for the same crop until output starts or
+  the screenshot session ends.
 - Text is copied without OCR rectangles.
 - Saving a screenshot does not include OCR boxes unless a future explicit export mode
   is enabled.
@@ -171,7 +202,8 @@ the screenshot editor or contract.
 
 ## Metrics
 
-The OCR stages are:
+The UI emits O0, O1, O8 and O9. The intermediate rows describe logical
+processing steps, which can be skipped depending on the input.
 
 | Stage | Meaning |
 | --- | --- |
@@ -186,9 +218,10 @@ The OCR stages are:
 | O8 | Native UI result model updated. |
 | O9 | OCR request completed or failed. |
 
-Every completed request records provider, backend, model, image size, line count,
-stage durations, CPU time, process working set, private bytes, and GPU memory when an
-accelerated provider is active.
+Completed requests report provider, model, line count, crop preparation, provider
+and total worker time, and process working set and private bytes before and
+after recognition. Measure peak usage separately. The CPU path emits zero for
+its GPU counters. These metrics do not contain recognized text.
 
 ## Error handling
 
@@ -211,11 +244,19 @@ screenshot editor.
 
 - Headless contract tests cover request identity and stale-result rejection.
 - Native tests cover coordinate mapping, ordering, cancellation, and resource limits.
+- Native panel tests exercise hint placement at the window edges, drag selection
+  after scrolling, Unicode and TSV clipboard payloads, closing during recognition,
+  cached reopening, stale replies and invalidation after a resize.
 - Provider tests cover unavailable language and missing model behavior.
 - A real Windows run must click the OCR tool on a Chinese and English test image,
   display rectangles, copy text, resize the crop, and verify that old results vanish.
 - A repeated run must record the memory plateau after at least twenty OCR requests.
 - The final report separates measured values from targets and estimates.
+
+## Measured results
+
+See [the December 31 comparison](../benchmarks/2026-12-31-native-screenshot-ocr.md)
+for sample coverage, timings, exact-text results and known limitations.
 
 ## Research basis
 

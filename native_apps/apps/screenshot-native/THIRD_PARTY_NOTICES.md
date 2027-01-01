@@ -1,14 +1,15 @@
 # Third-party notices
 
-## PaddleOCR PP-OCRv5 mobile models
+## PaddleOCR PP-OCRv5 detection and PP-OCRv6 recognition
 
 The bundled detection and recognition models come from the official PaddlePaddle
 repositories below.
 
 - Detection model
   `https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx`
-- Recognition model
-  `https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx`
+- Recognition models
+  `https://huggingface.co/PaddlePaddle/PP-OCRv6_tiny_rec_onnx`
+  `https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx`
 - License
   Apache License 2.0
 

@@ -91,6 +91,8 @@ fn system_reduced_motion() -> bool {
 pub enum Control {
     Prepare,
     Open(Bootstrap),
+    #[cfg(windows)]
+    RecordStop(guyantools_native_screenshot_contract::RecordingStop),
     Dismiss(String),
     Pin(Value),
     Materialize(Value),
@@ -99,6 +101,12 @@ pub enum Control {
 impl Control {
     fn parse(channel: &str, payload: Value) -> Result<Self, String> {
         match channel {
+            #[cfg(windows)]
+            guyantools_native_screenshot_contract::CHANNEL_RECORD_STOP => {
+                serde_json::from_value(payload)
+                    .map(Self::RecordStop)
+                    .map_err(|e| e.to_string())
+            }
             CHANNEL_PREPARE => Ok(Self::Prepare),
             CHANNEL_OPEN => {
                 let session: Bootstrap =
@@ -122,6 +130,11 @@ impl Control {
 
 pub enum Event {
     Control(Control, oneshot::Sender<Result<Value, String>>),
+    #[cfg(windows)]
+    RecordOpen(
+        guyantools_native_screenshot_contract::RecordingOpen,
+        oneshot::Sender<Result<Value, String>>,
+    ),
     Theme(Appearance),
     Image(String, Result<ImageUpdate, String>),
     OcrResult(String, u64, Result<(OcrResult, Value), String>),
@@ -224,10 +237,17 @@ async fn dispatch_control(
         message,
         retryable: false,
     };
-    let action = Control::parse(channel, payload).map_err(failure)?;
     let (tx, rx) = oneshot::channel();
+    let event = match channel {
+        #[cfg(windows)]
+        guyantools_native_screenshot_contract::CHANNEL_RECORD_OPEN => {
+            let open = serde_json::from_value(payload).map_err(|e| failure(e.to_string()))?;
+            Event::RecordOpen(open, tx)
+        }
+        _ => Event::Control(Control::parse(channel, payload).map_err(failure)?, tx),
+    };
     events
-        .send(Event::Control(action, tx))
+        .send(event)
         .map_err(|_| failure("UI disconnected".into()))?;
     rx.await
         .map_err(|e| failure(e.to_string()))?

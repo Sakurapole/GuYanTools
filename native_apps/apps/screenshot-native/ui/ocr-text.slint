@@ -1,0 +1,69 @@
+import { ScrollView } from "std-widgets.slint";
+import { UiTheme } from "../../../crates/native-ui-kit-slint/ui/components.slint";
+
+// One text input owns the whole selection, including columns and blank lines.
+export component OcrTextView inherits Rectangle {
+    in property <string> text;
+    in property <string> font-family;
+    callback copy-selection(int, int);
+    forward-focus: input;
+
+    function copy-selected() {
+        if input.has-selection {
+            root.copy-selection(input.anchor-position-byte-offset, input.cursor-position-byte-offset);
+        }
+    }
+
+    ContextMenuArea {
+        Menu {
+            MenuItem {
+                title: "复制";
+                enabled: input.has-selection;
+                activated => { root.copy-selected(); }
+            }
+            MenuItem {
+                title: "全选";
+                activated => { input.focus(); input.select-all(); }
+            }
+        }
+        scroll := ScrollView {
+            mouse-drag-pan-enabled: false;
+            content-width: max(self.visible-width, input.preferred-width + 12px);
+            content-height: max(self.visible-height, input.preferred-height + 12px);
+            input := TextInput {
+                x: 6px;
+                y: 6px;
+                width: scroll.content-width - 12px;
+                height: scroll.content-height - 12px;
+                page-height: scroll.visible-height;
+                text: root.text;
+                read-only: true;
+                single-line: false;
+                wrap: no-wrap;
+                vertical-alignment: top;
+                font-family: root.font-family;
+                font-size: UiTheme.font-size-sm;
+                line-height-factor: 1.4;
+                color: UiTheme.text;
+                selection-background-color: UiTheme.primary-action;
+                selection-foreground-color: UiTheme.primary-action-text;
+                key-pressed(event) => {
+                    if event.modifiers.control && (event.text == "c" || event.text == "C" || event.text == Key.Insert) {
+                        if !event.repeat { root.copy-selected(); }
+                        return accept;
+                    }
+                    return reject;
+                }
+                cursor-position-changed(pos) => {
+                    // Follow the moving end of the selection on both axes.
+                    let line-height = (self.font-metrics.ascent - self.font-metrics.descent)
+                        * self.line-height-factor;
+                    let x = clamp(scroll.content-x, -pos.x, scroll.visible-width - pos.x - 12px);
+                    let y = clamp(scroll.content-y, -pos.y, scroll.visible-height - pos.y - line-height - 6px);
+                    scroll.content-x = clamp(x, scroll.visible-width - scroll.content-width, 0px);
+                    scroll.content-y = clamp(y, scroll.visible-height - scroll.content-height, 0px);
+                }
+            }
+        }
+    }
+}
