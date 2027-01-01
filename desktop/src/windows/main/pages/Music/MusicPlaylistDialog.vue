@@ -36,8 +36,22 @@ const existing = dialog.mode === 'edit' ? dialog.playlist : undefined;
 const name = ref(existing?.name ?? (dialog.mode === 'create' ? dialog.title : '') ?? '');
 const description = ref(existing?.description ?? '');
 const tags = ref(existing?.tags.join('，') ?? '');
-const note = ref(sessionStorage.getItem('music.notes.v1') ?? '');
+const notesKey = 'music.notes.v1';
+const note = ref('');
 const error = ref('');
+if (dialog.mode === 'notes') {
+  try {
+    const saved = localStorage.getItem(notesKey);
+    const previous = saved === null ? sessionStorage.getItem(notesKey) : null;
+    note.value = saved ?? previous ?? '';
+    if (previous !== null) {
+      localStorage.setItem(notesKey, previous);
+      sessionStorage.removeItem(notesKey);
+    }
+  } catch {
+    error.value = '无法读取或迁移本地速记，请检查应用存储。';
+  }
+}
 const saving = ref(false);
 const title = {
   create: '新建歌单',
@@ -183,7 +197,12 @@ async function commit(request: MusicCollectionRequest) {
 
 function submit() {
   if (dialog.mode === 'notes') {
-    sessionStorage.setItem('music.notes.v1', note.value);
+    try {
+      localStorage.setItem(notesKey, note.value);
+    } catch {
+      error.value = '速记保存失败，请检查本地存储空间后重试。';
+      return;
+    }
     return emit('close');
   }
   if (dialog.mode === 'delete') return commit({ action: 'delete', id: dialog.playlist.id });
@@ -244,7 +263,7 @@ function submit() {
         v-else-if="dialog.mode === 'notes'"
         v-model="note"
         :rows="8"
-        placeholder="记下这次听歌的想法，关闭窗口时清空。"
+        placeholder="记下听歌的想法，点击保存后下次打开仍可查看。"
       />
       <template v-else>
         <strong v-if="track" class="track-title">{{ track.title }}</strong>

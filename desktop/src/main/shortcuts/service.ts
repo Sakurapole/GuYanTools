@@ -53,6 +53,9 @@ type RegisteredShortcutField =
   | 'captureScreenshotRegionShortcut'
   | 'captureScreenshotAnnotateShortcut'
   | 'toggleQuickLaunchShortcut'
+  | 'musicPlayPauseShortcut'
+  | 'musicPreviousShortcut'
+  | 'musicNextShortcut'
   | 'openDetachedTerminalShortcut'
   | 'openDetachedFtpShortcut'
   | 'openDetachedTodoShortcut'
@@ -90,6 +93,9 @@ const SYSTEM_SHORTCUT_ACTIONS: SystemShortcutActionDefinition[] = [
     label: '截图标注',
   },
   { key: 'toggleQuickLaunch', field: 'toggleQuickLaunchShortcut', label: '快速启动' },
+  { key: 'musicPlayPause', field: 'musicPlayPauseShortcut', label: '音乐播放 / 暂停' },
+  { key: 'musicPrevious', field: 'musicPreviousShortcut', label: '音乐上一首' },
+  { key: 'musicNext', field: 'musicNextShortcut', label: '音乐下一首' },
   { key: 'openDetachedTerminal', field: 'openDetachedTerminalShortcut', label: '独立窗口：终端' },
   { key: 'openDetachedFtp', field: 'openDetachedFtpShortcut', label: '独立窗口：传输' },
   { key: 'openDetachedTodo', field: 'openDetachedTodoShortcut', label: '独立窗口：待办' },
@@ -143,6 +149,9 @@ export class ShortcutService {
   private captureScreenshotRegionShortcut = '';
   private captureScreenshotAnnotateShortcut = '';
   private toggleQuickLaunchShortcut = '';
+  private musicPlayPauseShortcut = '';
+  private musicPreviousShortcut = '';
+  private musicNextShortcut = '';
   private openDetachedTerminalShortcut = '';
   private openDetachedFtpShortcut = '';
   private openDetachedTodoShortcut = '';
@@ -185,34 +194,14 @@ export class ShortcutService {
     this.toggleQuickLaunchWindow = toggleQuickLaunchWindow;
     this.openWorkspaceDetachedWindow = openWorkspaceDetachedWindow;
 
-    await this.refresh(
-      await appConfigManager.getConfig(),
-      getMainWindow,
-      toggleClipboardWindow,
-      toggleQuickNoteWindow,
-      captureClipboardToQuickNote,
-      toggleQuickLaunchWindow,
-      captureScreenshotRegion,
-      captureScreenshotAnnotate,
-      openWorkspaceDetachedWindow
-    );
+    await this.refresh(await appConfigManager.getConfig());
     this.unsubscribeConfig = appConfigManager.subscribe((config, patch) => {
       if (!patch?.shortcuts) {
         return;
       }
 
       this.clearPluginShortcuts();
-      void this.refresh(
-        config,
-        getMainWindow,
-        toggleClipboardWindow,
-        toggleQuickNoteWindow,
-        captureClipboardToQuickNote,
-        toggleQuickLaunchWindow,
-        captureScreenshotRegion,
-        captureScreenshotAnnotate,
-        openWorkspaceDetachedWindow
-      )
+      void this.refresh(config)
         .then(() => this.syncPluginShortcuts(pluginHost.listContributions().shortcuts))
         .catch((error) => {
           console.warn('[ShortcutService] Failed to refresh shortcuts:', error);
@@ -235,47 +224,8 @@ export class ShortcutService {
     this.toggleQuickLaunchWindow = undefined;
     this.openWorkspaceDetachedWindow = undefined;
 
-    if (this.toggleVisibilityShortcut) {
-      globalShortcut.unregister(this.toggleVisibilityShortcut);
-      this.toggleVisibilityShortcut = '';
-    }
-
-    if (this.toggleClipboardShortcut) {
-      globalShortcut.unregister(this.toggleClipboardShortcut);
-      this.toggleClipboardShortcut = '';
-    }
-
-    if (this.toggleQuickNoteShortcut) {
-      globalShortcut.unregister(this.toggleQuickNoteShortcut);
-      this.toggleQuickNoteShortcut = '';
-    }
-
-    if (this.captureClipboardToQuickNoteShortcut) {
-      globalShortcut.unregister(this.captureClipboardToQuickNoteShortcut);
-      this.captureClipboardToQuickNoteShortcut = '';
-    }
-
-    if (this.captureScreenshotRegionShortcut) {
-      globalShortcut.unregister(this.captureScreenshotRegionShortcut);
-      this.captureScreenshotRegionShortcut = '';
-    }
-
-    if (this.captureScreenshotAnnotateShortcut) {
-      globalShortcut.unregister(this.captureScreenshotAnnotateShortcut);
-      this.captureScreenshotAnnotateShortcut = '';
-    }
-
-    if (this.toggleQuickLaunchShortcut) {
-      globalShortcut.unregister(this.toggleQuickLaunchShortcut);
-      this.toggleQuickLaunchShortcut = '';
-    }
-
-    for (const field of [
-      'openDetachedTerminalShortcut',
-      'openDetachedFtpShortcut',
-      'openDetachedTodoShortcut',
-      'openDetachedKnowledgeShortcut',
-    ] as const) {
+    this.initialized = false;
+    for (const { field } of SYSTEM_SHORTCUT_ACTIONS) {
       if (this[field]) {
         globalShortcut.unregister(this[field]);
         this[field] = '';
@@ -533,88 +483,11 @@ export class ShortcutService {
     };
   }
 
-  private async refresh(
-    config: AppConfig,
-    getMainWindow: WindowGetter,
-    toggleClipboardWindow?: ClipboardWindowToggle,
-    toggleQuickNoteWindow?: QuickNoteWindowToggle,
-    captureClipboardToQuickNote?: QuickNoteClipboardCapture,
-    toggleQuickLaunchWindow?: QuickLaunchWindowToggle,
-    captureScreenshotRegion?: ScreenshotCaptureOpener,
-    captureScreenshotAnnotate?: ScreenshotCaptureOpener,
-    openWorkspaceDetachedWindow?: WorkspaceDetachedWindowOpener
-  ) {
-    const accelerator = normalizeAccelerator(config.shortcuts.system.toggleAppVisibility);
-    await this.registerToggleVisibilityShortcut(accelerator, getMainWindow);
-    const clipboardAccelerator = normalizeAccelerator(
-      config.shortcuts.system.toggleMultiDeviceClipboard
-    );
-    await this.registerToggleClipboardShortcut(clipboardAccelerator, toggleClipboardWindow);
-    const quickNoteAccelerator = normalizeAccelerator(config.shortcuts.system.toggleQuickNote);
-    await this.registerSimpleShortcut(
-      'toggleQuickNoteShortcut',
-      quickNoteAccelerator,
-      toggleQuickNoteWindow,
-      'quick note toggle'
-    );
-    const captureAccelerator = normalizeAccelerator(
-      config.shortcuts.system.captureClipboardToQuickNote
-    );
-    await this.registerSimpleShortcut(
-      'captureClipboardToQuickNoteShortcut',
-      captureAccelerator,
-      captureClipboardToQuickNote,
-      'quick note clipboard capture'
-    );
-    const screenshotAccelerator = normalizeAccelerator(
-      config.shortcuts.system.captureScreenshotRegion
-    );
-    await this.registerSimpleShortcut(
-      'captureScreenshotRegionShortcut',
-      screenshotAccelerator,
-      captureScreenshotRegion,
-      'screenshot region capture'
-    );
-    const screenshotAnnotateAccelerator = normalizeAccelerator(
-      config.shortcuts.system.captureScreenshotAnnotate
-    );
-    await this.registerSimpleShortcut(
-      'captureScreenshotAnnotateShortcut',
-      screenshotAnnotateAccelerator,
-      captureScreenshotAnnotate,
-      'screenshot annotate capture'
-    );
-    const quickLaunchAccelerator = normalizeAccelerator(config.shortcuts.system.toggleQuickLaunch);
-    await this.registerSimpleShortcut(
-      'toggleQuickLaunchShortcut',
-      quickLaunchAccelerator,
-      toggleQuickLaunchWindow,
-      'quick launch toggle'
-    );
-    await this.registerDetachedWindowShortcut(
-      'openDetachedTerminalShortcut',
-      config.shortcuts.system.openDetachedTerminal,
-      'terminal',
-      openWorkspaceDetachedWindow
-    );
-    await this.registerDetachedWindowShortcut(
-      'openDetachedFtpShortcut',
-      config.shortcuts.system.openDetachedFtp,
-      'ftp',
-      openWorkspaceDetachedWindow
-    );
-    await this.registerDetachedWindowShortcut(
-      'openDetachedTodoShortcut',
-      config.shortcuts.system.openDetachedTodo,
-      'todo',
-      openWorkspaceDetachedWindow
-    );
-    await this.registerDetachedWindowShortcut(
-      'openDetachedKnowledgeShortcut',
-      config.shortcuts.system.openDetachedKnowledge,
-      'knowledge',
-      openWorkspaceDetachedWindow
-    );
+  private async refresh(config: AppConfig) {
+    for (const action of SYSTEM_SHORTCUT_ACTIONS) {
+      if (!this.getMainWindow) return;
+      await this.registerConfiguredShortcut(action, config);
+    }
   }
 
   private async registerConfiguredShortcut(
@@ -663,6 +536,22 @@ export class ShortcutService {
           this.toggleQuickLaunchWindow,
           'quick launch toggle'
         );
+      case 'musicPlayPause':
+      case 'musicPrevious':
+      case 'musicNext': {
+        const control = {
+          musicPlayPause: 'toggle',
+          musicPrevious: 'previous',
+          musicNext: 'next',
+        } as const;
+        const command = control[action.key];
+        return this.registerSimpleShortcut(
+          action.field,
+          accelerator,
+          () => void pluginHost.music.handleShortcut(command),
+          action.label
+        );
+      }
       case 'openDetachedTerminal':
         return this.registerDetachedWindowShortcut(
           'openDetachedTerminalShortcut',

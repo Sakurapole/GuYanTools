@@ -31,6 +31,7 @@ import UiIconButton from '../../components/ui/UiIconButton.vue';
 import MusicArtwork from './MusicArtwork.vue';
 import MusicIcon from './MusicIcon.vue';
 import { formatTime, MUSIC_PLAYBACK_KEY } from './useMusicPlayback';
+import { requestMusicLyrics } from './useMusicLyrics';
 
 const props = withDefaults(
   defineProps<{
@@ -41,6 +42,7 @@ const props = withDefaults(
     playing: boolean;
     liked: boolean;
     inQueue: boolean;
+    canComment?: boolean;
     positionOverride?: number;
     durationOverride?: number;
     seekableOverride?: boolean;
@@ -61,6 +63,7 @@ const emit = defineEmits<{
   'exit-lyric': [];
   close: [];
   'toggle-like': [];
+  comments: [];
   enqueue: [];
   'add-to-playlist': [];
   seek: [seconds: number];
@@ -176,7 +179,7 @@ async function loadLyricsForSong(song: MusicSong) {
   }
   const seq = ++loadSeq;
   lyricsRequestedRef = song.ref;
-  if (song.sourceId === 'local') {
+  if (song.sourceId === 'local' || !window.musicApi?.getLyrics) {
     lyrics.value = null;
     lyricsLoading.value = false;
     return;
@@ -186,21 +189,17 @@ async function loadLyricsForSong(song: MusicSong) {
     lyricsLoading.value = false;
     return;
   }
-  const api = window.musicApi;
-  if (!api?.getLyrics) {
-    lyrics.value = null;
-    lyricsLoading.value = false;
-    return;
-  }
   lyrics.value = null;
   lyricsLoading.value = true;
   try {
-    const result = (await api.getLyrics(song)) ?? null;
+    const result = await requestMusicLyrics(song);
+    if (seq !== loadSeq) return;
     cacheLyrics(song.ref, result);
-    if (seq === loadSeq) lyrics.value = result;
+    lyrics.value = result;
   } catch {
+    if (seq !== loadSeq) return;
     lyricsRequestedRef = '';
-    if (seq === loadSeq) lyrics.value = null;
+    lyrics.value = null;
   } finally {
     if (seq === loadSeq) lyricsLoading.value = false;
   }
@@ -261,6 +260,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  loadSeq++;
   clearTimeout(enlargeTimer);
   clearTimeout(flipTimer);
   cancelAnimationFrame(flipRaf1);
@@ -287,7 +287,7 @@ function scrollActiveLineIntoCenter() {
 }
 
 watch(
-  [activeLineIndex, () => props.mode, () => lyricLines.value.length],
+  [activeLineIndex, () => props.mode, () => props.song.ref, () => lyricLines.value.length],
   () => {
     if (props.mode === 'lyric') {
       void nextTick(scrollActiveLineIntoCenter);
@@ -363,6 +363,16 @@ function handleProgressClick(event: MouseEvent) {
         <header class="focus-top">
           <span class="focus-index-badge">{{ previewIndexLabel }}</span>
           <div class="focus-top-actions" data-no-drag @pointerdown.stop>
+            <UiIconButton
+              v-if="canComment"
+              class="focus-icon-btn"
+              size="sm"
+              aria-label="查看歌曲评论"
+              title="歌曲评论"
+              @click="emit('comments')"
+            >
+              <MusicIcon name="comment" />
+            </UiIconButton>
             <UiIconButton
               class="focus-icon-btn"
               size="sm"
@@ -465,6 +475,16 @@ function handleProgressClick(event: MouseEvent) {
             <p class="lyric-artist">{{ artistText }}</p>
           </div>
           <div class="focus-top-actions" data-no-drag @pointerdown.stop>
+            <UiIconButton
+              v-if="canComment"
+              class="focus-icon-btn"
+              size="sm"
+              aria-label="查看歌曲评论"
+              title="歌曲评论"
+              @click="emit('comments')"
+            >
+              <MusicIcon name="comment" />
+            </UiIconButton>
             <UiIconButton
               class="focus-icon-btn"
               size="sm"

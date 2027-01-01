@@ -597,11 +597,26 @@ const highlightedCommonShortcutProbes = computed(() => {
   return (conflicts.length ? conflicts : probes).slice(0, 8);
 });
 
-const detachedWindowShortcutRows: Array<{
+const additionalSystemShortcutRows: Array<{
   key: AppSystemShortcutKey;
   label: string;
   description: string;
 }> = [
+  {
+    key: 'musicPlayPause',
+    label: '音乐播放 / 暂停',
+    description: '播放或暂停当前歌曲，应用在后台时也可使用。',
+  },
+  {
+    key: 'musicPrevious',
+    label: '音乐上一首',
+    description: '按当前播放顺序切换到上一首歌曲。',
+  },
+  {
+    key: 'musicNext',
+    label: '音乐下一首',
+    description: '按当前播放顺序切换到下一首歌曲。',
+  },
   {
     key: 'openDetachedTerminal',
     label: '独立窗口：终端',
@@ -5571,7 +5586,11 @@ function scriptTypeLabel(type: string) {
                     </div>
                   </div>
                 </div>
-                <div v-for="row in detachedWindowShortcutRows" :key="row.key" class="settings-row">
+                <div
+                  v-for="row in additionalSystemShortcutRows"
+                  :key="row.key"
+                  class="settings-row"
+                >
                   <div class="settings-row__label">
                     <span>{{ row.label }}</span>
                     <small>{{ row.description }}</small>

@@ -108,7 +108,8 @@ watch(height, (next, previous) => {
         <button
           type="button"
           class="track-play"
-          :title="item.title"
+          :title="item.availability === 'unavailable' ? item.title + ' · 暂不可播放' : item.title"
+          :disabled="item.availability === 'unavailable'"
           :aria-current="currentIndex === start + offset ? 'true' : undefined"
           @click="emit('play', start + offset)"
         >
@@ -121,7 +122,8 @@ watch(height, (next, previous) => {
           </span>
           <span class="track-meta">
             <strong>{{ item.title }}</strong>
-            <small>{{
+            <small v-if="item.availability === 'unavailable'">暂不可播放</small>
+            <small v-else>{{
               item.artists.map((artist) => artist.name).join(' / ') ||
               item.album?.name ||
               '本地音乐'
@@ -186,6 +188,10 @@ watch(height, (next, previous) => {
   font: inherit;
   text-align: left;
   cursor: pointer;
+}
+.track-play:disabled {
+  opacity: 0.62;
+  cursor: not-allowed;
 }
 .track-thumb {
   flex: 0 0 var(--music-track-thumb-size, 36px);

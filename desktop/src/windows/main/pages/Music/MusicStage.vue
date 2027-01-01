@@ -22,6 +22,7 @@ import { DEFAULT_MUSIC_VISUALIZER_ID, musicVisualizers } from '../../music/visua
 import { findActiveLineIndex } from '../../music/visualizers/shared/lyrics';
 import MusicIcon from './MusicIcon.vue';
 import { playbackTime } from './useMusicPlayback';
+import { requestMusicLyrics } from './useMusicLyrics';
 import { MUSIC_THEME_KEY } from './useMusicTheme';
 
 const STORAGE_KEY = 'music.visualizer.v1';
@@ -29,6 +30,7 @@ const SETTINGS_STORAGE_PREFIX = 'music.visualizer.settings.v1.';
 
 const props = defineProps<{
   song: MusicSong | null;
+  canComment?: boolean;
   state: PlaybackState | null;
   expanded: boolean;
   duration: number;
@@ -38,6 +40,7 @@ const emit = defineEmits<{
   expand: [];
   seek: [seconds: number];
   audioEffects: [];
+  comments: [];
   openThemePopover: [anchor: HTMLElement];
   regenerateTheme: [];
 }>();
@@ -290,7 +293,7 @@ watch(
     status.value = '正在加载歌词…';
     notifyChange();
     try {
-      const result = await window.musicApi?.getLyrics(song);
+      const result = await requestMusicLyrics(song);
       if (canceled) return;
       lyrics.value = result ?? null;
       status.value = result?.isPureMusic ? '纯音乐' : result?.lines.length ? '' : '暂无歌词';
@@ -373,6 +376,15 @@ onBeforeUnmount(deactivate);
         </div>
       </div>
       <div class="header-group header-group--right">
+        <UiIconButton
+          v-if="canComment && song"
+          class="stage-btn"
+          aria-label="查看歌曲评论"
+          title="歌曲评论"
+          @click="emit('comments')"
+        >
+          <MusicIcon name="comment" />
+        </UiIconButton>
         <UiIconButton
           v-if="musicTheme"
           class="stage-btn"

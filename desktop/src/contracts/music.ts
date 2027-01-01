@@ -1,3 +1,18 @@
+import type {
+  MusicHistoryView,
+  MusicSourceHistory,
+  MusicCommentMutation,
+  MusicCommentPage,
+  MusicCommentQuery,
+} from '@guyantools/plugin-sdk';
+export type {
+  MusicHistoryView,
+  MusicSourceHistory,
+  MusicComment,
+  MusicCommentMutation,
+  MusicCommentPage,
+  MusicCommentQuery,
+} from '@guyantools/plugin-sdk';
 import type { PlaybackState } from './plugin_media';
 import type {
   MusicAudioDevice,
@@ -133,6 +148,14 @@ export type MusicSourceCapability =
   | 'library'
   | 'catalog'
   | 'recommendations'
+  | 'recommendations.daily'
+  | 'recommendations.daily-playlists'
+  | 'recommendations.heart'
+  | `history.${MusicHistoryView}`
+  | 'comments'
+  | 'comments.replies'
+  | 'comments.write'
+  | 'comments.like'
   | 'mutations'
   | 'reports'
   | 'covers';
@@ -155,10 +178,19 @@ export interface MusicSourceAuthState {
 }
 
 export type MusicSourceCollectionKind =
-  'playlist' | 'favorites' | 'album' | 'recent' | 'cloud' | 'daily';
+  'playlist' | 'favorites' | 'album' | 'recent' | 'cloud' | 'daily' | 'heart';
 
 export type MusicSourceSection =
-  'playlists' | 'recommend' | 'explore' | 'albums' | 'favorites' | 'recent' | 'cloud';
+  | 'playlists'
+  | 'recommend'
+  | 'explore'
+  | 'albums'
+  | 'favorites'
+  | 'recent'
+  | 'cloud'
+  | 'daily'
+  | 'daily-playlists'
+  | 'heart';
 
 export type MusicSourceMutation =
   { action: 'addToPlaylist'; playlistId: string } | { action: 'setFavorite'; liked: boolean };
@@ -177,12 +209,15 @@ export interface MusicSourceCollection {
   creator?: string;
   tags?: string[];
   items?: MusicSourceSong[];
+  /** Next raw offset for an embedded first page, null if complete. Omit for a preview only. */
+  itemsNextOffset?: number | null;
 }
 
 export interface MusicSourceCollectionDetail {
   collection: MusicSourceCollection;
   items: MusicSourceSong[];
   hasMore?: boolean;
+  nextOffset?: number;
   total?: number;
 }
 
@@ -194,6 +229,7 @@ export interface MusicRemoteCollectionDetail {
   collection: MusicRemoteCollection;
   items: MusicSong[];
   hasMore?: boolean;
+  nextOffset?: number;
   total?: number;
 }
 
@@ -214,6 +250,9 @@ export interface MusicSourceDefinition {
   ) => Promise<MusicAudioDescriptor | null>;
   getLyrics?: (song: MusicSourceSong) => Promise<MusicLyrics | null>;
   reportPlayback?: (report: MusicPlaybackReport) => Promise<void>;
+  getHistory?: (view: MusicHistoryView) => Promise<MusicSourceHistory>;
+  listComments?: (song: MusicSourceSong, query: MusicCommentQuery) => Promise<MusicCommentPage>;
+  mutateComment?: (song: MusicSourceSong, change: MusicCommentMutation) => Promise<void>;
   getFavoriteState?: (sourceSongId: string) => Promise<boolean>;
   mutateCollection?: (song: MusicSourceSong, change: MusicSourceMutation) => Promise<void>;
   getAvailability?: (song: MusicSourceSong) => MusicAvailabilityRecord;
@@ -244,7 +283,15 @@ export interface MusicSourceAvailabilityChanged {
 
 export type MusicLoopMode = 'off' | 'one' | 'all' | 'shuffle';
 
+export type MusicHistory = MusicSourceHistory<MusicSong, MusicRemoteCollection>;
+
+export interface MusicHeartQueue {
+  sourceId: string;
+  collectionId: string;
+}
+
 export interface MusicQueueSnapshot {
+  heart?: MusicHeartQueue;
   items: MusicSong[];
   currentIndex: number;
   version: number;
@@ -265,7 +312,7 @@ export interface MusicAnalysisFrame {
 }
 
 export type MusicQueueRequest =
-  | { action: 'replace'; items: MusicSong[]; index: number }
+  | { action: 'replace'; items: MusicSong[]; index: number; heart?: MusicHeartQueue }
   | { action: 'enqueue'; song: MusicSong; placement?: 'next' | 'last' }
   | { action: 'play' | 'remove'; index: number }
   | { action: 'loop'; mode: MusicLoopMode }
@@ -334,6 +381,9 @@ export interface MusicHostApi {
     section: MusicSourceSection,
     page?: MusicPageRequest
   ) => Promise<MusicPage<MusicRemoteCollection>>;
+  getSourceHistory: (sourceId: string, view: MusicHistoryView) => Promise<MusicHistory>;
+  listComments: (song: MusicSong, query: MusicCommentQuery) => Promise<MusicCommentPage>;
+  mutateComment: (song: MusicSong, change: MusicCommentMutation) => Promise<void>;
   getSourceFavorite: (sourceId: string, sourceSongId: string) => Promise<boolean>;
   mutateSourceCollection: (song: MusicSong, change: MusicSourceMutation) => Promise<void>;
   getSourceCollectionDetail: (

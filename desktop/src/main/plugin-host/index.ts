@@ -2586,7 +2586,10 @@ export class PluginHost {
       properties: ['openFile', 'multiSelections'],
       filters: [{ name: '音频文件', extensions: this.music.fileTypes }],
     });
-    return selection.canceled ? [] : this.music.importFiles(selection.filePaths);
+    if (selection.canceled) return [];
+    const songs = this.music.importFiles(selection.filePaths);
+    await this.music.saveLibrary();
+    return songs;
   }
 
   playMusicSong(song: MusicSong, quality?: import('@/contracts/music').MusicAudioQuality) {
@@ -2738,6 +2741,7 @@ export class PluginHost {
   async logoutMusicSource(sourceId: string): Promise<void> {
     const source = this.musicSources.registry.get(sourceId);
     if (!source?.logout) throw new Error('MUSIC_SOURCE_AUTH_UNSUPPORTED');
+    this.music.endHeart(sourceId);
     await source.logout();
   }
 

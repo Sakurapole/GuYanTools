@@ -10,6 +10,88 @@ const descriptor: MusicSourceDescriptor = {
 };
 
 describe('MusicSourceRuntime', () => {
+  it('dispatches comment reads and writes to their owner and rejects incomplete declarations', async () => {
+    const send = vi.fn();
+    const runtime = new MusicSourceRuntime(() => ({ pluginId: 'source' }), send);
+    expect(() => runtime.register(4, { ...descriptor, capabilities: ['comments.like'] })).toThrow(
+      'MUSIC_SOURCE_COMMENTS_MISSING'
+    );
+    runtime.register(4, {
+      ...descriptor,
+      capabilities: ['comments', 'comments.write', 'comments.like'],
+    });
+    const source = runtime.registry.get(descriptor.id)!;
+    const song: MusicSourceSong = {
+      sourceId: descriptor.id,
+      sourceSongId: '4',
+      title: 'Song',
+      artists: [],
+      availability: 'unknown',
+    };
+    const query = { sort: 'latest', limit: 20, offset: 0 } as const;
+    const read = source.listComments!(song, query);
+    const first = send.mock.calls[0][2];
+    expect(first).toMatchObject({ operation: 'listComments', args: [song, query] });
+    expect(runtime.resolve(5, first.requestId, { ok: true, result: {} })).toBe(false);
+    runtime.resolve(4, first.requestId, { ok: true, result: { items: [], hasMore: false } });
+    await expect(read).resolves.toEqual({ items: [], hasMore: false });
+    const mutation = { action: 'publish', content: '内容' } as const;
+    const write = source.mutateComment!(song, mutation);
+    expect(send.mock.calls[1][2]).toMatchObject({
+      operation: 'mutateComment',
+      args: [song, mutation],
+    });
+    runtime.clearRuntime(4);
+    await expect(write).rejects.toThrow('MUSIC_SOURCE_RUNTIME_CLOSED');
+  });
+
+  it('routes personalized sections and heart batches through the collection transport', async () => {
+    const send = vi.fn();
+    const runtime = new MusicSourceRuntime(() => ({ pluginId: 'demo' }), send);
+    expect(() =>
+      runtime.register(2, { ...descriptor, capabilities: ['recommendations.heart'] })
+    ).toThrow('MUSIC_SOURCE_RECOMMENDATIONS_MISSING');
+    runtime.register(2, {
+      ...descriptor,
+      capabilities: [
+        'recommendations',
+        'recommendations.daily',
+        'recommendations.daily-playlists',
+        'recommendations.heart',
+      ],
+    });
+    const source = runtime.registry.get(descriptor.id)!;
+    const page = { limit: 10, offset: 0 };
+    const daily = source.listCollections!('daily-playlists', page);
+    const mix = source.getCollectionDetail!('my-heart', 'heart', page);
+    expect(send.mock.calls[0][2]).toMatchObject({
+      operation: 'listCollections',
+      args: ['daily-playlists', page],
+    });
+    expect(send.mock.calls[1][2]).toMatchObject({
+      operation: 'getCollectionDetail',
+      args: ['my-heart', 'heart', page],
+    });
+    runtime.resolve(2, send.mock.calls[0][2].requestId, {
+      ok: true,
+      result: { items: [], hasMore: false },
+    });
+    runtime.resolve(2, send.mock.calls[1][2].requestId, { ok: true, result: null });
+    await expect(daily).resolves.toEqual({ items: [], hasMore: false });
+    await expect(mix).resolves.toBeNull();
+  });
+
+  it('forwards only declared history operations to the source worker', async () => {
+    const send = vi.fn();
+    const runtime = new MusicSourceRuntime(() => ({ pluginId: 'example' }), send);
+    runtime.register(5, { ...descriptor, capabilities: ['history.day', 'history.song'] });
+    const request = runtime.registry.get(descriptor.id)!.getHistory!('day');
+    const call = send.mock.calls[0][2];
+    expect(call).toMatchObject({ operation: 'getHistory', args: ['day'] });
+    runtime.resolve(5, call.requestId, { ok: true, result: { rows: [], listenSeconds: 60 } });
+    await expect(request).resolves.toEqual({ rows: [], listenSeconds: 60 });
+  });
+
   it('registers a source and routes host calls to its runtime', async () => {
     const send = vi.fn();
     const runtime = new MusicSourceRuntime(

@@ -53,11 +53,19 @@ export type MusicSourceCapability =
   | 'search'
   | 'songs'
   | 'playback.audio'
+  | 'comments'
+  | 'comments.replies'
+  | 'comments.write'
+  | 'comments.like'
   | 'lyrics'
   | 'auth'
   | 'library'
   | 'catalog'
   | 'recommendations'
+  | 'recommendations.daily'
+  | 'recommendations.daily-playlists'
+  | 'recommendations.heart'
+  | `history.${MusicHistoryView}`
   | 'mutations'
   | 'reports'
   | 'covers';
@@ -75,6 +83,11 @@ export interface MusicSourceDefinition {
     quality: MusicAudioQuality
   ) => Promise<MusicAudioDescriptor | null>;
   getLyrics?: (song: MusicSong) => Promise<MusicLyricsResult | null>;
+  getHistory?: (view: MusicHistoryView) => Promise<MusicSourceHistory>;
+  listComments?: (song: MusicSourceSong, query: MusicCommentQuery) => Promise<MusicCommentPage>;
+  mutateComment?: (song: MusicSourceSong, change: MusicCommentMutation) => Promise<void>;
+  listCollections?: (section: MusicSourceSection, page?: MusicPageRequest) => Promise<MusicPage<MusicSourceCollection>>;
+  getCollectionDetail?: (collectionId: string, kind: MusicSourceCollectionKind, page?: MusicPageRequest) => Promise<MusicSourceCollectionDetail | null>;
   getFavoriteState?: (sourceSongId: string) => Promise<boolean>;
   mutateCollection?: (song: MusicSourceSong, change: MusicSourceMutation) => Promise<void>;
   getAccountState?: () => Promise<MusicAccountState>;
@@ -101,6 +114,21 @@ await api.music.sources.register({
 ```
 
 `register` 返回 disposer。插件停止、运行时失效或窗口关闭时必须调用 disposer。宿主也会在 runtime abort 时兜底撤销。
+
+## 云盘和个性推荐栏目
+
+音源可独立声明下列推荐子能力。每项都依赖 `recommendations` 以及 `listCollections`、`getCollectionDetail` 两个方法。通用推荐页仍走 `recommend`，不默认开启个人推荐入口。
+
+| 能力 | `listCollections` 的 section | 详情 kind | 预期结果 |
+| --- | --- | --- | --- |
+| `library` | `cloud` | `cloud` | 账号音乐云盘 |
+| `recommendations.daily` | `daily` | `daily` | 当日歌曲列表 |
+| `recommendations.daily-playlists` | `daily-playlists` | `playlist` | 可逐个打开的推荐歌单 |
+| `recommendations.heart` | `heart` | `heart` | 根据喜欢歌曲生成一批推荐。宿主在队尾预取或用户换批时重新请求详情，使用 offset 0 |
+
+云盘详情的 `nextOffset` 表示下一页的原始偏移量。过滤无效行后，偏移量仍按原始行数递增。栏目可直接返回第一页 `items` 并设置 `itemsNextOffset`，数值表示下次请求起点，`null` 表示已读完。省略该字段时仅将 `items` 当作预览，详情从零开始。
+
+未登录或凭据失效返回 `auth-required`。心动模式缺少可用的喜欢歌曲时返回 `MUSIC_HEART_NO_FAVORITES`。账号凭据、原始文件路径和平台内部会话信息不随条目返回。
 
 ## 歌单和喜欢写入
 
@@ -263,6 +291,8 @@ export interface MusicLoginResult {
 }
 ```
 
+桌面端当前通过 `login('qr')` 生成二维码，通过 `login('qr:poll:' + sessionId)` 查询扫码结果。返回的 `MusicSourceAuthState` 在等待扫码或确认时使用 `checking`。同一会话的后续轮询可以省略 `qrImage`、`qrUrl`、`expiresAt` 和 `pollAfterMs`，宿主沿用之前的展示信息。更换音源、开始新会话、登录完成或过期时不沿用旧二维码。关闭弹窗后停止轮询，迟到的响应不会重新打开弹窗。二维码和会话编号只保留在内存中。
+
 凭据要求如下。
 
 - 只能写入插件自己的 secrets 空间
@@ -271,6 +301,32 @@ export interface MusicLoginResult {
 - 登录窗口只能由宿主受控窗口打开
 - 插件停用时释放内存中的凭据引用
 - 用户退出时清除持久化凭据
+
+## 听歌足迹与最近播放
+
+音源逐项注册 `history.<view>`，并实现 `getHistory(view)`。主窗口的 `getSourceHistory(sourceId, view)` 只允许读取已声明的视图。
+
+- 足迹视图包括 `day`、`week`、`month`、`year` 和 `total`。
+- 最近播放视图包括 `song`、`playlist`、`album`、`video`、`voice`、`dj`、`radio` 和 `mv`。
+- `MusicSourceHistory.rows` 按平台顺序返回。每行可包含 `song`、`collection`，或仅展示的标题、说明和 HTTPS 封面。时间 `playedAt` 使用毫秒时间戳，`playCount` 是该记录的播放次数。
+- 报告可包含 `listenSeconds`、`durationText`、`listenCount`、`listenDays` 和 `highlights`。部分读取失败时可设置 `partial`。无记录返回空数组，不能用排行填充最近播放。凭据失效返回 `auth-required`。
+
+## 歌曲评论
+
+歌曲的 `sourceId` 决定评论归属，本地歌单中的在线歌曲仍使用原平台。主窗口通过 `music:sources:comments` 和 `music:sources:comment-mutation` 调用宿主，主进程校验顶层窗口、歌曲引用、能力、分页及写入参数，移除宿主 `ref` 后交给对应的音源 Worker。
+
+| 音源能力 | 接口与行为 |
+| --- | --- |
+| `comments` | `listComments(song, query)` 按 `hot` 或 `latest` 分页返回评论，时间使用毫秒时间戳，评论标识按字符串处理。 |
+| `comments.replies` | 同一查询附带 `parentId` 时读取楼中楼。 |
+| `comments.write` | `mutateComment(song, change)` 接收 `publish`，附带 `replyToId` 表示回复。 |
+| `comments.like` | 同一写入接口接收 `setLike`、`commentId` 和目标 `liked` 状态。 |
+
+后三项依赖 `comments`。首次读取传入 `offset: 0` 和 1 至 50 的 `limit`。当 `hasMore` 为真时，下一次请求将返回的 `nextOffset` 和可选的 `nextCursor` 分别作为 `offset` 和 `cursor` 传入。游标为不透明字符串，切换歌曲、排序或楼中楼时从第一页开始。
+
+每条评论必须提供字符串 `id`、`author` 和 `content`。可选字段包括 HTTPS 头像 `avatarUrl`、毫秒时间戳 `createdAt`、`likeCount`、`liked`、`replyCount` 和包含 `author` 与 `content` 的 `replyTo`。正文作为纯文本显示，凭据由插件管理，不随评论返回。
+
+发布和回复使用 `content`，长度限制为 500 个字符，不能全为空白。写入需要用户明确点击，等待平台确认，不自动重试。需要重新登录时返回 `auth-required`，无法确认写入时返回 `MUSIC_SOURCE_WRITE_FAILED`。
 
 ## 宿主调用和超时
 

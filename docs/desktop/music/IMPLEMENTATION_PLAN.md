@@ -22,7 +22,7 @@
 - Spectrum Ring Canvas2D 视觉器已落地，当前作为第二个可注册的宿主视觉器，后续可接入页面切换器。
 - `/music` 页面已经通过 source runtime 拉取普通/YRC 基础歌词，并把歌词时间和音频分析交给 Aurora 视觉上下文。
 
-当前实现已通过 `MusicSession` 将音源、会话曲库、共享播放控制器与队列接入主窗口和首页卡片。页面支持本地导入、分页搜索、队列编辑、自然切歌、歌词舞台和四种 Canvas2D 效果。网易云独立 API 进程的配置见[音源使用说明](../../../examples/music-source-netease/README.md)。独立音乐窗口、跨重启曲库、扫码登录和长期性能测量仍待后续迭代。
+当前实现已通过 `MusicSession` 将音源、本地曲库、共享播放控制器与队列接入主窗口和首页卡片。曲库、歌单、本地喜欢、最近播放和播放进度均可跨重启恢复。页面支持本地导入、分页搜索、队列编辑、自然切歌、歌词舞台和四种 Canvas2D 效果。网易云独立 API 进程的配置见[音源使用说明](../../../examples/music-source-netease/README.md)。独立音乐窗口、扫码登录和长期性能测量仍待后续迭代。
 
 ## 阶段总览
 
@@ -82,7 +82,7 @@ desktop/src/main/music/testing_source.ts
 2. 将 `PlaybackService` 包装为音乐播放控制器。
 3. 支持本地测试 source，使用现有 `asset:dist/assets` 播放源。
 4. 实现队列版本、随机、单曲循环和自然结束。
-5. 添加宿主持久化偏好，键名使用 `music.player.v1`。
+5. 使用 `MusicSessionStore` 分开保存曲库、歌单、最近播放、队列和播放进度，音频配置沿用应用设置。
 6. 增加媒体租约过期重试一次的逻辑。
 
 ### 测试

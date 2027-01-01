@@ -248,6 +248,7 @@ function syncBackdrop(url: string | undefined) {
 watch(() => song.value?.coverUrl, syncBackdrop, { immediate: true });
 
 function syncSnapshot() {
+  const songChanged = song.value?.ref !== props.context.song?.ref;
   const previousCount = lines.value.length;
   song.value = props.context.song;
   lines.value = props.context.lines;
@@ -256,8 +257,14 @@ function syncSnapshot() {
   hostTheme.value = props.context.getTheme?.() ?? null;
   currentTime.value = props.context.lyricTime.get();
   activeIndex.value = resolveEffectiveLineIndex();
-  if (previousCount === 0 && lines.value.length > 0 && activeIndex.value >= 0) {
-    displayAnchor.value = activeIndex.value;
+  if (songChanged) {
+    clearTimeout(wheelResetTimer);
+    browseOffset.value = 0;
+    isBrowsing.value = false;
+    hoveredIndex.value = null;
+  }
+  if (songChanged || (previousCount === 0 && lines.value.length > 0)) {
+    displayAnchor.value = targetAnchor.value;
     anchorVelocity = 0;
   }
   if (props.context.staticMode) {
@@ -381,11 +388,8 @@ onMounted(() => {
     ensureLoop();
   });
 
-  if (props.context.staticMode) {
-    displayAnchor.value = targetAnchor.value;
-  } else {
-    ensureLoop();
-  }
+  // A shared lyrics lookup can settle between setup and subscribing.
+  syncSnapshot();
 });
 
 onBeforeUnmount(() => {

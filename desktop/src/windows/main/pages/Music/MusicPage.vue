@@ -12,6 +12,7 @@ import {
   watch,
 } from 'vue';
 import { useRouter } from 'vue-router';
+import { useLocalStorage } from '@vueuse/core';
 import type {
   MusicPlaylist,
   MusicRemoteCollection,
@@ -28,10 +29,12 @@ import MusicLibraryHome, { type BentoCardData, type PillarMode } from './MusicLi
 import MusicPlaylistDialog from './MusicPlaylistDialog.vue';
 import MusicArtwork from './MusicArtwork.vue';
 import { useMusicCollections, importPlaylistText } from './useMusicCollections';
-import { useRemoteMusicSource } from './useRemoteMusicSource';
+import { type RemoteQuickSection, useRemoteMusicSource } from './useRemoteMusicSource';
 import { peekFavoritesCache, readFavoritesCache } from './remoteFavoritesCache';
 import MusicIcon from './MusicIcon.vue';
 import MusicStage from './MusicStage.vue';
+import MusicCommentsDialog from './MusicCommentsDialog.vue';
+import MusicHistoryDialog from './MusicHistoryDialog.vue';
 import MusicControls from './MusicControls.vue';
 import MusicAudioEffectsDialog from './MusicAudioEffectsDialog.vue';
 import MusicThemePopover from './MusicThemePopover.vue';
@@ -62,10 +65,15 @@ const {
 const api = window.musicApi;
 const sources = shallowRef<readonly MusicSourceInfo[]>([]);
 const selected = ref('');
-const activeCanvasSource = ref('guyan');
+const savedSource = useLocalStorage('music.library.source.v1', 'guyan');
+const savedSearchSource = useLocalStorage('music.library.searchSource.v1', '');
+const activeCanvasSource = ref(savedSource.value === 'local' ? 'local' : 'guyan');
 const pillarMode = ref<PillarMode>('library');
-const remoteSection = ref<MusicSourceSection>('playlists');
-const finiteWall = ref(false);
+const librarySection = useLocalStorage('music.library.section.v1', 'playlists');
+const remoteSection = ref<MusicSourceSection>(
+  librarySection.value === 'recommend' ? 'recommend' : 'playlists'
+);
+const finiteWall = useLocalStorage('music.library.finiteWall.v1', false);
 
 const authState = shallowRef<MusicSourceAuthState>();
 const authOpen = ref(false);
@@ -92,17 +100,25 @@ const remoteStore = useRemoteMusicSource();
 const importFile = ref<HTMLInputElement>();
 
 const homeRef = ref<InstanceType<typeof MusicLibraryHome>>();
-let homeCoords = { x: 0, y: 0 };
+const savedPosition = useLocalStorage(
+  'music.library.position.v1',
+  { x: 0, y: 0 },
+  { shallow: true }
+);
+let homeCoords =
+  Number.isFinite(savedPosition.value?.x) && Number.isFinite(savedPosition.value?.y)
+    ? savedPosition.value
+    : { x: 0, y: 0 };
 const selectedCardId = ref('');
 const selectedRenderKey = ref('');
 const playlistFilter = ref('');
-const playlistSortReverse = ref(false);
 
 const activeDetailCard = shallowRef<{
   list: MusicPlaylist;
   editable: boolean;
   isRemote: boolean;
-  quickSection?: 'favorites' | 'recent' | 'cloud';
+  quickSection?: RemoteQuickSection;
+  remoteCollection?: MusicRemoteCollection;
 } | null>(null);
 
 interface PlayToast {
@@ -115,7 +131,7 @@ const playToast = shallowRef<PlayToast | null>(null);
 
 const library = shallowRef<MusicSong[]>([]);
 const searchQuery = ref('');
-const searchSourceId = ref('');
+const searchSourceId = ref(savedSearchSource.value === 'local' ? 'local' : '');
 const searchResults = shallowRef<MusicSong[]>([]);
 const searchLoading = ref(false);
 const searchError = ref('');
@@ -159,6 +175,7 @@ provide(MUSIC_PLAYBACK_KEY, {
 });
 let sourcesVersion = 0;
 let favoritesOpenSeq = 0;
+let pendingQuick: { sourceId: string; section: RemoteQuickSection } | undefined;
 let removeSources: (() => void) | undefined;
 
 function showToast(payload: PlayToast) {
@@ -179,6 +196,40 @@ function writableSource(track: MusicSong) {
     (source) => source.id === track.sourceId && source.capabilities.includes('mutations')
   );
 }
+const historyMode = ref<'listening' | 'recent'>();
+const historySource = computed(() =>
+  sources.value.find((source) => source.id === activeCanvasSource.value)
+);
+watch(historySource, (source) => {
+  if (!source) historyMode.value = undefined;
+});
+
+function openHistoryCollection(collection: MusicRemoteCollection) {
+  if (collection.sourceId !== activeCanvasSource.value) return;
+  historyMode.value = undefined;
+  playlistFilter.value = '';
+  selectedRenderKey.value = '';
+  selectedCardId.value = '';
+  void openRemoteCollection(collection);
+}
+
+function playHistory(items: MusicSong[], index: number) {
+  historyMode.value = undefined;
+  void playList(items, index);
+}
+
+// Keep the discussion bound to the song the user opened, even if the queue advances.
+const commentSong = shallowRef<MusicSong | null>(null);
+function commentSourceFor(track: MusicSong | null) {
+  return sources.value.find(
+    (source) => source.id === track?.sourceId && source.capabilities.includes('comments')
+  );
+}
+const commentSource = computed(() => commentSourceFor(commentSong.value));
+watch(commentSource, (source) => {
+  if (!source) commentSong.value = null;
+});
+
 const dialogSource = computed(() =>
   dialog.value && 'song' in dialog.value ? writableSource(dialog.value.song) : undefined
 );
@@ -268,6 +319,13 @@ const resolvedPlaylistMeta = computed(() => {
   }
   return activeDetailCard.value;
 });
+
+const playlistSortReverse = useLocalStorage(
+  () =>
+    `music.library.reverse.v1.${activeCanvasSource.value}.${resolvedPlaylistMeta.value?.list.id ?? ''}`,
+  false,
+  { writeDefaults: false, flush: 'sync' }
+);
 
 function pickLatestCover(items: readonly MusicSong[]): string | undefined {
   for (let index = items.length - 1; index >= 0; index -= 1) {
@@ -373,6 +431,11 @@ const activePlaylistState = computed<ActivePlaylistState | null>(() => {
     list: meta.list,
     editable: meta.editable,
     isRemote: meta.isRemote,
+    quickSection: activeDetailCard.value?.quickSection,
+    openListByDefault:
+      meta.isRemote &&
+      (remoteSection.value === 'daily-playlists' ||
+        ['cloud', 'daily', 'heart'].includes(activeDetailCard.value?.quickSection ?? '')),
     loading: meta.isRemote && remoteStore.detailLoading.value,
     syncing: meta.isRemote && remoteStore.detailSyncing.value,
     error: meta.isRemote ? remoteStore.detailError.value : '',
@@ -390,26 +453,41 @@ watch(
   }
 );
 
+function selectCanvasSource(id: string) {
+  savedSource.value = id === 'remote-placeholder' ? 'guyan' : id;
+  activeCanvasSource.value = id;
+  if (sources.value.find((source) => source.id === id)?.capabilities.includes('search')) {
+    selectSearchSource(id);
+  }
+}
+
+function selectSearchSource(id: string) {
+  savedSearchSource.value = id;
+  searchSourceId.value = id;
+}
+
 watch(activeCanvasSource, (next) => {
+  historyMode.value = undefined;
   favoritesOpenSeq++;
+  pendingQuick = undefined;
+  if (activeDetailCard.value?.isRemote) backFromPlaylist();
+  if (remoteSection.value === 'daily-playlists') remoteSection.value = 'playlists';
   if (next === 'guyan') {
-    if (!['playlists', 'recommend'].includes(remoteSection.value)) {
-      remoteSection.value = 'playlists';
-    }
+    remoteSection.value = librarySection.value === 'recommend' ? 'recommend' : 'playlists';
     return;
   }
   if (next === 'local') return;
   const source = sources.value.find((entry) => entry.id === next);
   if (source) {
     selected.value = next;
-    if (source.capabilities.includes('search')) searchSourceId.value = next;
     void remoteStore.loadSection(next, remoteSection.value);
   }
 });
 
 watch(remoteSection, (section) => {
+  if (activeCanvasSource.value === 'guyan') librarySection.value = section;
   if (isRemoteTabActive.value) {
-    void remoteStore.loadSection(activeCanvasSource.value, section);
+    void remoteStore.loadSection(activeCanvasSource.value, section, section === 'daily-playlists');
   }
 });
 
@@ -441,7 +519,6 @@ function openCardFromHome(payload: { card: BentoCardData; renderKey: string }) {
   selectedCardId.value = payload.card.id;
   selectedRenderKey.value = payload.renderKey;
   playlistFilter.value = '';
-  playlistSortReverse.value = false;
   error.value = collectionError.value = '';
   expanded.value = false;
 
@@ -451,40 +528,14 @@ function openCardFromHome(payload: { card: BentoCardData; renderKey: string }) {
       void openRemoteFavorites(card.sourceId, card.remoteCollection);
       return;
     }
-    favoritesOpenSeq++;
-    const col = card.remoteCollection;
-    activeDetailCard.value = {
-      list: {
-        id: `remote:${col.id}`,
-        name: col.title,
-        description: col.description || col.subtitle || '',
-        tags: col.tags ?? [],
-        items: col.items ?? [],
-      },
-      editable: false,
-      isRemote: true,
-    };
-    view.value = 'detail-remote';
-    pillarMode.value = 'playlist';
-    void remoteStore.loadDetail(card.sourceId, col.id, card.remoteKind).then((detail) => {
-      if (
-        !detail ||
-        activeCanvasSource.value !== col.sourceId ||
-        activeDetailCard.value?.list.id !== `remote:${col.id}`
-      )
-        return;
-      activeDetailCard.value = {
-        list: {
-          id: `remote:${detail.collection.id}`,
-          name: detail.collection.title,
-          description: detail.collection.description || detail.collection.subtitle || '',
-          tags: detail.collection.tags ?? [],
-          items: detail.items,
-        },
-        editable: false,
-        isRemote: true,
-      };
-    });
+    if (
+      card.remoteKind === 'daily' &&
+      selectedSource.value?.capabilities.includes('recommendations.daily')
+    ) {
+      void openRemoteQuickCollection('daily');
+      return;
+    }
+    void openRemoteCollection(card.remoteCollection);
     return;
   }
 
@@ -539,8 +590,31 @@ function openCardFromHome(payload: { card: BentoCardData; renderKey: string }) {
   pillarMode.value = 'playlist';
 }
 
+async function openRemoteCollection(col: MusicRemoteCollection) {
+  const seq = ++favoritesOpenSeq;
+  const detailCard = (collection: MusicRemoteCollection, items: MusicSong[]) => ({
+    list: {
+      id: `remote:${collection.id}`,
+      name: collection.title,
+      description: collection.description || collection.subtitle || '',
+      tags: collection.tags ?? [],
+      items,
+    },
+    editable: false,
+    isRemote: true,
+    remoteCollection: collection,
+  });
+  activeDetailCard.value = detailCard(col, col.items ?? []);
+  view.value = 'detail-remote';
+  pillarMode.value = 'playlist';
+  const detail = await remoteStore.loadDetail(col.sourceId, col.id, col.kind);
+  if (detail && seq === favoritesOpenSeq && activeCanvasSource.value === col.sourceId)
+    activeDetailCard.value = detailCard(detail.collection, detail.items);
+}
+
 function onCanvasMove(coords: { x: number; y: number }) {
   homeCoords = coords;
+  if (pillarMode.value === 'library') savedPosition.value = coords;
 }
 
 async function openRemoteFavorites(
@@ -558,7 +632,6 @@ async function openRemoteFavorites(
 
   if (!force || activeDetailCard.value?.quickSection !== 'favorites') {
     playlistFilter.value = '';
-    playlistSortReverse.value = false;
   }
 
   if (cached) {
@@ -670,13 +743,14 @@ async function openRemoteFavorites(
   });
 }
 
-async function openRemoteQuickCollection(section: 'favorites' | 'recent' | 'cloud', force = false) {
+async function openRemoteQuickCollection(section: RemoteQuickSection, force = false) {
   const sourceId = activeCanvasSource.value;
   if (!isRemoteTabActive.value) return;
   if (
     selectedSource.value?.capabilities.includes('auth') &&
     authState.value?.status !== 'signed-in'
   ) {
+    pendingQuick = { sourceId, section };
     openAuthDialog();
     return;
   }
@@ -686,12 +760,16 @@ async function openRemoteQuickCollection(section: 'favorites' | 'recent' | 'clou
     return;
   }
 
-  favoritesOpenSeq++;
+  const seq = ++favoritesOpenSeq;
+  const current = () => seq === favoritesOpenSeq && activeCanvasSource.value === sourceId;
+  const queueVersion = queue.value.version;
+  remoteStore.cancelDetail();
   playlistFilter.value = '';
-  playlistSortReverse.value = false;
   const labelMap = {
     recent: '最近播放',
     cloud: '音乐云盘',
+    daily: '日推歌曲',
+    heart: '心动模式',
   };
   const tempId = `remote-quick:${section}`;
   // Mark loading before switching views so the wall renders placeholders instead of an empty flash.
@@ -713,8 +791,12 @@ async function openRemoteQuickCollection(section: 'favorites' | 'recent' | 'clou
   view.value = 'detail-remote';
   pillarMode.value = 'playlist';
 
-  const collections = await remoteStore.loadSection(sourceId, section, force);
-  if (activeCanvasSource.value !== sourceId || activeDetailCard.value?.list.id !== tempId) return;
+  const collections = await remoteStore.loadSection(
+    sourceId,
+    section,
+    force || section === 'cloud'
+  );
+  if (!current()) return;
   const collection = collections.find(
     (item) => item.sourceId === sourceId && item.kind === section
   );
@@ -722,33 +804,41 @@ async function openRemoteQuickCollection(section: 'favorites' | 'recent' | 'clou
     const state = remoteStore.getSection(sourceId, section);
     remoteStore.detailLoading.value = false;
     remoteStore.detailNeedsAuth.value = state.needsAuth;
-    remoteStore.detailError.value = state.error;
+    remoteStore.detailError.value = state.error || '当前音源未返回此列表。';
     return;
   }
-  const detail = await remoteStore.loadDetail(sourceId, collection.id, section);
-  if (
-    !detail ||
-    activeCanvasSource.value !== sourceId ||
-    activeDetailCard.value?.list.id !== tempId
-  )
-    return;
-  activeDetailCard.value = {
-    list: {
-      id: `remote:${detail.collection.id}`,
-      name: detail.collection.title || labelMap[section],
-      description: detail.collection.description || detail.collection.subtitle || '',
-      tags: detail.collection.tags ?? [],
-      items: detail.items,
-    },
-    editable: false,
-    isRemote: true,
-    quickSection: section,
+  const showTracks = (meta: MusicRemoteCollection, items: MusicSong[]) => {
+    if (!current()) return;
+    activeDetailCard.value = {
+      list: {
+        id: `remote:${meta.id}`,
+        name: meta.title || labelMap[section],
+        description: meta.description || meta.subtitle || '',
+        tags: meta.tags ?? [],
+        items,
+      },
+      editable: false,
+      isRemote: true,
+      quickSection: section,
+    };
   };
+  const detail = await remoteStore.loadDetail(
+    sourceId,
+    collection.id,
+    section,
+    showTracks,
+    section === 'cloud' ? collection : undefined
+  );
+  if (!current() || !detail) return;
+  showTracks(detail.collection, detail.items);
+  if (section === 'heart' && queueVersion === queue.value.version) {
+    const start = detail.items.findIndex((item) => item.availability !== 'unavailable');
+    if (start >= 0) void playList(detail.items, start);
+  }
 }
 
 function openLocalQuickCollection(kind: 'favorites' | 'recent') {
   playlistFilter.value = '';
-  playlistSortReverse.value = false;
   if (kind === 'favorites') {
     activeDetailCard.value = null;
     view.value = 'favorites';
@@ -869,6 +959,17 @@ async function reloadSources() {
     if (version !== sourcesVersion) return;
     sources.value = available.filter((entry) => entry.id !== 'local' && entry.id !== 'guyan');
     const searchSources = sources.value.filter((entry) => entry.capabilities.includes('search'));
+    // A source can register after the music page mounts. Keep the user's
+    // choice separate from any temporary fallback while it is unavailable.
+    if (sources.value.some((source) => source.id === savedSource.value)) {
+      activeCanvasSource.value = savedSource.value;
+    }
+    if (
+      savedSearchSource.value === 'local' ||
+      searchSources.some((source) => source.id === savedSearchSource.value)
+    ) {
+      searchSourceId.value = savedSearchSource.value;
+    }
     if (
       searchSourceId.value !== 'local' &&
       !searchSources.some((entry) => entry.id === searchSourceId.value)
@@ -894,11 +995,38 @@ async function reloadSources() {
   }
 }
 
-function scheduleAuthPoll(nextState: MusicSourceAuthState) {
+function scheduleAuthPoll(pending: MusicSourceAuthState) {
   clearTimeout(authTimer);
-  if (nextState.status !== 'checking' || !nextState.sessionId) return;
-  const delay = Math.max(1000, nextState.pollAfterMs ?? 2000);
-  authTimer = setTimeout(() => void pollAuth(), delay);
+  if (!authOpen.value || pending.status !== 'checking' || !pending.sessionId) return;
+  const expiresAt = pending.expiresAt ?? Infinity;
+  const expire = () => {
+    authState.value = { status: 'error', message: '二维码已过期，请重新生成。' };
+  };
+  const remaining = expiresAt - Date.now();
+  if (remaining <= 0) return expire();
+  const delay = Math.max(1000, pending.pollAfterMs ?? 2000);
+  authTimer = setTimeout(
+    () => {
+      if (!authOpen.value || authState.value !== pending) return;
+      if (Date.now() >= expiresAt) return expire();
+      void loginSource(pending);
+    },
+    Math.min(delay, remaining)
+  );
+}
+
+function resumeQuickAfterLogin() {
+  const request = pendingQuick;
+  pendingQuick = undefined;
+  if (
+    !request ||
+    request.sourceId !== activeCanvasSource.value ||
+    selected.value !== request.sourceId
+  )
+    return false;
+  authOpen.value = false;
+  void openRemoteQuickCollection(request.section, true);
+  return true;
 }
 
 async function refreshAuth() {
@@ -909,6 +1037,7 @@ async function refreshAuth() {
     if (version !== authVersion) return;
     const wasSignedIn = authState.value?.status === 'signed-in';
     authState.value = next;
+    if (next.status === 'signed-in' && pendingQuick) resumeQuickAfterLogin();
     if (
       next.status === 'signed-in' &&
       !wasSignedIn &&
@@ -921,15 +1050,34 @@ async function refreshAuth() {
   }
 }
 
-async function loginSource(method = 'qr') {
+async function loginSource(pending?: MusicSourceAuthState) {
   if (!api || !selectedSource.value?.capabilities.includes('auth')) return;
+  clearTimeout(authTimer);
   const version = ++authVersion;
-  authBusy.value = method === 'qr';
+  authBusy.value = !pending;
   authError.value = '';
   try {
+    const method = pending ? 'qr:poll:' + pending.sessionId : 'qr';
     const next = await api.loginSource(selected.value, method);
     if (version !== authVersion) return;
-    authState.value = next;
+    // A poll may carry just the status. Only the same active login can
+    // inherit the original image, link and deadline.
+    if (
+      pending &&
+      next.status === 'checking' &&
+      (!next.sessionId || next.sessionId === pending.sessionId)
+    ) {
+      authState.value = {
+        ...next,
+        sessionId: pending.sessionId,
+        qrImage: next.qrImage ?? pending.qrImage,
+        qrUrl: next.qrUrl ?? pending.qrUrl,
+        expiresAt: next.expiresAt ?? pending.expiresAt,
+        pollAfterMs: next.pollAfterMs ?? pending.pollAfterMs,
+      };
+    } else {
+      authState.value = next;
+    }
     if (next.status === 'signed-in') {
       if (!next.accountId) {
         const account = await api.getSourceAuthState(selected.value);
@@ -954,11 +1102,26 @@ async function loginSource(method = 'qr') {
       });
       authOpen.value = false;
       restoreAccountSource();
+      if (
+        !resumeQuickAfterLogin() &&
+        activeDetailCard.value?.isRemote &&
+        remoteStore.detailNeedsAuth.value
+      )
+        refreshLibrary();
       return;
     }
-    scheduleAuthPoll(next);
+    scheduleAuthPoll(authState.value);
   } catch (cause) {
-    if (version === authVersion) authState.value = { status: 'error', message: musicError(cause) };
+    if (version !== authVersion) return;
+    if (
+      pending?.expiresAt &&
+      /\b(network|MUSIC_SOURCE_TIMEOUT|PLUGIN_SERVICE_TIMEOUT)\b/.test(String(cause))
+    ) {
+      authError.value = '暂时无法确认扫码状态，正在重试。';
+      scheduleAuthPoll(pending);
+    } else {
+      authState.value = { status: 'error', message: musicError(cause) };
+    }
   } finally {
     if (version === authVersion) authBusy.value = false;
   }
@@ -972,15 +1135,12 @@ function openAuthDialog() {
 }
 
 function closeAuthDialog() {
+  pendingQuick = undefined;
   authOpen.value = false;
   restoreAccountSource();
   authVersion++;
   authBusy.value = false;
   clearTimeout(authTimer);
-}
-
-async function pollAuth() {
-  if (authState.value?.sessionId) await loginSource('qr:poll:' + authState.value.sessionId);
 }
 
 async function logoutSource() {
@@ -1067,10 +1227,35 @@ async function importSongs() {
   }
 }
 
+watch(queue, (snapshot) => {
+  const detail = activeDetailCard.value;
+  if (
+    !snapshot.heart ||
+    detail?.quickSection !== 'heart' ||
+    snapshot.heart.sourceId !== activeCanvasSource.value ||
+    detail.list.id !== 'remote:' + snapshot.heart.collectionId ||
+    remoteStore.detailLoading.value
+  )
+    return;
+  if (
+    detail.list.items.length === snapshot.items.length &&
+    detail.list.items.every((item, i) => item.ref === snapshot.items[i].ref)
+  )
+    return;
+  activeDetailCard.value = { ...detail, list: { ...detail.list, items: snapshot.items } };
+});
+
+function heartContext() {
+  const detail = activeDetailCard.value;
+  if (detail?.quickSection !== 'heart' || !detail.list.id.startsWith('remote:')) return {};
+  return { heart: { sourceId: activeCanvasSource.value, collectionId: detail.list.id.slice(7) } };
+}
+
 function playList(items: MusicSong[], index: number) {
   const playable = items.filter((item) => item.availability !== 'unavailable');
   const start = playable.indexOf(items[index]);
-  if (start !== -1) return changeQueue({ action: 'replace', items: playable, index: start });
+  if (start !== -1)
+    return changeQueue({ action: 'replace', items: playable, index: start, ...heartContext() });
 }
 
 function playShuffled(items: MusicSong[]) {
@@ -1079,7 +1264,8 @@ function playShuffled(items: MusicSong[]) {
     const swap = Math.floor(Math.random() * (index + 1));
     [copy[index], copy[swap]] = [copy[swap], copy[index]];
   }
-  if (copy.length) void changeQueue({ action: 'replace', items: copy, index: 0 });
+  if (copy.length)
+    void changeQueue({ action: 'replace', items: copy, index: 0, ...heartContext() });
 }
 
 async function enqueueAll(items: MusicSong[]) {
@@ -1097,7 +1283,7 @@ async function enqueueAll(items: MusicSong[]) {
 function handleKey(event: KeyboardEvent) {
   if (event.defaultPrevented || event.altKey || event.metaKey || event.ctrlKey || event.isComposing)
     return;
-  if (dialog.value || authOpen.value) return;
+  if (dialog.value || authOpen.value || commentSong.value || historyMode.value) return;
   if (event.key === 'Escape') {
     if (queueOpen.value) queueOpen.value = false;
     else if (expanded.value) expanded.value = false;
@@ -1144,6 +1330,10 @@ function activate() {
 }
 
 function deactivate() {
+  if (activeDetailCard.value?.quickSection === 'heart' && remoteStore.detailLoading.value)
+    backFromPlaylist();
+  historyMode.value = undefined;
+  commentSong.value = null;
   dialog.value = undefined;
   queueOpen.value = false;
   lyricFocusOpen.value = false;
@@ -1168,6 +1358,8 @@ function refreshLibrary() {
   void change();
   if (activeDetailCard.value?.quickSection) {
     void openRemoteQuickCollection(activeDetailCard.value.quickSection, true);
+  } else if (activeDetailCard.value?.remoteCollection) {
+    void openRemoteCollection(activeDetailCard.value.remoteCollection);
   } else if (isRemoteTabActive.value) {
     void remoteStore.loadSection(activeCanvasSource.value, remoteSection.value, true);
   }
@@ -1213,6 +1405,8 @@ onBeforeUnmount(() => {
         expanded
         :preview="preview"
         :duration="duration"
+        :can-comment="Boolean(commentSourceFor(song))"
+        @comments="commentSong = song"
         @expand="expanded = false"
         @audio-effects="audioEffectsOpen = true"
         @open-theme-popover="openThemePopover"
@@ -1249,11 +1443,11 @@ onBeforeUnmount(() => {
       :initial-offset-y="homeCoords.y"
       :finite-wall="finiteWall"
       :refreshing="refreshingLibrary"
-      @update:active-source="activeCanvasSource = $event"
+      @update:active-source="selectCanvasSource"
       @update:pillar-mode="switchPillarMode"
       @update:remote-section="remoteSection = $event"
       @update:finite-wall="finiteWall = $event"
-      @update:search-source-id="searchSourceId = $event"
+      @update:search-source-id="selectSearchSource"
       @update:search-query="searchQuery = $event"
       @update:playlist-filter="playlistFilter = $event"
       @toggle-playlist-sort="playlistSortReverse = !playlistSortReverse"
@@ -1261,6 +1455,7 @@ onBeforeUnmount(() => {
       @canvas-move="onCanvasMove"
       @open-card="openCardFromHome"
       @open-remote-quick="openRemoteQuickCollection"
+      @history="historyMode = $event"
       @open-local-quick="openLocalQuickCollection"
       @back-from-playlist="backFromPlaylist"
       @play-card="playList"
@@ -1274,6 +1469,7 @@ onBeforeUnmount(() => {
         resolvedPlaylistMeta?.editable &&
         change({ action: 'remove', id: resolvedPlaylistMeta.list.id, ref: $event.ref })
       "
+      @comments="commentSong = $event"
       @toggle-like="toggleLike"
       @show-queue="queueOpen = true"
       @playlist-play-all="
@@ -1361,13 +1557,17 @@ onBeforeUnmount(() => {
       </template>
       <div class="music-auth music-themed-dialog">
         <img
-          v-if="authState?.qrImage"
+          v-if="authState?.status === 'checking' && authState.qrImage"
           class="music-auth__qr"
           :src="authState.qrImage"
           alt="登录二维码"
         />
         <p v-if="authState?.status === 'checking'">
-          {{ authState.message || `请使用${selectedSource.displayName} App 扫码并确认登录。` }}
+          {{
+            authError ||
+            authState.message ||
+            `请使用${selectedSource.displayName} App 扫码并确认登录。`
+          }}
         </p>
         <p v-else-if="authState?.status === 'signed-in'">
           {{ authState.nickname ? '已登录：' + authState.nickname : '已登录' }}
@@ -1385,7 +1585,11 @@ onBeforeUnmount(() => {
         >
           {{ authState.message }}
         </p>
-        <a v-if="authState?.qrUrl" :href="authState.qrUrl" target="_blank" rel="noreferrer"
+        <a
+          v-if="authState?.status === 'checking' && authState.qrUrl"
+          :href="authState.qrUrl"
+          target="_blank"
+          rel="noreferrer"
           >在浏览器中打开二维码</a
         >
       </div>
@@ -1411,6 +1615,28 @@ onBeforeUnmount(() => {
         </div>
       </template>
     </UiDialog>
+
+    <MusicHistoryDialog
+      v-if="historyMode && historySource"
+      :key="historySource.id + historyMode"
+      :source="historySource"
+      :mode="historyMode"
+      :suspended="authOpen"
+      @login="loginForSong"
+      @play="playHistory"
+      @open="openHistoryCollection"
+      @close="historyMode = undefined"
+    />
+
+    <MusicCommentsDialog
+      v-if="commentSong && commentSource"
+      :key="commentSong.ref"
+      :song="commentSong"
+      :source="commentSource"
+      :suspended="authOpen"
+      @login="loginForSong"
+      @close="commentSong = null"
+    />
 
     <MusicPlaylistDialog
       v-if="dialog"
@@ -1451,6 +1677,8 @@ onBeforeUnmount(() => {
       :expanded="expanded"
       :liked="!!song && liked.has(song.ref)"
       :can-locate="Boolean(song && !expanded)"
+      :can-comment="Boolean(commentSourceFor(song))"
+      @comments="commentSong = song"
       :preferred-quality="preferredQuality"
       :actual-quality="actualQuality"
       :quality-switching="qualitySwitching"

@@ -1,5 +1,8 @@
 import type {
   MusicAudioDescriptor,
+  MusicCommentMutation,
+  MusicCommentQuery,
+  MusicHistoryView,
   MusicAudioQuality,
   MusicLyrics,
   MusicPage,
@@ -14,6 +17,8 @@ import type {
   MusicSourceSection,
   MusicSourceSong,
 } from '@/contracts/music';
+import { commentMutation, commentPage, commentQuery } from './music_comments';
+import { normalizeHistory } from './music_history';
 import { MusicQueue } from './music_queue';
 import { MusicSourceRegistry, normalizeMusicSourceSong } from './music_source_registry';
 
@@ -88,11 +93,45 @@ export class MusicService {
     return liked;
   }
 
-  async mutateCollection(song: MusicSong, change: MusicSourceMutation) {
+  private sourceForTrack(song: MusicSong) {
     const { ref, ...sourceSong } = normalizeMusicSourceSong(song);
     if (song.ref !== ref || song.sourceId === 'local' || song.sourceId === 'guyan')
       throw new Error('MUSIC_SOURCE_SONG_INVALID');
-    const source = this.requireSource(song.sourceId);
+    return { source: this.requireSource(song.sourceId), sourceSong };
+  }
+
+  async getHistory(sourceId: string, view: MusicHistoryView) {
+    if (typeof sourceId !== 'string' || typeof view !== 'string')
+      throw new Error('invalid-response');
+    const source = this.requireSource(sourceId);
+    if (!source.getHistory || !source.capabilities.includes(`history.${view}`))
+      throw new Error('MUSIC_SOURCE_HISTORY_UNSUPPORTED');
+    return normalizeHistory(sourceId, await source.getHistory(view));
+  }
+
+  async listComments(song: MusicSong, input: MusicCommentQuery) {
+    const { source, sourceSong } = this.sourceForTrack(song);
+    const query = commentQuery(input);
+    if (
+      !source.listComments ||
+      !source.capabilities.includes('comments') ||
+      (query.parentId && !source.capabilities.includes('comments.replies'))
+    )
+      throw new Error('MUSIC_SOURCE_COMMENTS_UNSUPPORTED');
+    return commentPage(await source.listComments(sourceSong, query), query);
+  }
+
+  async mutateComment(song: MusicSong, input: MusicCommentMutation) {
+    const { source, sourceSong } = this.sourceForTrack(song);
+    const change = commentMutation(input);
+    const capability = change.action === 'publish' ? 'comments.write' : 'comments.like';
+    if (!source.mutateComment || !source.capabilities.includes(capability))
+      throw new Error('MUSIC_SOURCE_COMMENTS_UNSUPPORTED');
+    await source.mutateComment(sourceSong, change);
+  }
+
+  async mutateCollection(song: MusicSong, change: MusicSourceMutation) {
+    const { source, sourceSong } = this.sourceForTrack(song);
     if (!source.capabilities.includes('mutations') || !source.mutateCollection)
       throw new Error('MUSIC_SOURCE_MUTATIONS_UNSUPPORTED');
     await source.mutateCollection(sourceSong, change);
@@ -105,6 +144,11 @@ export class MusicService {
   ): Promise<MusicPage<MusicRemoteCollection>> {
     const source = this.requireSource(sourceId);
     if (!source.listCollections) throw new Error('MUSIC_SOURCE_COLLECTIONS_UNSUPPORTED');
+    if (
+      (section === 'daily' || section === 'daily-playlists' || section === 'heart') &&
+      !source.capabilities.includes(`recommendations.${section}`)
+    )
+      throw new Error('MUSIC_SOURCE_COLLECTIONS_UNSUPPORTED');
     const result = await source.listCollections(section, page);
     if (!Array.isArray(result?.items)) throw new Error('invalid-response');
     const items = result.items
@@ -126,6 +170,8 @@ export class MusicService {
   ): Promise<MusicRemoteCollectionDetail | null> {
     const source = this.requireSource(sourceId);
     if (!source.getCollectionDetail) throw new Error('MUSIC_SOURCE_COLLECTION_DETAIL_UNSUPPORTED');
+    if (kind === 'heart' && !source.capabilities.includes('recommendations.heart'))
+      throw new Error('MUSIC_SOURCE_COLLECTION_DETAIL_UNSUPPORTED');
     const result = await source.getCollectionDetail(collectionId, kind, page);
     if (!result) return null;
     if (!result.collection || !Array.isArray(result.items)) throw new Error('invalid-response');
@@ -136,6 +182,7 @@ export class MusicService {
       collection: normalizeCollection(result.collection, sourceId),
       items,
       ...(typeof result.hasMore === 'boolean' ? { hasMore: result.hasMore } : {}),
+      ...(Number.isSafeInteger(result.nextOffset) && { nextOffset: result.nextOffset }),
       ...(Number.isSafeInteger(result.total) ? { total: result.total } : {}),
     };
   }

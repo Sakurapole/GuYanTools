@@ -1,5 +1,6 @@
 <script lang="ts" setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import { StorageSerializers, useLocalStorage } from '@vueuse/core';
 import type {
   MusicCollections,
   MusicPlaylist,
@@ -37,7 +38,7 @@ import {
   type VirtualWallPlacement,
 } from './virtualBento';
 import { useCanvasPhysics } from './useCanvasPhysics';
-import type { RemoteSectionState } from './useRemoteMusicSource';
+import type { RemoteQuickSection, RemoteSectionState } from './useRemoteMusicSource';
 
 export type { PillarMode };
 
@@ -51,6 +52,7 @@ export interface BentoCardData {
     | 'album'
     | 'cloud'
     | 'daily'
+    | 'heart'
     | 'song'
     | 'skeleton';
   badgePrefix: string;
@@ -115,7 +117,8 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   'open-card': [payload: { card: BentoCardData; renderKey: string }];
-  'open-remote-quick': [section: 'favorites' | 'recent' | 'cloud'];
+  'open-remote-quick': [section: RemoteQuickSection];
+  history: [mode: 'listening' | 'recent'];
   'open-local-quick': [kind: 'favorites' | 'recent'];
   'back-from-playlist': [];
   'update:activeSource': [id: string];
@@ -144,6 +147,7 @@ const emit = defineEmits<{
   'enqueue-song': [song: MusicSong];
   'remove-playlist-song': [song: MusicSong];
   'toggle-like': [song: MusicSong];
+  comments: [song: MusicSong];
   'show-queue': [];
   'playlist-play-all': [items: MusicSong[]];
   'playlist-shuffle': [items: MusicSong[]];
@@ -201,6 +205,7 @@ interface FocusedSongEntry {
   displayIndex: number;
   side: 'left' | 'right';
   listContext: { items: MusicSong[]; index: number };
+  previewOnExit?: FocusedSongEntry;
 }
 
 const focusedSong = shallowRef<FocusedSongEntry | null>(null);
@@ -347,6 +352,7 @@ const {
 } = useCanvasPhysics({
   viewport,
   infinite: () => !props.finiteWall,
+  includeOffset: () => (props.pillarMode === 'playlist' ? focusedCardOffset.value : undefined),
   bucketSize: () => Math.max(96, Math.round(cellSize.value * 0.55)),
   initialX: props.initialOffsetX,
   initialY: props.initialOffsetY,
@@ -371,7 +377,8 @@ function exitLyricToPreview() {
   const entry = focusedSong.value;
   if (!entry) return;
   lyricFocusMode.value = false;
-  frameFocusedCard(entry.renderKey, false);
+  if (entry.previewOnExit) focusedSong.value = entry.previewOnExit;
+  frameFocusedCard();
 }
 
 function enterLyricFromPreview() {
@@ -379,7 +386,7 @@ function enterLyricFromPreview() {
   const entry = focusedSong.value;
   if (!entry) return;
   lyricFocusMode.value = true;
-  frameFocusedCard(entry.renderKey, true);
+  frameFocusedCard();
 }
 
 function dismissSongFocus(): boolean {
@@ -401,7 +408,7 @@ function locateCurrentSong(forceLyricMode?: boolean): boolean {
 
   if (focusedSong.value && focusedSong.value.song.ref === active.ref) {
     lyricFocusMode.value = targetLyricMode;
-    frameFocusedCard(focusedSong.value.renderKey, targetLyricMode);
+    frameFocusedCard();
     return true;
   }
 
@@ -476,7 +483,7 @@ function locateCurrentSong(forceLyricMode?: boolean): boolean {
   lyricFocusMode.value = targetLyricMode;
   if (fromRect) startEnlargeFlip(targetRenderKey, fromRect);
   else cancelEnlargeFlip();
-  frameFocusedCard(targetRenderKey, targetLyricMode);
+  frameFocusedCard();
   return true;
 }
 
@@ -667,7 +674,7 @@ const rawCards = computed<BentoCardData[]>(() => {
         : index + 1;
       return {
         ...songToCard(song, index, '#'),
-        badgePrefix: `#${displayNum}`,
+        badgePrefix: song.availability === 'unavailable' ? '暂不可播放' : `#${displayNum}`,
         count: undefined,
       };
     });
@@ -783,7 +790,17 @@ const visibleSlots = computed(() =>
   })
 );
 
-const playlistListOpen = ref(false);
+const listPreference = useLocalStorage<boolean | null>(
+  () => `music.library.listOpen.v1.${props.activeSource}.${props.activePlaylist?.list.id ?? ''}`,
+  null,
+  { writeDefaults: false, flush: 'sync', serializer: StorageSerializers.boolean }
+);
+const playlistListOpen = computed({
+  get: () => listPreference.value ?? props.activePlaylist?.openListByDefault ?? false,
+  set: (open: boolean) => {
+    listPreference.value = open;
+  },
+});
 const isStageTilted = computed(
   () =>
     !lyricFocusMode.value &&
@@ -797,6 +814,12 @@ const isFocusedSongInQueue = computed(() =>
   )
 );
 
+function canComment(song: MusicSong) {
+  return props.sources.some(
+    (source) => source.id === song.sourceId && source.capabilities.includes('comments')
+  );
+}
+
 const isFocusedSongLiked = computed(() =>
   Boolean(focusedSong.value && props.liked.has(focusedSong.value.song.ref))
 );
@@ -808,6 +831,33 @@ watch(lyricFocusMode, (open) => {
 watch(focusedSong, (entry) => {
   emit('focus-song-change', entry?.song ?? null);
 });
+
+watch(
+  () => props.currentSong?.ref,
+  (_, previous) => {
+    const entry = focusedSong.value;
+    const song = props.currentSong;
+    if (!lyricFocusMode.value || !entry || !song) return;
+    // A playlist poster follows the next track even after browsing a different
+    // card. Check the whole playlist because a filter can hide the new song.
+    if (entry.song.ref !== previous) {
+      if (props.pillarMode !== 'playlist') return;
+      if (!props.activePlaylist?.list.items.some((item) => item.ref === song.ref)) return;
+    }
+    if (locateCurrentSong(true)) return;
+
+    // The queue may continue outside the current playlist or search results.
+    // Keep the poster in place and restore its original card when collapsed.
+    const { items, currentIndex } = props.queue;
+    focusedSong.value = {
+      ...entry,
+      song,
+      displayIndex: currentIndex + 1,
+      listContext: { items, index: currentIndex },
+      previewOnExit: entry.previewOnExit ?? entry,
+    };
+  }
+);
 
 const ambientCover = computed(() => {
   if (props.activePlaylist?.list.items.length) {
@@ -851,10 +901,14 @@ watch(isDragging, (dragging) => {
   }
 });
 
-watch(
-  () => props.finiteWall,
-  () => requestAnimationFrame(computeBounds)
-);
+function fitWallPosition() {
+  if (!props.finiteWall) return computeBounds();
+  // A saved offset may come from a larger window or the infinite wall.
+  const { x, y } = getOffset();
+  centerTo(x, y, true);
+}
+
+watch(() => props.finiteWall, fitWallPosition, { flush: 'post' });
 
 const currentViewKey = computed(
   () => `${props.pillarMode}|${props.activeSource}|${props.activePlaylist?.list.id ?? ''}`
@@ -1011,8 +1065,6 @@ watch(
       newSource === oldSource &&
       Boolean(oldPlaylistId?.startsWith('remote-quick:'));
     if (isQuickIdResolution) return;
-    playlistListOpen.value = false;
-
     cancelEnlargeFlip();
     lyricFocusMode.value = false;
     focusedSong.value = null;
@@ -1236,27 +1288,28 @@ function resolveSongListContext(card: BentoCardData): { items: MusicSong[]; inde
   return { items: [song], index: 0 };
 }
 
-function frameFocusedCard(renderKey: string, collapsePillar: boolean) {
+const focusedCardOffset = computed(() => {
+  const entry = focusedSong.value;
+  if (!entry) return;
   const bounds = resolveExpandedSlotBounds({
-    renderKey,
+    renderKey: entry.renderKey,
     pillarWidth: PILLAR_WIDTH,
     gap: CARD_GAP,
     cellSize: cellSize.value,
     uniformSquare: false,
   });
   if (!bounds) return;
-  const targetY = -Math.round(bounds.worldY + bounds.height / 2);
-  if (collapsePillar) {
-    centerTo(-Math.round(bounds.worldX + bounds.width / 2), targetY);
-    return;
-  }
+  const y = -Math.round(bounds.worldY + bounds.height / 2);
   const minX = Math.min(-PILLAR_WIDTH / 2, bounds.worldX);
   const maxX = Math.max(PILLAR_WIDTH / 2, bounds.worldX + bounds.width);
-  if (maxX - minX <= viewportWidth.value - 48) {
-    centerTo(-Math.round((minX + maxX) / 2), targetY);
-  } else {
-    centerTo(-Math.round(bounds.worldX + bounds.width / 2), targetY);
-  }
+  const showPillar = !lyricFocusMode.value && maxX - minX <= viewportWidth.value - 48;
+  const x = -Math.round(showPillar ? (minX + maxX) / 2 : bounds.worldX + bounds.width / 2);
+  return { x, y };
+});
+
+function frameFocusedCard() {
+  const target = focusedCardOffset.value;
+  if (target) centerTo(target.x, target.y);
 }
 
 function playFocusedSong() {
@@ -1280,6 +1333,13 @@ function handleCardClick(slot: VirtualWallPlacement<BentoCardData>) {
   closeMenus();
   const card = slot.item;
   if (card.kind === 'song' && card.song) {
+    if (
+      card.song.availability === 'unavailable' &&
+      props.activePlaylist?.quickSection === 'cloud'
+    ) {
+      emit('toast', { title: '平台暂未提供此云盘文件的播放权限', subtitle: card.title });
+      return;
+    }
     if (
       focusedSong.value &&
       focusedSong.value.renderKey === slot.renderKey &&
@@ -1320,7 +1380,7 @@ function handleCardClick(slot: VirtualWallPlacement<BentoCardData>) {
     };
     lyricFocusMode.value = keepLyricMode;
     startEnlargeFlip(slot.renderKey, fromRect);
-    frameFocusedCard(slot.renderKey, keepLyricMode);
+    frameFocusedCard();
     return;
   }
 
@@ -1336,7 +1396,21 @@ function handleBackFromPlaylist() {
   emit('back-from-playlist');
 }
 
-function handleOpenRemoteQuick(section: 'favorites' | 'recent' | 'cloud') {
+function selectNav(section: MusicSourceSection) {
+  closeMenus();
+  keyword.value = '';
+  filtering.value = false;
+  emit('update:remoteSection', section);
+}
+
+function openDailyPlaylist(collection: MusicRemoteCollection) {
+  if (collection.sourceId !== props.activeSource || collection.kind !== 'playlist') return;
+  startCardFlipTransition('', 1);
+  lastPillarSnapshot = buildPillarSnapshot();
+  emit('open-card', { card: remoteCollectionToCard(collection), renderKey: '' });
+}
+
+function handleOpenRemoteQuick(section: RemoteQuickSection) {
   startCardFlipTransition('', 1);
   lastPillarSnapshot = buildPillarSnapshot();
   emit('open-remote-quick', section);
@@ -1389,6 +1463,8 @@ function playSearchResult(index: number) {
 function openCardContextMenu(event: MouseEvent, card: BentoCardData) {
   if (card.kind === 'skeleton') return;
   event.preventDefault();
+  if (card.song?.availability === 'unavailable' && props.activePlaylist?.quickSection === 'cloud')
+    return;
   moreOpen.value = false;
   const rect = viewport.value?.getBoundingClientRect();
   const relX = rect ? event.clientX - rect.left : event.clientX;
@@ -1428,6 +1504,7 @@ function handleCanvasClick(event: MouseEvent) {
 }
 
 onMounted(() => {
+  if (props.finiteWall) fitWallPosition();
   window.addEventListener('pointerdown', handleGlobalPointerDown);
   lastPillarSnapshot = buildPillarSnapshot();
   triggerStaggerWave();
@@ -1514,6 +1591,8 @@ onBeforeUnmount(() => {
             :playing="playing"
             :liked="isFocusedSongLiked"
             :in-queue="isFocusedSongInQueue"
+            :can-comment="canComment(focusedSong.song)"
+            @comments="emit('comments', focusedSong.song)"
             @play="playFocusedSong"
             @toggle-play="emit('toggle-play')"
             @enter-lyric="enterLyricFromPreview"
@@ -1785,9 +1864,11 @@ onBeforeUnmount(() => {
           :more-open="moreOpen"
           :active-playlist="activePlaylist"
           @select-source="selectSource"
-          @select-nav="emit('update:remoteSection', $event)"
+          @select-nav="selectNav"
+          @open-daily-playlist="openDailyPlaylist"
           @open-mode="openPillarMode"
           @open-remote-quick="handleOpenRemoteQuick"
+          @history="emit('history', $event)"
           @open-local-quick="handleOpenLocalQuick"
           @back-from-playlist="handleBackFromPlaylist"
           @update:finite-wall="emit('update:finiteWall', $event)"
@@ -1936,6 +2017,15 @@ onBeforeUnmount(() => {
             >
               <template #actions="{ item }">
                 <div class="drawer-track-actions">
+                  <UiIconButton
+                    v-if="canComment(item)"
+                    size="sm"
+                    title="歌曲评论"
+                    aria-label="查看歌曲评论"
+                    @click="emit('comments', item)"
+                  >
+                    <MusicIcon name="comment" />
+                  </UiIconButton>
                   <UiIconButton
                     size="sm"
                     :title="liked.has(item.ref) ? '取消喜欢' : '喜欢'"

@@ -35,6 +35,7 @@ const props = withDefaults(
     expanded: boolean;
     liked: boolean;
     canLocate?: boolean;
+    canComment?: boolean;
     preferredQuality?: MusicAudioQuality;
     actualQuality?: MusicAudioQuality;
     qualitySwitching?: boolean;
@@ -59,6 +60,7 @@ const emit = defineEmits<{
   audioEffects: [];
   stage: [];
   like: [];
+  comments: [];
   locate: [];
 }>();
 
@@ -413,6 +415,16 @@ onBeforeUnmount(() => {
         <MusicIcon :name="liked ? 'liked' : 'heart'" />
       </UiIconButton>
 
+      <UiIconButton
+        v-if="canComment && song"
+        size="sm"
+        title="歌曲评论"
+        aria-label="查看当前歌曲评论"
+        @click="emit('comments')"
+      >
+        <MusicIcon name="comment" />
+      </UiIconButton>
+
       <div
         ref="volumeRef"
         class="capsule-volume"
@@ -629,7 +641,7 @@ onBeforeUnmount(() => {
 }
 
 .capsule-player--expanded .capsule-right {
-  max-width: 280px;
+  max-width: 316px;
   opacity: 1;
   overflow: visible;
   pointer-events: auto;

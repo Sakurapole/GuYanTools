@@ -38,7 +38,46 @@ export class MusicCollectionsStore {
   private readonly playlists: MusicPlaylist[] = [];
   private recent: MusicSong[] = [];
 
-  constructor(private readonly resolveSong: (input: MusicSong) => MusicSong) {}
+  constructor(
+    private readonly resolveSong: (input: MusicSong) => MusicSong,
+    private readonly onEdit?: (snapshot: MusicCollections) => void,
+    private readonly onRecent?: (recent: MusicSong[]) => void
+  ) {}
+
+  /** Restore before source plugins register. A missing provider does not remove a saved song. */
+  restore(
+    saved: Pick<MusicCollections, 'favorites' | 'playlists'> | undefined,
+    recent: MusicSong[] | undefined,
+    resolve: (input: MusicSong) => MusicSong | undefined
+  ) {
+    const tracks = (values: MusicSong[] | undefined, limit = 5000) => {
+      const items = new Map<string, MusicSong>();
+      if (Array.isArray(values)) {
+        for (const value of values) {
+          const song = resolve(value);
+          if (song && !items.has(song.ref)) items.set(song.ref, song);
+          if (items.size === limit) break;
+        }
+      }
+      return [...items.values()];
+    };
+    this.favorites.items = tracks(saved?.favorites?.items);
+    this.recent = tracks(recent, 100);
+    const ids = new Set([this.favorites.id]);
+    this.playlists.length = 0;
+    if (Array.isArray(saved?.playlists)) {
+      for (const list of saved.playlists) {
+        if (typeof list?.id !== 'string' || !list.id || ids.has(list.id)) continue;
+        try {
+          this.playlists.push({ id: list.id, ...details(list), items: tracks(list.items) });
+          ids.add(list.id);
+        } catch {
+          // An invalid playlist must not make the rest of the library inaccessible.
+        }
+      }
+    }
+    this.version++;
+  }
 
   snapshot(): MusicCollections {
     return structuredClone({
@@ -53,6 +92,7 @@ export class MusicCollectionsStore {
     if (!song || this.recent[0]?.ref === song.ref) return;
     this.recent = [song, ...this.recent.filter((item) => item.ref !== song.ref)].slice(0, 100);
     this.version++;
+    this.onRecent?.(this.recent);
   }
 
   private merge(existing: MusicSong[], incoming: MusicSong[]) {
@@ -106,7 +146,9 @@ export class MusicCollectionsStore {
       }
     }
     this.version++;
-    return this.snapshot();
+    const snapshot = this.snapshot();
+    this.onEdit?.(snapshot);
+    return snapshot;
   }
 
   clear() {

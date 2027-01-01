@@ -475,6 +475,10 @@ const musicApi: MusicHostApi = {
     return () => ipcRenderer.removeListener('music:audio:devices:changed', handler);
   },
   listSources: () => ipcRenderer.invoke('music:sources:list'),
+  getSourceHistory: (id, view) => ipcRenderer.invoke('music:sources:history', id, view),
+  listComments: (song, query) => ipcRenderer.invoke('music:sources:comments', song, query),
+  mutateComment: (song, change) =>
+    ipcRenderer.invoke('music:sources:comment-mutation', song, change),
   getSourceAuthState: (sourceId) => ipcRenderer.invoke('music:sources:auth-state', sourceId),
   loginSource: (sourceId, method) => ipcRenderer.invoke('music:sources:login', sourceId, method),
   logoutSource: (sourceId) => ipcRenderer.invoke('music:sources:logout', sourceId),

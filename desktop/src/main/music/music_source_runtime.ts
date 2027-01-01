@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import type { MusicSourceDescriptor } from '@guyantools/plugin-sdk';
-import { MusicSourceRegistry } from './music_source_registry';
+import { isMusicSourceCapability, MusicSourceRegistry } from './music_source_registry';
 import type {
   MusicAudioDescriptor,
+  MusicCommentPage,
+  MusicSourceHistory,
   MusicLyrics,
   MusicPage,
   MusicPageRequest,
@@ -48,15 +50,20 @@ export class MusicSourceRuntime {
       throw new Error('MUSIC_SOURCE_CAPABILITIES_REQUIRED');
     if (
       new Set(descriptor.capabilities).size !== descriptor.capabilities.length ||
-      descriptor.capabilities.some(
-        (capability) =>
-          !/^(search|songs|playback\.audio|lyrics|auth|library|catalog|recommendations|mutations|reports|covers)$/.test(
-            capability
-          )
-      )
+      !descriptor.capabilities.every(isMusicSourceCapability)
     )
       throw new Error('MUSIC_SOURCE_CAPABILITY_INVALID');
     const { id, displayName, shortName, capabilities } = descriptor;
+    if (
+      capabilities.some((cap) => cap.startsWith('comments.')) &&
+      !capabilities.includes('comments')
+    )
+      throw new Error('MUSIC_SOURCE_COMMENTS_MISSING');
+    if (
+      capabilities.some((cap) => cap.startsWith('recommendations.')) &&
+      !capabilities.includes('recommendations')
+    )
+      throw new Error('MUSIC_SOURCE_RECOMMENDATIONS_MISSING');
     if (id === 'local' || this.registrations.has(id))
       throw new Error('MUSIC_SOURCE_CONFLICT: ' + id);
     const source = { id, displayName, shortName, capabilities: [...capabilities] };
@@ -80,6 +87,17 @@ export class MusicSourceRuntime {
       getLyrics: capabilities.includes('lyrics')
         ? (song) => this.invoke(id, 'getLyrics', [song]) as Promise<MusicLyrics | null>
         : undefined,
+      getHistory: capabilities.some((cap) => cap.startsWith('history.'))
+        ? (view) => this.invoke(id, 'getHistory', [view]) as Promise<MusicSourceHistory>
+        : undefined,
+      listComments: capabilities.includes('comments')
+        ? (song, query) =>
+            this.invoke(id, 'listComments', [song, query]) as Promise<MusicCommentPage>
+        : undefined,
+      mutateComment:
+        capabilities.includes('comments.write') || capabilities.includes('comments.like')
+          ? (song, change) => this.invoke(id, 'mutateComment', [song, change]) as Promise<void>
+          : undefined,
       getFavoriteState: capabilities.includes('mutations')
         ? (songId) => this.invoke(id, 'getFavoriteState', [songId]) as Promise<boolean>
         : undefined,

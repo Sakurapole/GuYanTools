@@ -92,6 +92,68 @@ export interface MusicPage<T> {
   nextOffset?: number;
 }
 
+export type MusicHistoryView =
+  | 'day'
+  | 'week'
+  | 'month'
+  | 'year'
+  | 'total'
+  | 'song'
+  | 'playlist'
+  | 'album'
+  | 'video'
+  | 'voice'
+  | 'dj'
+  | 'radio'
+  | 'mv';
+
+export interface MusicSourceHistory<S = MusicSourceSong, C = MusicSourceCollection> {
+  /** Counts and time belong to the selected report, never to the queue item. */
+  listenSeconds?: number;
+  durationText?: string;
+  listenCount?: number;
+  listenDays?: number;
+  highlights?: string[];
+  partial?: boolean;
+  rows: Array<{
+    song?: S;
+    collection?: C;
+    title?: string;
+    subtitle?: string;
+    coverUrl?: string;
+    playedAt?: number;
+    playCount?: number;
+    listenSeconds?: number;
+  }>;
+}
+
+export interface MusicComment {
+  id: string;
+  author: string;
+  avatarUrl?: string;
+  content: string;
+  /** Epoch milliseconds. */
+  createdAt?: number;
+  likeCount?: number;
+  liked?: boolean;
+  replyCount?: number;
+  replyTo?: { author: string; content: string };
+}
+
+export interface MusicCommentQuery extends MusicPageRequest {
+  sort: 'hot' | 'latest';
+  parentId?: string;
+  cursor?: string;
+}
+
+export interface MusicCommentPage extends MusicPage<MusicComment> {
+  nextCursor?: string;
+}
+
+export type MusicCommentMutation =
+  | { action: 'publish'; content: string; replyToId?: string }
+  | { action: 'setLike'; commentId: string; liked: boolean };
+
 export type MusicSourceErrorCode =
   | 'auth-required'
   | 'not-playable'
@@ -142,7 +204,8 @@ export type MusicSourceCollectionKind =
   | 'album'
   | 'recent'
   | 'cloud'
-  | 'daily';
+  | 'daily'
+  | 'heart';
 
 export type MusicSourceSection =
   | 'playlists'
@@ -151,7 +214,10 @@ export type MusicSourceSection =
   | 'albums'
   | 'favorites'
   | 'recent'
-  | 'cloud';
+  | 'cloud'
+  | 'daily'
+  | 'daily-playlists'
+  | 'heart';
 
 export type MusicSourceMutation =
   { action: 'addToPlaylist'; playlistId: string } | { action: 'setFavorite'; liked: boolean };
@@ -170,12 +236,15 @@ export interface MusicSourceCollection {
   creator?: string;
   tags?: string[];
   items?: MusicSourceSong[];
+  /** Next raw offset for an embedded first page, null if complete. Omit for a preview only. */
+  itemsNextOffset?: number | null;
 }
 
 export interface MusicSourceCollectionDetail {
   collection: MusicSourceCollection;
   items: MusicSourceSong[];
   hasMore?: boolean;
+  nextOffset?: number;
   total?: number;
 }
 
@@ -190,6 +259,14 @@ export interface MusicSourceDefinition {
     | 'lyrics'
     | 'catalog'
     | 'recommendations'
+    | 'recommendations.daily'
+    | 'recommendations.daily-playlists'
+    | 'recommendations.heart'
+    | `history.${MusicHistoryView}`
+    | 'comments'
+    | 'comments.replies'
+    | 'comments.write'
+    | 'comments.like'
     | 'mutations'
     | 'reports'
     | 'auth'
@@ -204,6 +281,9 @@ export interface MusicSourceDefinition {
   ) => Promise<MusicAudioDescriptor | null>;
   getLyrics?: (song: MusicSourceSong) => Promise<MusicLyrics | null>;
   reportPlayback?: (report: MusicPlaybackReport) => Promise<void>;
+  getHistory?: (view: MusicHistoryView) => Promise<MusicSourceHistory>;
+  listComments?: (song: MusicSourceSong, query: MusicCommentQuery) => Promise<MusicCommentPage>;
+  mutateComment?: (song: MusicSourceSong, change: MusicCommentMutation) => Promise<void>;
   getFavoriteState?: (sourceSongId: string) => Promise<boolean>;
   mutateCollection?: (song: MusicSourceSong, change: MusicSourceMutation) => Promise<void>;
   getAvailability?: (song: MusicSourceSong) => MusicAvailabilityRecord;
@@ -248,6 +328,23 @@ function assertDefinition(definition: MusicSourceDefinition) {
     (!definition.getFavoriteState || !definition.mutateCollection)
   )
     throw new Error('MUSIC_SOURCE_MUTATIONS_MISSING');
+  const caps = definition.capabilities;
+  if (caps.some((cap) => cap.startsWith('history.')) && typeof definition.getHistory !== 'function')
+    throw new Error('MUSIC_SOURCE_HISTORY_MISSING');
+  if (
+    caps.some((cap) => cap.startsWith('recommendations.')) &&
+    (!caps.includes('recommendations') ||
+      typeof definition.listCollections !== 'function' ||
+      typeof definition.getCollectionDetail !== 'function')
+  )
+    throw new Error('MUSIC_SOURCE_RECOMMENDATIONS_MISSING');
+  if (
+    (caps.includes('comments') && typeof definition.listComments !== 'function') ||
+    (caps.some((cap) => cap.startsWith('comments.')) && !caps.includes('comments')) ||
+    ((caps.includes('comments.write') || caps.includes('comments.like')) &&
+      typeof definition.mutateComment !== 'function')
+  )
+    throw new Error('MUSIC_SOURCE_COMMENTS_MISSING');
 }
 
 /** Creates the source registry transport. Handler functions remain in the plugin worker. */

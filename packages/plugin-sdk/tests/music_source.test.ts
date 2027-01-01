@@ -22,6 +22,61 @@ describe('music source registry transport', () => {
     });
   });
 
+  it('requires collection handlers for optional recommendation features', async () => {
+    const api = createMusicSourceApi(vi.fn(async () => undefined));
+    const handlers = {
+      listCollections: async () => ({ items: [], hasMore: false }),
+      getCollectionDetail: async () => null,
+    };
+    await expect(
+      api.register({ ...definition, ...handlers, capabilities: ['recommendations.heart'] })
+    ).rejects.toThrow('MUSIC_SOURCE_RECOMMENDATIONS_MISSING');
+    await expect(
+      api.register({ ...definition, capabilities: ['recommendations', 'recommendations.daily'] })
+    ).rejects.toThrow('MUSIC_SOURCE_RECOMMENDATIONS_MISSING');
+    await api.register({
+      ...definition,
+      ...handlers,
+      capabilities: [
+        'recommendations',
+        'recommendations.daily',
+        'recommendations.daily-playlists',
+        'recommendations.heart',
+      ],
+    });
+  });
+
+  it('requires a handler for the declared listening history views', async () => {
+    const api = createMusicSourceApi(vi.fn(async () => undefined));
+    await expect(api.register({ ...definition, capabilities: ['history.song'] })).rejects.toThrow(
+      'MUSIC_SOURCE_HISTORY_MISSING'
+    );
+    await api.register({
+      ...definition,
+      capabilities: ['history.song', 'history.day'],
+      getHistory: async () => ({ rows: [] }),
+    });
+  });
+
+  it('requires comment capabilities to have matching handlers', async () => {
+    const api = createMusicSourceApi(vi.fn(async () => undefined));
+    for (const capabilities of [
+      ['comments'],
+      ['comments.write'],
+      ['comments', 'comments.like'],
+      ['comments.replies'],
+    ] as const) {
+      await expect(api.register({ ...definition, capabilities })).rejects.toThrow(
+        'MUSIC_SOURCE_COMMENTS_MISSING'
+      );
+    }
+    await api.register({
+      ...definition,
+      capabilities: ['comments'],
+      listComments: async () => ({ items: [], hasMore: false }),
+    });
+  });
+
   it('rejects mutation capabilities without account handlers', async () => {
     const api = createMusicSourceApi(vi.fn(async () => undefined));
     await expect(api.register({ ...definition, capabilities: ['mutations'] })).rejects.toThrow(

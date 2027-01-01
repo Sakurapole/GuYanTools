@@ -251,6 +251,12 @@ describe('Folia cover color extraction and acrylic token derivation', () => {
     exposed!.regenerate();
     await nextTick();
     expect(exposed!.variant.value).toBe(1);
+    source.value = { seed: 'local:other' };
+    await nextTick();
+    expect(exposed!.variant.value).toBe(0);
+    source.value = { seed: 'local:theme-test' };
+    await nextTick();
+    expect(exposed!.variant.value).toBe(1);
 
     exposed!.setEnabled(false);
     await nextTick();
@@ -277,6 +283,13 @@ describe('Folia cover color extraction and acrylic token derivation', () => {
     wrapper.unmount();
     expect(document.documentElement.hasAttribute('data-music-theme')).toBe(false);
     expect(document.documentElement.style.getPropertyValue('--music-accent')).toBe('');
+    const reopened = mount(Harness);
+    expect(exposed!.variant.value).toBe(1);
+    exposed!.resetVariant();
+    reopened.unmount();
+    const reset = mount(Harness);
+    expect(exposed!.variant.value).toBe(0);
+    reset.unmount();
   });
 
   it('renders MusicThemePopover with extracted and generated palettes and supports regeneration', async () => {

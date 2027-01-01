@@ -1,19 +1,27 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import type { MusicQueueSnapshot, MusicSong } from '@/contracts/music';
+import type {
+  MusicCollections,
+  MusicPlaylist,
+  MusicQueueSnapshot,
+  MusicSong,
+} from '@/contracts/music';
 import type { PlaybackState } from '@/contracts/plugin_media';
 import { normalizeMusicSourceSong } from './music_source_registry';
 
 type StoredQueue = Omit<MusicQueueSnapshot, 'version'> & {
   order: number[];
-  localPaths: Record<string, string>;
+  /** Compatibility with sessions written before the independent library. */
+  localPaths?: Record<string, string>;
 };
+type ImportedFile = { id: string; path: string };
+type SavedCollections = Pick<MusicCollections, 'favorites' | 'playlists'>;
 type PlaybackBookmark = Pick<PlaybackState, 'position' | 'duration' | 'volume' | 'muted'> & {
   ref?: string;
 };
 
-function songMetadata(song: MusicSong): MusicSong {
+export function songMetadata(song: MusicSong): MusicSong {
   // Project onto durable song metadata. Never serialize the plugin response,
   // audio descriptor, preview URL, grants or arbitrary source payload.
   return normalizeMusicSourceSong({
@@ -63,13 +71,64 @@ export class MusicSessionStore {
   private pendingQueue?: StoredQueue;
   private timer?: ReturnType<typeof setTimeout>;
   private writes = Promise.resolve();
+  private readonly pendingLibrary = new Map<string, () => unknown>();
 
   constructor(
-    directory: string,
+    private readonly directory: string,
     private readonly bookmark: () => PlaybackBookmark
   ) {
     this.queueFile = path.join(directory, 'queue.json');
     this.bookmarkFile = path.join(directory, 'playback.json');
+  }
+
+  async loadLibrary() {
+    const [files, collections, recent] = await Promise.all([
+      read<ImportedFile[]>(path.join(this.directory, 'library.json')),
+      read<SavedCollections>(path.join(this.directory, 'collections.json')),
+      read<MusicSong[]>(path.join(this.directory, 'recent.json')),
+    ]);
+    return { files: Array.isArray(files) ? files : [], collections, recent };
+  }
+
+  libraryChanged(files: ImportedFile[]) {
+    this.pendingLibrary.set('library.json', () => files);
+    this.schedule();
+  }
+
+  collectionsChanged({ favorites, playlists }: SavedCollections) {
+    const project = (list: MusicPlaylist) => ({ ...list, items: list.items.map(songMetadata) });
+    this.pendingLibrary.set('collections.json', () => ({
+      favorites: project(favorites),
+      playlists: playlists.map(project),
+    }));
+    this.schedule();
+  }
+
+  recentChanged(recent: MusicSong[]) {
+    this.pendingLibrary.set('recent.json', () => recent.map(songMetadata));
+    this.schedule();
+  }
+
+  // Explicit imports and edits await their own writes. Progress updates do
+  // not rewrite the library, even for a queue spanning thousands of tracks.
+  flushLibrary() {
+    const pending = new Map(this.pendingLibrary);
+    const saved = this.writes.then(async () => {
+      let failed = false;
+      for (const [file, data] of pending) {
+        if (!this.pendingLibrary.has(file)) continue;
+        try {
+          await write(path.join(this.directory, file), data());
+          if (this.pendingLibrary.get(file) === data) this.pendingLibrary.delete(file);
+        } catch (error) {
+          failed = true;
+          console.warn('[music] Cannot save library', error);
+        }
+      }
+      if (failed) throw new Error('MUSIC_LIBRARY_SAVE_FAILED');
+    });
+    this.writes = saved.catch(() => {});
+    return saved;
   }
 
   async load() {
@@ -120,6 +179,7 @@ export class MusicSessionStore {
   flush() {
     clearTimeout(this.timer);
     this.timer = undefined;
+    if (this.pendingLibrary.size) void this.flushLibrary();
     const queue = this.pendingQueue;
     this.pendingQueue = undefined;
     const bookmark = this.bookmark();

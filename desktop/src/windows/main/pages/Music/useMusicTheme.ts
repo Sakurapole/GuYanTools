@@ -11,6 +11,7 @@ import {
   type InjectionKey,
   type Ref,
 } from 'vue';
+import { useLocalStorage } from '@vueuse/core';
 import type { MusicVisualizerThemeSnapshot } from '@/contracts/music_visualizer';
 import type { DualTheme, Theme } from '../../music/visualizers/folia/types';
 import {
@@ -79,7 +80,6 @@ function persistEnabled(value: boolean): void {
 export function useMusicTheme(source: ComputedRef<MusicThemeSourceInput>): MusicThemeContext {
   const enabled = ref(readInitialEnabled());
   const isDaylight = ref(detectHostDaylight());
-  const variant = ref(0);
   const extracting = ref(false);
   const pageActive = ref(false);
   const coverColors = shallowRef<readonly string[]>([]);
@@ -104,14 +104,22 @@ export function useMusicTheme(source: ComputedRef<MusicThemeSourceInput>): Music
   });
 
   const sourceLabel = computed(() => resolvedSource.value.label);
+  const variant = useLocalStorage(
+    () => `music.foliaTheme.variant.v1.${resolvedSource.value.seed}`,
+    0,
+    {
+      writeDefaults: false,
+      flush: 'sync',
+      serializer: {
+        read: (raw) => (Number.isSafeInteger(Number(raw)) && Number(raw) >= 0 ? Number(raw) : 0),
+        write: String,
+      },
+    }
+  );
 
   watch(
     () => `${resolvedSource.value.seed}|${resolvedSource.value.sampleUrl ?? ''}`,
-    (nextKey, prevKey) => {
-      if (prevKey !== undefined && nextKey !== prevKey) {
-        variant.value = 0;
-      }
-
+    () => {
       const sampleUrl = resolvedSource.value.sampleUrl;
       const seq = ++extractionSeq;
       if (!sampleUrl) {

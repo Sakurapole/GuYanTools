@@ -17,6 +17,11 @@ import {
 } from './remoteFavoritesCache';
 import { musicError } from './useMusicPlayback';
 
+export type RemoteQuickSection = Extract<
+  MusicSourceSection,
+  'favorites' | 'recent' | 'cloud' | 'daily' | 'heart'
+>;
+
 export interface RemoteSectionState {
   items: MusicRemoteCollection[];
   loading: boolean;
@@ -79,6 +84,7 @@ export function useRemoteMusicSource() {
   const detailSyncing = ref(false);
   const detailError = ref('');
   const detailNeedsAuth = ref(false);
+  const pendingSections = new Map<string, Promise<MusicRemoteCollection[]>>();
   let requestEpoch = 0;
   let syncingSource = '';
   let detailSeq = 0;
@@ -119,9 +125,24 @@ export function useRemoteMusicSource() {
     const api = window.musicApi;
     if (!api || !sourceId || sourceId === 'guyan' || sourceId === 'local') return [];
     const existing = getSection(sourceId, section);
-    if (existing.loading) return existing.items;
-    if (existing.loaded && !force) return existing.items;
+    const key = cacheKey(sourceId, section);
+    const pending = pendingSections.get(key);
+    if (pending) return pending;
+    if (existing.loaded && !force && !existing.error) return existing.items;
+    const task = fetchSection(api, sourceId, section);
+    pendingSections.set(key, task);
+    try {
+      return await task;
+    } finally {
+      if (pendingSections.get(key) === task) pendingSections.delete(key);
+    }
+  }
 
+  async function fetchSection(
+    api: NonNullable<typeof window.musicApi>,
+    sourceId: string,
+    section: MusicSourceSection
+  ) {
     const epoch = requestEpoch;
     updateSection(sourceId, section, { loading: true, error: '', needsAuth: false });
     try {
@@ -155,7 +176,8 @@ export function useRemoteMusicSource() {
     collectionId: string,
     kind: MusicSourceCollectionKind,
     onProgress?: (collection: MusicRemoteCollection, items: MusicSong[]) => void,
-    isStale?: () => boolean
+    isStale?: () => boolean,
+    initial?: MusicRemoteCollectionDetail
   ): Promise<{ collection: MusicRemoteCollection; items: MusicSong[]; total: number } | null> {
     const api = window.musicApi;
     if (!api || !sourceId) return null;
@@ -166,17 +188,21 @@ export function useRemoteMusicSource() {
     let total = 0;
     let offset = 0;
 
-    while (collected.length < MAX_TRACKS) {
-      const page = await api.getSourceCollectionDetail(sourceId, collectionId, kind, {
-        limit: PAGE_SIZE,
-        offset,
-      });
+    // The provider cursor counts raw cloud records, including rows it cannot turn into songs.
+    const maxPages = kind === 'cloud' ? 100 : MAX_TRACKS;
+    for (let n = 0; n < maxPages && collected.length < MAX_TRACKS; n++) {
+      const page =
+        n === 0 && initial
+          ? initial
+          : await api.getSourceCollectionDetail(sourceId, collectionId, kind, {
+              limit: PAGE_SIZE,
+              offset,
+            });
       if (isStale?.()) return null;
       if (!page) break;
       if (!collection) collection = page.collection;
       if (typeof page.total === 'number' && page.total > total) total = page.total;
-      if (!page.items.length) break;
-
+      const nextOffset = page.nextOffset ?? offset + page.items.length;
       const before = collected.length;
       for (const song of page.items) {
         if (seen.has(song.ref)) continue;
@@ -189,8 +215,9 @@ export function useRemoteMusicSource() {
         onProgress(collection, [...collected]);
       }
 
-      offset += page.items.length;
-      if (!page.hasMore || collected.length === before) break;
+      if (!page.hasMore || !Number.isSafeInteger(nextOffset) || nextOffset <= offset) break;
+      if (collected.length === before && (kind !== 'cloud' || page.nextOffset === undefined)) break;
+      offset = nextOffset;
     }
 
     if (!collection) return null;
@@ -204,7 +231,9 @@ export function useRemoteMusicSource() {
   async function loadDetail(
     sourceId: string,
     collectionId: string,
-    kind: MusicSourceCollectionKind
+    kind: MusicSourceCollectionKind,
+    onProgress?: (collection: MusicRemoteCollection, items: MusicSong[]) => void,
+    initial?: MusicRemoteCollection
   ): Promise<MusicRemoteCollectionDetail | null> {
     const api = window.musicApi;
     if (!api || !sourceId) return null;
@@ -216,8 +245,25 @@ export function useRemoteMusicSource() {
     detailError.value = '';
     detailNeedsAuth.value = false;
     try {
-      if (kind === 'playlist') {
-        return await fetchAllCollectionTracks(sourceId, collectionId, kind, undefined, stale);
+      if (kind === 'playlist' || kind === 'cloud' || kind === 'daily') {
+        const firstPage =
+          initial?.items && initial.itemsNextOffset !== undefined
+            ? {
+                collection: initial,
+                items: initial.items,
+                total: initial.trackCount,
+                nextOffset: initial.itemsNextOffset ?? undefined,
+                hasMore: initial.itemsNextOffset !== null,
+              }
+            : undefined;
+        return await fetchAllCollectionTracks(
+          sourceId,
+          collectionId,
+          kind,
+          onProgress,
+          stale,
+          firstPage
+        );
       }
       const detail = await api.getSourceCollectionDetail(sourceId, collectionId, kind, {
         limit: PAGE_SIZE,
@@ -448,6 +494,7 @@ export function useRemoteMusicSource() {
   }
 
   function clearAccountData(sourceId: string) {
+    pendingSections.clear();
     requestEpoch++;
     cancelDetail();
     void clearFavoritesCacheBySource(sourceId);
@@ -465,6 +512,7 @@ export function useRemoteMusicSource() {
   }
 
   function resetAll(sourceId?: string) {
+    pendingSections.clear();
     requestEpoch++;
     cancelDetail();
     if (!sourceId) {

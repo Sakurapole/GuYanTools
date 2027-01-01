@@ -247,6 +247,9 @@ export interface AppSystemShortcutsConfig {
   captureScreenshotRegion: string;
   captureScreenshotAnnotate: string;
   toggleQuickLaunch: string;
+  musicPlayPause: string;
+  musicPrevious: string;
+  musicNext: string;
   openDetachedTerminal: string;
   openDetachedFtp: string;
   openDetachedTodo: string;
@@ -536,6 +539,9 @@ export function createDefaultAppConfig(): AppConfig {
         captureScreenshotRegion: 'CommandOrControl+Alt+Shift+S',
         captureScreenshotAnnotate: 'CommandOrControl+Alt+Shift+A',
         toggleQuickLaunch: 'Alt+Space',
+        musicPlayPause: 'CommandOrControl+Alt+P',
+        musicPrevious: 'CommandOrControl+Alt+Left',
+        musicNext: 'CommandOrControl+Alt+Right',
         openDetachedTerminal: 'CommandOrControl+Shift+T',
         openDetachedFtp: '',
         openDetachedTodo: '',

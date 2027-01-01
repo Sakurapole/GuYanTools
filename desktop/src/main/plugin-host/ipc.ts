@@ -974,9 +974,11 @@ export function registerPluginHostIpcHandlers(getMainWindow: () => BrowserWindow
     requireMain(event);
     return pluginHost.music.collections.snapshot();
   });
-  ipcMain.handle('music:collections:update', (event, request) => {
+  ipcMain.handle('music:collections:update', async (event, request) => {
     requireMain(event);
-    return pluginHost.music.collections.update(request);
+    const snapshot = pluginHost.music.collections.update(request);
+    await pluginHost.music.saveLibrary();
+    return snapshot;
   });
   ipcMain.handle('music:queue:update', (event, request) => {
     requireMain(event);
@@ -1007,6 +1009,21 @@ export function registerPluginHostIpcHandlers(getMainWindow: () => BrowserWindow
       return pluginHost.searchMusicSource(sourceId, query, { limit, offset });
     }
   );
+  ipcMain.handle('music:sources:history', (event, sourceId, view) => {
+    requireMain(event);
+    requireTopFrame(event);
+    return pluginHost.music.service.getHistory(sourceId, view);
+  });
+  ipcMain.handle('music:sources:comments', (event, song, query) => {
+    requireMain(event);
+    requireTopFrame(event);
+    return pluginHost.music.service.listComments(song, query);
+  });
+  ipcMain.handle('music:sources:comment-mutation', (event, song, change) => {
+    requireMain(event);
+    requireTopFrame(event);
+    return pluginHost.music.service.mutateComment(song, change);
+  });
   const musicSections = new Set([
     'playlists',
     'recommend',
@@ -1015,6 +1032,9 @@ export function registerPluginHostIpcHandlers(getMainWindow: () => BrowserWindow
     'favorites',
     'recent',
     'cloud',
+    'daily',
+    'daily-playlists',
+    'heart',
   ]);
   const musicCollectionKinds = new Set([
     'playlist',
@@ -1023,6 +1043,7 @@ export function registerPluginHostIpcHandlers(getMainWindow: () => BrowserWindow
     'recent',
     'cloud',
     'daily',
+    'heart',
   ]);
   ipcMain.handle(
     'music:sources:collections',

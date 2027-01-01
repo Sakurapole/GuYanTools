@@ -1,11 +1,17 @@
 <script lang="ts" setup>
 const paths = {
+  comment:
+    'M20 13a5 5 0 0 1-5 5h-4l-6 3v-4a5 5 0 0 1-2-4V8a5 5 0 0 1 5-5h7a5 5 0 0 1 5 5v5Zm-12-5h7m-7 4h4',
+  praise: 'M7 10v11H3V10h4Zm0 0 5-7c1-1 3-1 3 1l-1 5h5a2 2 0 0 1 2 2l-2 8a2 2 0 0 1-2 2H7',
   library: 'M4 4v16m5-16v16m4-15 6 15m-3-16 6 15',
   heart: 'M12 20 4 12a5.2 5.2 0 0 1 8-7 5.2 5.2 0 0 1 8 7Z',
   liked: 'M12 20 4 12a5.2 5.2 0 0 1 8-7 5.2 5.2 0 0 1 8 7Z',
   back: 'm15 5-7 7 7 7',
   arrowRight: 'M5 12h14m-6-6 6 6-6 6',
   history: 'M3 5v5h5M3 10a9 9 0 1 1 2 8M12 7v6l3 2',
+  heartbeat: 'M3 11C-.5 4 7 1 12 6c5-5 12.5-2 9 5M5 15l7 6 7-6M2 12h6l2-3 3 7 2-4h7',
+  daily:
+    'M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM7 3v4m10-4v4M3 10h18M10 14v3m4-3v3',
   edit: 'M13 5H5v15h15v-8M9 15l1-4L19 2l3 3-9 9Z',
   save: 'M5 3h12l3 3v15H4V3Zm3 0v6h8V3M8 20v-6h8v6',
   remove: 'M4 6h16M9 3h6M6 6l1 15h10l1-15M10 10v7m4-7v7',

@@ -2,8 +2,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import type { MusicSong } from '@/contracts/music';
+import type { PlaybackState } from '@/contracts/plugin_media';
 import { musicVisualizers } from '../../music/visualizers';
 import MusicStage from './MusicStage.vue';
+import { requestMusicLyrics } from './useMusicLyrics';
 
 const uiStubs = {
   UiSelect: {
@@ -81,6 +83,61 @@ describe('MusicStage', () => {
     expect(labels).toEqual(['标准歌词', '绘光', '雾笺', '隐喻', '时计', '群唱']);
     expect(wrapper.find('.art').exists()).toBe(false);
     expect(wrapper.find('.lyric-links').exists()).toBe(false);
+  });
+
+  it('shows the next intro immediately after the last line and ignores late lyrics', async () => {
+    const delayed = Promise.withResolvers<{ lines: { startTime: number; fullText: string }[] }>();
+    const getLyrics = vi
+      .fn()
+      .mockResolvedValueOnce({
+        lines: Array.from({ length: 100 }, (_, i) => ({ startTime: i, fullText: 'Previous ' + i })),
+      })
+      .mockReturnValueOnce(delayed.promise)
+      .mockResolvedValueOnce({ lines: [{ startTime: 8, fullText: 'Next intro' }] });
+    Object.assign(window, { musicApi: { getLyrics, onAnalysis: () => () => {} } });
+    const state: PlaybackState = {
+      playerId: 'player',
+      sourceRevision: 1,
+      sequence: 1,
+      status: 'playing',
+      position: 99,
+      duration: 100,
+      rate: 1,
+      seekable: true,
+      volume: 0.5,
+      muted: false,
+      sampledAt: Date.now(),
+    };
+    wrapper = mount(MusicStage, {
+      props: { song: makeSong(), state, expanded: true, duration: 100, preview: false },
+      global: { stubs: uiStubs },
+    });
+    await flushPromises();
+    const visualizer = wrapper.get('.lyrics-stage').element;
+    expect(wrapper.get('.lyric-item--active').text()).toBe('Previous 99');
+    await wrapper.get('.lyric-column').trigger('wheel', { deltaY: -100 });
+    const second = { ...makeSong(), ref: 'netease:2', sourceSongId: '2' };
+    // The playlist also starts a lookup when the queue advances.
+    const playlistLookup = requestMusicLyrics(second);
+    await wrapper.setProps({ song: second, state: null });
+    expect(getLyrics).toHaveBeenCalledTimes(2);
+    expect(wrapper.text()).not.toContain('Previous 99');
+    await wrapper.setProps({
+      song: { ...makeSong(), ref: 'netease:3', sourceSongId: '3', title: 'Next' },
+      state: { ...state, sourceRevision: 3, sequence: 5, position: 0, status: 'loading' },
+    });
+    await flushPromises();
+    expect(wrapper.get('.lyrics-stage').element).toBe(visualizer);
+    expect(wrapper.get('.lyric-column').text()).toContain('Next intro');
+    delayed.resolve({ lines: [{ startTime: 0, fullText: 'Late result' }] });
+    await playlistLookup;
+    await wrapper.setProps({
+      state: { ...state, sourceRevision: 3, sequence: 6, position: 9, sampledAt: Date.now() },
+    });
+    await flushPromises();
+    expect(wrapper.get('.lyric-item--active').text()).toBe('Next intro');
+    expect(wrapper.text()).not.toContain('Late result');
+    expect(getLyrics).toHaveBeenCalledTimes(3);
   });
 
   it('preserves mounted visualizer on song change and forwards seek events', async () => {

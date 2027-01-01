@@ -115,6 +115,8 @@ afterEach(() => {
   wrapper?.unmount();
   wrapper = undefined;
   resetArtworkPreloadCache();
+  localStorage.clear();
+  sessionStorage.clear();
   vi.useRealTimers();
   delete (window as { musicApi?: unknown }).musicApi;
 });
@@ -243,6 +245,88 @@ describe('local and source destinations', () => {
   });
 });
 
+describe('local music preferences across mounts', () => {
+  it('fits an old canvas position to the finite wall after a window resize', () => {
+    wrapper = mount(MusicLibraryHome, {
+      props: baseProps({ finiteWall: true, initialOffsetX: 80000, initialOffsetY: -60000 }),
+      global: { stubs: uiStubs },
+    });
+    const position = wrapper.emitted<[{ x: number; y: number }]>('canvas-move')?.at(-1)?.[0];
+    expect(Math.abs(position!.x)).toBeLessThan(window.innerWidth);
+    expect(Math.abs(position!.y)).toBeLessThan(window.innerHeight);
+  });
+
+  it('migrates the old notebook and preserves explicit saves, cancels and clearing', async () => {
+    const open = () =>
+      mount(MusicPlaylistDialog, {
+        props: { dialog: { mode: 'notes' }, collections: makeCollections(), save: vi.fn() },
+        global: {
+          stubs: {
+            UiDialog: { template: '<div><slot /><slot name="footer" /></div>' },
+            UiButton: { template: '<button><slot /></button>' },
+            UiTextarea: {
+              props: ['modelValue'],
+              template: `<textarea :value="modelValue" @input="$emit('update:modelValue', $event.target.value)" />`,
+            },
+          },
+        },
+      });
+    sessionStorage.setItem('music.notes.v1', '以前的内容');
+    wrapper = open();
+    expect(wrapper.get('textarea').element.value).toBe('以前的内容');
+    expect(localStorage.getItem('music.notes.v1')).toBe('以前的内容');
+    await wrapper.get('textarea').setValue('下一次听\n第二首');
+    await wrapper.get('.actions button:last-child').trigger('click');
+    wrapper.unmount();
+    sessionStorage.clear();
+    wrapper = open();
+    expect(wrapper.get('textarea').element.value).toBe('下一次听\n第二首');
+    await wrapper.get('textarea').setValue('未保存');
+    await wrapper.get('.actions button:first-child').trigger('click');
+    expect(localStorage.getItem('music.notes.v1')).toBe('下一次听\n第二首');
+    await wrapper.get('textarea').setValue('');
+    await wrapper.get('.actions button:last-child').trigger('click');
+    expect(localStorage.getItem('music.notes.v1')).toBe('');
+  });
+
+  it('restores the library layout and remembers sorting separately for each playlist', async () => {
+    const open = () => shallowMount(MusicPage);
+    wrapper = open();
+    const home = wrapper.getComponent(MusicLibraryHome);
+    home.vm.$emit('update:finiteWall', true);
+    home.vm.$emit('update:remoteSection', 'recommend');
+    home.vm.$emit('update:searchSourceId', 'local');
+    home.vm.$emit('canvas-move', { x: 88, y: -36 });
+    await flushPromises();
+    home.vm.$emit('open-local-quick', 'favorites');
+    await flushPromises();
+    home.vm.$emit('toggle-playlist-sort');
+    await flushPromises();
+    expect(home.props('activePlaylist')?.sortReverse).toBe(true);
+    home.vm.$emit('back-from-playlist');
+    home.vm.$emit('update:activeSource', 'local');
+    await flushPromises();
+    wrapper.unmount();
+    wrapper = open();
+    const restored = wrapper.getComponent(MusicLibraryHome);
+    expect(restored.props()).toMatchObject({
+      activeSource: 'local',
+      finiteWall: true,
+      remoteSection: 'recommend',
+      searchSourceId: 'local',
+      initialOffsetX: 88,
+      initialOffsetY: -36,
+    });
+    restored.vm.$emit('update:activeSource', 'guyan');
+    restored.vm.$emit('open-local-quick', 'recent');
+    await flushPromises();
+    expect(restored.props('activePlaylist')?.sortReverse).toBe(false);
+    restored.vm.$emit('open-local-quick', 'favorites');
+    await flushPromises();
+    expect(restored.props('activePlaylist')?.sortReverse).toBe(true);
+  });
+});
+
 describe('MusicPage home shortcut', () => {
   it('opens the stage on first and subsequent visits, and leaves cover navigation in the library', async () => {
     const router = createRouter({
@@ -268,7 +352,285 @@ describe('MusicPage home shortcut', () => {
   });
 });
 
+describe('personal music in the central pillar', () => {
+  const source = {
+    ...baseProps().sources[0],
+    capabilities: [
+      'auth',
+      'library',
+      'recommendations',
+      'recommendations.daily',
+      'recommendations.daily-playlists',
+      'recommendations.heart',
+    ] as const,
+  };
+  const track = (id: string): MusicSong => ({
+    ...song(id, '曲目' + id),
+    ref: 'netease:' + id,
+    sourceId: 'netease',
+  });
+  const list = { id: '123', sourceId: 'netease', kind: 'playlist' as const, title: '今天听' };
+
+  async function open(signedIn = true) {
+    const api = {
+      listSources: vi
+        .fn()
+        .mockResolvedValue([source, { ...source, id: 'qqmusic', displayName: 'QQ音乐' }]),
+      onSourcesChanged: vi.fn(() => () => {}),
+      onQueueChange: vi.fn(() => () => {}),
+      onPlaybackState: vi.fn(() => () => {}),
+      onPlaybackError: vi.fn(() => () => {}),
+      getPlaybackState: vi.fn(),
+      getCollections: vi.fn().mockResolvedValue(makeCollections()),
+      listLocalSongs: vi.fn().mockResolvedValue([]),
+      queue: vi.fn(),
+      getSourceAuthState: vi
+        .fn()
+        .mockResolvedValue({ status: signedIn ? 'signed-in' : 'signed-out', accountId: '7' }),
+      loginSource: vi.fn().mockResolvedValue({ status: 'signed-in', accountId: '7' }),
+      listSourceCollections: vi
+        .fn()
+        .mockImplementation(async (sourceId: string, section: string) => ({
+          items: [{ ...list, sourceId, kind: section }],
+          hasMore: false,
+        })),
+      getSourceCollectionDetail: vi
+        .fn()
+        .mockResolvedValue({ collection: list, items: [track('7')], hasMore: false }),
+    };
+    Object.assign(window, { musicApi: api });
+    wrapper = shallowMount(MusicPage, {
+      global: {
+        stubs: {
+          UiDialog: { template: '<div><slot /><slot name="footer"/></div>' },
+          UiButton: { template: '<button><slot /></button>' },
+        },
+      },
+    });
+    await flushPromises();
+    const home = wrapper.getComponent(MusicLibraryHome);
+    home.vm.$emit('update:activeSource', 'netease');
+    await flushPromises();
+    return { api, home, page: wrapper };
+  }
+
+  it('shows supported shortcuts and opens a daily playlist directly from the pillar', async () => {
+    wrapper = mount(MusicLibraryHome, {
+      props: baseProps({ activeSource: 'netease', finiteWall: true }),
+      global: { stubs: uiStubs },
+    });
+    expect(wrapper.find('.personal-links').text()).toBe('音乐云盘');
+    await wrapper.setProps({ sources: [source] });
+    expect(wrapper.get('.personal-links').text()).toContain('心动模式');
+    await wrapper.findAll('.personal-links button')[1].trigger('click');
+    expect(wrapper.emitted('update:remoteSection')?.at(-1)).toEqual(['daily-playlists']);
+    await wrapper.setProps({
+      remoteSection: 'daily-playlists',
+      remoteSectionState: { ...emptyRemoteState(), items: [list], loaded: true },
+    });
+    await wrapper.get('.daily-entry').trigger('click');
+    expect(wrapper.emitted('open-card')?.at(-1)).toEqual([
+      expect.objectContaining({
+        card: expect.objectContaining({ remoteCollection: list, remoteKind: 'playlist' }),
+      }),
+    ]);
+  });
+
+  it('uses raw cloud offsets across empty pages, deduplicates songs and skips restricted files', async () => {
+    const { api, home } = await open();
+    api.getSourceCollectionDetail
+      .mockResolvedValueOnce({ collection: list, items: [], hasMore: true, nextOffset: 10 })
+      .mockResolvedValueOnce({
+        collection: list,
+        items: [track('1')],
+        hasMore: true,
+        nextOffset: 20,
+      })
+      .mockResolvedValueOnce({
+        collection: list,
+        items: [track('1'), { ...track('2'), availability: 'unavailable' }],
+        hasMore: false,
+      });
+    home.vm.$emit('open-remote-quick', 'cloud');
+    await flushPromises();
+    expect(api.getSourceCollectionDetail.mock.calls.map((call) => call[3].offset)).toEqual([
+      0, 10, 20,
+    ]);
+    const detail = home.props('activePlaylist')!;
+    expect(detail.openListByDefault).toBe(true);
+    expect(detail.list.items).toHaveLength(2);
+    home.vm.$emit('playlist-play-all', detail.list.items);
+    expect(api.queue).toHaveBeenCalledWith({ action: 'replace', items: [track('1')], index: 0 });
+  });
+
+  it('uses an embedded cloud page once, then resumes at the raw platform offset', async () => {
+    const { api, home } = await open();
+    api.listSourceCollections.mockResolvedValueOnce({
+      items: [{ ...list, kind: 'cloud', items: [track('6')], itemsNextOffset: 3 }],
+      hasMore: false,
+    });
+    home.vm.$emit('open-remote-quick', 'cloud');
+    await flushPromises();
+    expect(api.getSourceCollectionDetail).toHaveBeenCalledTimes(1);
+    expect(api.getSourceCollectionDetail).toHaveBeenCalledWith(
+      'netease',
+      '123',
+      'cloud',
+      expect.objectContaining({ offset: 3 })
+    );
+    expect(home.props('activePlaylist')?.list.items.map((row: MusicSong) => row.ref)).toEqual([
+      'netease:6',
+      'netease:7',
+    ]);
+  });
+
+  it('resumes daily tracks after login without starting playback', async () => {
+    const { api, home, page } = await open(false);
+    home.vm.$emit('open-remote-quick', 'daily');
+    await flushPromises();
+    expect(api.getSourceCollectionDetail).not.toHaveBeenCalled();
+    await page.get('.music-auth__actions button:last-child').trigger('click');
+    await flushPromises();
+    expect(home.props('activePlaylist')?.quickSection).toBe('daily');
+    expect(home.props('activePlaylist')?.list.items).toHaveLength(1);
+    expect(api.queue).not.toHaveBeenCalled();
+  });
+
+  it('starts platform heart tracks and discards late batches after a source change', async () => {
+    const { api, home } = await open();
+    home.vm.$emit('open-remote-quick', 'heart');
+    await flushPromises();
+    expect(api.queue).toHaveBeenCalledWith({
+      action: 'replace',
+      items: [track('7')],
+      index: 0,
+      heart: { sourceId: 'netease', collectionId: '123' },
+    });
+    const delayed = Promise.withResolvers<unknown>();
+    api.getSourceCollectionDetail.mockReturnValueOnce(delayed.promise);
+    home.vm.$emit('refresh');
+    await flushPromises();
+    home.vm.$emit('update:activeSource', 'qqmusic');
+    await flushPromises();
+    delayed.resolve({ collection: list, items: [track('9')] });
+    await flushPromises();
+    expect(home.props('activePlaylist')).toBeNull();
+    expect(api.queue).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('MusicPage remote sources', () => {
+  async function openQrLogin(lifetime = 180_000) {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    const initial = {
+      status: 'checking',
+      sessionId: 'first',
+      qrImage: 'data:image/png;base64,AAAA',
+      qrUrl: 'https://example.test/qr/first',
+      expiresAt: Date.now() + lifetime,
+      pollAfterMs: 2000,
+    };
+    const loginSource = vi.fn().mockResolvedValueOnce(initial);
+    const getSourceAuthState = vi.fn().mockResolvedValue({ status: 'signed-out' });
+    Object.assign(window, {
+      musicApi: {
+        listSources: vi.fn().mockResolvedValue(baseProps().sources),
+        getSourceAuthState,
+        loginSource,
+        onSourcesChanged: vi.fn(() => () => {}),
+        onQueueChange: vi.fn(() => () => {}),
+        onPlaybackState: vi.fn(() => () => {}),
+        onPlaybackError: vi.fn(() => () => {}),
+        getPlaybackState: vi.fn(),
+        getCollections: vi.fn().mockResolvedValue(makeCollections()),
+        listLocalSongs: vi.fn().mockResolvedValue([]),
+      },
+    });
+    wrapper = shallowMount(MusicPage, {
+      global: {
+        stubs: {
+          UiDialog: { template: '<div><slot /><slot name="footer" /></div>' },
+          UiButton: { template: '<button><slot /></button>' },
+        },
+      },
+    });
+    await flushPromises();
+    wrapper.getComponent(MusicLibraryHome).vm.$emit('auth');
+    await flushPromises();
+    await wrapper.get('.music-auth__actions button:last-child').trigger('click');
+    await flushPromises();
+    return { page: wrapper, initial, loginSource, getSourceAuthState };
+  }
+
+  it('keeps the QR image and link through status-only polls and transient errors until confirmed', async () => {
+    const { page, initial, loginSource, getSourceAuthState } = await openQrLogin();
+    loginSource
+      .mockResolvedValueOnce({ status: 'checking', sessionId: 'first', pollAfterMs: 2000 })
+      .mockRejectedValueOnce(new Error('network'))
+      .mockResolvedValueOnce({ status: 'checking', sessionId: 'first', message: '请在手机上确认' })
+      .mockResolvedValueOnce({ status: 'signed-in' });
+    getSourceAuthState.mockResolvedValue({ status: 'signed-in', accountId: '42' });
+    const image = page.get('.music-auth__qr').element;
+    for (let i = 0; i < 3; i++) {
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(loginSource).toHaveBeenLastCalledWith('netease', 'qr:poll:first');
+      expect(page.get('.music-auth__qr').element).toBe(image);
+      expect(page.get('.music-auth__qr').attributes('src')).toBe(initial.qrImage);
+      expect(page.get('.music-auth a').attributes('href')).toBe(initial.qrUrl);
+    }
+    expect(page.get('.music-auth').text()).toContain('请在手机上确认');
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(page.find('.music-auth').exists()).toBe(false);
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(loginSource).toHaveBeenCalledTimes(5);
+  });
+
+  it('honors the original deadline, allows a new QR code and discards late replies after close', async () => {
+    const { page, initial, loginSource } = await openQrLogin(3100);
+    loginSource.mockResolvedValueOnce({ status: 'checking', sessionId: 'first' });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(page.find('.music-auth__qr').exists()).toBe(true);
+    await vi.advanceTimersByTimeAsync(1100);
+    expect(page.find('.music-auth__qr').exists()).toBe(false);
+    expect(page.get('.music-auth').text()).toContain('已过期');
+    expect(loginSource).toHaveBeenCalledTimes(2);
+    const poll = Promise.withResolvers<unknown>();
+    loginSource
+      .mockResolvedValueOnce({
+        ...initial,
+        qrImage: 'data:image/png;base64,BBBB',
+        sessionId: 'second',
+        qrUrl: undefined,
+        expiresAt: Date.now() + 120000,
+      })
+      .mockReturnValueOnce(poll.promise);
+    await page.get('.music-auth__actions button:last-child').trigger('click');
+    await flushPromises();
+    expect(page.get('.music-auth__qr').attributes('src')).toBe('data:image/png;base64,BBBB');
+    expect(page.find('.music-auth a').exists()).toBe(false);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(loginSource).toHaveBeenLastCalledWith('netease', 'qr:poll:second');
+    await page.get('.music-auth__actions button:first-child').trigger('click');
+    poll.resolve({ status: 'checking', sessionId: 'second' });
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(loginSource).toHaveBeenCalledTimes(4);
+    expect(page.find('.music-auth').exists()).toBe(false);
+  });
+
+  it('does not carry QR data into another session or a provider expiry response', async () => {
+    const { page, loginSource } = await openQrLogin();
+    loginSource
+      .mockResolvedValueOnce({ status: 'checking', sessionId: 'different' })
+      .mockResolvedValueOnce({ status: 'error', message: '二维码已过期' });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(page.find('.music-auth__qr').exists()).toBe(false);
+    expect(page.find('.music-auth a').exists()).toBe(false);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(page.get('.music-auth').text()).toContain('二维码已过期');
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(loginSource).toHaveBeenCalledTimes(3);
+  });
+
   it('keeps account and collection requests scoped to the selected source when switching', async () => {
     const qq = {
       ...baseProps().sources[0],
@@ -791,6 +1153,139 @@ describe('MusicLibraryHome unified acrylic canvas and 180-degree flips', () => {
     expect(wrapper.emitted('lyric-focus-change')).toEqual([[true], [false]]);
   });
 
+  it.each([false, true])(
+    'moves the expanded playlist poster to the next queue item (finite wall: %s)',
+    async (finiteWall) => {
+      const items = ['first', 'next', 'other'].map((id) => ({
+        ...song(id, 'Track ' + id),
+        ref: 'playlist-test:' + id,
+        sourceId: 'playlist-test',
+      }));
+      const getLyrics = vi.fn(async (track: MusicSong) => ({
+        lines: [{ startTime: 0, fullText: 'Line ' + track.sourceSongId }],
+      }));
+      Object.assign(window, { musicApi: { getLyrics } });
+      const queue = { ...baseProps().queue, items, currentIndex: 0 };
+      wrapper = mount(MusicLibraryHome, {
+        props: baseProps({
+          pillarMode: 'playlist',
+          activePlaylist: {
+            list: { ...makeCollections().playlists[0], items },
+            filter: '',
+            sortReverse: true,
+          },
+          finiteWall,
+          currentSong: items[0],
+          playing: true,
+          queue,
+        }),
+        global: { stubs: uiStubs },
+      });
+      // The user opened another poster while this playlist kept playing.
+      await wrapper.get('[aria-label="打开 Track other"]').trigger('click');
+      await wrapper.get('.focus-expand-btn').trigger('click');
+      await flushPromises();
+      const oldSlot = wrapper.get('.bento-slot--focused').element;
+      expect(wrapper.get('.lyric-title').text()).toBe('Track other');
+
+      // Natural end publishes the new queue before its first playing sample.
+      await wrapper.setProps({
+        currentSong: items[1],
+        queue: { ...queue, currentIndex: 1, version: 1 },
+        playing: false,
+      });
+      await flushPromises();
+      expect(wrapper.get('.bento-slot--focused').element).not.toBe(oldSlot);
+      expect(wrapper.get('.lyric-title').text()).toBe('Track next');
+      expect(wrapper.get('.song-focus-card--lyric').text()).toContain('Line next');
+      expect(wrapper.emitted('focus-song-change')?.at(-1)).toEqual([items[1]]);
+      expect(wrapper.emitted('lyric-focus-change')).toEqual([[true]]);
+      expect(wrapper.emitted('play-card')).toBeUndefined();
+      await wrapper.get('.lyric-back-btn').trigger('click');
+      await wrapper.setProps({ currentSong: items[2], queue: { ...queue, currentIndex: 2 } });
+      expect(wrapper.get('.song-focus-card--preview').text()).toContain('Track next');
+    }
+  );
+
+  it('centers the next playlist poster even when its card starts outside the finite viewport', async () => {
+    vi.useFakeTimers();
+    const items = Array.from({ length: 90 }, (_, index) => song(String(index), 'Track ' + index));
+    const queue = { ...baseProps().queue, items, currentIndex: 0, loopMode: 'shuffle' };
+    wrapper = mount(MusicLibraryHome, {
+      props: baseProps({
+        pillarMode: 'playlist',
+        activePlaylist: { list: { ...makeCollections().playlists[0], items }, filter: '' },
+        finiteWall: true,
+        currentSong: items[0],
+        playing: true,
+        queue,
+      }),
+      global: { stubs: uiStubs },
+    });
+    await wrapper.get('[aria-label="打开 Track 0"]').trigger('click');
+    await wrapper.get('.focus-expand-btn').trigger('click');
+    await wrapper.setProps({ currentSong: items[89], queue: { ...queue, currentIndex: 89 } });
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(wrapper.get('.lyric-title').text()).toBe('Track 89');
+    const slot = wrapper.get<HTMLElement>('.bento-slot--focused').element.style;
+    const [x, y] = slot.transform.match(/-?[\d.]+(?=px)/g)!.map(Number);
+    const offset = wrapper.emitted<[{ x: number; y: number }]>('canvas-move')!.at(-1)![0];
+    expect(Math.abs(x + parseFloat(slot.width) / 2 + offset.x)).toBeLessThan(1);
+    expect(Math.abs(y + parseFloat(slot.height) / 2 + offset.y)).toBeLessThan(1);
+  });
+
+  it('follows the playing song in the lyric poster without moving an unrelated preview', async () => {
+    const [a, b, c] = ['a', 'b', 'c'].map((id) => ({
+      ...song(id, 'Track ' + id),
+      sourceId: 'demo',
+      ref: 'demo:' + id,
+    }));
+    const getLyrics = vi.fn(async (track: MusicSong) => ({
+      lines: [{ startTime: 0, fullText: 'Line ' + track.sourceSongId }],
+    }));
+    Object.assign(window, { musicApi: { getLyrics } });
+    const queue = { ...baseProps().queue, items: [a, b, c], currentIndex: 0 };
+    wrapper = mount(MusicLibraryHome, {
+      props: baseProps({
+        pillarMode: 'search',
+        searchResults: [a, b],
+        currentSong: a,
+        playing: true,
+        queue,
+      }),
+      global: { stubs: uiStubs },
+    });
+    await wrapper.get('[aria-label="打开 Track a"]').trigger('click');
+    await wrapper.get('.focus-expand-btn').trigger('click');
+    await flushPromises();
+    const poster = () => wrapper!.get('.song-focus-card--lyric');
+    expect(poster().text()).toContain('Line a');
+    // The next queue item is announced before its first playing sample.
+    await wrapper.setProps({
+      currentSong: b,
+      playing: false,
+      queue: { ...queue, currentIndex: 1 },
+    });
+    await wrapper.setProps({ playing: true });
+    await flushPromises();
+    expect(poster().text()).toContain('Line b');
+    expect(poster().text()).not.toContain('Line a');
+    expect(poster().get('.lyric-title').text()).toBe('Track b');
+    expect(wrapper.emitted('lyric-focus-change')).toEqual([[true]]);
+    // A queued track may be outside the currently filtered wall.
+    await wrapper.setProps({ currentSong: c, queue: { ...queue, currentIndex: 2 } });
+    await flushPromises();
+    expect(poster().text()).toContain('Line c');
+    await poster().get('[aria-label="喜欢"]').trigger('click');
+    expect(wrapper.emitted('toggle-like')?.at(-1)).toEqual([c]);
+    expect(wrapper.emitted('play-card')).toBeUndefined();
+    expect(wrapper.emitted('play-song')).toBeUndefined();
+    await wrapper.get('.lyric-back-btn').trigger('click');
+    await wrapper.setProps({ currentSong: a, queue });
+    expect(wrapper.get('.song-focus-card--preview').text()).toContain('Track b');
+    expect(getLyrics).toHaveBeenCalledTimes(3);
+  });
+
   it('locates currentSong while preserving lyric poster mode and returns false when absent', async () => {
     const getLyrics = vi.fn(async (target: MusicSong) => ({
       lines: [
@@ -1308,6 +1803,12 @@ describe('MusicLibraryHome unified acrylic canvas and 180-degree flips', () => {
     });
     await wrapper.get('[aria-label="显示歌单列表"]').trigger('click');
     expect(wrapper.find('.canvas-stage').classes()).not.toContain('canvas-stage--tilted');
+    wrapper.unmount();
+    wrapper = mount(MusicLibraryHome, {
+      props: baseProps({ pillarMode: 'playlist', activePlaylist }),
+      global: { stubs: uiStubs },
+    });
+    expect(wrapper.get('[aria-label="收起歌单列表"]').attributes('aria-pressed')).toBe('true');
     expect(wrapper.findAll('.pillar-track-row').length).toBeLessThan(20);
     expect(wrapper.get('.track-play').text()).toContain('歌曲999');
     await wrapper.findAll('.track-play')[1].trigger('click');

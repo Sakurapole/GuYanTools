@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type {
   MusicAudioQuality,
   MusicDspConfig,
+  MusicHeartQueue,
   MusicPlaybackReport,
   MusicPlaybackSnapshot,
   MusicQueueRequest,
@@ -18,7 +19,7 @@ import type { PlaybackOutputFactory } from '../plugin-host/services/playback_out
 import type { SmtcAction } from '../plugin-host/services/native_playback_output';
 import { MUSIC_HOST_ID, MusicPlaybackController } from './music_playback_controller';
 import { MusicService } from './music_service';
-import { MusicSessionStore } from './music_session_store';
+import { MusicSessionStore, songMetadata } from './music_session_store';
 import { MusicCollectionsStore } from './music_collections';
 import { MusicPlaybackReporter } from './music_playback_reporter';
 import { normalizeMusicSourceSong, type MusicSourceRegistry } from './music_source_registry';
@@ -30,6 +31,13 @@ const refreshableErrors = new Set([
   'PLAYBACK_OUTPUT_LOST',
   'PLAYBACK_SOURCE_DENIED',
 ]);
+interface HeartRequest {
+  revision: number;
+  advance: boolean;
+  failed: boolean;
+  task?: Promise<void>;
+}
+
 type LocalTrack = { song: MusicSong; path: string; grant?: string };
 type MusicSessionAudio = {
   output: PlaybackOutputFactory;
@@ -70,7 +78,11 @@ function mediaSeconds(value: unknown) {
 export class MusicSession {
   readonly service: MusicService;
   readonly player: MusicPlaybackController;
-  readonly collections = new MusicCollectionsStore((song) => this.fromRequest(song));
+  readonly collections = new MusicCollectionsStore(
+    (song) => this.fromRequest(song),
+    (snapshot) => this.store?.collectionsChanged(snapshot),
+    (recent) => this.store?.recentChanged(recent)
+  );
   private readonly library = new Map<string, LocalTrack>();
   private readonly paths = new Map<string, LocalTrack>();
   private readonly unsubscribe: () => void;
@@ -81,6 +93,7 @@ export class MusicSession {
   private pending?: PlaybackState;
   private preferredQuality: MusicAudioQuality = 'standard';
   private attemptedPreload = false;
+  private heartRequest?: HeartRequest;
   private mediaSong?: MusicSong;
   private mediaDetails: Omit<AudioMediaMetadata, 'state'> = {};
   readonly fileTypes = fileTypes;
@@ -108,6 +121,7 @@ export class MusicSession {
       audio?.output
     );
     this.unsubscribe = sources.onAvailabilityChanged(({ sourceId, available }) => {
+      if (!available) this.endHeart(sourceId);
       if (!available && this.service.queue.peekNext()?.sourceId === sourceId) this.clearPreload();
       if (!available && this.service.queue.current()?.sourceId === sourceId) {
         this.reporter.flushCurrent('stopped');
@@ -131,22 +145,28 @@ export class MusicSession {
         duration: state?.duration,
       };
     });
-    const { queue, resume, levels } = await this.store.load();
+    const [{ queue, resume, levels }, { files, collections, recent }] = await Promise.all([
+      this.store.load(),
+      this.store.loadLibrary(),
+    ]);
     this.player.setInitialLevels(levels);
-    if (!queue) return;
-    for (const song of queue.items) {
-      if (song.sourceId !== 'local') continue;
-      const file = queue.localPaths?.[song.ref];
-      if (
-        typeof file !== 'string' ||
-        !path.isAbsolute(file) ||
-        !fileTypes.includes(path.extname(file).slice(1).toLowerCase())
-      )
-        continue;
-      const track = { song, path: file };
-      this.library.set(song.ref, track);
-      this.paths.set(file, track);
+    for (const entry of files) this.restoreFile(entry?.id, entry?.path);
+    // Older versions only saved files present in the last playback queue.
+    const previousSize = this.library.size;
+    for (const song of queue?.items ?? []) {
+      if (song.sourceId === 'local')
+        this.restoreFile(song.sourceSongId, queue?.localPaths?.[song.ref]);
     }
+    if (this.library.size !== previousSize) this.libraryChanged();
+    this.collections.restore(collections, recent, (value) => {
+      try {
+        const song = songMetadata(value);
+        return song.sourceId === 'local' ? this.library.get(song.ref)?.song : song;
+      } catch {
+        return undefined;
+      }
+    });
+    if (!queue) return;
     this.service.queue.restore(queue, queue.order);
     const song = this.service.queue.current();
     const duration =
@@ -169,42 +189,70 @@ export class MusicSession {
 
   private changed(queue: MusicQueueSnapshot) {
     if (this.store) {
-      const localPaths: Record<string, string> = {};
-      for (const song of queue.items) {
-        const track = this.library.get(song.ref);
-        if (track) localPaths[song.ref] = track.path;
-      }
       this.store.queueChanged({
         items: queue.items,
         currentIndex: queue.currentIndex,
         loopMode: queue.loopMode,
+        ...(queue.heart && { heart: queue.heart }),
         order: this.service.queue.shuffleOrder,
-        localPaths,
       });
     }
     this.notifyQueue(queue);
   }
 
+  private restoreFile(id: string, file?: string) {
+    if (
+      typeof id !== 'string' ||
+      !id ||
+      id.length > 256 ||
+      typeof file !== 'string' ||
+      !path.isAbsolute(file) ||
+      file.includes('\0') ||
+      this.library.has('local:' + id) ||
+      this.paths.has(file)
+    )
+      return;
+    this.addFile(file, id);
+  }
+
+  private addFile(file: string, id: string) {
+    const { name, ext } = path.parse(file);
+    if (!fileTypes.includes(ext.slice(1).toLowerCase()) || !name.trim() || name.length > 1024)
+      return;
+    const song = normalizeMusicSourceSong({
+      sourceId: 'local',
+      sourceSongId: id,
+      title: name,
+      artists: [],
+      availability: 'playable',
+    });
+    const track = { song, path: file };
+    this.library.set(song.ref, track);
+    this.paths.set(file, track);
+    return track;
+  }
+
+  private libraryChanged() {
+    this.store?.libraryChanged(
+      Array.from(this.library.values(), ({ song, path }) => ({
+        id: song.sourceSongId,
+        path,
+      }))
+    );
+  }
+
+  async saveLibrary() {
+    await this.store?.flushLibrary();
+  }
+
   importFiles(paths: string[]) {
     const songs: MusicSong[] = [];
+    const previousSize = this.library.size;
     for (const file of new Set(paths)) {
-      const parsed = path.parse(file);
-      if (!fileTypes.includes(parsed.ext.slice(1).toLowerCase())) continue;
-      let track = this.paths.get(file);
-      if (!track) {
-        const song = normalizeMusicSourceSong({
-          sourceId: 'local',
-          sourceSongId: randomUUID(),
-          title: parsed.name,
-          artists: [],
-          availability: 'playable',
-        });
-        track = { song, path: file };
-        this.library.set(song.ref, track);
-        this.paths.set(file, track);
-      }
-      songs.push(track.song);
+      const track = this.paths.get(file) ?? this.addFile(file, randomUUID());
+      if (track) songs.push(track.song);
     }
+    if (this.library.size !== previousSize) this.libraryChanged();
     return structuredClone(songs);
   }
 
@@ -264,6 +312,12 @@ export class MusicSession {
   }
 
   async command(action: 'play' | 'pause' | 'stop' | 'dispose' | 'getState') {
+    if (
+      action === 'dispose' ||
+      action === 'stop' ||
+      (action === 'pause' && this.heartRequest?.advance)
+    )
+      this.heartRequest = undefined;
     if (!this.pending) return this.player.command(action);
     if (action === 'play') {
       const song = this.service.queue.current();
@@ -341,6 +395,69 @@ export class MusicSession {
     return this.snapshot();
   }
 
+  endHeart(sourceId: string) {
+    if (!this.service.queue.endHeart(sourceId)) return;
+    this.heartRequest = undefined;
+    this.changed(this.service.queue.snapshot());
+  }
+
+  // A final track can end while the source is still answering. Both the native
+  // player and the manual next command wait on the same request in that case.
+  private extendHeart(heart: MusicHeartQueue, advance: boolean) {
+    const queue = this.service.queue;
+    const previous = this.heartRequest;
+    if (previous?.revision === queue.revision && !(advance && previous.failed)) {
+      if (advance) previous.advance = true;
+      return previous.task;
+    }
+    const request: HeartRequest = { revision: queue.revision, advance, failed: false };
+    this.heartRequest = request;
+    request.task = this.fetchHeartBatch(heart, request);
+    return request.task;
+  }
+
+  private async fetchHeartBatch(heart: MusicHeartQueue, request: HeartRequest) {
+    const queue = this.service.queue;
+    const current = () => request === this.heartRequest && queue.revision === request.revision;
+    const existing = queue.snapshot();
+    const recent = new Set(existing.items.slice(-50).map((item) => item.ref));
+    const playing = existing.items[existing.currentIndex]?.ref;
+    try {
+      const page = await this.service.getCollectionDetail(
+        heart.sourceId,
+        heart.collectionId,
+        'heart',
+        { limit: 50, offset: 0 }
+      );
+      if (!current()) return;
+      const unique = new Map<string, MusicSong>();
+      for (const song of page?.items ?? []) {
+        if (song.ref !== playing && song.availability !== 'unavailable') unique.set(song.ref, song);
+        if (unique.size === 50) break;
+      }
+      const batch = [...unique.values()];
+      if (!batch.length) throw new Error('MUSIC_HEART_EMPTY');
+      const fresh = batch.filter((song) => !recent.has(song.ref));
+      this.heartRequest = undefined;
+      this.changed(queue.appendHeartBatch(fresh.length ? fresh : batch));
+      if (request.advance) {
+        await this.updateQueue({ action: 'next' }).catch((cause: unknown) => {
+          if (cause instanceof Error && cause.message === 'MUSIC_CANCELLED') return;
+          this.reportError(cause instanceof Error ? cause.message : 'MUSIC_AUDIO_UNAVAILABLE');
+        });
+      } else {
+        this.preloadNext();
+      }
+    } catch (cause) {
+      if (!current()) return;
+      // Do not retry on every position sample. Allow one new attempt at the boundary.
+      request.failed = true;
+      if (request.advance) {
+        this.reportError(cause instanceof Error ? cause.message : 'MUSIC_HEART_EMPTY');
+      }
+    }
+  }
+
   async updateQueue(request: MusicQueueRequest) {
     const queue = this.service.queue;
     let start: MusicSong | null = null;
@@ -349,9 +466,17 @@ export class MusicSession {
       case 'replace': {
         if (!Array.isArray(request.items) || request.items.length > 5000 || request.index < 0)
           throw new Error('MUSIC_QUEUE_ITEMS_INVALID');
+        if (
+          request.heart &&
+          !this.service.sources
+            .get(request.heart.sourceId)
+            ?.capabilities.includes('recommendations.heart')
+        )
+          throw new Error('MUSIC_SOURCE_COLLECTIONS_UNSUPPORTED');
         queue.replace(
           request.items.map((item) => this.fromRequest(item)),
-          request.index
+          request.index,
+          request.heart
         );
         start = queue.current();
         break;
@@ -366,9 +491,15 @@ export class MusicSession {
       case 'previous':
         start = queue.previous();
         break;
-      case 'next':
+      case 'next': {
+        const heart = queue.heartBoundary(true);
+        if (heart) {
+          await this.extendHeart(heart, true);
+          return queue.snapshot();
+        }
         start = queue.next(true);
         break;
+      }
       case 'remove': {
         const removedCurrent = request.index === queue.snapshot().currentIndex;
         queue.remove(request.index);
@@ -401,33 +532,46 @@ export class MusicSession {
     return queue.snapshot();
   }
 
-  async onSmtcAction(event: SmtcAction) {
-    const { action } = event;
+  async handleShortcut(action: 'toggle' | 'previous' | 'next') {
+    if (!this.service.queue.current()) return;
+    try {
+      await this.controlPlayback(action);
+    } catch (error) {
+      if (error instanceof Error && error.message === 'MUSIC_CANCELLED') return;
+      this.reportError(error instanceof Error ? error.message : 'MUSIC_PLAYBACK_FAILED');
+    }
+  }
+
+  private async controlPlayback(
+    action: 'toggle' | 'previous' | 'next' | 'play' | 'pause' | 'stop'
+  ) {
     if (action === 'next' || action === 'previous') {
       await this.updateQueue({ action });
       return;
     }
     const state = this.pending ?? (await this.player.getState()).state;
-    if (!state) {
-      if (action === 'play') {
+    const command = action === 'toggle' ? (state?.status === 'playing' ? 'pause' : 'play') : action;
+    if (!state || (command === 'play' && state.status === 'error')) {
+      if (command === 'play') {
         const song = this.service.queue.current();
         if (song) await this.player.playSong(song, this.getPreferredQuality());
       }
       return;
     }
-    if (action === 'seek') {
-      if (!state.seekable || state.duration === undefined) return;
-      const elapsed =
-        state.status === 'playing' ? Math.max(0, Date.now() - state.sampledAt) / 1000 : 0;
-      const position =
-        'positionSec' in event
-          ? event.positionSec
-          : state.position + elapsed * state.rate + event.offsetSec;
-      if (Number.isFinite(position))
-        await this.seek(Math.min(state.duration, Math.max(0, position)));
-    } else {
-      await this.command(action);
-    }
+    await this.command(command);
+  }
+
+  async onSmtcAction(event: SmtcAction) {
+    if (event.action !== 'seek') return this.controlPlayback(event.action);
+    const state = this.pending ?? (await this.player.getState()).state;
+    if (!state?.seekable || state.duration === undefined) return;
+    const elapsed =
+      state.status === 'playing' ? Math.max(0, Date.now() - state.sampledAt) / 1000 : 0;
+    const position =
+      'positionSec' in event
+        ? event.positionSec
+        : state.position + elapsed * state.rate + event.offsetSec;
+    if (Number.isFinite(position)) await this.seek(Math.min(state.duration, Math.max(0, position)));
   }
 
   onDspChanged(previous: MusicDspConfig, current: MusicDspConfig) {
@@ -443,7 +587,13 @@ export class MusicSession {
   }
 
   private preloadNext() {
-    if (!this.audio || this.attemptedPreload || this.lastPlayback?.status !== 'playing') return;
+    if (this.lastPlayback?.status !== 'playing') return;
+    const heart = this.service.queue.heartBoundary();
+    if (heart) {
+      void this.extendHeart(heart, false);
+      return;
+    }
+    if (!this.audio || this.attemptedPreload) return;
     const { gapless, crossfadeSec } = this.audio.getDspConfig();
     if (!gapless && crossfadeSec <= 0) return;
     const next = this.service.queue.peekNext();
@@ -539,6 +689,11 @@ export class MusicSession {
     }
     if (state.status === 'ended') {
       this.attemptedPreload = false;
+      const heart = this.service.queue.heartBoundary();
+      if (heart) {
+        void this.extendHeart(heart, true);
+        return true;
+      }
       const song = this.service.queue.next();
       if (song) {
         this.changed(this.service.queue.snapshot());
@@ -548,13 +703,19 @@ export class MusicSession {
             if (error instanceof Error && error.message === 'MUSIC_CANCELLED') return;
             this.reportError(error instanceof Error ? error.message : 'MUSIC_AUDIO_UNAVAILABLE');
           });
-      } else this.clearPreload();
+        // The queue now belongs to the next song. With a prepared source its
+        // loading event can already have fired inside playSong().
+        return false;
+      }
+      this.clearPreload();
     }
+    if (['stopped', 'disposed', 'error'].includes(state.status)) this.heartRequest = undefined;
     if (['paused', 'stopped', 'disposed', 'error'].includes(state.status)) this.clearPreload();
     return true;
   }
 
   async dispose() {
+    this.heartRequest = undefined;
     this.unsubscribe();
     const saving = this.store?.flush();
     this.store = undefined;

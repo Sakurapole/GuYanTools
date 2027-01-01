@@ -87,6 +87,15 @@ export class MusicSourceRegistry {
   }
 }
 
+export function isMusicSourceCapability(value: unknown) {
+  return (
+    typeof value === 'string' &&
+    /^(search|songs|playback\.audio|lyrics|auth|library|catalog|recommendations(?:\.(?:daily|daily-playlists|heart))?|mutations|reports|covers|history\.(?:day|week|month|year|total|song|playlist|album|video|voice|dj|radio|mv)|comments(?:\.(?:replies|write|like))?)$/.test(
+      value
+    )
+  );
+}
+
 function validateDefinition(definition: MusicSourceDefinition) {
   if (!definition || !/^[a-z][a-z0-9-]{1,63}$/.test(definition.id))
     throw new Error('MUSIC_SOURCE_ID_INVALID');
@@ -97,12 +106,7 @@ function validateDefinition(definition: MusicSourceDefinition) {
   if (new Set(definition.capabilities).size !== definition.capabilities.length)
     throw new Error('MUSIC_SOURCE_CAPABILITIES_DUPLICATE');
   for (const capability of definition.capabilities) {
-    if (
-      !/^(search|songs|playback\.audio|lyrics|auth|library|catalog|recommendations|mutations|reports|covers)$/.test(
-        capability
-      )
-    )
-      throw new Error('MUSIC_SOURCE_CAPABILITY_INVALID');
+    if (!isMusicSourceCapability(capability)) throw new Error('MUSIC_SOURCE_CAPABILITY_INVALID');
   }
   if (definition.capabilities.includes('search') && !definition.search)
     throw new Error('MUSIC_SOURCE_SEARCH_MISSING');
@@ -115,6 +119,23 @@ function validateDefinition(definition: MusicSourceDefinition) {
     (!definition.getFavoriteState || !definition.mutateCollection)
   )
     throw new Error('MUSIC_SOURCE_MUTATIONS_MISSING');
+  const caps = definition.capabilities;
+  if (caps.some((cap) => cap.startsWith('history.')) && typeof definition.getHistory !== 'function')
+    throw new Error('MUSIC_SOURCE_HISTORY_MISSING');
+  if (
+    caps.some((cap) => cap.startsWith('recommendations.')) &&
+    (!caps.includes('recommendations') ||
+      typeof definition.listCollections !== 'function' ||
+      typeof definition.getCollectionDetail !== 'function')
+  )
+    throw new Error('MUSIC_SOURCE_RECOMMENDATIONS_MISSING');
+  if (
+    (caps.includes('comments') && typeof definition.listComments !== 'function') ||
+    (caps.some((cap) => cap.startsWith('comments.')) && !caps.includes('comments')) ||
+    ((caps.includes('comments.write') || caps.includes('comments.like')) &&
+      typeof definition.mutateComment !== 'function')
+  )
+    throw new Error('MUSIC_SOURCE_COMMENTS_MISSING');
   if (definition.capabilities.includes('lyrics') && !definition.getLyrics)
     throw new Error('MUSIC_SOURCE_LYRICS_MISSING');
 }

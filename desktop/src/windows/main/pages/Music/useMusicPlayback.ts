@@ -24,6 +24,7 @@ export interface MusicPlaybackContext {
 export const MUSIC_PLAYBACK_KEY: InjectionKey<MusicPlaybackContext> = Symbol('music-playback');
 
 const messages: Record<string, string> = {
+  MUSIC_LIBRARY_SAVE_FAILED: '本地音乐库保存失败，请检查磁盘空间和目录写入权限。',
   MUSIC_PLAYLIST_TOO_LARGE: '每张歌单最多可添加 5000 首歌曲。',
   MUSIC_PLAYLIST_NOT_FOUND: '这张歌单已删除，请重新打开音乐库。',
   MUSIC_PLAYLIST_DETAILS_INVALID: '请检查歌单名称、简介和标签。',
@@ -36,6 +37,14 @@ const messages: Record<string, string> = {
   NETEASE_API_BASE_INVALID: '请检查音源插件中的 API 地址和本机访问开关。',
   MUSIC_SOURCE_NOT_FOUND: '音源已停用，请在插件管理中重新启用。',
   MUSIC_SOURCE_TIMEOUT: '音源响应超时，请稍后重试。',
+  MUSIC_HEART_EMPTY: '平台暂时没有可续播的歌曲，请稍后重试。',
+  MUSIC_SOURCE_HISTORY_UNSUPPORTED: '当前音源不支持查看此类记录，请更新插件。',
+  MUSIC_HEART_NO_FAVORITES: '请先在当前平台喜欢几首可播放的歌曲，再开启心动模式。',
+  MUSIC_SOURCE_COLLECTIONS_UNSUPPORTED: '当前音源未提供此栏目，请检查插件版本。',
+  MUSIC_SOURCE_COLLECTION_DETAIL_UNSUPPORTED: '当前音源未提供此列表，请检查插件版本。',
+  MUSIC_SOURCE_COMMENTS_UNSUPPORTED: '当前音源不支持此评论操作。',
+  MUSIC_COMMENT_QUERY_INVALID: '评论分页参数无效，请刷新重试。',
+  MUSIC_COMMENT_MUTATION_INVALID: '请检查评论内容，最多可输入 500 个字符。',
   MUSIC_SOURCE_MUTATIONS_UNSUPPORTED: '当前音源版本不支持修改歌单，请更新音源插件。',
   MUSIC_SOURCE_WRITE_FAILED: '音源未确认保存，请刷新平台歌单后再试。',
   MUSIC_SOURCE_RUNTIME_CLOSED: '音源已关闭，请重新启用插件。',

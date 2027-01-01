@@ -61,6 +61,34 @@ function setup(fromFtp = false) {
   return { page, settings, updateConfig, switchLayout, appConfig: useAppConfigStore(pinia) };
 }
 
+it('offers editable global music controls with the default keyboard combinations', async () => {
+  const { page, updateConfig } = setup();
+  await page.get('[data-tab="shortcuts"] button').trigger('click');
+  await page.get('summary[aria-label="系统"]').trigger('click');
+  const rows = page.findAll('.settings-row');
+  for (const [label, shortcut] of [
+    ['音乐播放 / 暂停', 'Ctrl+Alt+P'],
+    ['音乐上一首', 'Ctrl+Alt+Left'],
+    ['音乐下一首', 'Ctrl+Alt+Right'],
+  ]) {
+    const row = rows.find((candidate) => candidate.text().includes(label))!;
+    expect(row.get('.shortcut-recorder__display').text()).toBe(shortcut);
+  }
+  const previous = rows.find((row) => row.text().includes('音乐上一首'))!;
+  const recorder = previous.get('.shortcut-recorder__display');
+  await recorder.trigger('click');
+  await recorder.trigger('keydown', {
+    key: 'ArrowUp',
+    code: 'ArrowUp',
+    altKey: true,
+    ctrlKey: true,
+  });
+  await flushPromises();
+  expect(updateConfig).toHaveBeenCalledWith({
+    shortcuts: { system: { musicPrevious: 'CommandOrControl+Alt+Up' } },
+  });
+});
+
 it('checks public releases without a token and keeps manual downloads available', async () => {
   const check = vi.fn().mockResolvedValue({ status: 'manual', supported: true });
   const openReleasePage = vi.fn();

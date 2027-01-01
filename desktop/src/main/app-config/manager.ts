@@ -337,6 +337,9 @@ function normalizeShortcuts(value: unknown): AppShortcutsConfig {
         system.toggleQuickLaunch,
         defaults.system.toggleQuickLaunch
       ),
+      musicPlayPause: normalizeShortcutValue(system.musicPlayPause, defaults.system.musicPlayPause),
+      musicPrevious: normalizeShortcutValue(system.musicPrevious, defaults.system.musicPrevious),
+      musicNext: normalizeShortcutValue(system.musicNext, defaults.system.musicNext),
       openDetachedTerminal: normalizeShortcutValue(
         system.openDetachedTerminal,
         defaults.system.openDetachedTerminal

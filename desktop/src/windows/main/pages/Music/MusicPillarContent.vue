@@ -4,6 +4,7 @@ import type {
   MusicCollections,
   MusicPlaylist,
   MusicQueueSnapshot,
+  MusicRemoteCollection,
   MusicSong,
   MusicSourceAuthState,
   MusicSourceInfo,
@@ -12,12 +13,13 @@ import type {
 import UiButton from '../../components/ui/UiButton.vue';
 import UiIconButton from '../../components/ui/UiIconButton.vue';
 import UiInput from '../../components/ui/UiInput.vue';
+import UiScrollbar from '../../components/ui/UiScrollbar.vue';
 import MusicTrackList from './MusicTrackList.vue';
 import MusicArtwork from './MusicArtwork.vue';
 import MusicIcon, { type MusicIconName } from './MusicIcon.vue';
 import type { LibraryDialog } from './useMusicCollections';
 import { MUSIC_THEME_KEY } from './useMusicTheme';
-import type { RemoteSectionState } from './useRemoteMusicSource';
+import type { RemoteQuickSection, RemoteSectionState } from './useRemoteMusicSource';
 
 export type PillarMode = 'library' | 'playlist' | 'search';
 
@@ -25,6 +27,8 @@ export interface ActivePlaylistState {
   list: MusicPlaylist;
   editable: boolean;
   isRemote: boolean;
+  quickSection?: RemoteQuickSection;
+  openListByDefault?: boolean;
   loading: boolean;
   syncing?: boolean;
   error: string;
@@ -93,7 +97,9 @@ const emit = defineEmits<{
   'select-source': [id: string];
   'select-nav': [section: MusicSourceSection];
   'open-mode': [mode: PillarMode];
-  'open-remote-quick': [section: 'favorites' | 'recent' | 'cloud'];
+  'open-remote-quick': [section: RemoteQuickSection];
+  history: [mode: 'listening' | 'recent'];
+  'open-daily-playlist': [collection: MusicRemoteCollection];
   'open-local-quick': [kind: 'favorites' | 'recent'];
   'back-from-playlist': [];
   'update:finiteWall': [value: boolean];
@@ -177,6 +183,15 @@ const currentSourceTab = computed(
 
 const isRemoteActive = computed(() => currentSourceTab.value.isRemote);
 const isRemotePlaceholder = computed(() => effectiveSource.value === 'remote-placeholder');
+const sourceCapabilities = computed(
+  () => props.sources.find((source) => source.id === effectiveSource.value)?.capabilities ?? []
+);
+const isHeart = computed(() => props.activePlaylist?.quickSection === 'heart');
+const dailyPlaylists = computed(() =>
+  props.remoteSectionState.items.filter(
+    (item) => item.kind === 'playlist' && item.sourceId === effectiveSource.value
+  )
+);
 
 const guyanNavItems: {
   id: 'playlists' | 'recommend';
@@ -276,6 +291,18 @@ function toggleFilter() {
       </UiInput>
     </div>
 
+    <div v-if="isHeart && !snapshotOnly" class="heart-batch">
+      <MusicIcon name="heartbeat" />
+      <span :title="activePlaylist?.list.description">心动模式 · 自动续播</span>
+      <UiButton
+        size="sm"
+        variant="ghost"
+        title="换一批并播放"
+        :disabled="activePlaylist?.loading"
+        @click="emit('refresh')"
+        >换一批</UiButton
+      >
+    </div>
     <MusicTrackList
       v-if="playlistListOpen && playlistSongs.length"
       :key="(activePlaylist?.filter ?? '') + ':' + activePlaylist?.sortReverse"
@@ -290,6 +317,16 @@ function toggleFilter() {
           ? '正在加载…'
           : activePlaylist?.error || (activePlaylist?.filter ? '没有匹配的歌曲' : '歌单还没有歌曲')
       }}</span>
+      <UiButton v-if="activePlaylist?.needsAuth" size="sm" variant="primary" @click="emit('auth')"
+        >扫码登录</UiButton
+      >
+      <UiButton
+        v-else-if="activePlaylist?.error"
+        size="sm"
+        variant="secondary"
+        @click="emit('refresh')"
+        >重试</UiButton
+      >
     </div>
     <div v-else class="focal-frame">
       <svg
@@ -339,8 +376,10 @@ function toggleFilter() {
           :class="{
             'is-spinning': refreshing || activePlaylist?.loading || activePlaylist?.syncing,
           }"
+          v-if="!isHeart"
           aria-label="刷新歌单"
           title="刷新歌单"
+          :disabled="activePlaylist?.loading"
           @click="emit('refresh')"
         >
           <MusicIcon name="refresh" />
@@ -726,8 +765,80 @@ function toggleFilter() {
       </div>
     </div>
 
+    <div
+      v-else-if="isRemoteActive && effectiveSection === 'daily-playlists'"
+      class="menu menu--list"
+    >
+      <header class="menu-header menu-header--row">
+        <UiIconButton
+          size="sm"
+          aria-label="返回音源书库"
+          title="返回音源书库"
+          @click="emit('select-nav', 'playlists')"
+        >
+          <MusicIcon name="back" />
+        </UiIconButton>
+        <h1>日推歌单</h1>
+        <UiIconButton
+          size="sm"
+          aria-label="刷新日推歌单"
+          title="刷新日推歌单"
+          :disabled="remoteSectionState.loading"
+          @click="emit('refresh')"
+        >
+          <MusicIcon name="refresh" :class="{ 'is-spinning': remoteSectionState.loading }" />
+        </UiIconButton>
+      </header>
+      <div class="daily-meta">
+        <span>{{ currentSourceTab.fullTitle }}</span>
+        <span v-if="dailyPlaylists.length">{{ dailyPlaylists.length }} 张歌单</span>
+      </div>
+      <UiScrollbar
+        v-if="dailyPlaylists.length"
+        class="daily-playlists"
+        :x="false"
+        :size="5"
+        track-color="transparent"
+        thumb-color="var(--music-scroll-thumb, var(--ui-text-muted))"
+      >
+        <button
+          v-for="collection in dailyPlaylists"
+          :key="collection.id"
+          type="button"
+          class="daily-entry"
+          :title="collection.title"
+          @click="emit('open-daily-playlist', collection)"
+        >
+          <MusicArtwork
+            class="daily-cover"
+            :seed="collection.sourceId + ':' + collection.id"
+            :url="collection.coverUrl"
+            :size="96"
+          />
+          <span class="daily-copy">
+            <strong>{{ collection.title }}</strong>
+            <small>{{
+              collection.description || collection.subtitle || collection.creator || '每日推荐'
+            }}</small>
+          </span>
+          <MusicIcon name="arrowRight" />
+        </button>
+      </UiScrollbar>
+      <div v-else class="inline-empty">
+        <span v-if="remoteSectionState.loading">正在加载日推歌单…</span>
+        <template v-else-if="remoteSectionState.needsAuth">
+          <span>登录{{ currentSourceTab.fullTitle }}后查看日推歌单</span>
+          <UiButton size="sm" variant="primary" @click="emit('auth')">扫码登录</UiButton>
+        </template>
+        <template v-else>
+          <span>{{ remoteSectionState.error || '今天暂无推荐歌单' }}</span>
+          <UiButton size="sm" variant="secondary" @click="emit('refresh')">重新加载</UiButton>
+        </template>
+      </div>
+    </div>
+
     <!-- Library Navigation Face -->
-    <div v-else class="menu">
+    <div v-else class="menu menu--library" :class="{ 'menu--remote': isRemoteActive }">
       <header class="menu-header menu-header--row">
         <h1>{{ currentSourceTab.fullTitle }}</h1>
         <UiButton v-if="canLogin" size="sm" variant="ghost" @click="emit('auth')">
@@ -745,6 +856,8 @@ function toggleFilter() {
           tabindex="0"
           :aria-current="effectiveSection === item.id ? 'page' : undefined"
           @click="emit('select-nav', item.id)"
+          @keydown.enter.prevent="emit('select-nav', item.id)"
+          @keydown.space.prevent="emit('select-nav', item.id)"
         >
           <span class="menu-nav-index">{{ item.index }}</span>
           <span class="menu-nav-label">{{ item.label }}</span>
@@ -760,33 +873,72 @@ function toggleFilter() {
       <div class="menu-group">
         <span class="menu-group-label">我的</span>
         <template v-if="isRemoteActive">
-          <div
-            class="menu-link"
-            role="button"
-            tabindex="0"
-            @click="emit('open-remote-quick', 'favorites')"
-          >
+          <div v-if="!isRemotePlaceholder" class="personal-links">
+            <button
+              v-if="sourceCapabilities.includes('recommendations.daily')"
+              type="button"
+              @click="emit('open-remote-quick', 'daily')"
+            >
+              <MusicIcon name="daily" />日推歌曲
+            </button>
+            <button
+              v-if="sourceCapabilities.includes('recommendations.daily-playlists')"
+              type="button"
+              @click="emit('select-nav', 'daily-playlists')"
+            >
+              <MusicIcon name="library" />日推歌单
+            </button>
+            <button
+              v-if="sourceCapabilities.includes('recommendations.heart')"
+              type="button"
+              title="根据喜欢的歌曲推荐并播放"
+              @click="emit('open-remote-quick', 'heart')"
+            >
+              <MusicIcon name="heartbeat" />心动模式
+            </button>
+            <button
+              v-if="sourceCapabilities.includes('library')"
+              type="button"
+              @click="emit('open-remote-quick', 'cloud')"
+            >
+              <MusicIcon name="cloud" />音乐云盘
+            </button>
+          </div>
+          <button type="button" class="menu-link" @click="emit('open-remote-quick', 'favorites')">
             <MusicIcon class="menu-link-icon" name="heart" />
             <span>我喜欢的音乐</span>
-          </div>
-          <div
+          </button>
+          <button
+            v-if="
+              sourceCapabilities.some((cap) =>
+                [
+                  'history.day',
+                  'history.week',
+                  'history.month',
+                  'history.year',
+                  'history.total',
+                ].includes(cap)
+              )
+            "
+            type="button"
             class="menu-link"
-            role="button"
-            tabindex="0"
-            @click="emit('open-remote-quick', 'recent')"
+            @click="emit('history', 'listening')"
+          >
+            <MusicIcon class="menu-link-icon" name="wave" />
+            <span>听歌足迹</span>
+          </button>
+          <button
+            type="button"
+            class="menu-link"
+            @click="
+              sourceCapabilities.includes('history.song')
+                ? emit('history', 'recent')
+                : emit('open-remote-quick', 'recent')
+            "
           >
             <MusicIcon class="menu-link-icon" name="history" />
             <span>最近播放</span>
-          </div>
-          <div
-            class="menu-link"
-            role="button"
-            tabindex="0"
-            @click="emit('open-remote-quick', 'cloud')"
-          >
-            <MusicIcon class="menu-link-icon" name="cloud" />
-            <span>云盘</span>
-          </div>
+          </button>
         </template>
         <template v-else>
           <div
@@ -948,6 +1100,7 @@ function toggleFilter() {
 .pillar-shell--dual {
   display: grid;
   grid-template-columns: 54px 262px;
+  grid-template-rows: minmax(0, 1fr);
 }
 
 .pillar-shell--playlist {
@@ -958,6 +1111,11 @@ function toggleFilter() {
 }
 
 .rail {
+  min-height: 0;
+  margin-bottom: 64px;
+  overflow-y: auto;
+  scrollbar-width: none;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -965,6 +1123,10 @@ function toggleFilter() {
   padding: calc(18px + var(--pillar-tilt-pad, 0px)) 4px calc(16px + var(--pillar-tilt-pad, 0px));
   border-right: 1px solid var(--music-pillar-border);
   box-sizing: border-box;
+}
+
+.rail > * {
+  flex-shrink: 0;
 }
 
 .rail-brand {
@@ -1075,7 +1237,8 @@ function toggleFilter() {
   border: 1px solid var(--music-surface-solid, var(--theme-surface));
 }
 
-.is-spinning :deep(svg) {
+.is-spinning :deep(svg),
+svg.is-spinning {
   animation: pillar-icon-spin 720ms linear infinite;
 }
 
@@ -1096,6 +1259,110 @@ function toggleFilter() {
   gap: 8px;
 }
 
+.menu--library {
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--music-scroll-thumb, var(--ui-text-muted)) transparent;
+}
+.menu--remote {
+  height: auto;
+  margin-bottom: 64px;
+  overscroll-behavior: contain;
+}
+.menu--remote .menu-nav {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.personal-links {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin: 2px 0 4px;
+}
+.personal-links button,
+.daily-entry,
+button.menu-link {
+  font-family: inherit;
+  background: transparent;
+  border: 0;
+  text-align: left;
+  cursor: pointer;
+}
+.personal-links button,
+.daily-entry,
+.heart-batch,
+.daily-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--ui-text-primary);
+  font-size: 12.5px;
+}
+.personal-links button {
+  padding: 10px 8px;
+  justify-content: center;
+  background: var(--music-surface-panel-muted, var(--music-hover-bg));
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 1px var(--music-border, var(--music-pillar-border));
+}
+.personal-links svg,
+.heart-batch svg {
+  color: var(--music-accent-ink, var(--primary-color));
+  flex: none;
+  width: 16px;
+}
+.daily-playlists {
+  flex: 1 1 0;
+  min-height: 0;
+}
+.daily-meta {
+  justify-content: space-between;
+  padding: 0 6px;
+}
+.daily-entry {
+  width: 100%;
+  padding: 7px 6px;
+  border-radius: 7px;
+}
+.daily-copy,
+.heart-batch span {
+  flex: 1;
+  min-width: 0;
+}
+.daily-entry strong,
+.daily-entry small,
+.heart-batch span {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.daily-entry strong {
+  font-weight: 600;
+}
+.daily-entry small,
+.daily-meta,
+.heart-batch {
+  font-size: 11.5px;
+  color: var(--ui-text-secondary);
+}
+.daily-entry small {
+  margin-top: 4px;
+}
+.daily-entry svg {
+  width: 13px;
+  opacity: 0.65;
+}
+.daily-cover {
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 6px;
+}
+.daily-entry:hover,
+.personal-links button:hover {
+  background: var(--music-active-bg, var(--music-hover-bg));
+}
 .menu--list {
   padding-bottom: calc(74px + var(--pillar-tilt-pad, 0px));
 }

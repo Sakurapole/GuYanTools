@@ -156,6 +156,7 @@ export type MusicVisualizerSetting =
 
 - 左侧竖向展示专辑封面、歌名、歌手与专辑名（不含冗余进度条和播控按钮），背景采用封面高斯模糊与暗色遮罩过渡
 - 中间至右侧为滚轮可浏览、点击可跳转 (`interactive: true`) 的歌词区，支持逐字/整行高亮与译文开关
+- 切歌时清除上一首的浏览偏移、悬停和滚动惯性。新歌前奏尚无活跃行时从首行展示，歌词返回后按当前播放时间定位，忽略上首歌曲迟到的结果。
 - 通过 `MusicStage.vue` 顶栏设置浮层持久化配置 `lyricLayout`（圆弧排列 / 直线排列）、`arcCurvature`（0.5°–6.0° 实时调节弧度）与 `showTranslation`
 
 ### 绘光 (`lumiere`)
