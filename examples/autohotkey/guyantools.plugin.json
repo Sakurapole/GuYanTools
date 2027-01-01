@@ -1,0 +1,38 @@
+{
+  "schemaVersion": "1.1",
+  "id": "guyantools.autohotkey",
+  "name": "guyantools-autohotkey",
+  "displayName": "AutoHotkey 时钟",
+  "version": "0.1.0",
+  "description": "手动启停 AutoHotkey v2 热键，在鼠标旁短暂显示当前时间。",
+  "pluginApiVersion": "1.0.0",
+  "uiApiVersion": "1.0.0",
+  "hostVersionRange": ">=1.2.0",
+  "trustLevel": "sandboxed",
+  "runtime": "worker",
+  "workerRuntime": "pooled",
+  "executionApiVersion": 1,
+  "activationEvents": ["onPage:main"],
+  "ui": { "theme": "guyantools", "components": "@guyantools/plugin-ui" },
+  "entry": { "worker": "dist/worker.js" },
+  "autoHotkey": {
+    "scripts": {
+      "clock": {
+        "path": "scripts/clock.ahk",
+        "sha256": "dde89b5693276f0d76bb60195a114337101586ae1be7a501468627b47cb34e5e"
+      }
+    }
+  },
+  "permissions": ["ui.contribute", "autohotkey.execute", "system.dialog"],
+  "capabilities": [],
+  "contributes": {
+    "pages": [
+      {
+        "id": "main",
+        "title": "AutoHotkey 时钟",
+        "routePath": "/plugins/runtime/guyantools.autohotkey/main",
+        "description": "用全局热键查看当前时间"
+      }
+    ]
+  }
+}

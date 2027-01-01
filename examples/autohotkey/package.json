@@ -1,0 +1,21 @@
+{
+  "name": "guyantools-autohotkey",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node ../../packages/plugin-cli/dist/index.js build",
+    "validate": "node ../../packages/plugin-cli/dist/index.js validate",
+    "typecheck": "vue-tsc --noEmit",
+    "test": "pnpm run build && node ../../packages/plugin-cli/dist/index.js test",
+    "pack": "node ../../packages/plugin-cli/dist/index.js pack"
+  },
+  "dependencies": {
+    "vue": "^3.5.13"
+  },
+  "devDependencies": {
+    "@guyantools/plugin-sdk": "workspace:*",
+    "typescript": "5.9.2",
+    "vue-tsc": "2.2.12"
+  }
+}
