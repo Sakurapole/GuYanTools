@@ -256,6 +256,44 @@ function cycleMode() {
   }, 340);
 }
 
+function syncStageManagerPerspective() {
+  const viewport = stageManagerScrollbarRef.value?.viewportRef;
+  if (!viewport) return;
+  surfaceRef.value?.style.setProperty('--task-rail-scroll-top', `${viewport.scrollTop}px`);
+}
+
+function keepRailPointerTarget(event: PointerEvent) {
+  const target = event.currentTarget as HTMLElement;
+  const page = target.closest<HTMLElement>('.task-switcher__rail-page');
+  if (!page) return;
+
+  // Only extend the hit area along the point's path. The visible face always returns
+  // to its layout box, irrespective of where the pointer entered or interrupted a turn.
+  const { left, top } = page.getBoundingClientRect();
+  let x = event.clientX - left;
+  let y = event.clientY - top;
+  for (
+    let box: Element | null = target;
+    box instanceof HTMLElement && box !== page;
+    box = box.offsetParent
+  ) {
+    x -= box.offsetLeft + box.clientLeft;
+    y -= box.offsetTop + box.clientTop;
+  }
+  // Allow a few pixels for pointer jitter at the edge of a closing or opening card.
+  const tolerance = 6;
+  const inset = [
+    Math.min(y, event.offsetY),
+    target.clientWidth - Math.max(x, event.offsetX),
+    target.clientHeight - Math.max(y, event.offsetY),
+    Math.min(x, event.offsetX),
+  ];
+  target.style.setProperty(
+    '--task-hit-inset',
+    inset.map((edge) => `${edge - tolerance}px`).join(' ')
+  );
+}
+
 function scheduleStageManagerActiveScroll() {
   if (!open.value || mode.value !== 'stage-manager' || showStageManagerEntries.value) return;
   void nextTick(() => {
@@ -265,14 +303,15 @@ function scheduleStageManagerActiveScroll() {
       const activeCard = Array.from(
         surfaceRef.value?.querySelectorAll<HTMLElement>('[data-task-tab-id]') ?? []
       ).find((card) => card.dataset.taskTabId === activeTabId);
-      if (!viewport || !activeCard) return;
-      const cardRect = activeCard.getBoundingClientRect();
-      const viewportRect = viewport.getBoundingClientRect();
+      if (!viewport || !activeCard?.offsetParent) return;
+      // Projected bounds change while scrolling. Use the layout box and its edge clearance.
+      const pageStyle = getComputedStyle(activeCard.offsetParent);
       const nextScrollTop = getTaskSwitcherScrollTop({
-        cardTop: cardRect.top,
-        cardBottom: cardRect.bottom,
-        viewportTop: viewportRect.top,
-        viewportBottom: viewportRect.bottom,
+        cardTop: activeCard.offsetTop - parseFloat(pageStyle.paddingTop),
+        cardBottom:
+          activeCard.offsetTop + activeCard.offsetHeight + parseFloat(pageStyle.paddingBottom),
+        viewportTop: viewport.scrollTop,
+        viewportBottom: viewport.scrollTop + viewport.clientHeight,
         scrollTop: viewport.scrollTop,
       });
       if (nextScrollTop !== viewport.scrollTop) {
@@ -367,7 +406,7 @@ function taskCardStyle(index: number) {
     '--task-index': index,
     '--task-stagger': Math.min(index, 8),
     '--task-depth': `${Math.max(-8, 8 - index * 4)}px`,
-    '--task-shift': `${Math.max(-14, Math.min(14, offset * 2))}px`,
+    '--task-shift': `${Math.max(-8, Math.min(8, offset * 2))}px`,
     '--card-orbit-x': `${orbitX}px`,
     '--card-orbit-y': `${orbitY}px`,
     '--card-orbit-rot': `${orbitRot}deg`,
@@ -376,6 +415,7 @@ function taskCardStyle(index: number) {
 
 function entryCardStyle(index: number) {
   return {
+    '--task-index': index,
     '--task-depth': `${Math.max(-8, 8 - index * 4)}px`,
     '--task-shift': '0px',
   };
@@ -782,6 +822,7 @@ onBeforeUnmount(() => {
           :show-on-hover="false"
           :always-visible="false"
           :aria-label="showStageManagerEntries ? '固定入口' : '已打开的页面'"
+          @scroll="syncStageManagerPerspective"
         >
           <Transition
             name="task-switcher__rail-switch"
@@ -797,6 +838,7 @@ onBeforeUnmount(() => {
                 :style="entryCardStyle(index)"
                 type="button"
                 :aria-current="entry.active ? 'page' : undefined"
+                @pointerenter="keepRailPointerTarget"
                 @click="activateEntry(entry)"
               >
                 <IconRenderer :icon="entry.icon || 'iconify:lucide:circle'" :size="18" />
@@ -815,6 +857,7 @@ onBeforeUnmount(() => {
                 role="button"
                 tabindex="0"
                 :aria-current="tab.active ? 'page' : undefined"
+                @pointerenter="keepRailPointerTarget"
                 @click="activateTab(tab)"
                 @keydown="activateWithKeyboard(tab, $event)"
               >
@@ -839,6 +882,7 @@ onBeforeUnmount(() => {
                     class="task-switcher__close"
                     type="button"
                     :aria-label="`关闭${tab.name}`"
+                    @pointerenter="keepRailPointerTarget"
                     @click="closeTab(tab, $event)"
                   >
                     <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">

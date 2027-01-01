@@ -11,6 +11,8 @@ export interface CanvasPhysicsOptions {
   viewport: Ref<HTMLElement | undefined>;
   field?: Ref<HTMLElement | undefined>;
   infinite?: Ref<boolean> | (() => boolean);
+  /** Keep an active virtual item reachable even beyond the measured field. */
+  includeOffset?: () => { x: number; y: number } | undefined;
   bucketSize?: number | (() => number);
   allowSecondaryPan?: boolean;
   acceptWheel?: (event: WheelEvent) => boolean;
@@ -122,11 +124,12 @@ export function useCanvasPhysics(options: CanvasPhysicsOptions) {
     const halfOverflowX = Math.max(360, (fieldW - vpW) / 2 + 160);
     const halfOverflowY = Math.max(200, (fieldH - vpH) / 2 + 120);
 
+    const target = options.includeOffset?.();
     bounds = {
-      minX: -halfOverflowX,
-      maxX: halfOverflowX,
-      minY: -halfOverflowY,
-      maxY: halfOverflowY,
+      minX: Math.min(-halfOverflowX, target?.x ?? 0),
+      maxX: Math.max(halfOverflowX, target?.x ?? 0),
+      minY: Math.min(-halfOverflowY, target?.y ?? 0),
+      maxY: Math.max(halfOverflowY, target?.y ?? 0),
     };
   }
 

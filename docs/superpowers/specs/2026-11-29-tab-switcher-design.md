@@ -101,9 +101,11 @@ The top bar adds a task-switcher trigger near its existing right-side actions. T
 - Main page remains visible.
 - The entire mode background and rail container remain transparent; only the individual tab cards, mode control, and custom scrollbar remain visible.
 - Rail is fixed to the right edge, has a bounded width, and scrolls vertically.
-- The mode switch control is the only rail header control and sits at the rail's upper-left edge; no redundant title or close control is rendered.
+- The rail header has a mode switch and a toggle between fixed entries and open windows.
 - The rail uses the shared `UiScrollbar`/`gt-scrollbar` component with a thin thumb that remains hidden until scrolling.
-- Cards use restrained perspective, side offset, and layered shadows to create depth; the active card flattens toward the viewer.
+- The toolbar and list each project their direct children with a 900 px perspective and a −24° Y tilt. The list's vanishing point stays 110 px below the first item’s original top edge as the list scrolls. Keep the stacking contexts flat so the receding side of each item accepts hover and clicks.
+- A hovered item turns to 0° in its original layout box. Entering from either side or interrupting a previous turn must give the same final position. Neighbouring items leave space for the straight edges, including at the bottom of the list. When the pointer leaves, the keyboard-focused item faces forward.
+- Keep the original pointer position clickable during the turn, including when the pointer enters over the window close button. Verify both edges and the center of fixed entries and window cards, the last visible row after scrolling, rapid re-entry and reduced motion. Compare the projected corners and the gaps above and below each item.
 - Clicking outside the rail closes the switcher.
 
 ## Interaction and Accessibility

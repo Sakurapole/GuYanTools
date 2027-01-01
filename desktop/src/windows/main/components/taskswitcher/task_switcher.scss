@@ -387,6 +387,7 @@
 
 .task-switcher__rail {
   --task-rail-tilt: -24deg;
+  --task-rail-perspective: 900px;
 
   position: fixed;
   z-index: calc(var(--ui-z-topbar) + 20);
@@ -445,15 +446,20 @@
   transition: none;
 }
 
+// Project direct children from a common vanishing point, but keep each item
+// in its own stacking context so the parent cannot intercept its far edge.
+.task-switcher__rail-toolbar,
+.task-switcher__rail-page {
+  perspective: var(--task-rail-perspective);
+  perspective-origin: 50% 110px;
+}
+
 .task-switcher__rail-toolbar {
   display: flex;
   flex: 0 0 24px;
   align-items: center;
   gap: 8px;
   margin: 8px 10px 8px;
-  perspective: 900px;
-  perspective-origin: 50% 110px;
-  transform-style: preserve-3d;
 }
 
 .task-switcher__rail-mode-button,
@@ -468,8 +474,19 @@
   background: color-mix(in srgb, var(--ui-surface-panel) 80%, transparent);
   backdrop-filter: var(--ui-acrylic-filter);
   -webkit-backdrop-filter: var(--ui-acrylic-filter);
-  transform: rotateY(var(--task-rail-tilt)) translateZ(0);
+}
+
+.task-switcher__rail-mode-button,
+.task-switcher__rail-entry-button,
+.task-switcher__rail-entry,
+.task-switcher__rail .task-switcher__card {
   transform-origin: center top;
+  transform: translate3d(
+      var(--task-shift, 0px),
+      var(--task-clearance-y, 0px),
+      var(--task-depth, 0px)
+    )
+    rotateY(var(--task-rail-tilt)) scale(var(--task-scale, 1));
   box-shadow:
     0 5px 10px rgba(24, 52, 76, 0.1),
     0 2px 4px rgba(24, 52, 76, 0.07);
@@ -483,8 +500,13 @@
 .task-switcher__rail-mode-button:hover,
 .task-switcher__rail-mode-button:focus-visible,
 .task-switcher__rail-entry-button:hover,
-.task-switcher__rail-entry-button:focus-visible {
-  transform: rotateY(0deg) translateZ(10px);
+.task-switcher__rail-entry-button:focus-visible,
+.task-switcher__rail-page > :hover,
+.task-switcher__rail-page:not(:has(> :hover)) > :focus-within {
+  --task-rail-tilt: 0deg;
+
+  z-index: 3;
+  transform: translate3d(0, 0, 0) rotateY(var(--task-rail-tilt)) scale(1);
   box-shadow:
     0 8px 14px rgba(24, 52, 76, 0.13),
     0 3px 6px rgba(24, 52, 76, 0.08);
@@ -506,8 +528,7 @@
 }
 
 .task-switcher__rail-list::part(viewport) {
-  // Reserve room for the first card's near edge above its layout box.
-  padding: 20px 12px 10px;
+  padding: 0 12px;
 }
 
 .task-switcher__rail-list::part(content) {
@@ -516,21 +537,63 @@
   min-height: 100%;
   flex-direction: column;
   gap: 14px;
-  perspective: 900px;
-  perspective-origin: 50% 110px;
-  transform-style: preserve-3d;
 }
 
 .task-switcher__rail-page {
+  --task-rail-inset: 20px;
+  --task-row-gap: 14px;
+  --task-origin-y: calc(110px + var(--task-rail-scroll-top, 0px));
+
+  position: relative;
   display: flex;
   flex-direction: column;
   flex: 0 0 auto;
-  gap: 14px;
+  gap: var(--task-row-gap);
   width: 100%;
   min-width: 0;
   min-height: 100%;
-  transform-style: preserve-3d;
+  // Reserve the near edge and the space for the last row to move down without changing scroll height.
+  box-sizing: border-box;
+  padding: var(--task-rail-inset) 0 max(20px, calc(13.5vh - 26px));
+  overflow: clip;
+  overflow-clip-margin: 12px;
+  perspective-origin: 50% calc(var(--task-origin-y) + var(--task-rail-inset));
   backface-visibility: hidden;
+}
+
+// At 24deg the near and far edges project about 7–8% away from the vanishing point.
+// Rows in each list share a height. Their layout positions stay stable throughout a turn.
+.task-switcher__rail-page > * {
+  --task-row-step: calc(100% + var(--task-row-gap));
+  --task-row-y: calc(var(--task-index) * var(--task-row-step) - var(--task-origin-y));
+}
+
+.task-switcher__rail-page > :has(~ :hover),
+.task-switcher__rail-page:not(:has(> :hover)) > :has(~ :focus-within) {
+  --task-clearance-y: min(0px, calc(-0.07 * var(--task-row-y)));
+
+  &.task-switcher__card {
+    --task-scale: 0.94;
+  }
+}
+
+.task-switcher__rail-page > :hover ~ *,
+.task-switcher__rail-page:not(:has(> :hover)) > :focus-within ~ * {
+  // Use 6px of the 14px gap before shifting the next row.
+  --task-clearance-y: max(0px, calc(0.08 * var(--task-row-y) - 6px));
+}
+
+.task-switcher__rail .task-switcher__close {
+  position: relative;
+  z-index: 1;
+}
+
+.task-switcher__rail-page
+  :is(.task-switcher__rail-entry, .task-switcher__card, .task-switcher__close):hover::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: var(--task-hit-inset, 50%);
 }
 
 .task-switcher__rail-switch-enter-active,
@@ -543,12 +606,12 @@
 
 .task-switcher__rail-switch-enter-from {
   opacity: 0;
-  transform: rotateY(-180deg) scale(0.96);
+  transform: perspective(900px) rotateY(-180deg) scale(0.96);
 }
 
 .task-switcher__rail-switch-leave-to {
   opacity: 0;
-  transform: rotateY(180deg) scale(0.96);
+  transform: perspective(900px) rotateY(180deg) scale(0.96);
 }
 
 .task-switcher__rail-list::part(rail-y) {
@@ -562,6 +625,7 @@
 }
 
 .task-switcher__rail-entry {
+  position: relative;
   display: flex;
   flex: 0 0 auto;
   min-width: 0;
@@ -577,39 +641,17 @@
   cursor: pointer;
   backdrop-filter: var(--ui-acrylic-filter);
   -webkit-backdrop-filter: var(--ui-acrylic-filter);
-  transform: rotateY(var(--task-rail-tilt)) translateZ(var(--task-depth, 0px))
-    translateX(var(--task-shift, 0px));
-  transform-origin: center top;
-  box-shadow:
-    0 5px 10px rgba(24, 52, 76, 0.1),
-    0 2px 4px rgba(24, 52, 76, 0.07);
-  transition:
-    border-color 140ms ease,
-    background-color 140ms ease,
-    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 180ms ease;
 }
 
 .task-switcher__rail-entry:hover,
 .task-switcher__rail-entry:focus-visible {
   border-color: var(--ui-border-accent);
   outline: none;
-  transform: rotateY(0deg) translateZ(10px) translateX(0);
-  box-shadow:
-    0 8px 14px rgba(24, 52, 76, 0.13),
-    0 3px 6px rgba(24, 52, 76, 0.08);
 }
 
 .task-switcher__rail-entry.is-active {
-  border-color: var(--ui-border-accent);
   background: color-mix(in srgb, var(--ui-surface-panel) 96%, transparent);
   color: var(--primary-color);
-  transform: rotateY(var(--task-rail-tilt)) translateZ(calc(var(--task-depth, 0px) + 18px))
-    translateX(0) scale(1.02);
-  box-shadow:
-    0 0 0 2px color-mix(in srgb, var(--ui-border-accent) 80%, transparent),
-    0 8px 14px rgba(24, 52, 76, 0.14),
-    0 3px 6px rgba(24, 52, 76, 0.09);
 }
 
 .task-switcher__rail-entry .task-switcher__entry-label {
@@ -619,37 +661,18 @@
 
 .task-switcher__rail .task-switcher__card {
   flex: 0 0 auto;
+  // Clip the preview and footer to the corners while leaving the pointer path reachable.
+  overflow: visible;
   border-radius: var(--ui-layout-card-radius, var(--ui-radius-xs));
-  pointer-events: auto;
-  transform: rotateY(var(--task-rail-tilt)) translateZ(var(--task-depth, 0px))
-    translateX(var(--task-shift, 0px));
-  transform-origin: center top;
-  box-shadow:
-    0 5px 10px rgba(24, 52, 76, 0.1),
-    0 2px 4px rgba(24, 52, 76, 0.07);
-  transition:
-    border-color 140ms ease,
-    background-color 140ms ease,
-    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 180ms ease;
 }
 
-.task-switcher__rail .task-switcher__card:hover,
-.task-switcher__rail .task-switcher__card:focus-visible {
-  --task-rail-tilt: 0deg;
-
-  z-index: 1;
-  transform: rotateY(var(--task-rail-tilt)) translateZ(calc(var(--task-depth, 0px) + 10px))
-    translateX(0);
-  box-shadow:
-    0 8px 14px rgba(24, 52, 76, 0.13),
-    0 3px 6px rgba(24, 52, 76, 0.08);
+.task-switcher__rail-page:not(:has(> :hover, > :focus-within)) > .is-active {
+  --task-scale: 1.02;
 }
 
+.task-switcher__rail-entry.is-active,
 .task-switcher__rail .task-switcher__card.is-active {
   z-index: 2;
-  transform: rotateY(var(--task-rail-tilt)) translateZ(calc(var(--task-depth, 0px) + 18px))
-    translateX(0) scale(1.02);
   border-color: var(--ui-border-accent);
   box-shadow:
     0 0 0 2px color-mix(in srgb, var(--ui-border-accent) 80%, transparent),
@@ -659,6 +682,15 @@
 
 .task-switcher__rail .task-switcher__preview {
   aspect-ratio: 16 / 8;
+  border-radius: inherit;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.task-switcher__rail .task-switcher__card-footer {
+  border-radius: inherit;
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
 }
 
 @media (max-width: 700px) {
@@ -790,6 +822,7 @@
   .task-switcher__rail .task-switcher__card,
   .task-switcher__rail-mode-button,
   .task-switcher__rail-entry-button,
+  .task-switcher__rail-entry,
   .task-switcher__rail-switch-enter-active,
   .task-switcher__rail-switch-leave-active,
   .host-overlay-vortex-enter-active .task-switcher__backdrop.is-open,

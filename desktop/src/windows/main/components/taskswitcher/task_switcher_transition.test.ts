@@ -102,8 +102,8 @@ describe('task switcher transition state', () => {
     expect(taskSwitcher).toContain('<TaskSwitcherParticleCanvas');
     expect(styles).toContain('.host-overlay-vortex-enter-from');
     expect(styles).toContain('.host-overlay-vortex-leave-to');
-    expect(styles).toContain('.task-switcher__rail-mode-button,');
-    expect(styles).toContain('transform: rotateY(var(--task-rail-tilt)) translateZ(0);');
+    expect(styles).toContain('.host-overlay-vortex-enter-from .task-switcher__rail.is-open');
+    expect(styles).toContain('.host-overlay-vortex-leave-to .task-switcher__rail.is-open');
   });
 
   it('skips unrelated canvas elements while capturing switcher content', () => {
