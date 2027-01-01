@@ -2,6 +2,8 @@ import { POOLED_HOST_RANGE } from '@guyantools/plugin-vite';
 import {
   AUTOHOTKEY_SCRIPT_ID,
   AUTOHOTKEY_SCRIPT_PATH,
+  browserModes,
+  browserTriggers,
 } from '@guyantools/plugin-sdk';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -299,6 +301,7 @@ const command = object(
       'context',
       'widget',
       'tray',
+      'browser',
       'main-window',
       'background',
       'automation'
@@ -401,6 +404,47 @@ const trayNode = {
   ],
 };
 export const contributionSchemas = {
+  browser: list(
+    object(
+      {
+        id: text,
+        title: text,
+        trigger: choice(...browserTriggers),
+        mode: choice(...browserModes),
+        commandId: text,
+        fields: list(text),
+        sites: list(text),
+      },
+      ['id', 'trigger', 'mode', 'commandId', 'fields']
+    )
+  ),
+  knowledgeEditors: list(
+    object(
+      {
+        ...identity,
+        ...noLegacySurface,
+        pageId: text,
+        workerRequired: flag,
+        capabilities: {
+          ...list(choice('open', 'edit', 'save', 'export', 'derive')),
+          contains: { const: 'open' },
+        },
+        formats: list(
+          object(
+            {
+              id: text,
+              displayName: text,
+              extensions: { ...list(text), minItems: 1 },
+              mimeTypes: list(text),
+              capabilities: list(choice('open', 'preview', 'import', 'export')),
+            },
+            ['id', 'displayName', 'extensions']
+          )
+        ),
+      },
+      ['id', 'title', 'pageId', 'workerRequired', 'formats', 'capabilities']
+    )
+  ),
   tray: { ...object({ items: trayItems }, ['items']), additionalProperties: false },
   windows: list(
     object(

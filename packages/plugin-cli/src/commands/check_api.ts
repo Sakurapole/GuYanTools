@@ -97,6 +97,13 @@ export async function checkApi(root = process.cwd()) {
       /\b(?:call(?:<[^>]+>)?|invoke)\(\s*['"](plugin-runtime:[\w:-]+)['"]/g
     )
   );
+  // forSession dispatches each operation through a shared channel prefix.
+  const prefix = 'plugin-runtime:knowledge-editor:scoped:';
+  if (requests.delete(prefix)) {
+    const operations = captures(runtime, /\bscoped\(\s*['"]([\w-]+)['"]/g);
+    if (!operations.length) errors.push('No scoped editor operations discovered');
+    for (const operation of operations) requests.add(prefix + operation);
+  }
   const registered = new Set(captures(ipc + bindings, /['"](plugin-runtime:[\w:-]+)['"]/g));
   if (!requests.size) errors.push('No SDK calls discovered');
   for (const request of requests)

@@ -41,7 +41,7 @@ it('checks SDK, host permissions, IPC, documentation and source examples togethe
   expect(result.channels).toBeGreaterThan(30);
   expect(result.examples).toContain('music-source-netease');
 });
-it('makes pooled manifests reject legacy HTML and knowledge-editor fields', () => {
+it('supports page-based editors and browser commands while rejecting legacy HTML', () => {
   const schema = manifestSchema();
   expect(schema.required).toEqual(
     expect.arrayContaining([
@@ -63,7 +63,13 @@ it('makes pooled manifests reject legacy HTML and knowledge-editor fields', () =
     },
   });
   expect(schema.properties.contributes.additionalProperties).toBe(false);
-  expect(schema.properties.contributes.properties).not.toHaveProperty('knowledgeEditors');
+  expect(schema.properties.contributes.properties.knowledgeEditors.items).toMatchObject({
+    required: expect.arrayContaining(['pageId', 'workerRequired', 'formats']),
+    properties: { iframe: false, html: false },
+  });
+  expect(schema.properties.contributes.properties.browser.items).toMatchObject({
+    required: expect.arrayContaining(['trigger', 'mode', 'commandId', 'fields']),
+  });
   expect(schema.properties.contributes.properties.pages.items.properties.entry).toBe(false);
 });
 it.each(['vue', 'react'] as const)(

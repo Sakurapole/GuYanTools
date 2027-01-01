@@ -145,6 +145,11 @@ export function validateProductionManifest(
         throw new Error('PLUGIN_RUNTIME_INCOMPATIBLE: unsupported page renderer');
     }
     for (const widget of value.contributes.widgets ?? []) rejectLegacySurface(widget);
+    if (value.contributes.knowledgeEditors !== undefined) {
+      if (!Array.isArray(value.contributes.knowledgeEditors))
+        throw new Error('PLUGIN_KNOWLEDGE_EDITOR_INVALID: knowledgeEditors must be an array');
+      for (const editor of value.contributes.knowledgeEditors) rejectLegacySurface(editor);
+    }
   }
   for (const field of DEV_FIELDS)
     if (field in value)

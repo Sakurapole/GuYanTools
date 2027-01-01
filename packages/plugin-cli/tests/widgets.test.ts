@@ -150,7 +150,7 @@ it('rejects downgrade attempts before dev, build, test, validate, doctor and pac
       { runtime: 'hybrid' },
       { entry: { worker: 'dist/worker.html' } },
       { entry: { ...manifest.entry, ui: 'dist/index.html' } },
-      { contributes: { knowledgeEditors: [] } },
+      { contributes: { knowledgeEditors: [{ id: 'legacy', iframe: 'editor.html' }] } },
       { contributes: { pages: [{ id: 'main', title: 'Main', iframe: 'page.html' }] } },
     ]) {
       await fs.writeFile(

@@ -191,6 +191,16 @@ const { result } = await api.commands.execute('guyantools.hello-plugin.greet', {
 
 ## 宿主原语
 
+插件只能使用清单声明且用户已批准的能力。以下接口返回宿主分配的标识或句柄，后续调用应原样传回。
+
+| 接口 | 用途 |
+| --- | --- |
+| `api.browser.requestShare`、`api.browser.onHandoff` | 请求分享或接收浏览器交接。通过 `contributes.browser` 声明触发器、命令及所需字段。 |
+| `api.ssh.listProfiles`、`api.ssh.listSessions` | 读取 SSH 配置和会话。会话控制与输入输出单独授权。 |
+| `api.ftp.listProfiles`、`api.ftp.listRemoteDirectory`、`api.ftp.transfer` | 列出配置、读取远程目录或创建传输。 |
+| `api.knowledge.listLibraries`、`api.knowledge.readPage` | 读取知识库及页面。编辑器通过 `contributes.knowledgeEditors` 引用已声明的页面。 |
+| `api.todo.listLists`、`api.todo.read` | 列出清单并读取任务。修改任务需要另行批准 `todo.write`。 |
+
 | 范围     | 主要方法                                                       | 所需权限                           |
 | -------- | -------------------------------------------------------------- | ---------------------------------- |
 | 工作区   | `workspace.getCurrent()`                                       | `workspace.read`                   |
