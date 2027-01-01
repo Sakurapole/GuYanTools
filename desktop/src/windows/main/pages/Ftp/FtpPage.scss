@@ -2970,7 +2970,7 @@ body.terminal-pane-dragging-active .terminal-pane-tab {
   min-width: 220px;
   padding: 18px 22px;
   border: 1px solid color-mix(in srgb, var(--primary-color) 20%, var(--ui-border-subtle));
-  border-radius: 0;
+  border-radius: var(--ui-layout-card-radius, 0px);
   background: color-mix(in srgb, var(--ui-surface-panel) 94%, transparent);
   box-shadow: var(--ui-panel-shadow-hover);
   color: var(--ui-text-primary);

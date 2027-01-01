@@ -166,6 +166,7 @@ onBeforeUnmount(() => {
 @use './components/taskswitcher/task_switcher.scss';
 @use './components/topbar/topbar.scss';
 @import '@guyantools/ui-core/tokens.css';
+@import '@guyantools/ui-core/overlay.css';
 
 html,
 body,

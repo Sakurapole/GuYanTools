@@ -13,6 +13,9 @@ import TextPromptDialog from '@/windows/main/components/ui/TextPromptDialog.vue'
 import UiIconButton from '@/windows/main/components/ui/UiIconButton.vue';
 import TrayContextMenu from '@/windows/main/components/TrayContextMenu.vue';
 import WebViewKeepAlive from '@/windows/main/components/webview/WebViewKeepAlive.vue';
+import { getPageCardRadiusStyle } from '@/windows/main/page_management';
+import { resolveRouteViewKey } from '@/windows/main/route_view_key';
+import { useAppConfigStore } from '@/windows/main/stores/app_config_store';
 import { useWebviewStore } from '@/windows/main/stores/webview_store';
 import WorkspaceWindowSkeleton from './WorkspaceWindowSkeleton.vue';
 import '@/windows/main/assets/foundation.scss';
@@ -25,6 +28,10 @@ import '@/windows/main/assets/app.scss';
 const route = useRoute();
 const { ipcRenderer } = window;
 const webviewStore = useWebviewStore();
+const appConfigStore = useAppConfigStore();
+const pageCardRadiusStyle = computed(() =>
+  getPageCardRadiusStyle(resolveRouteViewKey(route), appConfigStore.config.pageManagement)
+);
 const currentKey = ref<WorkspaceWindowKey>(resolveWindowKey());
 const currentDefinition = computed(() => WORKSPACE_WINDOW_DEFINITIONS[currentKey.value]);
 const title = computed(() => `${currentDefinition.value.title} - GuYanTools`);
@@ -179,7 +186,7 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <main class="workspace-window-stage">
+    <main class="workspace-window-stage" :style="pageCardRadiusStyle">
       <router-view v-slot="{ Component, route: activeRoute }">
         <Suspense>
           <component

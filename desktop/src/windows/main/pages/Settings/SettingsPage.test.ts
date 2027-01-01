@@ -25,6 +25,9 @@ function setup(fromFtp = false) {
   const config = createDefaultAppConfig();
   const updateConfig = vi.fn(async (patch: AppConfigPatch) => {
     Object.assign(config.appearance, patch.appearance);
+    for (const [path, values] of Object.entries(patch.pageManagement?.pages ?? {})) {
+      Object.assign((config.pageManagement.pages[path] ??= {}), values);
+    }
     Object.assign(config.features.settings, patch.features?.settings);
     return structuredClone(config);
   });
@@ -100,6 +103,98 @@ it('applies liquid glass from the general controls, then restores the previous m
   }
 });
 
+it('shows glass background controls only for glass, saves a color and restores the built-in scene', async () => {
+  const { page, appConfig, updateConfig, switchLayout } = setup();
+  await switchLayout('tabs');
+  expect(page.find('[data-testid="liquid-background"]').exists()).toBe(false);
+  await appConfig.updateConfig({ appearance: { surfaceMode: 'liquid-glass' } });
+  await flushPromises();
+  await page.get('[data-testid="glass-color"]').trigger('click');
+  await page.get('gt-color-picker[aria-label="液态玻璃背景颜色"]').trigger('gt-change', {
+    detail: { value: '#2d6499' },
+  });
+  await page.get('.color-editor gt-button').trigger('click');
+  await flushPromises();
+  expect(updateConfig).toHaveBeenCalledWith({
+    appearance: { liquidGlassBackground: { type: 'color', color: '#2d6499', opacity: 0.7 } },
+  });
+  expect(document.documentElement.dataset.liquidBackground).toBe('color');
+  await page.get('gt-slider-field[aria-label="液态玻璃背景强度"]').trigger('gt-change', {
+    detail: { value: 47 },
+  });
+  await flushPromises();
+  expect(appConfig.config.appearance.liquidGlassBackground?.opacity).toBe(0.47);
+  expect(appConfig.config.appearance.windowOpacity).toBe(1);
+  await page.get('[aria-label="恢复默认液态玻璃背景"]').trigger('click');
+  await flushPromises();
+  expect(appConfig.config.appearance.liquidGlassBackground).toBeNull();
+  expect(document.documentElement.dataset.liquidBackground).toBeUndefined();
+  appConfig.hydrate(createDefaultAppConfig());
+});
+
+it('imports a decoded glass image through managed storage, updates fit and keeps it after a bad file', async () => {
+  const { page, appConfig, switchLayout } = setup();
+  await switchLayout('tabs');
+  await appConfig.updateConfig({ appearance: { surfaceMode: 'liquid-glass' } });
+  await flushPromises();
+  const url = `app://home-layout-assets/${'b'.repeat(64)}.png`;
+  const saveMedia = vi.fn(async () => ({ url, sizeBytes: 3 }));
+  vi.stubGlobal('homeLayoutApi', { saveMedia });
+  const decode = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal(
+    'Image',
+    class {
+      decode = decode;
+    }
+  );
+  const revoke = vi.fn();
+  vi.stubGlobal(
+    'URL',
+    class extends URL {
+      static createObjectURL = () => 'blob:preview';
+      static revokeObjectURL = revoke;
+    }
+  );
+  const input = page.get('[data-testid="liquid-background"] gt-file-input');
+  async function choose(file: File) {
+    await input.trigger('gt-change', { detail: { event: { target: { files: [file] } } } });
+    await flushPromises();
+  }
+  const file = new File(['png'], 'image.png', { type: 'image/png' });
+  Object.defineProperty(file, 'arrayBuffer', { value: async () => Uint8Array.of(1, 2, 3).buffer });
+  await choose(file);
+  expect(saveMedia).toHaveBeenCalledWith({
+    fileName: 'image.png',
+    mimeType: 'image/png',
+    data: Uint8Array.of(1, 2, 3),
+  });
+  expect(revoke).toHaveBeenCalledWith('blob:preview');
+  expect(appConfig.config.appearance.liquidGlassBackground).toEqual({
+    type: 'image',
+    url,
+    fit: 'cover',
+    opacity: 0.7,
+  });
+  await page.get('gt-select[aria-label="玻璃背景图片适配"]').trigger('gt-change', {
+    detail: { value: 'contain' },
+  });
+  await flushPromises();
+  decode.mockRejectedValueOnce(new Error('decode failure'));
+  await choose(file);
+  expect(page.get('[data-testid="liquid-background"] [role="alert"]').text()).toContain(
+    '图片无法读取'
+  );
+  expect(saveMedia).toHaveBeenCalledOnce();
+  expect(revoke).toHaveBeenCalledTimes(2);
+  expect(appConfig.config.appearance.liquidGlassBackground).toEqual({
+    type: 'image',
+    url,
+    fit: 'contain',
+    opacity: 0.7,
+  });
+  appConfig.hydrate(createDefaultAppConfig());
+});
+
 it('updates acrylic opacity and keeps the card radius independent of material and layout', async () => {
   const { page, appConfig, updateConfig, switchLayout } = setup();
   await page.get('[data-tab="general"] button').trigger('click');
@@ -133,6 +228,44 @@ it('updates acrylic opacity and keeps the card radius independent of material an
     surfaceMode: 'liquid-glass',
     windowOpacity: 0.77,
   });
+  appConfig.hydrate(createDefaultAppConfig());
+});
+
+it('lets each page follow or override the global card radius without changing other pages', async () => {
+  const { page, appConfig, updateConfig, switchLayout } = setup();
+  await page.get('[data-tab="general"] button').trigger('click');
+  await page.get('summary[aria-label="常规"]').trigger('click');
+  const change = async (label: string, detail: { value: number } | { checked: boolean }) => {
+    page
+      .get(`[aria-label="${label}"]`)
+      .element.dispatchEvent(new CustomEvent('gt-change', { detail }));
+    await flushPromises();
+  };
+  const radius = (path: string) => appConfig.config.pageManagement.pages[path]?.cardRadius;
+  await change('卡片圆角', { value: 16 });
+  await change('首页卡片圆角', { value: 0 });
+  expect(updateConfig).toHaveBeenLastCalledWith({
+    pageManagement: { pages: { '/home': { cardRadius: 0 } } },
+  });
+  await change('设置卡片圆角', { value: 22 });
+  await change('终端卡片圆角跟随全局', { checked: false });
+  await change('卡片圆角', { value: 30 });
+  expect(radius('/home')).toBe(0);
+  expect(radius('/settings')).toBe(22);
+  expect(radius('/terminal')).toBe(16);
+  expect(radius('/music')).toBeUndefined();
+  expect(document.documentElement.style.getPropertyValue('--ui-layout-card-radius')).toBe('30px');
+
+  await switchLayout('tabs');
+  await change('首页卡片圆角跟随全局', { checked: true });
+  expect(updateConfig).toHaveBeenLastCalledWith({
+    pageManagement: { pages: { '/home': { cardRadius: null } } },
+  });
+  expect(appConfig.config.appearance.cardRadius).toBe(30);
+  await page.get('[aria-label="恢复默认卡片圆角"]').trigger('click');
+  await flushPromises();
+  expect(radius('/settings')).toBe(22);
+  expect(radius('/terminal')).toBe(16);
   appConfig.hydrate(createDefaultAppConfig());
 });
 

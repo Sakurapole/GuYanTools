@@ -12,6 +12,38 @@ import type { MusicAudioQuality } from './music';
 
 export type AppTheme = 'light' | 'dark';
 export type AppSurfaceMode = 'normal' | 'acrylic' | 'liquid-glass';
+export type LiquidGlassImageFit = 'cover' | 'contain' | 'stretch';
+export type LiquidGlassBackground =
+  | { type: 'image'; url: string; fit: LiquidGlassImageFit; opacity: number }
+  | { type: 'color'; color: string; opacity: number };
+
+// Only a managed image reference or an RGB value can become a CSS layer.
+// Older configurations and reset both select the built-in scene.
+export function normalizeLiquidGlassBackground(value: unknown): LiquidGlassBackground | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const input = value as Record<string, unknown>;
+  const opacity =
+    typeof input.opacity === 'number' && Number.isFinite(input.opacity)
+      ? Math.max(0, Math.min(1, input.opacity))
+      : 0.7;
+  if (
+    input.type === 'color' &&
+    typeof input.color === 'string' &&
+    /^#[0-9a-f]{6}$/i.test(input.color)
+  ) {
+    return { type: 'color', color: input.color, opacity };
+  }
+  if (
+    input.type === 'image' &&
+    typeof input.url === 'string' &&
+    /^app:\/\/home-layout-assets\/[0-9a-f]{64}\.(?:jpg|png|webp)$/.test(input.url)
+  ) {
+    const fit = input.fit === 'contain' || input.fit === 'stretch' ? input.fit : 'cover';
+    return { type: 'image', url: input.url, fit, opacity };
+  }
+  return null;
+}
+
 export const MAX_LAYOUT_CARD_RADIUS = 32;
 
 export function normalizeSurfaceMode(value: unknown): AppSurfaceMode {
@@ -177,6 +209,7 @@ export const APP_INTERNAL_FUNCTIONS: AppInternalFunctionDefinition[] = [
 export interface AppAppearanceConfig {
   theme: AppTheme;
   surfaceMode: AppSurfaceMode;
+  liquidGlassBackground: LiquidGlassBackground | null;
   motionPreference: AppMotionPreference;
   windowOpacity: number;
   /** A null radius follows each layout's default. Zero explicitly selects square corners. */
@@ -243,6 +276,8 @@ export interface AppSettingsFeatureConfig {
 export interface AppPageCustomization {
   icon: string;
   keepAlive: boolean;
+  /** Omit or clear with null to inherit appearance.cardRadius. Zero is an explicit override. */
+  cardRadius?: number | null;
 }
 
 export interface AppPageManagementConfig {
@@ -373,6 +408,7 @@ export function createDefaultAppConfig(): AppConfig {
     appearance: {
       theme: 'light',
       surfaceMode: 'normal',
+      liquidGlassBackground: null,
       motionPreference: DEFAULT_APP_MOTION_PREFERENCE,
       windowOpacity: 1,
       cardRadius: null,

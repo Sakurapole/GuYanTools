@@ -33,7 +33,7 @@ html.surface-liquid-glass {
     --ui-liquid-brightness: 0.98;
   }
 
-  --ui-liquid-scene:
+  --ui-liquid-default-scene:
     linear-gradient(var(--ui-liquid-veil), var(--ui-liquid-veil)),
     url('./liquid-glass.svg?inline') center / 100% 100% no-repeat,
     radial-gradient(ellipse 78% 52% at 78% -6%, var(--ui-liquid-haze), transparent),
@@ -43,6 +43,20 @@ html.surface-liquid-glass {
       var(--ui-liquid-base) calc(55% + 36% * var(--ui-liquid-density)),
       transparent
     );
+  --ui-liquid-scene: var(--ui-liquid-default-scene);
+  // A chosen image replaces the illustration and gradients. A transparent
+  // image or letterbox reveals the theme base, never the original artwork.
+  &:where([data-liquid-background]) {
+    --ui-liquid-wash: color-mix(
+      in srgb,
+      var(--ui-liquid-base) calc(100% - var(--ui-liquid-background-strength)),
+      transparent
+    );
+    --ui-liquid-scene:
+      linear-gradient(var(--ui-liquid-wash), var(--ui-liquid-wash)),
+      var(--ui-liquid-background-layer) center / var(--ui-liquid-background-fit) no-repeat,
+      var(--ui-liquid-base);
+  }
   --ui-liquid-sheen:
     radial-gradient(ellipse 69% 82% at 0% 0%, var(--ui-liquid-glow), transparent 76%),
     linear-gradient(149deg, transparent 60%, var(--ui-liquid-glow) 134%);

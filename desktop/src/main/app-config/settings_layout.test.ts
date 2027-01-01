@@ -31,6 +31,66 @@ it('round trips liquid glass and falls back safely for unknown material values',
   }
 });
 
+it('persists a managed glass image across theme and mode changes, and can reset it', async () => {
+  writeFileSync(
+    paths.APP_CONFIG_FILE,
+    JSON.stringify({ appearance: { surfaceMode: 'liquid-glass' } })
+  );
+  const manager = new AppConfigManager();
+  expect((await manager.getConfig()).appearance.liquidGlassBackground).toBeNull();
+  const image = {
+    type: 'image' as const,
+    url: `app://home-layout-assets/${'1'.repeat(64)}.webp`,
+    fit: 'contain' as const,
+    opacity: 0.62,
+  };
+  await manager.updateConfig({ appearance: { liquidGlassBackground: image } });
+  await manager.updateConfig({
+    appearance: { theme: 'dark', surfaceMode: 'acrylic', windowOpacity: 0.8 },
+  });
+  const reopened = new AppConfigManager();
+  expect((await reopened.getConfig()).appearance).toMatchObject({
+    surfaceMode: 'acrylic',
+    windowOpacity: 0.8,
+    liquidGlassBackground: image,
+  });
+  await reopened.updateConfig({
+    appearance: { surfaceMode: 'liquid-glass', liquidGlassBackground: null },
+  });
+  expect((await new AppConfigManager().getConfig()).appearance.liquidGlassBackground).toBeNull();
+});
+
+it('rejects untrusted glass layers and clamps image style values on disk', async () => {
+  async function read(liquidGlassBackground: unknown) {
+    writeFileSync(paths.APP_CONFIG_FILE, JSON.stringify({ appearance: { liquidGlassBackground } }));
+    return (await new AppConfigManager().getConfig()).appearance.liquidGlassBackground;
+  }
+  const url = `app://home-layout-assets/${'a'.repeat(64)}.png`;
+  expect(await read({ type: 'image', url, opacity: 2, fit: 'url(bad)' })).toEqual({
+    type: 'image',
+    url,
+    opacity: 1,
+    fit: 'cover',
+  });
+  expect(await read({ type: 'color', color: '#12ABef', opacity: -1 })).toEqual({
+    type: 'color',
+    color: '#12ABef',
+    opacity: 0,
+  });
+  for (const candidate of [
+    'https://example.org/image.png',
+    'file:///tmp/file.png',
+    'data:image/png;base64,AA==',
+    url + '?bad',
+    url + '")',
+    url.replace('.png', '.svg'),
+    'app://home-layout-assets/../file.png',
+  ]) {
+    expect(await read({ type: 'image', url: candidate })).toBeNull();
+  }
+  expect(await read({ type: 'color', color: 'url(https://example.org)' })).toBeNull();
+});
+
 it('round trips a custom card radius, including square corners and restoring defaults', async () => {
   writeFileSync(paths.APP_CONFIG_FILE, JSON.stringify({ appearance: { surfaceMode: 'acrylic' } }));
   const manager = new AppConfigManager();
@@ -52,6 +112,50 @@ it('round trips a custom card radius, including square corners and restoring def
   }
   writeFileSync(paths.APP_CONFIG_FILE, JSON.stringify({ appearance: { cardRadius: 'oops' } }));
   expect((await new AppConfigManager().getConfig()).appearance.cardRadius).toBeNull();
+});
+
+it('merges and clears page radii independently of other page and appearance settings', async () => {
+  const home = { icon: 'iconify:lucide:house', keepAlive: false };
+  writeFileSync(
+    paths.APP_CONFIG_FILE,
+    JSON.stringify({
+      appearance: { cardRadius: 18 },
+      pageManagement: {
+        pages: {
+          '/home': home,
+          '/music': { cardRadius: 51 },
+          '/plugins': { cardRadius: '22' },
+          '/settings': { cardRadius: -4 },
+        },
+      },
+    })
+  );
+  const manager = new AppConfigManager();
+  await manager.updateConfig({
+    pageManagement: { pages: { '/home': { cardRadius: 0 }, '/terminal': { cardRadius: 9.7 } } },
+  });
+  await manager.updateConfig({ pageManagement: { pages: { '/terminal': { keepAlive: true } } } });
+  await manager.updateConfig({ appearance: { cardRadius: 12 } });
+  const saved = await new AppConfigManager().getConfig();
+  expect(saved.appearance.cardRadius).toBe(12);
+  expect(saved.pageManagement.pages).toEqual({
+    '/home': { ...home, cardRadius: 0 },
+    '/music': { cardRadius: MAX_LAYOUT_CARD_RADIUS },
+    '/settings': { cardRadius: 0 },
+    '/terminal': { keepAlive: true, cardRadius: 10 },
+  });
+
+  await manager.updateConfig({
+    pageManagement: { pages: { '/home': { cardRadius: null }, '/music': { cardRadius: null } } },
+  });
+  await manager.updateConfig({ appearance: { cardRadius: null } });
+  const restored = await new AppConfigManager().getConfig();
+  expect(restored.appearance.cardRadius).toBeNull();
+  expect(restored.pageManagement.pages).toEqual({
+    '/home': home,
+    '/settings': { cardRadius: 0 },
+    '/terminal': { keepAlive: true, cardRadius: 10 },
+  });
 });
 
 it('upgrades old settings and preserves order, layout and backgrounds across independent writes', async () => {

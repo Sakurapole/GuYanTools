@@ -128,7 +128,14 @@ export function cancelScheduledPageSnapshot() {
   scheduledSnapshot = undefined;
 }
 
-export function invalidatePageSnapshots() {
+export function invalidatePageSnapshots(route?: string) {
+  if (route !== undefined) {
+    const key = snapshotKey(route);
+    if (inFlight?.key === key) appearanceRevision += 1;
+    delete snapshots[key];
+    capturedAt.delete(key);
+    return;
+  }
   appearanceRevision += 1;
   for (const key of Object.keys(snapshots)) delete snapshots[key];
   capturedAt.clear();

@@ -662,6 +662,11 @@ const editorPlaceholder = computed(() => {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  border-radius: var(--ui-layout-card-radius, var(--ui-radius-sm));
+
+  &::part(base) {
+    border-radius: inherit;
+  }
 
   :is(&, & gt-card)::part(header) {
     padding: 0;

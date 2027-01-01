@@ -13,8 +13,13 @@
   - `version`
   - `appearance.theme`: `'light' | 'dark'`
   - `appearance.surfaceMode` 可选 `normal`、`acrylic` 或 `liquid-glass`。缺省和未知值回退为 `normal`。
+  - `appearance.liquidGlassBackground` 缺省或为 `null` 时使用内置图案。切换到液态玻璃后，可在「常规 → 液态玻璃背景」中选择图片、应用纯色或恢复默认。两种主题共用该设置。
+    - 图片使用 `{ "type": "image", "url": "app://home-layout-assets/<摘要>.png", "fit": "cover", "opacity": 0.7 }`。由应用导入并按内容摘要保存本地 JPG、PNG、WebP 文件，单张上限 64 MB。配置只接受托管素材引用，拒绝外部 URL、原始文件路径和内联数据。图片无法加载时回退到内置图案。
+    - `fit` 支持 `cover`（填满窗口）、`contain`（完整显示）和 `stretch`（拉伸铺满）。纯色使用 `{ "type": "color", "color": "#91cce8", "opacity": 0.7 }`，颜色为六位十六进制 RGB。
+    - `opacity` 表示背景强度，取值 0 到 1，默认 0.7。它与玻璃浓度分别保存。恢复默认只清除背景偏好，不删除可能由其他页面共用的素材。
   - `appearance.windowOpacity` 在配置中为 0.55 至 1，界面用 55% 至 100% 表示。正常和亚克力模式调整整个主窗口的不透明度，亚克力保留系统背景材质。液态玻璃模式保持整窗不透明度为 1，使用该数值调整玻璃浓度。切换表面模式保留该数值。
-  - `appearance.cardRadius` 为 0 至 32 的整数，单位为 CSS 像素。0 强制使用直角，缺省或 `null` 沿用各页面的默认圆角。点击「恢复默认」只清除圆角覆盖，不改卡片顺序、坐标、尺寸或布局模式。
+  - `appearance.cardRadius` 是全局卡片圆角，取值为 0 至 32 的整数，单位为 CSS 像素。0 表示直角。点击「恢复默认」只清除全局值，保留单页圆角和布局。
+  - `pageManagement.pages[路由路径].cardRadius` 记录「基础设置 → 常规 → 固定页面入口」中的单页圆角，范围与全局相同。例如 `pageManagement.pages["/home"].cardRadius` 设为 0 时，首页始终显示直角。勾选「跟随全局」会提交 `null` 并移除该字段，保留图标和保活设置。页面没有单独设置时使用全局值，全局值也为空时沿用卡片的默认样式。
   - `appearance.language`: `'zh' | 'en'`
   - `appearance.fontFamily`: `string`，支持保留值 `system-default`
   - `appearance.baseFontSize`: `number`
@@ -99,6 +104,7 @@
   - 将卡片拖出初始视口，右键调整尺寸并重新打开窗口，确认卡片顺序、位置、尺寸和手动选择的布局均保留
   - 确认展开、收起、搜索、从 FTP 跳转以及切换标签布局均可访问相同设置项
   - 检查浅色、深色和窄窗口中的表单、长路径、快捷键及弹层
+  - 将全局圆角设为 16 px、首页设为 0 px、终端设为 24 px。切换页面并重启后检查首页和终端仍使用各自的值，设置页使用 16 px。将终端改为「跟随全局」，检查独立工作区也变为 16 px。
   - 修改基础设置后配置文件同步更新
 - 字体与字号：
   - 可选 `system-default` 和本地字体列表

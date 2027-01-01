@@ -62,7 +62,7 @@
 
 - Main app provides a `/terminal` page.
 - The view switch on `/terminal` selects Cards (卡片) or Classic (经典). New installations start with Cards. Upgrades keep the existing classic layout until the user switches.
-- Launcher and session cards follow the global corner radius in 基础设置 → 常规 → 卡片圆角. Expanded sessions and Classic panes keep their full rectangular viewport.
+- Launcher and session cards in both the main and detached workspaces use the terminal radius in 基础设置 → 常规 → 固定页面入口 → 终端. With 跟随全局 selected, they use 基础设置 → 常规 → 卡片圆角 or the material default when unset. Expanded sessions and Classic panes keep their full rectangular viewport.
 - Classic retains the configuration sidebar, tabs, horizontal and vertical splits, master stack, dwindle, grid and saved connection layouts. The card view hides these layout controls.
 - Each local profile and SSH profile has a launcher card. Click a launcher to create and locate a session card. The profile menu is available through the action button and right-click. The existing default to open local sessions in a separate window still applies.
 - Click inside a local or SSH session card to type, select text or scroll terminal output directly. Click its title bar to expand it. 返回卡片 keeps input focused in the same session. Esc stays available to terminal applications. Direct requests from other pages open the requested terminal.

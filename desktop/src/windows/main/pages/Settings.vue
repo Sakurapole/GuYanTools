@@ -3,6 +3,7 @@ import PluginExtensionHost from '@/windows/shared/PluginExtensionHost.vue';
 import type {
   AppKnowledgeAssetStorageMode,
   AppLanguage,
+  AppPageCustomization,
   AppSettingsCardPlacements,
   AppSettingsFeatureConfig,
   AppSettingsLayout,
@@ -47,6 +48,7 @@ import UiButton from '../components/ui/UiButton.vue';
 import DesktopComponentsSettings from './Plugins/DesktopComponentsSettings.vue';
 import SettingsIcon from './Settings/SettingsIcon.vue';
 import SettingsGroup from './Settings/SettingsGroup.vue';
+import LiquidGlassBackground from './Settings/LiquidGlassBackground.vue';
 import SettingsSurface from './Settings/SettingsSurface.vue';
 import { reorderCardPlacements, settingsCategories } from './Settings/settingsCardLayout';
 import UiCheckbox from '../components/ui/UiCheckbox.vue';
@@ -338,6 +340,7 @@ const pageManagementRows = computed(() =>
   APP_INTERNAL_FUNCTIONS.filter((item) => !item.devOnly || import.meta.env.DEV).map((item) => ({
     ...item,
     icon: appConfigStore.config.pageManagement.pages[item.route]?.icon || item.icon,
+    cardRadius: appConfigStore.config.pageManagement.pages[item.route]?.cardRadius,
     keepAlive:
       appConfigStore.config.pageManagement.pages[item.route]?.keepAlive ??
       ['home', 'music', 'android-tools', 'terminal', 'ftp', 'todo', 'knowledge'].includes(
@@ -353,15 +356,9 @@ function openPageIconPicker(route: string, icon: string) {
   pageIconPickerVisible.value = true;
 }
 
-async function updatePageCustomization(
-  route: string,
-  patch: Partial<{ icon: string; keepAlive: boolean }>
-) {
-  const current = appConfigStore.config.pageManagement.pages[route] ?? {};
+async function updatePageCustomization(route: string, patch: Partial<AppPageCustomization>) {
   await appConfigStore.updateConfig({
-    pageManagement: {
-      pages: { [route]: { ...current, ...patch } },
-    },
+    pageManagement: { pages: { [route]: patch } },
   });
 }
 
@@ -3176,10 +3173,22 @@ function scriptTypeLabel(type: string) {
                     />
                   </div>
                 </div>
+                <div
+                  v-if="appConfigStore.config.appearance.surfaceMode === 'liquid-glass'"
+                  class="settings-row settings-row--wide"
+                >
+                  <div class="settings-row__label">
+                    <span>液态玻璃背景</span>
+                    <small>选择本地图片或纯色。调低背景强度可以让文字更清晰。</small>
+                  </div>
+                  <div class="settings-row__control">
+                    <LiquidGlassBackground />
+                  </div>
+                </div>
                 <div class="settings-row">
                   <div class="settings-row__label">
                     <span>卡片圆角</span>
-                    <small>适用于首页、设置、终端、插件等卡片。设为 0 显示直角。</small>
+                    <small>0 表示直角。在下方「固定页面入口」可单独调整各页的卡片圆角。</small>
                   </div>
                   <div class="settings-row__control settings-row__control--radius">
                     <UiSliderField
@@ -3250,7 +3259,7 @@ function scriptTypeLabel(type: string) {
                 <div class="settings-row settings-row--wide">
                   <div class="settings-row__label">
                     <span>固定页面入口</span>
-                    <small>为任务切换器中的固定页面入口配置图标与页面保活。</small>
+                    <small>单页圆角优先于全局值。勾选「跟随全局」可清除该页的圆角设置。</small>
                   </div>
                   <div class="settings-row__control settings-row__control--wide">
                     <div class="page-management-panel">
@@ -3306,6 +3315,35 @@ function scriptTypeLabel(type: string) {
                                   "
                                 >
                                   保活
+                                </UiCheckbox>
+                              </div>
+                              <div class="page-management-row__radius">
+                                <span>圆角</span>
+                                <UiSliderField
+                                  :model-value="page.cardRadius ?? cardRadius ?? defaultCardRadius"
+                                  :min="0"
+                                  :max="MAX_LAYOUT_CARD_RADIUS"
+                                  :step="1"
+                                  :value-text="
+                                    page.cardRadius == null && cardRadius == null ? '默认' : ''
+                                  "
+                                  unit=" px"
+                                  :aria-label="`${page.label}卡片圆角`"
+                                  @change="
+                                    updatePageCustomization(page.route, { cardRadius: $event })
+                                  "
+                                />
+                                <UiCheckbox
+                                  :model-value="page.cardRadius == null"
+                                  :aria-label="`${page.label}卡片圆角跟随全局`"
+                                  size="sm"
+                                  @update:modelValue="
+                                    updatePageCustomization(page.route, {
+                                      cardRadius: $event ? null : (cardRadius ?? defaultCardRadius),
+                                    })
+                                  "
+                                >
+                                  跟随全局
                                 </UiCheckbox>
                               </div>
                             </div>
@@ -6411,6 +6449,7 @@ function scriptTypeLabel(type: string) {
 }
 
 .page-management-panel {
+  container: page-management / inline-size;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -6453,10 +6492,11 @@ function scriptTypeLabel(type: string) {
 }
 
 .page-management-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(16rem, 1.7fr);
+  flex: 0 0 auto;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  gap: 6px 12px;
   min-width: 0;
   min-height: 40px;
   padding: 5px 8px;
@@ -6478,7 +6518,8 @@ function scriptTypeLabel(type: string) {
 }
 
 .page-management-row__identity,
-.page-management-row__controls {
+.page-management-row__controls,
+.page-management-row__radius {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -6501,8 +6542,26 @@ function scriptTypeLabel(type: string) {
   background: var(--ui-surface-panel);
 }
 
-.page-management-row__controls {
-  flex: 0 0 auto;
+.page-management-row__radius {
+  min-width: 0;
+  color: var(--ui-text-muted);
+  font-size: var(--ui-font-size-xs);
+  white-space: nowrap;
+
+  gt-slider-field {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+}
+
+@container page-management (width < 35rem) {
+  .page-management-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .page-management-row__radius {
+    grid-column: 1 / -1;
+  }
 }
 
 .settings-search {
@@ -8589,7 +8648,6 @@ function scriptTypeLabel(type: string) {
     justify-content: flex-start;
   }
 
-  .page-management-row,
   .ffmpeg-path-row,
   .knowledge-license-row,
   .settings-path-row,

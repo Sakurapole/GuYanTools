@@ -38,6 +38,7 @@ import {
   createDefaultKnowledgeQuickNoteWindowConfig,
   createDefaultSettingsTabPersonalization,
   getSystemDefaultFontOption,
+  normalizeLiquidGlassBackground,
   normalizeSurfaceMode,
   CARD_SIZE_LIMITS,
   MAX_LAYOUT_CARD_RADIUS,
@@ -222,17 +223,30 @@ function normalizeWindowOpacity(value: unknown, fallback = 1) {
   return Math.min(1, Math.max(0.55, numeric));
 }
 
-function normalizePageManagement(value: unknown): AppConfig['pageManagement'] {
-  const pages: AppConfig['pageManagement']['pages'] = {};
+function normalizeCardRadius(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? Math.max(0, Math.min(MAX_LAYOUT_CARD_RADIUS, Math.round(value)))
+    : null;
+}
+
+function normalizePageManagement(
+  value: unknown,
+  current?: AppConfig['pageManagement']
+): AppConfig['pageManagement'] {
+  const pages = { ...current?.pages };
   if (!isRecord(value) || !isRecord(value.pages)) return { pages };
 
-  for (const [routePath, rawConfig] of Object.entries(value.pages)) {
-    if (!routePath.startsWith('/') || !isRecord(rawConfig)) continue;
+  for (const [routePath, patch] of Object.entries(value.pages)) {
+    if (!routePath.startsWith('/') || !isRecord(patch)) continue;
+    const rawConfig = { ...pages[routePath], ...patch };
     const pageConfig: AppConfig['pageManagement']['pages'][string] = {};
     const icon = normalizeInlineMedia(rawConfig.icon).trim();
     if (icon) pageConfig.icon = icon;
     if (typeof rawConfig.keepAlive === 'boolean') pageConfig.keepAlive = rawConfig.keepAlive;
+    const cardRadius = normalizeCardRadius(rawConfig.cardRadius);
+    if (cardRadius != null) pageConfig.cardRadius = cardRadius;
     if (Object.keys(pageConfig).length > 0) pages[routePath] = pageConfig;
+    else delete pages[routePath];
   }
 
   return { pages };
@@ -970,15 +984,13 @@ function normalizeAppearance(value: unknown): AppAppearanceConfig {
   return {
     theme: normalizeTheme(value.theme),
     surfaceMode: normalizeSurfaceMode(value.surfaceMode),
+    liquidGlassBackground: normalizeLiquidGlassBackground(value.liquidGlassBackground),
     motionPreference:
       value.motionPreference === 'reduced' || value.motionPreference === 'system'
         ? value.motionPreference
         : defaults.motionPreference,
     windowOpacity: normalizeWindowOpacity(value.windowOpacity, defaults.windowOpacity),
-    cardRadius:
-      typeof value.cardRadius === 'number' && Number.isFinite(value.cardRadius)
-        ? Math.max(0, Math.min(MAX_LAYOUT_CARD_RADIUS, Math.round(value.cardRadius)))
-        : defaults.cardRadius,
+    cardRadius: normalizeCardRadius(value.cardRadius),
     language: normalizeLanguage(value.language),
     fontFamily: normalizeFontFamily(value.fontFamily),
     codeFontFamily: normalizeFontFamily(value.codeFontFamily),
@@ -1172,14 +1184,7 @@ function mergeConfig(current: AppConfig, patch: AppConfigPatch): AppConfig {
       ...current.appearance,
       ...(patch.appearance ?? {}),
     }),
-    pageManagement: normalizePageManagement({
-      ...current.pageManagement,
-      ...(patch.pageManagement ?? {}),
-      pages: {
-        ...current.pageManagement.pages,
-        ...(patch.pageManagement?.pages ?? {}),
-      },
-    }),
+    pageManagement: normalizePageManagement(patch.pageManagement, current.pageManagement),
     features: {
       settings: normalizeSettingsFeature({
         ...current.features.settings,

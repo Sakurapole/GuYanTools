@@ -11,6 +11,73 @@ afterEach(() => {
 });
 
 describe('liquid glass', () => {
+  it('applies only a validated custom background in glass mode and clears it on reset', () => {
+    const custom = { type: 'color' as const, color: '#91cce8', opacity: 0.55 };
+    const surface = { theme: 'light' as const, surfaceMode: 'liquid-glass' as const };
+    applyAppSurface({ ...surface, liquidGlassBackground: custom });
+    expect(root.dataset.liquidBackground).toBe('color');
+    expect(root.style.getPropertyValue('--ui-liquid-background-layer')).toContain('#91cce8');
+    applyAppSurface({ ...surface, liquidGlassBackground: null });
+    expect(root.dataset.liquidBackground).toBeUndefined();
+    for (const surfaceMode of ['normal', 'acrylic'] as const) {
+      applyAppSurface({ ...surface, surfaceMode, liquidGlassBackground: custom });
+      expect(root.style.getPropertyValue('--ui-liquid-background-layer')).toBe('');
+      expect(root.style.getPropertyValue('--ui-liquid-background-strength')).toBe('');
+      expect(root.style.getPropertyValue('--ui-liquid-background-fit')).toBe('');
+    }
+  });
+
+  it('uses one image per URL and ignores stale or failed loads without altering shared lenses', () => {
+    const images: HTMLImageElement[] = [];
+    vi.stubGlobal(
+      'Image',
+      class {
+        constructor() {
+          const image = document.createElement('img');
+          images.push(image);
+          return image;
+        }
+      }
+    );
+    const image = {
+      type: 'image' as const,
+      url: `app://home-layout-assets/${'a'.repeat(64)}.png`,
+      opacity: 0.7,
+      fit: 'cover' as const,
+    };
+    const surface = {
+      surfaceMode: 'liquid-glass' as const,
+      theme: 'light' as const,
+      liquidGlassBackground: image,
+    };
+    applyAppSurface(surface);
+    expect(root.dataset.liquidBackground).toBeUndefined();
+    images[0].dispatchEvent(new Event('load'));
+    expect(root.dataset.liquidBackground).toBe('image');
+    expect(root.style.getPropertyValue('--ui-liquid-background-layer')).toContain(image.url);
+    applyAppSurface({
+      ...surface,
+      theme: 'dark',
+      liquidGlassBackground: { ...image, fit: 'stretch', opacity: 0.62 },
+    });
+    expect(images).toHaveLength(1);
+    expect(root.style.getPropertyValue('--ui-liquid-background-fit')).toBe('100% 100%');
+    expect(root.style.getPropertyValue('--ui-liquid-background-strength')).toBe('62%');
+    applyAppSurface({
+      ...surface,
+      liquidGlassBackground: { ...image, url: image.url.replace('.png', '.jpg') },
+    });
+    images[1].dispatchEvent(new Event('error'));
+    expect(root.dataset.liquidBackground).toBeUndefined();
+    expect(root.style.getPropertyValue('--ui-liquid-background-layer')).toBe('');
+    applyAppSurface(surface);
+    const late = images[2].onload;
+    applyAppSurface({ ...surface, surfaceMode: 'acrylic' });
+    late?.call(images[2], new Event('load'));
+    expect(root.dataset.liquidBackground).toBeUndefined();
+    expect(root.style.getPropertyValue('--ui-liquid-background-layer')).toBe('');
+  });
+
   it('bends all four edges inward, with a neutral centre and rounded corner normals', () => {
     const width = 121;
     const height = 81;

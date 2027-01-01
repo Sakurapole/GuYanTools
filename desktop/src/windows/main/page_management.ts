@@ -5,6 +5,15 @@ import type {
 
 export type { PageCustomization, PageManagementConfig };
 
+export function getPageCardRadiusStyle(routePath: string, config: PageManagementConfig) {
+  const radius = config.pages[routePath]?.cardRadius;
+  if (radius == null) return undefined;
+
+  // The board token is resolved at :root before it is inherited by the page.
+  const value = `${radius}px`;
+  return { '--ui-layout-card-radius': value, '--ui-card-board-radius': value };
+}
+
 export function getPageIcon(
   routePath: string,
   config: PageManagementConfig,

@@ -75,6 +75,21 @@ describe('tab preview capture', () => {
     expect(snapshots.getSnapshot('/webview?url=https%3A%2F%2Fexample.org')).toBeNull();
   });
 
+  it('invalidates only the changed page and rejects its stale in-flight capture', async () => {
+    await snapshots.captureMissingPageSnapshot('/home', () => true);
+    await snapshots.captureMissingPageSnapshot('/music?tab=library', () => true);
+    snapshots.invalidatePageSnapshots('/music');
+    expect(snapshots.getSnapshotsForOverlay()).toEqual({ '/home': image });
+
+    let finish!: (value: string) => void;
+    captureWindow.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+    const pending = snapshots.captureMissingPageSnapshot('/terminal?tab=1', () => true);
+    snapshots.invalidatePageSnapshots('/terminal');
+    finish(image);
+    await pending;
+    expect(snapshots.getSnapshotsForOverlay()).toEqual({ '/home': image });
+  });
+
   it.each(['surface-acrylic', 'surface-liquid-glass'])(
     'rejects stale captures after a %s appearance change',
     async (surface) => {

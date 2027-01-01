@@ -35,6 +35,7 @@ import { getKnowledgeMenuPosition } from './knowledge_menu_position';
 import { getKnowledgeImagePreviewSize } from './knowledge_image_preview';
 import { createKnowledgeSpaceMenuItems } from './knowledge_space_menu';
 import { useConfirmDialog } from '@/windows/main/composables/useConfirmDialog';
+import { getPageCardRadiusStyle } from '@/windows/main/page_management';
 import { useTextPromptDialog } from '@/windows/main/composables/useTextPromptDialog';
 import {
   notifyError,
@@ -4277,6 +4278,7 @@ function formatFileSize(value?: number) {
 
           <UiScrollbar
             class="knowledge-block-style-panel__scrollbar"
+            :style="getPageCardRadiusStyle('/knowledge', appConfigStore.config.pageManagement)"
             :x="false"
             :y="true"
             :size="8"
@@ -4735,7 +4737,7 @@ function formatFileSize(value?: number) {
   gap: 10px;
   padding: 12px;
   border: 1px solid var(--ui-border-subtle);
-  border-radius: 8px;
+  border-radius: var(--ui-layout-card-radius, 8px);
   background: color-mix(in srgb, var(--ui-surface-panel-muted) 54%, transparent);
 }
 

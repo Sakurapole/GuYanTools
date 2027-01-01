@@ -3,12 +3,33 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { APP_INTERNAL_FUNCTIONS } from '@/contracts/app_config';
 import {
+  getPageCardRadiusStyle,
   getPageIcon,
   getPageKeepAlive,
   type PageManagementConfig,
 } from './page_management';
 
 describe('page management configuration', () => {
+  it('overrides both card tokens only on the configured page, including zero', () => {
+    const config: PageManagementConfig = {
+      pages: {
+        '/home': { cardRadius: 0 },
+        '/terminal': { cardRadius: 23 },
+        '/settings': { cardRadius: null },
+      },
+    };
+    expect(getPageCardRadiusStyle('/home', config)).toEqual({
+      '--ui-layout-card-radius': '0px',
+      '--ui-card-board-radius': '0px',
+    });
+    expect(getPageCardRadiusStyle('/terminal', config)).toEqual({
+      '--ui-layout-card-radius': '23px',
+      '--ui-card-board-radius': '23px',
+    });
+    expect(getPageCardRadiusStyle('/settings', config)).toBeUndefined();
+    expect(getPageCardRadiusStyle('/music', config)).toBeUndefined();
+  });
+
   it('uses the configured image icon and keep-alive state for a page', () => {
     const config: PageManagementConfig = {
       pages: {

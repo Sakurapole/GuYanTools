@@ -26,7 +26,7 @@ import {
 } from './composables/useTabSnapshot';
 import { useWebviewStore } from './stores/webview_store';
 import { useAppConfigStore } from './stores/app_config_store';
-import { getPageKeepAlive } from './page_management';
+import { getPageCardRadiusStyle, getPageKeepAlive } from './page_management';
 import { getRouteLoadingProgress } from './route_loading_progress';
 import { resolveRouteViewKey } from './route_view_key';
 import { installCardNavigation } from './widgets/home/cardNavigation';
@@ -45,6 +45,9 @@ const { width: containerWidth, height: containerHeight } = useElementSize(pageCo
 let removeNavigationListener: (() => void) | undefined;
 const webviewStore = useWebviewStore();
 const appConfigStore = useAppConfigStore();
+const pageCardRadiusStyle = computed(() =>
+  getPageCardRadiusStyle(resolveRouteViewKey(route), appConfigStore.config.pageManagement)
+);
 const screenshot = useScreenshotStore();
 const inAppNotifications = useInAppNotificationStore();
 const removeCardNavigation = installCardNavigation(router, () => pageContainerRef.value);
@@ -271,6 +274,17 @@ watch(
   }
 );
 
+watch(
+  () => appConfigStore.config.pageManagement.pages,
+  (pages, previous) => {
+    for (const path of new Set([...Object.keys(previous), ...Object.keys(pages)])) {
+      if (pages[path]?.cardRadius === previous[path]?.cardRadius) continue;
+      invalidatePageSnapshots(path);
+      if (path === resolveRouteViewKey(route)) scheduleCurrentPageSnapshot();
+    }
+  }
+);
+
 onMounted(() => {
   removePluginInAppNotificationListener = ipcRenderer?.on(
     'plugin-host:in-app-notification',
@@ -439,7 +453,7 @@ onBeforeUnmount(() => {
         :parent-width="containerWidth"
       />
       <PluginExtensionHost v-if="!isPopupMode" location="sidebar.left" />
-      <div class="page-router-viewport">
+      <div class="page-router-viewport" :style="pageCardRadiusStyle">
         <div
           v-show="firstVisitProgressVisible"
           class="page-first-visit-progress"
